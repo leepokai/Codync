@@ -1,3 +1,4 @@
+import { StepActivity } from './StepActivity'
 import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import { Button, IconButton } from '../../components/Controls'
@@ -90,6 +91,7 @@ export function WorkflowNodes({ onTrigger, onSource, graph, selected, steps, rea
             ) : <WorkflowFields node={node} readOnly={readOnly || node.locked} onChange={onEdit} />}
             {step?.agents?.length ? <Text tone="secondary" size="caption">{step.agents.join(' → ')}</Text> : null}
             <StepResult kind={node.kind} step={step} now={now} onRetry={onRetry} onDecide={onDecide} onStop={onStopStep} />
+            {step?.kind === 'agent' ? <StepActivity key={step.id} step={step} /> : null}
             {node.kind === 'trigger' && (!readOnly || onSource) ? (
               <Button className="workflow-run" onClick={() => onRunFrom(node.id)}>
                 <span>{tr('Run workflow')}</span>

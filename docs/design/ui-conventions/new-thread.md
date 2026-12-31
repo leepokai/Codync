@@ -10,8 +10,7 @@ with its back only. It is a chat nothing was said in yet.
 - **In the middle** who it is with: the bot's avatar (72 points; without a bot the agent's logo, 56) and **New thread
   with &lt;bot or agent&gt;** (title2, semibold).
 - **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands).
-- **Over the composer** three pills, of the kind an open thread has there (`BoxPillRow`). They scroll sideways where
-  they don't fit.
+- **Over the composer** three glass pills (`BoxPillRow`), which scroll sideways where they don't fit.
 
 Code: `NewThreadView` and `NewThreadPills` on iPhone, `NewThread.kt` and `NewThreadPills.kt` on Android; the rules both
 follow are in `NewThreadChoice` (CodyncKit, Android's `core`).
@@ -21,7 +20,7 @@ follow are in `NewThreadChoice` (CodyncKit, Android's `core`).
 | Pill | What its menu has |
 | --- | --- |
 | **Choose a bot**: who it is with | The bots that can start one, under their computer's name once they are on several. Then **No bot**, where a computer has `threadsWithoutBot`. |
-| **Workspace**: where it works. The computer's symbol, the folder, and a branch when it gets a worktree | Without a bot, first the computer, where several can start one. The folders: with a bot its projects, its default first, and its own; without one **Own folder**, a folder of its own (on an older host the home folder). **Browse other folders**: the `FolderPicker`, with the computer's recent folders and, with a bot, its other computers. In a git project of the bot, or in a folder on another computer, **Here** or **New worktree** (`hello.threadPlace`), with **Side by side** first where that is the bot's worktree mode. |
+| **Workspace**: where it works. A folder's symbol (the network's, for one on another computer), the folder, and a branch when it gets a worktree | Without a bot, first the computer, where several can start one. The folders: with a bot its projects, its default first, and its own; without one **Own folder**, a folder of its own (on an older host the home folder). **Browse other folders**: the `FolderPicker`, with the computer's recent folders and, with a bot, its other computers. In a git project of the bot, or in a folder on another computer, **Here** or **New worktree** (`hello.threadPlace`), with **Side by side** first where that is the bot's worktree mode. |
 | **Model**: what it runs on | The model panel. Without a bot, every agent ready on that computer, and the mode. With one, the models of the agent and login its threads start on (with Thread settings on, its threads' agent); the bot's own setup stays. |
 
 With a bot the permissions are picked on the desktop only.

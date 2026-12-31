@@ -1,0 +1,44 @@
+# maestro-run: setup workflow-activity-setup.mjs
+appId: com.pokai.Codync.ios.dev
+tags:
+  - workflows
+---
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
+- extendedWaitUntil:
+    visible: ".*${TITLE}.*"
+    timeout: 20000
+- tapOn: ".*${TITLE}.*"
+- tapOn: "Run 1.*"
+# Hide both the trigger output and the agent answer so only Activity can show the transcript.
+- repeat:
+    times: 2
+    while:
+      visible: "Hide output"
+    commands:
+      - tapOn: "Hide output"
+- assertNotVisible: "(?s).*mode .*"
+- tapOn: "Activity"
+- extendedWaitUntil:
+    visible: "(?s).*mode .*"
+    timeout: 10000
+- takeScreenshot: workflow-activity
+# Android can open the notification link for a standalone step directly.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - openLink: ${SOLO}
+      - extendedWaitUntil:
+          visible: "Hide output"
+          timeout: 15000
+      - tapOn: "Hide output"
+      - assertNotVisible: "(?s).*mode .*"
+      - tapOn: "Activity"
+      - extendedWaitUntil:
+          visible: "(?s).*mode .*"
+          timeout: 10000
+      - takeScreenshot: workflow-standalone-activity

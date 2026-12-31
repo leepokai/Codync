@@ -151,7 +151,7 @@ mod tests {
         let agents = |claude: bool| serde_json::json!([{"id": "claude", "available": claude, "signedIn": true}]);
         let agents = |claude| agents(claude).as_array().cloned().expect("a list");
         assert!(last_on(&hub, &agents(true)).expect("read").is_none(), "nothing started yet");
-        let plain = BotConfig { plain: true, ..crate::chat::calls::context::tests::bot("box", "Agents", "/tmp") };
+        let plain = BotConfig { plain: true, ..crate::chat::calls::context::tests::bot("box", "Agents", "/nowhere") };
         hub.store.save_bot(&plain).expect("saved");
         let model =
             super::super::tasks::Model { id: Some("sonnet".into()), options: std::collections::BTreeMap::new() };
@@ -178,7 +178,7 @@ mod tests {
     fn a_thread_without_a_bot_works_in_its_own_folder_which_never_gets_a_worktree() {
         let task = uuid::Uuid::new_v4().to_string();
         let own = own_folder(&task).expect("a folder").to_string_lossy().into_owned();
-        assert!(is_own_folder(&own) && !is_own_folder(&format!("{own}/sub")) && !is_own_folder("/tmp"));
+        assert!(is_own_folder(&own) && !is_own_folder(&format!("{own}/sub")) && !is_own_folder("/nowhere"));
         assert!(own_folder("../x").is_err(), "only ids become folder names");
         let thread = BotConfig {
             plain: true,
@@ -186,7 +186,7 @@ mod tests {
             ..crate::chat::calls::context::tests::bot("thread-1", "Agents", &own)
         };
         assert_eq!(crate::agent::workspace::own_folder(&thread), Some(PathBuf::from(&own)), "versioned, no worktree");
-        let picked = BotConfig { cwd: "/tmp".into(), ..thread.clone() };
+        let picked = BotConfig { cwd: "/nowhere".into(), ..thread.clone() };
         assert!(crate::agent::workspace::own_folder(&picked).is_none(), "a folder the user picked is theirs");
         let bots = BotConfig { plain: false, ..thread };
         assert!(crate::agent::workspace::own_folder(&bots).is_none(), "only a thread without a bot");

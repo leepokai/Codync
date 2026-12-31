@@ -32,6 +32,25 @@ fn result(run: &Value) -> Value {
     value
 }
 
+/// Never truncate the run id or status behind a large output in the chat record.
+fn task_result(run: &Value) -> Value {
+    let mut value = result(run);
+    let steps = run["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(32)
+        .map(|step| json!({"kind":step["kind"],"status":step["status"]}))
+        .collect();
+    value["stepResults"] = Value::Array(steps);
+    if value.to_string().len() > 8000 {
+        value["output"] = Value::Null;
+        value["worktrees"] = Value::Null;
+        value["truncated"] = true.into();
+    }
+    value
+}
+
 /// A turn that was queued before deletion or retry must not read the
 /// replacement run. The origin is checked again when the turn actually begins.
 pub(crate) fn prompt(hub: &Hub, run: &str, home: &str) -> Result<Option<String>> {
@@ -73,7 +92,8 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
         let reply = if let Some(row) = hub.store.bot(&home)?.filter(|row| !row.deleted) {
             // A development task needs the terminal result itself, even if it ended
             // its turn waiting. A conversational summary can lose the run id or HEAD.
-            if !(row.config.in_box() && row.config.workflow.is_none())
+            let direct = row.config.in_box() && row.config.workflow.is_none();
+            if !direct
                 && hub.has_actor(&home)
                 && let Some(page) = crate::chat::team::conversation::workflow(hub, &row.config, &id, &title)?
                 && (hub.rounds.has_turn(&page, &home)
@@ -83,24 +103,7 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
                 continue;
             }
             let detail = super::run::run_detail(hub, &id)?;
-            let mut value = result(&detail["run"]);
-            if row.config.in_box() && row.config.workflow.is_none() {
-                let steps = detail["run"]["steps"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .take(32)
-                    .map(|step| json!({"kind":step["kind"],"status":step["status"]}))
-                    .collect();
-                value["stepResults"] = Value::Array(steps);
-                // Keep identifiers and status ahead of oversized output in the bounded chat record.
-                if value.to_string().len() > 8000 {
-                    value["output"] = Value::Null;
-                    value["worktrees"] = Value::Null;
-                    value["truncated"] = true.into();
-                }
-            }
-            Some(value)
+            Some(if direct { task_result(&detail["run"]) } else { result(&detail["run"]) })
         } else {
             None
         };

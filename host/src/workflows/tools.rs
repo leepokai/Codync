@@ -177,20 +177,7 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, caller: &BotConfig, name: 
         "run_workflow" => {
             let id = required(args, "id")?;
             if caller.in_box() && store::owner(&hub.store, id)?.as_deref() != Some(bot) {
-                let request = super::task::request(hub, bot, id, args).await;
-                let (outcome, result) = match request {
-                    Ok((title, detail, payload)) => {
-                        let result = confirm(hub, bot, Gate::Always, Kind::RunWorkflow, payload, title, detail).await;
-                        (if result.is_ok() { "started" } else { "refused" }, result)
-                    }
-                    Err(error) => ("unavailable", Err(error)),
-                };
-                let mut props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
-                if let Err(error) = &result {
-                    props.insert("error".to_owned(), crate::analytics::category(error).into());
-                }
-                crate::analytics::capture(hub, crate::analytics::Event::WorkflowTaskRun, props);
-                return result;
+                return request_linked(hub, bot, id, args).await;
             }
             require_owner(hub, bot, id)?;
             let title =
@@ -209,6 +196,23 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, caller: &BotConfig, name: 
         }
         _ => bail!("unknown workflow tool"),
     }
+}
+
+async fn request_linked(hub: &Arc<Hub>, bot: &str, id: &str, args: &Value) -> Result<Value> {
+    let request = super::task::request(hub, bot, id, args).await;
+    let (outcome, result) = match request {
+        Ok((title, detail, payload)) => {
+            let result = confirm(hub, bot, Gate::Always, Kind::RunWorkflow, payload, title, detail).await;
+            (if result.is_ok() { "started" } else { "refused" }, result)
+        }
+        Err(error) => ("unavailable", Err(error)),
+    };
+    let mut props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+    if let Err(error) = &result {
+        props.insert("error".to_owned(), crate::analytics::category(error).into());
+    }
+    crate::analytics::capture(hub, crate::analytics::Event::WorkflowTaskRun, props);
+    result
 }
 
 fn require_owner(hub: &Hub, bot: &str, id: &str) -> Result<()> {

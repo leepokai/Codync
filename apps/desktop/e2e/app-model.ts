@@ -123,9 +123,10 @@ export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
  * the notice that this computer is in another account (`notice`), and an install that failed (`failedInstall`). */
 export async function showOnRail(page: Page, { update = false, notice = false, failedInstall = false }: { update?: boolean; notice?: boolean; failedInstall?: boolean }) {
   await exposeConnectedApp(page)
-  await page.evaluate(({ update, notice, failedInstall }) => {
+  // Until the badge has read its state from the main process, which can take a moment longer than the rail.
+  await expect(() => page.evaluate(({ update, notice, failedInstall }) => {
     type Hook = { memoizedState: unknown; queue: { dispatch(state: object): void } | null; next: Hook | null }
-    type Fiber = { type?: { name?: string }; memoizedState: Hook | null; child: Fiber | null; sibling: Fiber | null }
+    type Fiber = { memoizedState: Hook | null; child: Fiber | null; sibling: Fiber | null }
     const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
     const local = app?.local as unknown as { setupNotices: AgentSetup[]; changed(): void } | null | undefined
     if (!app || !local) throw new Error('No app model with a local computer.')
@@ -134,23 +135,20 @@ export async function showOnRail(page: Page, { update = false, notice = false, f
     app.cloud.changed()
     local.setupNotices = failedInstall ? [{ backend: 'devin', step: 'install', term: 'e2e-failed', command: 'install', state: 'failed', code: 1, elapsed: 0 }] : []
     local.changed()
-    // The badge reads the main process, which a page can't change: its state hook is given the release instead.
+    // A page can't change what the main process says: the badge's state hook is given the release instead.
     const rail = document.querySelector('.nav-rail') as unknown as Record<string, Fiber>
     const queue: (Fiber | null)[] = [Object.entries(rail).find(([key]) => key.startsWith('__reactFiber'))?.[1]?.child ?? null]
     while (queue.length) {
       const fiber = queue.shift()
       if (!fiber) continue
-      if (fiber.type?.name !== 'UpdateBadge') {
-        queue.push(fiber.child, fiber.sibling)
-        continue
-      }
       for (let hook = fiber.memoizedState; hook; hook = hook.next) {
         const state = hook.memoizedState
         if (state && typeof state === 'object' && 'availableVersion' in state) return hook.queue?.dispatch({ ...state, supported: update, availableVersion: update ? '99.0.0' : null })
       }
+      queue.push(fiber.child, fiber.sibling)
     }
     throw new Error('The rail has no update badge that has read its state.')
-  }, { update, notice, failedInstall })
+  }, { update, notice, failedInstall })).toPass({ timeout: 10_000 })
 }
 
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */

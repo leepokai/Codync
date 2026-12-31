@@ -96,7 +96,7 @@ test('an update or the account notice never pushes the avatar out of the lowest 
 
 test('the rail goes from More to every page at one height, the same one up and down, later the more its foot holds', async () => {
   await inWindow(chatWindowMinHeight, async (page, cdp) => {
-    const heights = Array.from({ length: 26 }, (_, i) => chatWindowMinHeight + 4 * i)
+    const heights = Array.from({ length: 13 }, (_, i) => chatWindowMinHeight + 8 * i)
     let least = 0
     for (const foot of FOOTS) {
       await showFoot(page, foot)

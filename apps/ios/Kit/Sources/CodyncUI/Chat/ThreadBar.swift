@@ -26,10 +26,12 @@ private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
     let buttons: [String?]
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Counts the reasons to ask again that `Room` doesn't name: another width, a change while another page lay over this one.
+    /// Counts the reasons to ask again that `Room` doesn't name: another width, an answer that was missed.
     @State private var turn = 0
     @State private var answer: Answer?
     @State private var isInFront = false
+    /// The system answered while another page lay over this one, which says nothing of the room.
+    @State private var missed = false
 
     /// What decides whether the title has room in the bar.
     private struct Room: Hashable {
@@ -56,7 +58,7 @@ private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { old, new in if old != new { turn += 1 } }
             .onAppear {
                 isInFront = true
-                if answer != nil, answer?.room != room { turn += 1 }
+                if missed { (missed, turn) = (false, turn + 1) }
             }
             .onDisappear { isInFront = false }
             .navigationBarTitleDisplayMode(.inline)
@@ -88,41 +90,50 @@ private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
 
     /// A page opens with its title where it belongs; one that moves later does so in view.
     private func take(_ new: Answer) {
-        guard isInFront, answer?.room != new.room else { return }
+        guard isInFront else { return missed = true }
+        guard answer?.room != new.room else { return }
         withAnimation(answer == nil ? nil : Motion.reduced(Motion.layout, reduceMotion)) { answer = new }
     }
 }
 
-/// Says whether the system draws a title in its bar, which it does nowhere itself. One without room it measures but never
-/// places, so that its middle lies on the screen's corner; in a page on its way in it may place it, but transparent, and
-/// take it away once the page is there.
+/// Says whether the system draws a title in its bar, which it does nowhere itself. The bar measures a title and then places
+/// the one it has room for; in a page on its way in it may place one without room too, but transparent, and take it away
+/// once the page is there.
 private struct BarTitle: ViewModifier {
     let isDrawn: (Bool) -> Void
+    @State private var mark = Mark()
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: Bool.self) { $0.frame(in: .global).midY <= 0 } action: { if $0 { isDrawn(false) } }
-            .background(Sight(isSeen: isDrawn))
-    }
-
-    private struct Sight: UIViewRepresentable {
-        let isSeen: (Bool) -> Void
-
-        func makeUIView(context: Context) -> Probe { Probe() }
-        func updateUIView(_ probe: Probe, context: Context) { probe.isSeen = isSeen }
-    }
-
-    private final class Probe: UIView {
-        var isSeen: ((Bool) -> Void)?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            guard window != nil else { return }
-            // The bar decides within this turn of the main queue, after it placed what it has.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, window != nil else { return }
-                isSeen?(!sequence(first: self, next: \.superview).contains { $0.alpha == 0 })
+            // Any frame at all: the bar has measured the title. Two frames of the screen on it has placed it, or hasn't.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in
+                Task {
+                    try? await Task.sleep(for: .milliseconds(34))
+                    isDrawn(mark.isDrawn)
+                }
             }
+            .background(Marked(mark: mark))
+    }
+
+    /// A view of UIKit's behind the title, which knows whether it is on the screen.
+    private struct Marked: UIViewRepresentable {
+        let mark: Mark
+
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView()
+            mark.view = view
+            return view
+        }
+
+        func updateUIView(_ view: UIView, context: Context) {}
+    }
+
+    @MainActor private final class Mark {
+        weak var view: UIView?
+
+        var isDrawn: Bool {
+            guard let view, view.window != nil else { return false }
+            return !sequence(first: view, next: \.superview).contains { $0.alpha == 0 }
         }
     }
 }

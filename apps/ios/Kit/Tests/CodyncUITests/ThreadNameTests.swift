@@ -33,23 +33,41 @@ private enum BarButtons: String, CaseIterable, Sendable {
     static let pullRequest = #"{"number":1204,"url":"https://example.com/pace/pull/1204","state":"open","checks":"passing","review":"approved"}"#
 }
 
-/// The pages a phone has open over its list.
+/// The pages a phone has open over its list of threads.
 @MainActor @Observable private final class Way {
-    enum Page: Hashable { case thread, another }
+    /// The thread's.
+    var thread = false
+    /// Another one over it.
+    var another = false
 
-    var path: [Page] = []
+    var count: Int { (thread ? 1 : 0) + (another ? 1 : 0) }
 }
 
+/// The Threads tab as the app has it: a thread's page takes the place of the list's bar and of the tabs.
 private struct Pages: View {
     @Bindable var way: Way
     let task: WorkTask
 
     var body: some View {
-        NavigationStack(path: $way.path) {
-            Color.clear.navigationDestination(for: Way.Page.self) { page in
-                switch page {
-                case .thread: ThreadChatView(botId: "b1", task: task)
-                case .another: Color.clear
+        TabView {
+            Tab("Threads", systemImage: "checklist") {
+                NavigationStack {
+                    Color.clear
+                        .navigationDestination(isPresented: $way.thread) {
+                            ThreadChatView(botId: "b1", task: task)
+                                .toolbar(.hidden, for: .tabBar)
+                                .navigationDestination(isPresented: $way.another) { Color.clear }
+                        }
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) { Button("Account", systemImage: "person.crop.circle") {} }
+                            ToolbarItem(placement: .principal) { Text(verbatim: "Threads").font(.body.weight(.semibold)) }
+                            ToolbarItemGroup(placement: .topBarTrailing) {
+                                Button("Filter", systemImage: "line.3.horizontal.decrease") {}
+                                Button("Search", systemImage: "magnifyingglass") {}
+                                Button("New thread", systemImage: "plus") {}
+                            }
+                        }
                 }
             }
         }
@@ -111,11 +129,11 @@ private struct Pages: View {
         return bar.convert(bar.bounds, to: nil)
     }
 
-    /// Opens the thread from the list.
-    func open() async { await turn(to: [.thread]) }
+    /// Opens the thread from the list, or shows it again.
+    func open() async { await turn { ($0.thread, $0.another) = (true, false) } }
 
     /// Another page over the thread's.
-    func openAnother() async { await turn(to: [.thread, .another]) }
+    func openAnother() async { await turn { $0.another = true } }
 
     private static let names = ["Offline sync for two devices", "Keyboard focus in the editor"]
 
@@ -135,15 +153,15 @@ private struct Pages: View {
         let one = try await ThreadPage(buttons, width: width, textSize: textSize, name: names[0])
         let other = try await ThreadPage(buttons, width: width, textSize: textSize, name: names[1])
         defer { one.close(); other.close() }
-        (one.way.path, other.way.path) = ([.thread], [.thread])
+        (one.way.thread, other.way.thread) = (true, true)
         await one.arrive()
         await other.arrive()
         let pictures = (await one.settled(), await other.settled())
         return (pictures.0.difference(from: pictures.1), one.bar)
     }
 
-    private func turn(to path: [Way.Page]) async {
-        way.path = path
+    private func turn(_ change: (Way) -> Void) async {
+        change(way)
         try? await Task.sleep(for: .milliseconds(50))
         await arrive()
     }
@@ -152,7 +170,7 @@ private struct Pages: View {
     private func arrive() async {
         let arrived = await until {
             guard let pages = self.window.rootViewController?.first(UINavigationController.self) else { return false }
-            return pages.viewControllers.count == self.way.path.count + 1 && pages.transitionCoordinator == nil
+            return pages.viewControllers.count == self.way.count + 1 && pages.transitionCoordinator == nil
         }
         #expect(arrived)
     }
@@ -160,10 +178,11 @@ private struct Pages: View {
     /// The page once it stopped changing.
     private func settled() async -> Picture {
         var last = Picture(of: window)
-        for _ in 0..<40 {
+        var same = 0
+        for _ in 0..<60 where same < 3 {
             try? await Task.sleep(for: .milliseconds(50))
             let next = Picture(of: window)
-            if next.pixels == last.pixels { return next }
+            same = next.pixels == last.pixels ? same + 1 : 0
             last = next
         }
         return last
@@ -250,6 +269,14 @@ private extension UIView {
         let page = try await ThreadPage.name(beside: buttons, width: width, textSize: textSize)
         let name = try #require(page.name, "the name is nowhere")
         #expect(page.bar.contains(name))
+    }
+
+    @Test func staysAsAPullRequestArrivesBesideIt() async throws {
+        let page = try await ThreadPage(.plan, width: 440)
+        defer { page.close() }
+        await page.open()
+        try await page.show(.planWithPull)
+        #expect(page.bar.contains(try #require(try await page.name())))
     }
 
     @Test func movesAsAPullRequestTakesItsRoomAndGivesItBack() async throws {

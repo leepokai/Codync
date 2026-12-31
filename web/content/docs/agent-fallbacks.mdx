@@ -48,6 +48,7 @@ The agent it leaves then rests: every bot on the computer skips it for a while, 
 | is signed out | it's signed in again (Codync also looks again after an hour, or after 10 minutes for an agent it doesn't know by name) |
 | was refused by its model's provider (OpenCode on another provider's model) | 10 minutes have passed, or you give OpenCode a key or sign in to it again. Only that model is skipped |
 | couldn't start (or couldn't be downloaded or installed) | 5 minutes have passed |
+| can't answer, after you moved the turn on from an agent that [went silent](/docs/conversations#when-an-agent-goes-silent) | 5 minutes have passed |
 | doesn't have this bot's model (or, on OpenCode, its provider doesn't) | you change the bot's settings (this one is about the bot's setup, so only this bot skips that step) |
 | doesn't have this bot's mode | you change the bot's settings (likewise only this bot) |
 

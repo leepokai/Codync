@@ -292,10 +292,13 @@ impl Actor {
         self.enforce_turn_turbo_boundary().await;
         self.check_main_chat_unheld();
         let goes_on = self.goes_on.take();
-        let turn = goes_on.or_else(|| Some(self.hub.store.entry(entry_ids.last()?)?.turn)).unwrap_or_else(|| {
-            // A resumed turn (hidden) carries on in the one that was cut off.
-            self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User)
-        });
+        let turn = goes_on
+            .map(|(turn, _)| turn)
+            .or_else(|| Some(self.hub.store.entry(entry_ids.last()?)?.turn))
+            .unwrap_or_else(|| {
+                // A resumed turn (hidden) carries on in the one that was cut off.
+                self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User)
+            });
         for id in entry_ids {
             // Bot-message notices belong to `chat::team`; writing them here would race its final status.
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
@@ -359,8 +362,8 @@ impl Actor {
         let (written, users) = self.written_to_thread(entry_ids);
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
-            if goes_on.is_some() {
-                self.tell_lost();
+            if let Some((_, cut)) = goes_on {
+                self.tell_lost(cut);
             }
             self.rebase_dropped();
             self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
@@ -478,6 +481,7 @@ impl Actor {
             conclusion::reading(&self.hub, &self.cfg.id, &std::mem::take(&mut self.records), running.as_slice());
         }
         self.prompt_sent = Some(sent);
+        self.silence.starts_over();
         self.page_turn_began();
         self.keep_row().await;
         if std::mem::take(&mut self.relay.handing_off) {
@@ -631,6 +635,7 @@ impl Actor {
         self.stopped_for_message = false;
         self.cancel_deadline = None;
         self.heard = Instant::now();
+        self.silence = super::silence::Silence::new();
         self.exit_tail = None;
         self.agent_error = None;
         self.joined_failure = None;
@@ -983,6 +988,7 @@ impl Actor {
     pub(super) fn close_attempt(&mut self, failed: bool) {
         self.files.cancel();
         self.close_seg();
+        self.silence_over(analytics::SilenceEnd::Ended);
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
         self.expire_network_cards();

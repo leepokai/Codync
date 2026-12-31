@@ -117,6 +117,7 @@ host's own `Failure`:
 | `signedOut` | ACP `-32000`, `authentication_failed`, CodeBuddy's `auth` category | Until it's signed in, looking again after 1 h; an agent Codync can't sign in to (no sign-in card): 10 min. The chat of each bot that moves past it gets the agent's sign-in card (holding no message: the fallback answers it), and signing in there brings the bot back |
 | `providerAuth` | On OpenCode, ACP `-32000` to a prompt while the session's model is another provider's (`gateway/glm`, not `opencode/…` or `opencode-go/…`): that provider refused its key or the model ([opencode](../upstream-agents/opencode.md), `acp::provider_auth`) | The model alone, 10 min, or until the user gives the agent a key or signs in to it again (`fallback::given_keys`; a check that finds it signed in doesn't count). No sign-in card: signing in to OpenCode doesn't change another provider's key. With no other agent to try, the failure names the provider and the model, or [the variable its key is missing from](agent-fallback/opencode-limits.md) |
 | `notStarting` | `FailureKind::NotSetUp`, `InstallFailed` (its registry build couldn't be downloaded or installed, or has none this computer runs), `Timeout`, `Exited`, `StartRace` | 5 min |
+| `silent` | *Go on with …* on [a silent turn](chat-messages/silent-turns.md) | 5 min |
 | `modelMissing` | `model_not_found`, the agent refusing the step's model with an error answer (`FailureKind::NoModel`; a request that timed out or whose agent quit is `notStarting`) | None: it's the bot's setup, not the agent's. The bot skips that step until its settings change. On the bot's own agent and model, a model the agent refuses and no longer lists gives way to the agent's default instead, the bot's stored model cleared and the chat told (`agent/bot/model_refused.rs`, 2.65.0) |
 | `optionRefused` | [The agent refused a model option](agent-fallback/every-place.md#saved-model-and-permissions) | None, skip this step |
 | `modeMissing` | A fallback step lacks the bot's mode and any no more permissive than it, or refuses the switch (`FailureKind::ModeMissing`) | None, the same as `modelMissing` |
@@ -182,10 +183,10 @@ on the same account). Which failure moves to the next model on that login, and w
 
 | Failure | Scope |
 |---|---|
-| `signedOut`, `outOfCredits`, `notStarting`, `modeMissing` | The login: every step on it is passed over, and the login rests |
+| `signedOut`, `outOfCredits`, `notStarting`, `silent`, `modeMissing` | The login: every step on it is passed over, and the login rests |
 | `modelMissing`, `optionRefused` | That step alone, skipped without a rest |
 | `providerAuth` | The model: the login stays signed in, and bots on its other providers go on |
-| `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that isn't resting or tried this turn, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
+| `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits`, `silent` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that isn't resting or tried this turn, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
 
 A model's rest is kept as `rest_model.<login>.<model>` (`rest::record_model`, the same waits as a login's: until the
 reset, a backoff for a rate limit; `rest::model_key`: Claude Code's family, else the model's id), and a step rests

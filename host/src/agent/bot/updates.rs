@@ -163,6 +163,10 @@ impl Actor {
         // Kilo says nothing more once the user refused a call.
         let failed = matches!(&event, Event::ToolUpdated(call) if call.status.as_deref() == Some("failed"));
         let works = message || matches!(event, Event::Thought { .. } | Event::ToolStarted(_) | Event::ToolUpdated(_));
+        // Counts of what it uses, its options and commands may come from an agent that hangs.
+        if works || matches!(event, Event::Plan { .. } | Event::Compaction(_) | Event::ModelCall(_)) {
+            self.agent_moved();
+        }
         match event {
             Event::Text { text, notice } => {
                 if let Some(error) =

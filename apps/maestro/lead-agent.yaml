@@ -14,24 +14,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: lead-agent.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-# A bot made a moment ago can take a while to reach the phone's list.
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow: subflows/bot-list.yaml
 - longPressOn: ${output.bot.name}
 - assertNotVisible: "Remove as lead agent.*"
 - tapOn: "Make lead agent"

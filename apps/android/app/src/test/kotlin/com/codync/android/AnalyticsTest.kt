@@ -101,6 +101,8 @@ class AnalyticsTest {
         }
         assertEquals("connector_detail_opened", AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime).name)
         assertEquals("""{"from":"chat","state":"needs_runtime"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime)))
+        assertEquals("drawer_used", AnalyticsEvent.DrawerUsed(DrawerOpening.Swipe, DrawerEnd.Row).name)
+        assertEquals("""{"by":"swipe","ended":"row"}""", json(AnalyticsEvent.DrawerUsed(DrawerOpening.Swipe, DrawerEnd.Row)))
         assertEquals("connector_connect_tapped", AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.Setup).name)
         assertEquals("""{"from":"extensions","step":"sign_in"}""", json(AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.SignIn)))
         assertEquals("connector_connect_finished", AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Chat, ConnectOutcome.Connected).name)

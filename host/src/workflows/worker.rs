@@ -418,7 +418,7 @@ mod tests {
     }
     #[test]
     fn linked_workflows_never_fall_back_to_an_unrelated_checkout() {
-        let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/tmp");
+        let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/nowhere");
         let base = dunce::canonicalize(std::env::temp_dir()).unwrap();
         let one = base.parent().unwrap();
         let two = base.join("..").join(base.file_name().unwrap());
@@ -432,7 +432,7 @@ mod tests {
 
     #[test]
     fn expanding_access_requires_review_but_renaming_does_not() {
-        let mut cfg = crate::chat::calls::context::tests::bot("owner", "Starter", "/tmp");
+        let mut cfg = crate::chat::calls::context::tests::bot("owner", "Starter", "/nowhere");
         let approved = fingerprint(&cfg).unwrap();
         cfg.name = "Renamed".into();
         assert_eq!(fingerprint(&cfg).unwrap(), approved);
@@ -446,7 +446,7 @@ mod tests {
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
         cfg.harness_mcp = true;
         assert_eq!(fingerprint(&cfg).unwrap(), approved);
-        cfg.shared_folders.insert("extra".into(), vec!["/tmp".into()]);
+        cfg.shared_folders.insert("extra".into(), vec!["/nowhere".into()]);
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
     }
 

@@ -87,7 +87,7 @@ import com.codync.android.design.*
                 if (adding) {
                     row {
                         AddRow("magnifyingglass") {
-                            PlainTextField(query, { query = it }, Modifier.weight(1f), "Search bots", singleLine = true, imeAction = ImeAction.Done,
+                            PlainTextField(query, { query = it }, Modifier.weight(1f), "Search bots", singleLine = true, keyboard = plainKeyboard(ImeAction.Done),
                                 actions = KeyboardActions(onDone = { candidates.firstOrNull()?.let { toggle(it.id) } ?: others.values.firstOrNull()?.firstOrNull()?.let(::toggle) }))
                         }
                     }

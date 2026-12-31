@@ -47,11 +47,10 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
 
 /**
  * A computer's heading above its bots: badge, name and connection, and while [folded] the highest [dot] of its bots'
- * chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on this device); [extensions] opens
- * its own Extensions while it's reachable.
+ * chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on this device).
  */
 @Composable internal fun ComputerSection(state: AppState, empty: Boolean, folded: Boolean, stale: Boolean, toggle: () -> Unit,
-    move: (Int) -> Unit, extensions: (() -> Unit)?, modifier: Modifier = Modifier, drag: ContextDrag? = null, dot: NotificationDot? = null,
+    move: (Int) -> Unit, modifier: Modifier = Modifier, drag: ContextDrag? = null, dot: NotificationDot? = null,
     reconnect: (() -> Unit)? = null) {
     // Reconnect was pressed: a spinner stands in its place while that attempt runs, then the button again if it failed.
     var reconnecting by remember { mutableStateOf(false) }
@@ -72,11 +71,10 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
                 stateDescription = translate(if (folded) "Collapsed" else "Expanded")
                 customActions = listOf(CustomAccessibilityAction(translate(if (folded) "Expand" else "Collapse")) { toggle(); true }) +
                     moveActions(translate, move) +
-                    listOfNotNull(reconnect?.let { retry -> CustomAccessibilityAction(translate("Reconnect")) { reconnecting = true; retry(); true } },
-                        extensions?.let { open -> CustomAccessibilityAction(translate("Extensions")) { open(); true } })
+                    listOfNotNull(reconnect?.let { retry -> CustomAccessibilityAction(translate("Reconnect")) { reconnecting = true; retry(); true } })
             }.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
             ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
-            // The connection sits at the trailing edge, before the heading's buttons; under the name where both don't fit.
+            // The connection sits at the trailing edge, before Reconnect and the chevron; under the name where both don't fit.
             WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
                 Text(state.hostName, style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1)
             }) {
@@ -92,11 +90,6 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
             }
             Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 Symbol("chevron.down", Modifier.rotate(turn), size = 14.dp, tint = Palette.tertiary)
-            }
-            // After the chevron, as on the iPhone and the desktop.
-            if (extensions != null) Box(Modifier.size(44.dp, 40.dp).semantics { contentDescription = translate("Extensions"); this.role = Role.Button }
-                .plainButton(action = extensions), contentAlignment = Alignment.Center) {
-                Symbol("square.grid.2x2", size = 16.dp, tint = Palette.secondary)
             }
         }
         AnimatedVisibility(empty && !folded, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {

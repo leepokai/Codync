@@ -249,6 +249,7 @@ impl Actor {
             (false, true) => CHAT_GOAL_NOTE,
         };
         self.relay.attempt = Some(Attempt::new(self.lane.clone(), Vec::new(), own_turn_text(note)));
+        self.keep_turn();
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
@@ -754,6 +755,11 @@ impl Actor {
                         self.start_failed(&e);
                         return true;
                     };
+                    // The previous failure may have been a quota, but this startup can fail offline.
+                    if self.went_offline(Some(r)).await {
+                        self.start_failed(&e);
+                        return true;
+                    }
                     reason = r;
                     start_error = Some(e);
                 }
@@ -1212,7 +1218,7 @@ mod tests {
         crate::agent::init_runtime();
         for (started_after, reported) in [(-1, 1), (1, 0)] {
             let hub = crate::chat::calls::context::tests::hub();
-            let cfg = crate::chat::calls::context::tests::bot("b", "B", "/tmp");
+            let cfg = crate::chat::calls::context::tests::bot("b", "B", "/nowhere");
             hub.store.save_bot(&cfg).expect("saved");
             let notice = hub.add_entry(&Lane::main("b"), EntryKind::Notice, 1, &json!({"text": "out of usage"}));
             let notice = notice.expect("a notice");

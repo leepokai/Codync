@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -26,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.LinkState
@@ -196,7 +194,7 @@ private fun CardRows.triggerRows(schedule: RoutineScheduleDraft, current: Routin
     Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
         PlainTextField(schedule.expression, { change(schedule.copy(expression = it)) }, Modifier.fillMaxWidth(), "0 9 * * 1-5",
             singleLine = true, style = Type.body.monospaced,
-            keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false))
+            keyboard = plainKeyboard())
         Text(tr("minute  hour  day  month  weekday"), style = Type.caption.monospaced, color = Palette.tertiary)
     }
 }

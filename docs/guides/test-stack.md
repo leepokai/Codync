@@ -47,4 +47,5 @@ Test runners get an empty home folder, so no test reads or writes `~/.codync`, `
 | <a id="stand-in-agents"></a>Need a screen that wants a known agent | [Stand-in agents](test-stack/stand-ins.md) |
 | Reproduce an agent's bug, or use a real one | [Real agents](test-stack/real-agents.md) |
 | See `agent-upstream` fail, or change it | [Upstream agents](test-stack/upstream-agents.md) |
-| See *Prove*, *burn-in* or a nightly run fail, think a red check is a download's fault, or miss a macOS job | [CI jobs](test-stack/ci-jobs.md) |
+| Cache something in CI, or see a job build its dependencies from nothing | [CI caches](test-stack/ci-caches.md) |
+| See *Prove*, *burn-in* or a nightly run fail, think a red check is a download's fault or `dev`'s own, or miss a macOS job | [CI jobs](test-stack/ci-jobs.md) |

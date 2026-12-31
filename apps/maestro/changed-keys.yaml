@@ -30,7 +30,7 @@ onFlowComplete:
           env:
             FROM: ".*Filter conversations.*"
             LINK: codync-dev://plugins
-            EXPECT: "Extensions"
+            EXPECT: "Credentials"
       - tapOn: "Login profiles"
       - scrollUntilVisible:
           element: ${output.bot.login}

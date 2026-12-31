@@ -257,9 +257,12 @@ export const plan = ({ files, specs, flows, classes = [], history = [], force, a
   const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
   const desktop = pickSpecs(runtime, tier, specs, history)
   const instrumented = pickInstrumented(runtime, classes, history)
+  // On another computer the iPhone's own code has no app to walk: a Mac walks it before the merge (tools/mac-walk.py).
+  const phoneHere = (k) => k.phones !== 'none' && (os === 'darwin' || REACHES_ANDROID.test(k.path))
   // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked. An
   // instrumented test runs on an emulator, which its pull request starts only at the end.
-  const walk = (asked !== null && asked !== 'light') || instrumented.length > 0 || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none')
+  const walk = (asked !== null && asked !== 'light') || instrumented.length > 0 || runtime.some((k) => k.specs !== 'none' || phoneHere(k))
+  if (!walk && runtime.some((k) => k.phones !== 'none')) reasons.push('nothing to walk here: only a Mac runs the iPhone app, and the merge gate asks one for it')
   return {
     tier,
     reasons,
@@ -367,7 +370,7 @@ export const inventory = (dir) => ({
   classes: instrumentedTests(dir).filter((name) => !name.startsWith('Live')),
 })
 
-const FLAGS = ['base', 'tier', 'at-least', 'dir', 'commit']
+const FLAGS = ['base', 'tier', 'at-least', 'dir', 'commit', 'only']
 
 const cli = () => {
   const args = process.argv.slice(2)
@@ -387,7 +390,9 @@ const cli = () => {
   for (const t of [force, atLeast]) if (t && !TIERS.includes(t)) throw new Error(`--tier and --at-least take one of ${TIERS.join(', ')}`)
   const commit = opt('commit')
   const from = commit ? `${commit}^` : forkPoint(dir, base)
-  const files = changedFiles(dir, from, commit)
+  // Some of the changed files alone: what a Mac walks of a change made elsewhere (tools/mac-walk.py).
+  const only = opt('only')?.split(',')
+  const files = changedFiles(dir, from, commit).filter((f) => !only || only.includes(f.path))
   console.log(JSON.stringify({ base: from, ...plan({ files, ...inventory(dir), history: history(dir, from), force, atLeast, lacks: desktopProblem() }) }, null, 2))
 }
 

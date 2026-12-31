@@ -448,6 +448,22 @@ pub fn list_owned(store: &Store, bot: &str) -> Result<Vec<Value>> {
     summaries(store, &ids)
 }
 
+/// Other local workflows are discoverable for execution without disclosing their definitions or activity.
+pub(super) fn run_only(store: &Store, bot: &str) -> Result<Vec<Value>> {
+    store.with_immediate(|tx| {
+        let mut query = tx.prepare(
+            "SELECT id,title,revision,enabled,source FROM workflows
+             WHERE owner_bot_id IS NOT ?1 ORDER BY updated_at DESC, id",
+        )?;
+        let rows = query.query_map([bot], |row| {
+            Ok(json!({"id":row.get::<_,String>(0)?, "title":row.get::<_,String>(1)?,
+                "revision":row.get::<_,i64>(2)?, "enabled":row.get::<_,bool>(3)?,
+                "source":row.get::<_,String>(4)?, "runOnly":true}))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })
+}
+
 pub fn list(store: &Store) -> Result<Vec<Value>> {
     let ids: Vec<String> = store.with_immediate(|tx| {
         let mut st = tx.prepare("SELECT id FROM workflows ORDER BY updated_at DESC, id")?;

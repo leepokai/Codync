@@ -165,7 +165,7 @@ mod tests {
         let db = rusqlite::Connection::open(dir.join("t.db")).unwrap();
         let hub = Hub::new(store, "report-test".into(), Identity::load_or_create(&dir).unwrap(), "test".into(), 0);
         for id in ids {
-            hub.store.save_bot(&bot(id, id, "/tmp")).unwrap();
+            hub.store.save_bot(&bot(id, id, "/nowhere")).unwrap();
         }
         let runs = ids.iter().map(|id| {
             let run = untold(&Routine { bot_id: (*id).into(), ..routine() });

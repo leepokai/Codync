@@ -1,5 +1,5 @@
 ---
-description: Read when *Prove*, *burn-in* or a nightly run fails, a red check looks like a download's fault, you ask why a macOS job didn't run, or before you change a schedule.
+description: Read when *Prove*, *burn-in* or a nightly run fails, a red check looks like a download's fault or `dev`'s own, you ask why a macOS job didn't run, or before you change a schedule.
 ---
 
 # CI jobs: on a pull request, and at night
@@ -40,7 +40,10 @@ the bug ([real agents](real-agents.md)), linked in the pull request.
 It runs Rust tests in `host/`, the desktop app's `node --test`, the tests of `cloud/`, `relay/`, `private-relay/` and
 `discord/`, Android unit tests (not those that draw the [screens' pictures](../ui-screenshots.md)) and `tools/*-test.{mjs,py}`;
 never iOS, Playwright or Maestro (no macOS runner, no app).
-Other titles run nothing, so a reviewer treats a bug fix under another type as a finding.
+Other titles run nothing, so a reviewer treats a bug fix under another type as a finding. An edited title, base or
+`Prove: N/A` line runs it again. Any other edit of the description runs nothing: a run in progress goes on, and the last
+run's answer stays. **A limit**: the workflow looks for the text `Prove: N/A` before and after the edit, not at what
+changed. So while the description holds it (such a line, or the template's comment left in), every edit runs it again.
 
 The workflow runs the base branch's copy of the script, but GitHub takes the workflow file from the pull request, and
 the PR's tests run in the same job. So a PR that edits `.github/workflows/`, the script or the helpers it runs is never counted
@@ -73,27 +76,39 @@ A failed download is retried inside its own step, and only a download: `tools/ci
 
 A job whose first failed step only downloads or installs, or whose annotations say a download failed, is infrastructure: `tools/pr-gate.py` lists it in `infra_failing`, and that is the one failure a rerun (`gh run rerun --job <job>`, the job `infra_failing` gives) may clear.
 
-Every other red job, a flaky test and a lost runner included, is a test failure: its root cause is fixed, or shown to fail on `dev` too, never rerun to green; the one exception is a slow job of a pull request's final run, which the gate reruns once by itself to tell a flaky failure from a real one ([flaky or real](../pr-loops.md#the-outer-loop-final-gate)).
+Every other red job, a flaky test and a lost runner included, is a test failure: its root cause is fixed, or [shown to fail on `dev` too](#shown-to-fail-on-dev-too), never rerun to green; the one exception is a slow job of a pull request's final run, which the gate reruns once by itself to tell a flaky failure from a real one ([flaky or real](../pr-loops.md#the-outer-loop-final-gate)).
 
 A rerun hides an attempt's failures from the pull request's checks, so the gate also lists them in `earlier_failures` with their kind.
 
-A check cancelled because a newer run took its place (a pull request opened, then edited, starts two) holds nothing once the same check has succeeded in that newer run on the same head, or was skipped there and the whole run succeeded (a skipped check alone holds nothing either); any other cancelled check still counts as failed, and a newer success never covers a failure. The exceptions are *PR validation* ([what it checks](../issue-pr-review.md)) and *Repository lint* (its lines in the description, [`Manual:`](../user-docs.md#the-check) and [`Size:`](../after-code-change/splitting.md#when-it-cant-be-split)), `READS_TEXT` in `tools/pr-gate.py`: they read the pull request's title and description, so their newest run on the head is the one that counts, over an older failure too.
+A check cancelled because a newer run took its place (a pull request opened, then edited, starts two) holds nothing once the same check has succeeded in that newer run on the same head, or was skipped there and the whole run succeeded (a skipped check alone holds nothing either); any other cancelled check still counts as failed, and a newer success never covers a failure. The exceptions are *PR validation* ([what it checks](../issue-pr-review.md)) and *Repository lint* (its lines in the description, [`Manual:`](../user-docs.md#the-check) and [`Size:`](../after-code-change/splitting.md#when-it-cant-be-split)), `READS_TEXT` in `tools/pr-gate.py`: they read the pull request's title and description, so their newest run on the head is the one that counts, over an older failure too. Skipped isn't enough for a check the gate needs by name ([Prove, `PATH_CHECKS`](#macos-only-on-release-pull-requests)).
+
+### Shown to fail on `dev` too
+
+A failure isn't the change's when the same test, build or lint fails with the same error on `dev`. What lands there is only built (the host, the Mac app, Android, `cloud/`) and goes through *Repository lint* and Android's lint and unit tests, so `dev` showing no failure says nothing about anything else:
+
+| What failed | How `dev` fares |
+|---|---|
+| An Android flow or instrumented test | Run that one there: `gh workflow run android-e2e.yml --ref dev -f flows=<flow>.yaml`, or `-f instrumented=<Class>#<method>`. It prints the run's address: `node tools/cloud-tests.mjs --run <its number>` waits for it, about 12 minutes, and brings back the screens. `computer-choice-empty.yaml` can't be named: only a whole run (no `-f`) and the nightly have it |
+| An agent's scenario (`agent-upstream`) | Run it there: `gh workflow run agent-upstream.yml --ref dev -f only=<backend> -f scenario=<name>` |
+| A desktop spec, an iPhone flow | Last night's run of `desktop-e2e.yml` or `ios-e2e-nightly.yml`, which GitHub lists under `main`: `gh run list --workflow <file> --event schedule --limit 3` |
+| A test of the host, the desktop app, `cloud/` or the tools; the host's, the desktop app's, the website's or the iPhone's lint | Run it in a worktree of `dev`, a test by its name |
+| One of those builds, *Repository lint*, Android's lint or a unit test of it | The newest runs on `dev`: `gh run list --branch dev --event push --limit 20`. An empty list, or one whose newest run is days old, is GitHub answering late, not `dev` passing: ask again (five of eight answers on 2026-12-31) |
 
 ## macOS only on release pull requests
 
 macOS runners are scarce (five at once, queues of an hour or more) and [after-code-change](../after-code-change.md) already walks a change on a Mac, so a pull request into `dev`, ours or a contributor's, runs Linux and Windows jobs only. A release pull request into `main` (the `release-pr` workflow's, [GitHub releases](../development/releases.md#github-releases)) runs everything, macOS included, so some macOS breakage shows only there. No label turns it on earlier. What a pull request into `dev` no longer runs:
 
 - `kit.yml` and `ios-e2e.yml` (the iPhone, [phones in CI](phones-in-ci.md)), `screen-macos.yml` (the macOS screen helper), `speech-macos.yml` (Apple's [speech](../../features/on-device-speech/checking.md)) and `macos-tool-tests.yml`: their `pull_request` trigger names `branches: [main]`, so they don't run on a PR into `dev` at all.
-- `host.yml`: the `test` and `once` jobs add `macos-latest` only when the base is `main` (into `dev` they run on the pull request's [final run](../pr-loops.md#the-outer-loop-final-gate); on every push run `lint`, formatting and clippy, and `changed`, [the tests of what changed](host-tests.md#what-runs-and-when), both on Linux). The `build` job (tags and `dev` pushes, which publish the dev release channel's macOS host archives) is unchanged.
-- `rust-cache.yml`: the macOS cache is saved only on `main`, the one release PRs read.
+- `host.yml`: the `test` and `once` jobs add `macos-latest` only when the base is `main` (into `dev` they run on the pull request's [final run](../pr-loops.md#the-outer-loop-final-gate); on every push run `lint`, formatting and clippy, `lint for Windows` and `changed`, [the tests of what changed](host-tests.md#what-runs-and-when), all on Linux). The `build` job (tags and `dev` pushes, which publish the dev release channel's macOS host archives) is unchanged.
+- `rust-cache.yml`: the macOS [caches](ci-caches.md) are saved only on `main`, for release PRs.
 - `release-desktop.yml`: the `macos` job (signing and notarizing the Mac app) runs on tags, manual runs and release PRs into `main`, never on a PR into `dev`.
 - `desktop-e2e.yml`: the host and the shards run on `ubuntu-24.04` for a PR into `dev` and on macOS for a release PR, the nightly and manual runs (Windows beside them: [Windows in CI](desktop.md#windows-in-ci)). A Linux run has no System Events, so its specs that need it skip there, and so does `window-recovery.spec.ts`, which fails on Linux (the app doesn't come back from a crashed page): open bugs, caught on macOS only until fixed.
 
-A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and also requires the [Prove check](#the-prove-check) on a `fix:` PR into `dev`, and the iPhone's checks and the [upstream agent check](upstream-agents.md) into `main` (`RELEASE_CHECKS`).
+A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and also requires, into `dev`, the [Prove check](#the-prove-check) on a `fix:` PR, the iPhone's lint ([on Linux](../clean-code/lint-rules.md#the-iphones-ui-rules)) on one that changes its Swift and the host's two (`lint`, `lint for Windows`) on one that changes the host (both in `PATH_CHECKS`), and the iPhone's checks and the [upstream agent check](upstream-agents.md) into `main` (`RELEASE_CHECKS`).
 
 ### Accepted: the iPhone's unit tests don't hold a pull request into dev
 
-**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day).
+**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day). Only a change made on Linux or Windows, where nobody could run them, has those of its own code run before the merge, on a Mac and not on a runner: [a Mac's walk](who-tests-what.md#a-mac-walks-what-only-it-builds).
 
 ## Keeping the five macOS runners busy
 
@@ -103,18 +118,18 @@ The five are shared by every label: the iPhone's `xcode-27` runners and the `mac
 - **The iPhone's shards end together**, as below.
 - **No more shards than five.** On the times of December 2026, 6 to 10 iPhone shards end the night or the release at most three minutes sooner: each adds its setup, and the runners are full anyway.
 
-What still takes from the five: each push to `dev` that touches the host builds two macOS archives for the dev channel (`host.yml`, 20 minutes each), at night too, and each push of a release pull request that touches it takes two for the host's checks (its tests on one, clippy and the real browser on the other).
+What still takes from the five: each push to `dev` that touches the host builds two macOS archives for the dev channel (`host.yml`, 20 minutes each), at night too, and each push of a release pull request that touches it takes two for the host's checks (its tests on one, clippy and the real browser on the other). A Dependabot security update opens on `main`, so it starts a release's jobs too: [the job that moves it to `dev`](../dependency-updates/security-updates.md) cancels them.
 
 ## Phone shards that end together
 
 Both phones' suites are split by how long each flow took before, and nobody edits a number.
 
 - **The split.** One job plans it once per run (Android's `plan`, for the iPhone the one that builds the app; `tools/ci-burn-in.mjs`, `split` in `tools/maestro-times.mjs`): the longest flow first, each to the shard with the least so far. Each shard gets its flows by name, so all of them come from one plan and "Re-run failed jobs" repeats the same flows.
-- **The times.** `maestro-run.mjs --results` writes each flow's seconds, and after the shards the `times` job adds them to those of the runs before and uploads one small file, `flow-times.json` (artifact `flow-times-ios`, `flow-times-android`, kept 30 days). The next run's plan reads the newest from `dev`, `main` or its own branch (`tools/ci-e2e-times.sh`). The file keeps the last five runs and only what passed; a flow counts with its median, so one slow machine doesn't move it. The nightly, pushes to `dev` and manual runs of the whole suite write it; pull requests and [runs of chosen flows](in-the-cloud.md) only read it.
+- **The times.** `maestro-run.mjs --results` writes each flow's seconds, and after the shards the `times` job adds them to those of the runs before and uploads one small file, `flow-times.json` (artifact `flow-times-ios`, `flow-times-android`, kept 30 days). The next run's plan reads the newest from `dev`, `main` or its own branch (`tools/ci-e2e-times.sh`). The file keeps the last five runs and only what passed; a flow counts with its median, so one slow machine doesn't move it. The nightly and manual runs of the whole suite write it; pull requests and [runs of chosen flows](in-the-cloud.md) only read it.
 - **A new flow** counts as a middling one until a run has timed it.
 - **No times** (no artifact yet, or an unreadable one): the flows are dealt out in turn and the whole suite runs.
 
-An artifact and not GitHub's cache: the repository's 10 GB of caches fill up so fast that one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
+An artifact and not one of GitHub's [caches](ci-caches.md): jobs save none of their own, and when pull requests did, one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
 
 **What a split can't even out**: a flow that fails runs once more, after the simulator boots again. `tasks.yaml` alone takes 20 minutes on an iPhone, so its retry made one shard last 100 minutes on 2026-12-23. When a shard is late, look for a retry in its log first.
 

@@ -44,6 +44,7 @@ struct AudioProgress: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
                 seek(duration * min(max(drag.location.x / proxy.size.width, 0), 1))
             })
+            .keepsSwipes()
         }
         .frame(height: 44)
         .padding(.vertical, -Space.s20)

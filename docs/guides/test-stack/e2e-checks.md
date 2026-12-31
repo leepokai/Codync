@@ -15,7 +15,7 @@ built, tested and walked only in the `codync-untrusted` Lima VM (the Linux app's
 `tools/untrusted-vm.py desktop-e2e`), and a walk that needs the iPhone simulator or the macOS app waits for that
 approval ([running outside code](../security-check/outside-code.md#running-outside-code)).
 
-A change made on Linux or Windows can't build the iPhone app there: its iPhone side is first checked by the release pull request's `ios-e2e.yml`, so a Mac walk is worth asking for when it changes iOS-only code.
+A change made on Linux or Windows can't build the iPhone app there: [a Mac walks that part before the merge](who-tests-what.md#a-mac-walks-what-only-it-builds), and the merge gate asks for it.
 
 Which tool runs what in an `after-code-change` e2e: [by tool](#e2e-checks-by-tool).
 
@@ -25,9 +25,9 @@ Which tool runs what in an `after-code-change` e2e: [by tool](#e2e-checks-by-too
 | --- | --- | --- |
 | Playwright | The specs [the plan](../after-code-change.md#how-tests-are-picked) picks from the diff (`npm run e2e -- <specs>`); the whole suite (`npm run e2e`) only in the full tier | The whole suite took most of a run (62% of its time in Nov 2026); a change's own specs catch its regressions, and CI runs the suite on pull requests that change the desktop app or the host, and nightly on `dev`. |
 | Maestro | Only the flows tagged `smoke` plus the tags the plan picks for the areas the change touches: `node tools/maestro-run.mjs --tags smoke,<area>,…` (no Maestro run for a change that reaches no phone flow) | A flow takes 6–12 s and the computer has [room for a few phones](maestro.md#several-runs-at-once), so a long run holds up the other worktrees. |
-| Maestro, whole suite | CI: Android on every pull request and push to `dev` that touches the phones, their flows or the host; the iPhone on the release pull request into `main`; both every night | Every flow CI can run, with Android's instrumented suite and the iPhone's Kit tests ([phones in CI](phones-in-ci.md)). |
+| Maestro, whole suite | CI: Android on every pull request that touches the phones, their flows or the host; the iPhone on the release pull request into `main`; both every night | Every flow CI can run, with Android's instrumented suite and the iPhone's Kit tests ([phones in CI](phones-in-ci.md)). |
 | Computer Use | Only the changed flows' native steps | The slowest, and it holds the one screen and cursor. |
-| UI screenshots | The iPhone's, on a Mac, when the pull request's comment asks for them; CI pictures the desktop's and Android's main screens before and after every push that can change one, and fails when [a text on them doesn't fit](../ui-screenshots.md#text-that-fits). The agent running the pull request explains the differences ([UI screenshots](../ui-screenshots.md)); `node tools/ui-screenshots/run.mjs <desktop\|android\|ios>` draws the desktop's and the iPhone's here | A flow says whether the app works, not whether a page the change never meant to touch looks different. |
+| UI screenshots | None, but for a change that alters a screen of the Android app: the walk has [cloud CI](in-the-cloud.md#in-a-change) draw it [before and after](../after-code-change.md#screenshots) (`--pictures`). Otherwise comparing [an app's main screens and measuring their texts](../ui-screenshots.md) is started by hand | A flow says whether the app works, not whether a page the change never meant to touch looks different. That is worth a run when a shared style or component changes, not on every push. |
 
 Every Maestro flow carries `tags` in its header: one tag per area, named after the feature (`onboarding`, `pairing`, `composer`, …), and `smoke` on the few flows that guard the core path. `tools/after-code-change/plan.mjs` picks the area tags from the diff ([how](../after-code-change.md#how-tests-are-picked)); a change it can't map to an area runs `smoke` only.
 
@@ -39,7 +39,7 @@ An e2e run never takes the screen, the Dock, the keyboard or the pointer from wh
 | --- | --- | --- |
 | Desktop app | `npm run dev -- --cdp`: the app starts with `CODYNC_HEADLESS=1`, so no window is ever shown, it has no Dock icon and it never becomes the front app. The pages render and run as usual and Playwright drives them over the DevTools protocol. | `npm run dev -- --cdp --headed` |
 | Playwright | It attaches to that app and opens no browser of its own. | The same |
-| iPhone simulator | `node tools/ios-simulator.mjs start` (a booted simulator has no window by itself), driven by Maestro and `simctl`. | The same command with `--window`, which shows it in Device Hub (Xcode 27 has no Simulator app) |
+| iPhone simulator | `node tools/ios-simulator.mjs start` (a booted simulator has no window by itself), driven by Maestro and `simctl`. | The same command with `--window`, which shows it in Device Hub (Xcode 27 has no Simulator app) and [keeps it open](../dev-app/idle-simulators.md) |
 | Android emulator ([in the cloud](in-the-cloud.md), and here only [with a reason](in-the-cloud.md#android-on-this-computer-after-all)) | `node tools/android-emulator.mjs start` (`emulator -avd codync-<sandbox name> -no-window …`), driven by Maestro and `adb -s <serial>`. | The same command with `--window` |
 | Computer Use | cua-driver in the background: it never brings an app to the front ([what it covers](#what-computer-use-covers)). | The same |
 
@@ -64,7 +64,7 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 
 - **2026-12-11: an outside contributor's code runs in a VM until the maintainer approves it for this Mac; tests run in a temporary home.** The security check is an AI reading the diff, and a build script, a test or a dependency hidden in a lockfile can slip past it; run on this Mac it would have every login here (`~/.ssh`, the agents', the gh token, `~/.codync`). In the `codync-untrusted` VM a miss costs a VM with no account in it ([running outside code](../security-check/outside-code.md#running-outside-code)). The cost: the outside PR's walk is slower and Linux-only until the maintainer approves the Mac steps on a card.
 - **2026-12-18: the desktop suite runs on Windows in CI; the UTM VM is optional** (replaces the full e2e's Windows walk in the local UTM VM). Fixes that only Windows shows (the host check, the service, long paths) had no end-to-end run unless someone had the VM, and it slows the whole Mac. A `windows-latest` runner runs the whole Playwright suite and the app's own host replacement on release pull requests, every night and on pull requests into `dev` that touch Windows ([Windows in CI](desktop.md#windows-in-ci)); the VM stays for what a runner can't show (the packaged installer, a real agent's sign-in, Windows on ARM).
-- **2026-12-23: the main screens are pictured before and after each change, and a difference fails nothing.** The styles are shared, so a change can move screens nobody opens, and no test here sees that. A difference is usually meant, so a check that failed on one would be approved without a look; instead the agent running the pull request says of each changed screen whether it is meant, with the pictures beside it ([UI screenshots](../ui-screenshots.md)).
+- **2026-12-31: no app's screens are compared, nor their texts measured, unless someone asks** (replaces 2026-12-23's comparison of the desktop's and Android's on each relevant change, which failed nothing and asked for a reason for each difference). [What it took, and what is lost without it](../ui-screenshots.md#why-by-hand).
 
 What the phones run and when: [their decisions](phones-in-ci.md#decisions-about-the-phones-runs).
 

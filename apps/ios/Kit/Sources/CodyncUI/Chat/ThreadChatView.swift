@@ -61,12 +61,13 @@ private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
 
 public extension View {
     /// Pushes `thread` over this view in the chat's form (`ThreadChatView`), inside its navigation stack, with the tab
-    /// bar hidden; `store` is its computer's. Put it outside what the stack swaps (a list and its empty states), so it
-    /// pushes whichever shows.
-    func threadChat(_ thread: Binding<ThreadTarget?>, store: @escaping (RosterItem) -> BotStore?) -> some View {
+    /// bar hidden; `store` is its computer's, and `openChat` goes to its bot's chat. Put it outside what the stack swaps
+    /// (a list and its empty states), so it pushes whichever shows.
+    func threadChat(_ thread: Binding<ThreadTarget?>, store: @escaping (RosterItem) -> BotStore?,
+                    openChat: @escaping (RosterItem, WorkTask) -> Void) -> some View {
         navigationDestination(isPresented: Binding(get: { thread.wrappedValue != nil }, set: { if !$0 { thread.wrappedValue = nil } })) {
             if let target = thread.wrappedValue, let store = store(target.of) {
-                ThreadChatView(botId: target.of.bot.id, task: target.task)
+                ThreadChatView(botId: target.of.bot.id, task: target.task, openChat: { openChat(target.of, $0) })
                     .environment(store)
                     .toolbar(.hidden, for: .tabBar)
             }
@@ -80,22 +81,22 @@ private let pullRefreshEvery: Duration = .seconds(120)
 /// A task's thread in the chat's own form, the desktop's `ThreadChat`: the user's messages and the thread's replies as
 /// the chat's bubbles, what it put in the bot's chat (a card to answer, a file, an artifact) as the chat's own rows,
 /// what it was told folded on top, and while it works the chat's working line with its steps and, over the composer,
-/// what its agent runs in the background. On top: Back, the bot
-/// (a thread without a bot: its agent) and the title over how it stands (a tap opens its brief and what was added to it,
-/// `TaskWordsSheet`), its pull request (a tap opens it), and one
-/// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Details, Stop,
-/// copy, Drop). Under it:
-/// the chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or
-/// another bot's request, why it is read only, and Stop while it runs. A plan thread (`WorkTask.isPlan`) says
-/// `Planning · read only` under its title, has its plan in the capsule (`v3`, the sheet `PlanSheet`), the chat's last
-/// messages it opened with folded over its topic, and its start card in its own transcript; under the bar a plan lists
-/// the threads started from it, and a thread started from a plan names it, each a tap away.
+/// what its agent runs in the background. On top: Back, the bot (a thread without a bot: its agent) and the title over how
+/// it stands (a tap opens its brief and what was added to it, `TaskWordsSheet`), its pull request (a tap opens it), and one
+/// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Open chat,
+/// Details, Stop, copy, Drop). Under it: the chat's composer writing to the thread, with the agent it runs on and where it
+/// works; for a routine's run or another bot's request, why it is read only, and Stop while it runs. A plan thread
+/// (`WorkTask.isPlan`) says `Planning · read only` under its title, has its plan in the capsule (`v3`, the sheet
+/// `PlanSheet`), the chat's last messages it opened with folded over its topic, and its start card in its own transcript;
+/// under the bar a plan lists the threads started from it, and a thread started from a plan names it, each a tap away.
 struct ThreadChatView: View {
     let botId: String
     /// The task as its row had it; the bot's own copy is shown while it carries one.
     let task: WorkTask
     /// Details opens the bot's details over it; off where it is pushed inside those details.
     var showsDetails = true
+    /// Goes to its bot's chat; nil over that chat, and in the bot's details.
+    var openChat: ((WorkTask) -> Void)?
     @Environment(BotStore.self) private var model
     /// The thread's transcript as the computer has it; nil while it loads.
     @State private var fetched: [Entry]?
@@ -177,7 +178,7 @@ struct ThreadChatView: View {
             // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
             // `threadChat` gives it), and the tab bar stays hidden.
             .navigationDestination(item: $linked) {
-                ThreadChatView(botId: botId, task: $0, showsDetails: showsDetails)
+                ThreadChatView(botId: botId, task: $0, showsDetails: showsDetails, openChat: openChat)
                     .environment(model)
                     .toolbar(.hidden, for: .tabBar)
             }
@@ -238,12 +239,13 @@ struct ThreadChatView: View {
         .accessibilityIdentifier("thread-more")
     }
 
-    /// Its ⋯ (`ThreadMenu`), without what the page shows already: the thread itself, and its bot's chat.
+    /// Its ⋯ (`ThreadMenu`), without what the page shows already: the thread itself.
     private func menu(_ task: WorkTask) -> [MenuItem] {
         guard let bot else { return [] }
         return ThreadMenu(
             task: task, bot: bot, home: model.hello?.home ?? "", enabled: !model.isOffline,
             routineRunsTalk: model.routineRunsTalk,
+            openChat: openChat.map { open in { open(task) } },
             details: showsDetails ? { details = DetailsRequest() } : nil,
             rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },

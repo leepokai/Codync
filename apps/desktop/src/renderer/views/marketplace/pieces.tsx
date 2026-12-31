@@ -8,10 +8,10 @@ import { HStack, IconSlot, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { tileRadius } from '../../lib/design-values'
 import { useTr } from '../../lib/use-language'
-import { EXTENSION_SECTIONS, errorText, type ExtensionSection } from './market-models'
+import { MARKETPLACE_SECTIONS, errorText, type MarketplaceSection } from './market-models'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import './marketplace.css'
-import './extensions-layout.css'
+import './marketplace-layout.css'
 
 // Building blocks the Marketplace's screens share (kit MarketplaceView.swift "Pieces").
 
@@ -377,11 +377,11 @@ export function useWindowHeight() {
 }
 
 /** Agents, Connectors, Skills: a row of filled chips over the list, the chosen one in the text color. */
-export function ExtensionTabs({ selection, onChange }: { selection: ExtensionSection; onChange: (id: ExtensionSection) => void }) {
+export function MarketplaceTabs({ selection, onChange }: { selection: MarketplaceSection; onChange: (id: MarketplaceSection) => void }) {
   const tr = useTr()
   return (
     <TabStrip value={selection} onChange={onChange} className="market-tabs" label={tr('Extensions sections')}>
-      {EXTENSION_SECTIONS.map((section) => {
+      {MARKETPLACE_SECTIONS.map((section) => {
         const on = section.id === selection
         return (
           <Tab key={section.id} value={section.id} className={`market-tab ${on ? ' on' : ''}`}>

@@ -1,18 +1,16 @@
 name: Rust cache
 
-# Saves the Rust caches other workflows only restore. A run can read caches saved on its own ref, its
-# PR's base branch or main, so a cache a PR saves never reaches the next PR, and with every PR saving
-# its own the repository's 10 GB filled up and each PR started from scratch.
-# - On main: the desktop release's macOS job (release-desktop.yml), which tag runs read; without it
-#   each release builds the host's dependencies from scratch (about 5 minutes).
-# - On dev, which PRs into dev read: the host tests (host.yml, Linux and Windows) and the Linux and Windows
-#   desktop e2e host (desktop-e2e-platform.yml), about 4 to 9 minutes each on a cold cache
-#   (Windows' about 20). The host tests' cache is saved on
-#   main too, macOS included, for release PRs into main (the nightly desktop e2e run saves its macOS host there).
-# rust-cache keys a cache on Cargo.lock, the Cargo.toml files and the toolchain, and saves nothing when
-# that key already exists, so it saves again only when one of them changes or after GitHub evicted the
-# cache (7 days unread); by hand after an eviction: `gh workflow run rust-cache.yml --ref dev` (or
-# `--ref main`).
+# Saves the Rust dependencies every other workflow only reads. GitHub keeps 10 GB of caches for the repository and makes
+# room by dropping the ones read longest ago, and a run reads only what was saved on its own ref, its pull request's base
+# branch or main. So a cache a pull request saves helps no other one and pushes out one they all read: none saves any
+# (`cache-read-only` in tools/repo-lint.mjs), and these are saved here, each on the branch whose pull requests read it:
+# - host-test, the debug build: the host's tests and clippy, and every job that runs a host built with `cargo build`.
+# - dev-app, the profile Codync Dev is built in: the Windows installers of a pull request into dev, and the desktop
+#   e2e's host on Windows and macOS.
+# What each takes and saves, and what is cached nowhere and why: docs/guides/test-stack/ci-caches.md.
+#
+# rust-cache names a cache after Cargo.lock, the Cargo.toml files and the toolchain, so there is a new one to save only
+# when one of them changes, or once GitHub dropped it: `gh workflow run rust-cache.yml --ref dev` (or `--ref main`).
 on:
   push:
     branches: [main, dev]
@@ -21,76 +19,48 @@ on:
       - host/**/Cargo.toml
       - host/rust-toolchain.toml
       - .github/workflows/rust-cache.yml
+      - .github/workflows/rust-cache-save.yml
   workflow_dispatch:
+
+# One commit's caches after the other's: every run reads the one saved last.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
 
 permissions:
   contents: read
 
 jobs:
-  desktop-macos:
-    if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
-    defaults:
-      run:
-        working-directory: host
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Rust (rust-toolchain.toml)
-        run: rustup toolchain install
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: host
-          shared-key: desktop-macos
-      # The same targets and profile as tools/native-host.mjs builds for the release.
-      - run: cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin
-
-  # What host.yml's jobs build of the host, clippy and the tests, without running anything: they read this cache.
-  host-test:
-    strategy:
-      # One OS failing still saves the others.
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(github.ref == 'refs/heads/main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: host
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Rust (rust-toolchain.toml)
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: host
-          shared-key: host-test
-      - run: cargo clippy --workspace --all-targets
-      - run: cargo test --workspace --no-run
-
-  # The host desktop-e2e-platform.yml builds for its sandbox, on Linux and Windows (the OSes a PR into dev runs it on).
-  desktop-e2e-host:
+  dev:
     if: github.ref == 'refs/heads/dev'
     strategy:
+      # One failing still saves the others.
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install Rust (rust-toolchain.toml)
-        working-directory: host
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: host
-          shared-key: desktop-e2e-host
-      - run: tools/ci-desktop-host.sh
+        include:
+          # The oldest Ubuntu that reads it (the desktop e2e's): what it compiles runs on a newer one, not the other way.
+          - { cache: host-test, os: ubuntu-24.04 }
+          - { cache: host-test, os: windows-latest }
+          - { cache: dev-app, os: windows-latest }
+          - { cache: dev-app, os: windows-11-arm }
+    uses: ./.github/workflows/rust-cache-save.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      cache: ${{ matrix.cache }}
+      os: ${{ matrix.os }}
+
+  # For release pull requests, which can't read dev's, and only macOS: its five machines set how long those take.
+  main:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        cache: [host-test, dev-app]
+    uses: ./.github/workflows/rust-cache-save.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      cache: ${{ matrix.cache }}
+      os: macos-26

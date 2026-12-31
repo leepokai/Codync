@@ -4,6 +4,7 @@ import importlib.util
 import itertools
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -28,15 +29,35 @@ assert ht.command([]) is None
 assert ht.command(["host/src/hub.rs"])[-3:] == ["-E", "(package(codync-host) & test(/^hub::/))", "--no-tests=pass"]
 assert "-E" not in ht.command(["host/Cargo.toml"])
 
-# In CI one machine runs the parts a change picks, and several share the whole suite; nothing under host/ takes none.
-assert ht.machines([]) == []
-assert ht.machines(["host/src/hub.rs", "host/tests/turns_e2e.rs"]) == [1]
-assert ht.machines(["host/src/hub.rs", "host/Cargo.toml"]) == [1, 2, 3, 4]
-assert ht.command(["host/Cargo.toml"], "2/4")[-2:] == ["--partition", "slice:2/4"]
-# The final run's machines are listed in the workflow itself: as many, each running its own share.
-workflow = pathlib.Path(__file__).parents[1].joinpath(".github/workflows/host.yml").read_text()
-assert f"machine: {ht.machines(['host/Cargo.toml'])}\n        of: [{ht.MACHINES}]\n" in workflow, "host.yml's `test` job has another number of machines than MACHINES"
-assert "--partition slice:${{ matrix.machine }}/${{ matrix.of }}\n" in workflow
+# A module only macOS builds says so in its name: only_macos() reads the file that changed, not the one that declares it.
+for path in ht.git("ls-files", "host/*.rs", ":!host/vendor").splitlines():
+    for marks, name in re.findall(r"((?:^[ \t]*#\[.*\]\n)+)[ \t]*(?:pub(?:\([a-z ]+\))? )?mod (\w+);", (ht.ROOT / path).read_text(), re.M):
+        assert "macos" in f"{path} {name}" or not ht.ONLY_MACOS.search(marks), (
+            f"{path}: call `mod {name}` something with `macos` in it, or a push from a Mac won't ask for its tests")
+
+# In CI the first machine runs all of what a change picks, and all of them share the whole suite.
+picked, whole = ["host/src/hub.rs", "host/tests/turns_e2e.rs"], ["host/src/hub.rs", "host/Cargo.toml"]
+assert ht.command(picked, "1/4") == ht.command(picked) and ht.command(picked, "2/4") is None and ht.command([], "1/4") is None
+for machine in ("1/4", "4/4"):
+    assert ht.command(whole, machine) == [*ht.command(whole), "--partition", f"slice:{machine}"], machine
+# In host.yml every machine of a push (`changed`) and of the final run (`test`) has a share of its own, and no share is missing.
+workflows = pathlib.Path(__file__).parents[1] / ".github/workflows"
+host = (workflows / "host.yml").read_text()
+for lines in ("machine: [1, 2, 3, 4]\n    runs-on: ubuntu-latest", "MACHINE: ${{ matrix.machine }}/${{ strategy.job-total }}\n",
+              "machine: [1, 2, 3, 4]\n        of: [4]\n", "--partition slice:${{ matrix.machine }}/${{ matrix.of }}\n"):
+    assert host.count(lines) == 1, f"host.yml shares the suite otherwise than this test knows: {lines}"
+# `changed` runs wherever the whole suite waits for the final run, or a push would show none of its host tests.
+deferrable = re.search(r"DEFERRABLE: \$\{\{ (.+) \}\}\n", (workflows / "final-run.yml").read_text())[1]
+assert f"if: inputs.since || github.event.action != 'labeled' && {deferrable}\n" in host, "host.yml's `changed` and final-run.yml's DEFERRABLE differ"
+# A machine whose tests are skipped passes, so only the pick's word may skip a step after it.
+steps = re.split(r"^      - ", re.search(r"^  changed:\n.*?^  \w+:\n", host, re.M | re.S)[0], flags=re.M)[1:]
+said = ('        run: |\n          needed=$(python3 tools/host-tests.py --since "$SINCE" --machine "$MACHINE" --needed)\n'
+        '          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"\n')
+pick = next((n for n, step in enumerate(steps) if "id: pick\n" in step and step.endswith(said)), None)
+assert pick is not None, "no step of host.yml's `changed` says whether the machine is needed"
+conditions = [re.findall(r"^ *if: (.+)", step, re.M) for step in steps[pick:]]
+assert conditions == [[]] + [["steps.pick.outputs.needed == 'true'"]] * len(conditions[1:]), f"host.yml's `changed` may skip its tests: {conditions}"
+assert 'run: python3 tools/host-tests.py --since "$SINCE" --machine "$MACHINE"\n' in steps[-1], "host.yml's `changed` runs no tests"
 
 # A Mac tests what a branch changed of the code only macOS runs, and a push from it needs a pass of that; the cloud tests the rest.
 UNIX = """use std::io;
@@ -146,10 +167,12 @@ with tempfile.TemporaryDirectory() as tmp:
         write(path, text.replace(old, new))
         assert ht.macos(base) == ([path] if own else []), f"{old} -> {new}: {ht.macos(base)}"
         write(path, text)
+    profile = "host/crates/sandbox/vendor/codex/base.sbpl"
+    write(profile, "(version 1)\n")
     write("host/src/proxy/macos.rs", "fn a() {}\n")
     write("host/src/new.rs", UNIX)
     write("host/src/shared.rs", "fn a() {}\n")
-    assert ht.macos(base) == ["host/src/new.rs", "host/src/proxy/macos.rs"], ht.macos(base)
+    assert ht.macos(base) == [profile, "host/src/new.rs", "host/src/proxy/macos.rs"], ht.macos(base)
     sh("clean", "-qfd")
 
     shared = commit("host/src/hub.rs", "fn a() {}\n")
@@ -185,7 +208,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert ht.changed(before, bumped) == []
     assert ht.changed(before, commit(manifest, versioned("2.0.1").replace('"1"', '"2"'))) == [manifest]
 
-    # A crate only macOS builds reaches the whole workspace: a Mac runs the parts that have code of its own.
+    # A crate only macOS builds reaches the whole workspace: a Mac runs the parts that have code of its own, not those
+    # that only leave it out.
+    write("host/src/desktop.rs", '#[cfg(not(target_os = "macos"))]\nfn a() {}\n')
+    sh("add", "-A")
     assert ht.macos_parts([unix]) == [unix]
     assert ht.macos_parts([manifest]) == [unix, watchdog], ht.macos_parts([manifest])
 
@@ -266,7 +292,7 @@ esac
     source.write_text("fn share() {}")
     git("commit", "-qam", "share")
     share = script("--base", "base", "--machine", "1/4")
-    assert share.returncode == 2 and "need --since" in share.stderr and not passed("HEAD"), share
+    assert share.returncode == 2 and "needs --since" in share.stderr and not passed("HEAD"), share
 
     # Another system has nothing to run, nor a Mac whose branch changed only what every system runs: the cloud does.
     ran = pathlib.Path(tmp, ".git/ran").read_text()
@@ -294,13 +320,13 @@ esac
     source.write_text("fn meanwhile() {}")
     git("commit", "-qam", "meanwhile")
     git("merge", "-q", "--no-ff", "-m", "merge", "change")
-    assert ci("--machines") == "[1]\n"
-    ci("--machine", "1/1")
+    assert [ci("--machine", f"{n}/4", "--needed") for n in (1, 2, 4)] == ["true\n", "false\n", "false\n"]
+    ci("--machine", "1/4")
     picked = pathlib.Path(tmp, ".git/ran").read_text().splitlines()[-1]
     assert "test(/^chat::/)" in picked and "macos" not in picked, picked
     assert not passed("HEAD"), "a pass in CI is nothing for the pre-push hook"
     git("commit", "-q", "--allow-empty", "-m", "docs")
-    assert ci("--machines") == "[]\n" and "nothing under host/ changed" in ci("--machine", "1/1")
+    assert ci("--machine", "1/4", "--needed") == "false\n" and "nothing to run" in ci("--machine", "1/4")
 
     # What changes while it waits for its turn is tested, so it counts.
     out = run(waiting="mkdir -p host/tests; echo 'fn t() {}' > host/tests/macos_e2e.rs; git add -A; git commit -qm waited")

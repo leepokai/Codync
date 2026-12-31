@@ -256,8 +256,9 @@ a channel of `Incoming`:
 
 - **Requests to the agent**: `request` (write and wait), `send` (write and get the pending `Answer`, so what is
   written next, a `session/cancel`, reaches the agent after it) and `notify`. `Acp::session(id)` gives a session's
-  controls: `prompt`, `cancel` and `steer` (`_session/steering`: a message joins the running turn; `Steered` says
-  whether it did). `StopReason::of` reads why a turn ended; a reason the crate doesn't know is kept as sent.
+  controls: `prompt`, `cancel` (`cancel_own` for one turn the agent began by itself) and `steer` (`_session/steering`: a
+  message joins the running turn; `Steered` says whether it did). `StopReason::of` reads why a turn ended; a reason the
+  crate doesn't know is kept as sent.
 - **Requests from the agent** (`acp/request.rs`): a `Request` is answered once (`respond`, `refuse`, `choose` for a
   permission). **Dropped unanswered, it answers by itself**: a permission as `cancelled`, a question
   (`elicitation/create`) as `cancel`, anything else as not supported, so an agent never waits on a request no one
@@ -435,7 +436,7 @@ Two agents lose servers an app asks for, and the crate gets them through.
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
   folder's own, which file stands in for another (`stands_in_for`: Claude Code reads `AGENTS.md` only where there is
-  no `CLAUDE.md`; `item_at` looks an item up by path) and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
+  no `CLAUDE.md`; `item_at` looks an item up by path; `sets_up_model`: OpenCode's files there are why one started elsewhere lacks a model) and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
   commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers

@@ -31,16 +31,20 @@ const restsModel = (rest: Resting, model?: string | null) => {
   return rest.agent === 'claude' ? (runs ?? 'opus').toLowerCase().includes(rest.model ?? '') : rest.model === (runs ?? 'default')
 }
 
-/** What a seat of the model panel says while its login rests: when its usage resets (or its rest ends), or, while only
- *  some of its models rest, when the first of them resets (`model` its name, `modelName`: "Fable · Resets 3:00 PM").
- *  Null while nothing of it rests. */
+/** What a seat of the model panel says while its login rests: when its usage resets, or why it can't answer ("Signed out");
+ *  while only some of its models rest, the same of the first to end (`model` its name, `modelName`: "Fable · Resets
+ *  3:00 PM"). Null while nothing of it rests. */
 export function seatRest(resting: Resting[], login: Login, now: number): (FallbackPhrase & { model?: string }) | null {
   const rests = resting.filter((r) => sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, login) && r.until > now)
   const whole = rests.find((r) => !r.model)
-  if (whole) return { key: whole.reason === 'usageLimit' ? 'Resets {time}' : 'Resting until {time}', values: { time: clockTime(whole.until, now) } }
+  if (whole) return restShortLine(whole, now)
   const first = rests.reduce<Resting | undefined>((a, r) => (a && a.until <= r.until ? a : r), undefined)
-  return first?.model ? { key: 'Resets {time}', values: { time: clockTime(first.until, now) }, model: modelName(first.agent, first.model) } : null
+  return first?.model ? { ...restShortLine(first, now), model: modelName(first.agent, first.model) } : null
 }
+
+/** A rest in short, as the phones' `shortLine`: "Resets 3:00 PM" at a usage limit, else why it rests ("Signed out"). */
+const restShortLine = (rest: Pick<Resting, 'until' | 'reason'>, now: number): FallbackPhrase =>
+  rest.reason === 'usageLimit' ? { key: 'Resets {time}', values: { time: clockTime(rest.until, now) } } : { key: restReason(rest.reason), values: {} }
 
 /** A resting model as the user reads it: Claude Code's by its family ("fable" → "Fable"), any other agent's by its id, as
  *  its provider writes it (`default`: the agent's own, for the view to translate). */
@@ -231,6 +235,7 @@ export function restReason(reason: FallbackReason): string {
     case 'rateLimited': return 'Rate limited'
     case 'overloaded': return 'Overloaded'
     case 'signedOut': return 'Signed out'
+    case 'providerAuth': return 'Provider refused'
     case 'notStarting': return "Couldn't start"
     default: return "Can't answer"
   }
@@ -246,7 +251,7 @@ export function fallbackShort(state: FallbackState, now: number, defaultModel = 
   if (state.headBack) return { model, reason: 'Recovered', detail: { key: 'Your next message goes back to it', values: {} } }
   const rest = state.headRest && state.headRest.until > now ? state.headRest : null
   if (!rest) return { model, reason: "Can't answer", detail: null }
-  const detail = rest.reason === 'usageLimit' ? { key: 'Resets {time}', values: { time: clockTime(rest.until, now) } } : null
+  const detail = rest.reason === 'usageLimit' ? restShortLine(rest, now) : null
   return { model, reason: restReason(rest.reason), detail }
 }
 

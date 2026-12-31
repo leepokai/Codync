@@ -218,6 +218,10 @@ const systemAnswered = (id) => [
   `write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true on ${id}`,
 ]
 
+/** What it says once the simulator is readied for flows that clear the app's state, and once that is undone. */
+const readied = (id) => [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`]
+const putBack = (id) => [`delete com.apple.Accessibility ReduceMotionEnabled on ${id}`]
+
 // Each on a computer of its own, so a few at a time.
 describe('whole runs', { skip, concurrency: 4 }, () => {
   test("one run's two phones go side by side, each with a Maestro that shares nothing with the other", async () => {
@@ -276,6 +280,60 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.equal(overlap(one, two), false)
   })
 
+  test('an iPhone that was shut down opens once its run has its turn, not while that waits, and the prints of a dry run open none', async () => {
+    const mac = lab(['a', 'b'])
+    const oneJob = { CODYNC_HEAVY_JOBS: '1' }
+    const [{ serial }] = mac.ios
+    mac.setDevices('ios', [{ ...mac.ios[0], on: false }, mac.ios[1]])
+    const { stdout } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--dry-run']).ended
+    assert.match(stdout, new RegExp(`--device ${serial} test`))
+    const first = mac.run([...FLOW, '--name', 'b', '--phones', 'ios'], { ...oneJob, ...HELD })
+    await mac.started(1)
+    const second = mac.run([...FLOW, '--name', 'a', '--devices', serial], oneJob)
+    await says(second, /Waiting for its turn/)
+    assert.deepEqual(mac.on('ios'), ['Codync b'])
+    mac.letGo()
+    await Promise.all([first, second].map(passes))
+    assert.deepEqual(mac.on('ios').sort(), ['Codync a', 'Codync b'])
+    assert.equal(mac.runs()[1].device, serial)
+  })
+
+  test('an iPhone past how many may be open waits for a place, and gets that of one nobody uses any more', async () => {
+    // Names no other test has: one that any process of this computer names counts as used.
+    const [a, b] = ['a', 'b'].map((letter) => `${letter}-${randomUUID().slice(0, 8)}`)
+    const mac = lab([a, b])
+    const run = (name, env) => mac.run([...FLOW, '--name', name, '--phones', 'ios'], { CODYNC_MAX_PHONES: '1', ...env })
+    const aMinuteLater = () => mac.sql('UPDATE simulators SET used = used - 60000')
+    mac.setDevices('ios', [{ ...mac.ios[0], on: false }, mac.ios[1]])
+    const first = run(b, HELD)
+    await mac.started(1)
+    const second = run(a)
+    await says(second, new RegExp(`Waiting for a place for its simulator, since 1 can be open at once here: Codync ${b} \\(${b} \\(ios\\) runs\\)\\.`))
+    mac.letGo()
+    await passes(first)
+    await says(second, new RegExp(`: Codync ${b} \\(used at \\d\\d:\\d\\d, can be shut down from \\d\\d:\\d\\d\\)\\.`))
+    assert.deepEqual(mac.on('ios'), [`Codync ${b}`])
+    aMinuteLater()
+    await passes(second)
+    assert.deepEqual(mac.on('ios'), [`Codync ${a}`])
+    aMinuteLater()
+    const { status, stderr } = await run(b).ended
+    assert.equal(status, 0, stderr)
+    assert.match(stderr, new RegExp(`Codync ${b} was shut down at \\d\\d:\\d\\d, to make room for ${a} \\(ios\\)\\. Opening it again\\.`))
+    assert.deepEqual(mac.on('ios'), [`Codync ${b}`])
+  })
+
+  test("someone's own iPhone named by its udid is not opened, nor CI's", async () => {
+    const mac = lab(['a'])
+    const own = { name: 'iPhone 17', serial: randomUUID().toUpperCase(), on: false }
+    mac.setDevices('ios', [{ ...mac.ios[0], on: false }, own])
+    await passes(mac.run([...FLOW, '--name', 'a', '--devices', own.serial]))
+    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios'], { CI: 'true' }).ended
+    assert.equal(status, 1)
+    assert.match(stderr, /No running iPhone simulator "Codync a"/)
+    assert.deepEqual(mac.on('ios'), [])
+  })
+
   test("a killed run's place is free again, once the Maestro it left on the phone has ended", async () => {
     const mac = lab(['a', 'b'])
     const beside = mac.run([...FLOW, '--name', 'b', '--phones', 'ios'], HELD)
@@ -326,7 +384,7 @@ else console.log('up')
     await failsWith(ended, 'Stopped by SIGTERM.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'stopped'])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, ...systemAnswered(id), `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
+    assert.deepEqual(mac.log('ios'), [...readied(id), ...systemAnswered(id), ...putBack(id)])
     // Its time limit ends it the same way.
     await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.01'], HELD).ended, 'Stopped: its 0.01 minutes are up.')
     assert.equal(mac.notes().at(-1).event, 'stopped')
@@ -391,6 +449,67 @@ else console.log('up')
     assert.deepEqual(mac.log('ios'), [...systemAnswered(id), `stopped ${id}`, ...systemAnswered(id)])
     assert.deepEqual(jsonLines(results),
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
+  })
+
+  /** A run of a flow that clears the app's state, whose simulator stops answering under it. */
+  const hangs = async (retries, fails) => {
+    const mac = lab(['a'])
+    if (fails) writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ welcome: fails }))
+    const { ended } = mac.run(['--flows', 'welcome.yaml', '--name', 'a', '--phones', 'ios', '--retries', retries], HELD)
+    await mac.started(1)
+    mac.setDevices('ios', [{ ...mac.ios[0], hung: true }])
+    mac.letGo()
+    return { mac, ended, id: mac.ios[0].serial }
+  }
+
+  test('a simulator that stopped answering boots again before it is put back, for the retry or whatever runs next', async () => {
+    const gone = 'Device became unreachable during tap'
+    const [again, last] = await Promise.all([hangs('1', gone), hangs('0', gone)])
+    await passes(again)
+    assert.deepEqual(again.mac.log('ios'), [...readied(again.id), ...systemAnswered(again.id), `stopped ${again.id}`, ...systemAnswered(again.id), ...putBack(again.id)])
+    await failsWith(last.ended, '1 Maestro run(s) failed.')
+    assert.deepEqual(last.mac.log('ios'), [...readied(last.id), ...systemAnswered(last.id), `stopped ${last.id}`, ...putBack(last.id)])
+  })
+
+  test("a simulator that can't be put back fails its run, though the flow passed", async () => {
+    const { ended } = await hangs('1')
+    await failsWith(ended, '1 Maestro run(s) failed.')
+    assert.match((await ended).stderr, /simctl spawn got no answer/)
+  })
+
+  /** The sandbox's host, for the setup scripts: `answer` replies to each call of its API, by name. */
+  const host = async (t, mac, answer) => {
+    const server = createHttpServer((req, res) => res.end(JSON.stringify(answer(basename(req.url)))))
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => server.close())
+    writeFileSync(join(mac.home, '.codync-dev-a/sandbox.json'), JSON.stringify({ worktree: root, port: server.address().port }))
+  }
+
+  /** Whether the lab's iPhone was booted again, as it is before a retry. */
+  const bootedAgain = (mac) => existsSync(join(mac.home, 'ios.log')) && mac.log('ios').includes(`stopped ${mac.ios[0].serial}`)
+
+  test("a retry gets a setup of its own, and its phone boots again once the app has heard the first one's bots go", async (t) => {
+    const mac = lab(['a'])
+    const calls = []
+    await host(t, mac, (method) => {
+      calls.push(bootedAgain(mac) ? `${method} after the boot` : method)
+      return { bot: { id: String(calls.length) } }
+    })
+    writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ 'project-provider': 'Assertion is false' }))
+    await passes(mac.run(['--flows', 'project-provider.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1']))
+    const setup = ['createBot', 'createBot', 'deleteBot', 'deleteBot']
+    assert.deepEqual(calls, [...setup, ...setup.map((method) => `${method} after the boot`)])
+    assert.equal(mac.runs().length, 2)
+  })
+
+  test("a flow that failed isn't left out when its setup finds less on the retry", async (t) => {
+    const mac = lab(['a'])
+    await host(t, mac, () => ({ bot: { id: '1', cwd: mac.home }, browser: { setup: { state: bootedAgain(mac) ? 'missing' : 'ready' }, open: [{ botId: '1', asks: true }] } }))
+    writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ 'bot-browser': 'Assertion is false' }))
+    const { ended } = mac.run(['--flows', 'bot-browser.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1'])
+    await failsWith(ended, '1 Maestro run(s) failed.')
+    assert.match((await ended).stderr, /bot-browser\.yaml not run: this sandbox has no browser for its bots/)
   })
 
   test('a stand-in reading the devices while a test changes them finds the whole list', () => {

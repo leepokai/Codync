@@ -659,3 +659,19 @@ fn a_claude_write_diffs_against_the_file_it_overwrote() {
         "too large: no diff, never a new file"
     );
 }
+
+#[test]
+fn workflow_updates_keep_phase_and_agent_changes_but_never_previews() {
+    let mut reader = claude::Reader::new();
+    reader.read(json!({"type":"system","subtype":"task_started","task_id":"w1","task_type":"local_workflow","description":"Example"}));
+    for state in ["start", "done"] {
+        let out=reader.read(json!({"type":"system","subtype":"task_progress","task_id":"w1","description":"Check: Read",
+            "workflow_progress":[{"type":"workflow_phase","index":1,"title":"Check"},
+            {"type":"workflow_agent","index":1,"phaseIndex":1,"label":"Read","state":state,"model":"example","startedAt":99,
+             "promptPreview":"private","outputPreview":"private","unexpected":"private"}]}));
+        let update = to_acp::update(&out.events[0]).unwrap();
+        assert_eq!(update["workflowProgress"][1]["state"], state);
+        assert_eq!(update["workflowProgress"][0]["title"], "Check");
+        assert!(!update.to_string().contains("private"));
+    }
+}

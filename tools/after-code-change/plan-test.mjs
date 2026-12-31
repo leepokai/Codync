@@ -139,8 +139,10 @@ try {
   const paths = changedFiles(repo, forkPoint(repo, 'base')).map((f) => f.path).sort()
   check(paths.join() === 'b.txt,c.txt,untracked.txt', `the diff since the fork point, renames by their new name: ${paths}`)
   const cli = fileURLToPath(new URL('./plan.mjs', import.meta.url))
-  const out = JSON.parse(execFileSync(process.execPath, [cli, '--dir', repo, '--commit', 'HEAD'], { encoding: 'utf8', env: gitEnv }))
-  check(out.files.sort().join() === 'b.txt,c.txt', `--commit plans that commit alone: ${out.files}`)
+  const planned = (...more) => JSON.parse(execFileSync(process.execPath, [cli, '--dir', repo, '--commit', 'HEAD', ...more], { encoding: 'utf8', env: gitEnv })).files.sort().join()
+  const [whole, some] = [planned(), planned('--only', 'c.txt,later.txt')]
+  check(whole === 'b.txt,c.txt', `--commit plans that commit alone: ${whole}`)
+  check(some === 'c.txt', `--only plans those of the changed files: ${some}`)
   let refused = false
   try {
     execFileSync(process.execPath, [cli, '--dir', repo, '--files', 'x'], { stdio: 'pipe', env: gitEnv })
@@ -165,6 +167,10 @@ for (const [os, app, tags] of [['darwin', 'macos', 'extensions'], ['linux', 'lin
   check(there.app === app && there.maestro.join() === tags, `${os} walks its own app, and phone flows only on a Mac: ${there.app} ${there.maestro}`)
   check(there.cloud === 'node tools/cloud-tests.mjs --tags extensions --instrumented ConnectorDetailTest --gradle all', `an Android view's flows, tests and build run in the cloud: ${there.cloud}`)
 }
+// An iPhone's own view has nothing to walk on another computer, which leaves it to a Mac; with an Android one it has.
+const swift = 'apps/ios/Kit/Sources/CodyncUI/ConnectorDetail.swift'
+check(on('darwin', [swift]).walk && !on('linux', [swift]).walk && on('linux', [swift, ...view]).walk, 'only a Mac walks the iPhone')
+check(run([swift], { os: 'win32' }).reasons.some((r) => r.includes('only a Mac runs the iPhone app')), 'the plan says who walks it')
 const cloud = (paths, extra) => on('linux', paths, extra).cloud
 const instrumented = ['apps/android/app/src/androidTest/kotlin/com/codync/android/ChatLayoutTest.kt']
 let command = cloud(instrumented)
@@ -354,6 +360,10 @@ check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,gate-fix:1,gate:2,e2e:2,doc
 w = await go({ 'gate:1': finalDue, 'gate:2': red, 'gate:3': finalDue })
 check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,docs,gate:2,gate-fix:2,gate:3,e2e:2,docs,gate:4,merge' && !w.prompts['gate:3'].includes('--final') && w.prompts['gate:4'].includes('--final'), `a red final run is fixed, goes back through the reviews, the walk again and the docs, then a new final run: ${w.calls}`)
 check(/rerun once by the gate itself/.test(w.prompts['gate:2']), 'the final wait knows the gate reruns a failed slow job once')
+// An edited description starts checks the gate waits for, so nothing is left to fill in there once they are in (#1888).
+check(/actions\?query=branch:<branch>/.test(w.prompts['gate:1']) && w.prompts['gate:1'].includes('never that they passed'), 'what the description says of CI is true before CI is done')
+check(!/CI runs, /.test(w.prompts['gate:2']) && w.prompts['gate:2'].includes('Only when that pushed something, bring its body up to date'), 'a final run on the same head edits no description')
+check(['gate:1', 'gate:2'].every((label) => w.prompts[label].includes('its title and description stay as they are')) && w.prompts.merge.includes('editing neither title nor description'), 'nor does anyone from there to the merge')
 w = await go({ 'gate:1': finalDue, 'gate:2': finalDue })
 check(!w.calls.includes('merge') && w.r.blocked.includes('final run did not start'), `a final run that never starts never merges: ${w.calls} ${w.r.blocked}`)
 w = await go({ 'gate:1': { ...finalDue, findings: ['nit'] }, 'gate-fix:1': replied })

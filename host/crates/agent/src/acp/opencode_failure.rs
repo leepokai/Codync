@@ -4,7 +4,14 @@
 //! ACP's auth-required error (`provider_auth`). Its fork Kilo calls every provider's error `APIError` (7.11.3), which
 //! tells nothing apart.
 
+use super::RpcError;
 use serde_json::Value;
+
+/// The category of a model the login can't run.
+const NO_MODEL: &str = "model_not_found";
+
+/// How `OpenCode` says, in its own words, that it asked no provider: its settings make no address to ask.
+const NO_ADDRESS: [&str; 2] = ["Cannot initialize ", "Invalid request URL: "];
 
 /// `error`'s category in the words the other agents' adapters use. `None` when it isn't a session's, or when another
 /// agent would fail the same way (a request too long, a filtered answer) or nothing is known of it.
@@ -13,6 +20,7 @@ pub(super) fn kind(error: &Value) -> Option<&'static str> {
     if data["service"] != "session" {
         return None;
     }
+    let words = error["message"].as_str().unwrap_or_default();
     Some(match data["errorName"].as_str()? {
         // 402, Payment Required: the account has no credit left. Any other status is a quota that comes back.
         "provider.quota" if data["status"] == 402 => "billing_error",
@@ -32,11 +40,32 @@ pub(super) fn kind(error: &Value) -> Option<&'static str> {
         "provider.internal" | "provider.timeout" => "server_error",
         // The provider couldn't be reached at all.
         "provider.transport" => "network",
-        "provider.no-route" => "model_not_found",
+        "provider.no-route" => NO_MODEL,
         // `OpenCode` calls every other refusal of a request the same; 404 is a model or an address the provider lacks.
-        "provider.invalid-request" if data["status"] == 404 => "model_not_found",
+        "provider.invalid-request" if data["status"] == 404 => NO_MODEL,
+        // No status: it was never sent.
+        "provider.invalid-request" if data["status"].is_null() && has_no_address(words) => NO_MODEL,
         _ => return None,
     })
+}
+
+fn has_no_address(message: &str) -> bool {
+    NO_ADDRESS.iter().any(|own| message.contains(own))
+}
+
+/// Whether `failure` says that the settings of the model's provider make no address to ask
+/// ([`provider_auth`](super::provider_auth) looks for the variable that is missing in it).
+pub(super) fn never_asked(failure: &RpcError) -> bool {
+    failure.kind.as_deref() == Some(NO_MODEL) && has_no_address(&failure.message)
+}
+
+/// The variables `failure` itself names as missing in its provider's address (`${NAME}` there).
+pub(super) fn missing_variables(failure: &RpcError) -> impl Iterator<Item = &str> {
+    let names = failure.message.split_once(" required to resolve the provider endpoint").map(|(before, _)| {
+        let names = before.trim_end_matches(" is").trim_end_matches(" are");
+        names.rsplit_once(": ").map_or(names, |(_, names)| names)
+    });
+    names.into_iter().flat_map(|names| names.split(", "))
 }
 
 #[cfg(test)]
@@ -113,6 +142,17 @@ mod tests {
         for status in [400, 413, 422] {
             assert_eq!(kind(&failed("provider.invalid-request", "Too long", status)), None, "{status}");
         }
+    }
+
+    #[test]
+    fn a_provider_without_an_address_to_ask_is_a_missing_model() {
+        let error = |words: &str| {
+            json!({"code": INTERNAL_ERROR, "message": words,
+                "data": {"service": "session", "errorName": "provider.invalid-request"}})
+        };
+        let unsent = error("Internal error: Invalid request URL: gateway/chat/completions");
+        assert_eq!(kind(&unsent).as_deref(), Some("model_not_found"), "the next login may have it");
+        assert_eq!(kind(&error("Internal error: Prompt is too long")), None);
     }
 
     #[test]

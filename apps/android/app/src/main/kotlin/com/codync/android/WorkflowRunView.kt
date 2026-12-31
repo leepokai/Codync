@@ -38,6 +38,7 @@ import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable internal fun WorkflowRunsView(state: AppState, store: AppStore, id: String, back: () -> Unit, open: (String) -> Unit) {
@@ -79,6 +80,7 @@ import kotlinx.coroutines.launch
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.WorkflowRun))
     var run by remember(runId) { mutableStateOf<WorkflowRunDetail?>(null) }
     var error by remember(runId) { mutableStateOf<String?>(null) }
+    var unfolded by remember(runId) { mutableStateOf(setOf<String>()) }
     var openOutput by remember(runId) { mutableStateOf(setOf<String>()) }
     var openInput by remember(runId) { mutableStateOf(setOf<String>()) }
     var busy by remember(runId) { mutableStateOf(false) }
@@ -94,15 +96,38 @@ import kotlinx.coroutines.launch
         catch (failure: Exception) { error = failure.message }
     }
     val shown = run
-    WorkflowScreen(tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString()), back) {
+    val title = if (shown?.source == "claude") "Claude Code" else tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString())
+    WorkflowScreen(title, back) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary)
             else {
+                fun control(step: String? = null) {
+                    if (busy) return
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (step == null) store.stopWorkflowRun(runId) else store.retryWorkflowStep(step)
+                            run = store.fetchWorkflowRun(runId)
+                            error = null
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { error = failure.message }
+                        finally { busy = false }
+                    }
+                }
                 RunOverview(shown)
+                if (shown.source == "claude") {
+                    Text(tr("Read only"), style = Type.caption, color = Palette.secondary)
+                } else if (shown.status == "running" || shown.status == "approval") {
+                    SecondaryButton("Stop", enabled = !busy) { control() }
+                }
                 shown.error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
                 val names = state::workflowBotName
-                for (step in shown.steps) {
+                for ((index, step) in shown.steps.withIndex()) {
+                    if (step.foldedUnder?.let { it !in unfolded } == true) continue
+                    step.phase?.takeIf { it.isNotBlank() && it != shown.steps.getOrNull(index - 1)?.phase }?.let {
+                        Text(it, style = Type.body.semibold, color = Palette.text)
+                    }
                     val node = shown.graph.nodes.firstOrNull { it.id == step.nodeId }
                     val title = node?.let { stepHeading(it, names) } ?: step.shownTitle(translator())
                     RunStep(step, title, step.id in openOutput, step.id in openInput, busy, onToggle = {
@@ -112,6 +137,20 @@ import kotlinx.coroutines.launch
                     }, onDecide = { approved ->
                         scope.decideStep(store, step.id, approved, { busy = it }, { error = it })
                     })
+                    if (step.moreStates.isNotEmpty()) {
+                        val translate = translator()
+                        val counts = step.moreStates.toSortedMap().entries.joinToString(" · ") { (status, n) ->
+                            "$n " + translate(stepStatusLabel(status))
+                        }
+                        val open = step.id in unfolded
+                        Disclosure(tr(if (open) "Show less" else "Show more") + " · " + counts, open) {
+                            unfolded = if (open) unfolded - step.id else unfolded + step.id
+                        }
+                    }
+                    if (step.supportsActivity) StepActivity(store, step.id, step.status)
+                    if (shown.canRetry(step)) {
+                        PrimaryButton("Retry", enabled = !busy) { control(step.id) }
+                    }
                 }
             }
         }
@@ -141,10 +180,13 @@ import kotlinx.coroutines.launch
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) { if (error == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary) }
-            else RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
-                onToggleInput = { inputOpen = !inputOpen }, onDecide = { approved ->
-                    scope.decideStep(store, shown.id, approved, { busy = it }, { error = it }) { step = store.fetchWorkflowStep(stepId) }
-                })
+            else {
+                RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
+                    onToggleInput = { inputOpen = !inputOpen }, onDecide = { approved ->
+                        scope.decideStep(store, shown.id, approved, { busy = it }, { error = it }) { step = store.fetchWorkflowStep(stepId) }
+                    })
+                if (shown.supportsActivity) StepActivity(store, shown.id, shown.status)
+            }
         }
     }
 }
@@ -183,6 +225,12 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
             WordsRow(Modifier.weight(1f), words = {
                 Text(title, style = Type.body.medium, color = Palette.text, maxLines = 2)
             }) { RunPill(step.status, ink) }
+        }
+        step.startedAt?.let { start -> step.endedAt?.let { end ->
+            Text(workflowDuration(start, end), style = Type.caption, color = Palette.secondary)
+        } }
+        if (step.agents.isNotEmpty()) {
+            Text(step.agents.joinToString(" → "), style = Type.caption, color = Palette.secondary)
         }
         step.error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
         if (step.status == "approval") SideBySide {
@@ -258,4 +306,31 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
     val ended = step.endedAt
     if (open || started == null || ended == null) return verb
     return "$verb · ${appFormat().dateTime(ended)} · ${workflowDuration(started, ended)}"
+}
+
+@Composable private fun StepActivity(store: AppStore, id: String, status: String) {
+    var open by remember(id) { mutableStateOf(false) }
+    Disclosure(tr("Activity"), open) { open = !open }
+    if (!open) return
+    var cursor by remember(id) { mutableStateOf<Long?>(null) }
+    var page by remember(id) { mutableStateOf<Pair<String, Long?>?>(null) }
+    var error by remember(id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(id, status, cursor) {
+        try {
+            do {
+                val loaded = store.workflowLog(id, cursor)
+                ensureActive()
+                page = loaded
+                error = null
+                if (status != "running" || cursor != null) break
+                delay(3000)
+            } while (true)
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { error = failure.message }
+    }
+    error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
+    page?.let { (text, before) ->
+        if (before != null) LinkButton("Load earlier messages") { cursor = before }
+        Quote(if (text.isEmpty()) tr("No messages yet.") else text)
+    }
 }

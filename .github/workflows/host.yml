@@ -53,6 +53,31 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
+  # The code only Windows compiles, which the job above never sees: clippy again, for Windows' GNU target. Four minutes
+  # on Linux, beside the other jobs, instead of an error at the final run
+  # (docs/guides/test-stack/host-tests.md#windows-errors-on-every-push).
+  lint-windows:
+    name: lint for Windows
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnu
+      - name: Install Windows' C compiler
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends gcc-mingw-w64-x86-64
+      - run: cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
   # The pull request's final run decides whether the whole suite runs now (final-run.yml,
   # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing. A push that waits for it gets the tests
   # of what it changed. Tags ship a commit its PR already tested, and so does dev.
@@ -63,17 +88,23 @@ jobs:
       statuses: write
       pull-requests: write
 
-  # How many machines the tests of what changed take (tools/host-tests.py): one, or four when the change reaches the
-  # whole suite.
-  pick:
-    needs: final
-    if: needs.final.outputs.run == 'false' || inputs.since
+  # The tests of what a push changed (tools/host-tests.py), on Linux, beside the reviews: a broken one shows in the round
+  # that broke it, not at the final run. All four machines are asked for with the push: a job before them that says
+  # whether it is the final run, or how many to start, waits for a machine of its own first, minutes at a busy hour. So
+  # those a change doesn't need end within seconds, and the condition is final-run.yml's DEFERRABLE, whose pull requests
+  # leave the whole suite to the label's event.
+  changed:
+    name: changed · ${{ matrix.machine }} of ${{ strategy.job-total }}
+    if: inputs.since || github.event.action != 'labeled' && github.event_name == 'pull_request' && github.base_ref != 'main' && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      machines: ${{ steps.pick.outputs.machines }}
+    timeout-minutes: 45
     env:
       SINCE: ${{ inputs.since || 'HEAD^1' }}
+      MACHINE: ${{ matrix.machine }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,49 +112,32 @@ jobs:
           fetch-depth: 2 # The merge commit's base, which the change is compared with.
       - if: inputs.since
         run: git fetch --depth 1 -- origin "$SINCE"
-      - id: pick
+      - name: Pick this machine's tests
+        id: pick
         run: |
-          machines=$(python3 tools/host-tests.py --since "$SINCE" --machines)
-          echo "machines=$machines" | tee -a "$GITHUB_OUTPUT"
-
-  # Those tests, on Linux, beside the reviews: a broken one shows in the round that broke it, not at the final run.
-  changed:
-    name: changed · ${{ matrix.machine }} of ${{ strategy.job-total }}
-    needs: pick
-    if: needs.pick.outputs.machines != '[]'
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: ${{ fromJSON(needs.pick.outputs.machines) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      SINCE: ${{ inputs.since || 'HEAD^1' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2 # As above.
-      - if: inputs.since
-        run: git fetch --depth 1 -- origin "$SINCE"
+          needed=$(python3 tools/host-tests.py --since "$SINCE" --machine "$MACHINE" --needed)
+          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
       - name: Install Rust (rust-toolchain.toml)
+        if: steps.pick.outputs.needed == 'true'
         working-directory: host
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.pick.outputs.needed == 'true'
         with:
           workspaces: host
           shared-key: host-test
           save-if: false
       - name: Install nextest
+        if: steps.pick.outputs.needed == 'true'
         uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-nextest
       - name: Build the tests
+        if: steps.pick.outputs.needed == 'true'
         working-directory: host
         run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci --no-run
       - name: Run what changed
-        env:
-          MACHINE: ${{ matrix.machine }}/${{ strategy.job-total }}
+        if: steps.pick.outputs.needed == 'true'
         run: python3 tools/host-tests.py --since "$SINCE" --machine "$MACHINE"
 
   # The whole suite on each OS, on a pull request's final run (every push of a release PR into main). Four machines
@@ -176,10 +190,10 @@ jobs:
       - name: Run this machine's share
         run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci --partition slice:${{ matrix.machine }}/${{ matrix.of }}
 
-  # What one more machine of each OS does beside them: clippy, which also reads each OS's own cfg code (Linux's is the
-  # lint job's), the sandbox's tests under bubblewrap, and a real browser.
+  # What one more machine of each OS does beside them: a real browser, on Linux the sandbox's tests under bubblewrap, and
+  # on macOS clippy for its own code (Linux's and Windows' had theirs on the push).
   once:
-    name: clippy, sandbox and browser (${{ matrix.os }})
+    name: browser, sandbox, macOS clippy (${{ matrix.os }})
     needs: final
     if: needs.final.outputs.run == 'true' && !inputs.since
     strategy:
@@ -206,7 +220,7 @@ jobs:
         uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-nextest
-      - if: runner.os != 'Linux'
+      - if: runner.os == 'macOS'
         run: cargo clippy --workspace --all-targets -- -D warnings
       # The suite has the runner's default Linux sandbox, Landlock: Ubuntu 24.04's AppArmor refuses bubblewrap's
       # user namespaces. The sandbox's tests again under bubblewrap, where they fail instead of skipping without it.

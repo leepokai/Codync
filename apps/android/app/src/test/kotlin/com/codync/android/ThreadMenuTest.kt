@@ -1,12 +1,14 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
+import com.codync.android.core.PlanRing
 import com.codync.android.core.SourceKind
 import com.codync.android.core.WorkSource
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.Worktree
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThreadMenuTest {
@@ -35,6 +37,16 @@ class ThreadMenuTest {
         assertEquals("an empty folder names no place", listOf("Copy title", "Drop"), menu(WorkTask("w", "w", WorkStatus.Done, folder = "")).map { it.title })
         assertEquals("nor a worktree without a path", listOf("Copy title", "Drop"),
             menu(WorkTask("w", "w", WorkStatus.Done, worktree = Worktree("codync/x"))).map { it.title })
+    }
+
+    @Test fun `its page's menu leads to the bot's chat and has Try again after a failure, how much of its plan is used stands in the bar`() {
+        val failed = WorkTask("w", "w", WorkStatus.Failed, plan = PlanRing("seven_day", "Weekly", 42, PlanRing.Level.Low))
+        var opened = false
+        val items = threadMenuItems(failed, Bot("b", "Bot", work = listOf(failed)), ThreadMenuActions(enabled = true, openChat = { opened = true }, details = {},
+            routineRunsTalk = true, openLink = {}, run = {}, home = "", copy = {}))
+        assertEquals(listOf("Open chat", "Details", "Try again", "Copy title", "Drop"), items.map { it.title })
+        items.first().action()
+        assertTrue(opened)
     }
 
     @Test fun `a routine's run has Rename only where its host renames it, the user's own thread wherever threads are renamed`() {

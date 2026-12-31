@@ -4,7 +4,7 @@ import com.codync.android.LinkPage
 import com.codync.android.focusWorkflows
 import org.junit.Test
 
-/** The Threads and Workflows tabs, and what opens from them. */
+/** The Threads tab and the Workflows page, and what opens from them. */
 class WorkScreensTest : Screens() {
     @Test fun threads() = screen { page(LinkPage.Threads) }
     @Test fun `threads-filter-menu`() = screen { page(LinkPage.Threads); tap(FILTER) }

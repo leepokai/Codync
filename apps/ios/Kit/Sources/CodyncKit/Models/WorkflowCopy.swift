@@ -14,6 +14,7 @@ public enum WorkflowCopy {
         case "stopping": "Stopping"
         case "done": "Done"
         case "failed": "Failed"
+        case "lost": "Interrupted"
         case "stopped": "Stopped"
         case "skipped": "Skipped"
         case nil: nil
@@ -58,6 +59,17 @@ public enum WorkflowCopy {
 
     /// The line under the heading, already translated: the step's own task, prompt or question stays as written.
     public static func summary(_ node: WorkflowNode, botName: (String) -> String?, schedule: String?, tr: (String) -> String = { L10n.tr($0) }) -> String {
+        if !node.string("previewKind").isEmpty {
+            let label = node.string("label")
+            if !label.isEmpty { return label }
+            switch node.string("previewKind") {
+            case "runtime": return tr("Determined at runtime")
+            case "stop": return tr("Stop")
+            case "return": return tr("Return")
+            case "catch": return tr("On error")
+            default: return tr(kind(node))
+            }
+        }
         return switch node.kind {
         case .trigger:
             switch node.string("trigger") {

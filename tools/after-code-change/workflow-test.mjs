@@ -94,6 +94,16 @@ check(x.prompts['gate-fix:1'].includes('end that thread reply with `@greptileai`
 const due = { ...held, status: 'final_due', findings: [], claudeSkipped: false, needsReader: false }
 x = await run({ change: 'ours' }, { ...shipping, 'gate:1': due, 'gate:2': { ...due, status: 'ready' } })
 check(x.prompts['gate:2'].includes('--final') && x.prompts['gate:2'].includes('starts the slow jobs this head deferred, and waits') && !x.ran('review') && x.result.pr?.merged === true, `the final wait is for the slow jobs only: ${x.result.next}`)
+// Code only a Mac builds, in a change made elsewhere: the session is told how to ask a Mac, whose answer reaches it alone,
+// and how to finish. What waits for the user is still asked.
+const noMac = { ...due, status: 'needs_mac' }
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': due, 'gate:2': noMac })
+check(!x.ran('merge') && !x.ran('gate:3') && x.result.pr?.number === 9 && x.result.blocked === 'no Mac has walked it yet', `a change no Mac has walked isn't merged: ${x.result.blocked}`)
+check(x.result.next.includes('tools/mac-walk.py <n>') && x.result.next.includes('--approve-ci <sha> --final') && x.result.next.includes('gh pr merge <n>') && !x.result.next.includes('Ask the user'), `the session asks a Mac, then finishes: ${x.result.next}`)
+check(x.prompts['gate:2'].includes('Exit 7: status needs_mac'), 'the gate step reports the missing walk')
+const unwalked = { ...walked, checks: [{ platform: 'linux', flow: 'chat', result: 'not_run', detail: 'no display' }] }
+x = await run({ change: 'ours' }, { ...shipping, 'e2e:': unwalked, 'gate:1': due, 'gate:2': noMac })
+check(x.result.blocked === 'no end-to-end check ran' && x.result.next.startsWith(`Not merged: ${x.result.blocked}. Ask the user`) && x.result.next.includes('mac-walk.py'), `what waits for the user is asked beside it: ${x.result.next}`)
 // On an outside pull request the same replies are posted and resolved, so its gate can pass too.
 x = await run({ ...outside, ship: true }, shipping)
 check(x.result.pr?.merged === true && x.prompts['gate-fix:1'].includes('in its thread and then resolve it') && x.prompts['gate-fix:1'].includes('gets no second one') && !x.prompts['gate-fix:1'].includes('post nothing'), `replies on an outside pull request are posted, once: ${x.result.next}`)
@@ -126,18 +136,23 @@ check(!x.ran('read-docs') && x.result.pr?.merged === true, `other docs go straig
 x = await run({ ...outside, ship: true }, docsOnly)
 check(x.ran('read-docs') && x.result.pr?.merged === true, `outside docs without a score are read before they merge: ${x.result.next}`)
 
-// CI draws the iPhone's screens only for a release: the walk of our own change does on a Mac, never of outside code.
-x = await run({ change: 'ours', ship: false }, answers({ app: 'macos' }))
-check(x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on a Mac draws the iPhone\'s screens')
-x = await run({ change: 'ours', ship: false }, answers({ app: 'linux' }))
-check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on another computer draws no iPhone screen')
-x = await run(outside, answers({ app: 'macos' }))
-check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
+// No step draws an app's screens or measures their texts unasked (docs/guides/ui-screenshots.md#why-by-hand).
+for (const [whose, input, given] of [
+  ['the walk on a Mac', { change: 'ours', ship: false }, answers({ app: 'macos' })],
+  ['the walk on another computer', { change: 'ours', ship: false }, answers({ app: 'linux' })],
+  ['the walk of outside code', outside, answers({ app: 'macos' })],
+  ['our pull request', { change: 'ours' }, shipping],
+]) {
+  x = await run(input, given)
+  const drawing = Object.keys(x.prompts).filter((step) => x.prompts[step].includes('ui-screenshots/'))
+  check(x.ran('e2e') && !drawing.length, `${whose} draws no screens: ${drawing}`)
+}
 
 // What the cloud runs of our own change starts before the walk here; whoever gets no push gets none.
 const cloud = 'node tools/cloud-tests.mjs --rust --tags chat --gradle all'
 x = await run({ change: 'ours' }, answers({ cloud }))
 check(x.prompts['e2e:1'].includes(`${cloud} --no-wait`) && x.prompts['e2e:1'].includes('step-clock.py start e2e:1 120'), 'the walk starts the cloud run and has the time to wait for it')
+check(x.prompts['e2e:1'].includes('`--pictures` when the change alters'), 'it says how an Android screen is pictured before and after')
 for (const args of [{ change: 'ours', ship: false }, outside]) check(!(await run(args, answers({ cloud }))).prompts['e2e:1'].includes('cloud-tests.mjs'), 'no cloud run where the walk may not push')
 x = await run({ change: 'ours' }, { ...shipping, plan: plan({ cloud }), 'gate-fix': { ...fixed, applied: ['lost a file'] } })
 check(x.prompts['e2e:2']?.includes('Only what the fixes touch') && !x.prompts['e2e:2'].includes(`${cloud} --no-wait`), 'the second walk runs only what the review fixes touched')

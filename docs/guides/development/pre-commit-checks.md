@@ -21,7 +21,9 @@ whole app read; on a branch of 1,000 changed lines of code or more it also print
 which refuses nothing), `tools/check-pins.py --offline --staged` when the commit changes `apps/project.yml`, a `Package.swift`,
 a `Package.resolved` or `tools/swift-plugins.json` (the Swift pins agree, read from the staged copies: [Swift packages](../dependency-updates.md#swift-packages-in-appsprojectyml))
 and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there (on the files as they are on
-disk). Then the [security scanners](../security-check.md#tools) on the staged changes only: `gitleaks` on the staged
+disk). On a Mac, a commit that changes iPhone Swift is held against [the iPhone's UI rules](../clean-code/lint-rules.md#the-iphones-ui-rules)
+as it is staged (about a second; the first run downloads SwiftLint, 12 MB); a computer that can't run them says so and goes on, since CI checks
+every pull request. Then the [security scanners](../security-check.md#tools) on the staged changes only: `gitleaks` on the staged
 lines (tens of milliseconds), and `actionlint` and `zizmor` when a workflow is staged (under a second). A scanner
 that isn't installed is skipped with a warning naming its `brew install`, since CI's *Security scan* runs it on the
 pull request anyway; install them once (`brew install gitleaks actionlint zizmor`). `commit-msg` checks the message against
@@ -32,9 +34,9 @@ Everything else runs in CI on the pull request into `dev`: clippy, tests and bui
 what you're changing. Each part has its workflow in `.github/workflows/`, picked by the paths the PR touches:
 `host.yml`, `release-desktop.yml` (desktop typecheck, lint and tests, the [interface catalogs'](../localization.md#what-is-checked) among them), `android.yml`,
 `android-e2e.yml` (the Android instrumented suite and every Maestro flow on emulators), `cloud.yml` (cloud, relay, private-relay, discord), `screen-linux.yml`,
-`screen-macos.yml`, `speech-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`, and on Windows when it touches Windows: [Windows in CI](../test-stack/desktop.md#windows-in-ci)); on a PR into `dev`, `android-e2e.yml`, `desktop-e2e.yml`, `agent-upstream.yml` and `host.yml`'s whole test suite (its `lint` job, formatting and clippy, and [the tests of what changed](../test-stack/host-tests.md#what-runs-and-when) run on every push) run only on its [final run](../pr-loops.md#the-outer-loop-final-gate), once its reviews are settled; `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](../test-stack/ci-jobs.md#macos-only-on-release-pull-requests)); `repo-lint.yml`,
+`screen-macos.yml`, `speech-macos.yml`, `desktop-e2e.yml` (on Linux for a PR into `dev`, and on Windows when it touches Windows: [Windows in CI](../test-stack/desktop.md#windows-in-ci)); on a PR into `dev`, `android-e2e.yml`, `desktop-e2e.yml`, `agent-upstream.yml` and `host.yml`'s whole test suite (its lint, formatting and clippy, also [for Windows](../test-stack/host-tests.md#windows-errors-on-every-push), and [the tests of what changed](../test-stack/host-tests.md#what-runs-and-when) run on every push) run only on its [final run](../pr-loops.md#the-outer-loop-final-gate), once its reviews are settled; `macos-tool-tests.yml` (the worktree seeding hook and the dev leftovers cleanup), the macOS-only ones on the release PR into `main` alone ([macOS only on release PRs](../test-stack/ci-jobs.md#macos-only-on-release-pull-requests)); `repo-lint.yml`,
 `tool-tests.yml` (every `tools/` self-check, the agent workflows' included, ShellCheck on the git hooks, the user
-manual, and on a PR into `main` the [length of the store notes](phone-releases.md#store-notes)) and `security.yml` (the [security scanners](../security-check.md#tools) on what the PR adds) run on every PR, and `prove.yml` on a `fix:` PR into `dev` ([the Prove check](../test-stack/ci-jobs.md#the-prove-check)). The iPhone's macOS jobs, `kit.yml` (SwiftLint, the [package plugin check](../dependency-updates.md#package-plugins) and the Kit tests) and `ios-e2e.yml` (every
+manual, the website's [ESLint](../clean-code/lint-rules.md) when `web/` changes outside the manual's pages, and on a PR into `main` the [length of the store notes](phone-releases.md#store-notes)) and `security.yml` (the [security scanners](../security-check.md#tools) on what the PR adds) run on every PR, and `prove.yml` on a `fix:` PR into `dev` ([the Prove check](../test-stack/ci-jobs.md#the-prove-check)). `ios-lint.yml` holds iPhone Swift against its UI rules, on Linux. The iPhone's macOS jobs, `kit.yml` (the same rules, the [package plugin check](../dependency-updates.md#package-plugins) and the Kit tests) and `ios-e2e.yml` (every
 Maestro flow on 5 simulators, the reconnect test), run only on the release PR into `main`, where `tools/pr-gate.py`
 requires them, and every night ([phones in CI](../test-stack/phones-in-ci.md), [why not on a PR into `dev`](../test-stack/ci-jobs.md#accepted-the-iphones-unit-tests-dont-hold-a-pull-request-into-dev)). `host.yml` and `release-desktop.yml` also run for changes to the interface catalogs
 (`apps/ios/Kit/Sources/CodyncKit/Resources/Languages/`) and What's new announcements
@@ -49,14 +51,8 @@ repeated), Android builds the minified release
 APK only after a change lands on `dev` or `main`, and the desktop installers are built only when a PR
 touches what they're made from (`src/main`, `src/preload`, `src/shared`, build config, tools,
 resources, dependencies, `apps/shared/Config`, `apps/screen-macos`, `packaging/`) or targets `main`; every desktop PR still typechecks, tests and builds. A PR into `dev` runs no macOS job: the macOS ones wait for the release PR into `main` ([macOS only on release pull requests](../test-stack/ci-jobs.md#macos-only-on-release-pull-requests)).
-Pull requests only restore the Rust caches (the host tests, the desktop e2e host): `rust-cache.yml`
-saves them on `dev` when `host/Cargo.lock`, a `Cargo.toml` or the toolchain changes, so every PR into `dev`
-starts from `dev`'s dependencies instead of filling the repository's 10 GB cache limit with its own copy
-(rust-cache saves nothing while its key exists; after GitHub evicts a cache unread for 7 days,
-`gh workflow run rust-cache.yml --ref dev` saves it again). A release PR into `main` can't read
-`dev`'s: it reads the host tests' cache `rust-cache.yml` saves on `main` too, and the desktop e2e host the
-nightly run saves there. The desktop e2e builds its host once
-and runs the specs in two shards ([in CI](../test-stack/desktop.md#desktop-e2e-in-ci)). Superseded runs of the same PR are cancelled.
+Pull requests read the shared caches of dependencies and save none ([CI caches](../test-stack/ci-caches.md)). The desktop
+e2e builds its host once and runs the specs in two shards ([in CI](../test-stack/desktop.md#desktop-e2e-in-ci)). Superseded runs of the same PR are cancelled.
 
 CI doesn't use sccache. Measured against rust-cache restored from `dev` (PR #759, December 2026), sccache on
 the GitHub Actions cache (`SCCACHE_GHA_ENABLED`, `RUSTC_WRAPPER=sccache`) was slower on every build of the re-run

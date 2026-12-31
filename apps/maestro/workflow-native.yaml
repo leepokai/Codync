@@ -4,7 +4,10 @@ tags:
   - workflows
 ---
 - runFlow: subflows/start-app.yaml
-- tapOn: "Workflows(, .*)?"
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
 - extendedWaitUntil:
     visible: ".*Claude Code · Review examples.*"
     timeout: 20000

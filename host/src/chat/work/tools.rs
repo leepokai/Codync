@@ -310,7 +310,8 @@ fn checked<'a>(title: Option<&'a str>, brief: Option<&'a str>) -> Result<(&'a st
 }
 
 /// Puts `task` last in `tasks`, unless as many wait already as `cap` (the bot's `limits.waitingTasks`, when on) or it
-/// follows nothing that is working or waiting.
+/// follows nothing that is working or waiting. A thread from outside takes no follow-up: whoever started it reads and
+/// asks it after its end too, so it holds that one's work alone.
 fn place_task(tasks: &mut Vec<Task>, mut task: Task, cap: Option<usize>) -> Result<String, Refusal> {
     if let Some(cap) = cap.filter(|cap| tasks.iter().filter(|i| i.status == Status::Waiting).count() >= *cap) {
         let why = anyhow!(
@@ -319,7 +320,7 @@ fn place_task(tasks: &mut Vec<Task>, mut task: Task, cap: Option<usize>) -> Resu
         return Err((Admission::Full, why));
     }
     if let Some(after) = &task.after
-        && !tasks.iter().any(|i| i.id == *after && !i.status.ended())
+        && !tasks.iter().any(|i| i.id == *after && !i.status.ended() && i.started_by.is_none())
     {
         return Err((Admission::Invalid, anyhow!("after names no task that is working or waiting: see work_status")));
     }
@@ -667,6 +668,22 @@ mod tests {
         let ended = tasks[1].id.clone();
         let (outcome, _) = place_task(&mut tasks, waiting(Some(&ended)), cap).expect_err("it follows an ended task");
         assert_eq!(outcome, Admission::Invalid);
+    }
+
+    #[test]
+    fn the_bots_work_never_goes_on_in_a_thread_an_outside_app_started() {
+        let mut tasks = Vec::new();
+        let launched = place_task(&mut tasks, waiting(None), None).unwrap_or_else(|(_, why)| panic!("{why}"));
+        let by = json!({"client": "app-1", "label": "Helper", "level": "full"});
+        for status in [Status::Waiting, Status::Working] {
+            (tasks[0].status, tasks[0].started_by) = (status, None);
+            place_task(&mut tasks.clone(), waiting(Some(&launched)), None).unwrap_or_else(|(_, why)| panic!("{why}"));
+            tasks[0].started_by = serde_json::from_value(by.clone()).expect("an app");
+            let (outcome, why) = place_task(&mut tasks, waiting(Some(&launched)), None).expect_err("it is the app's");
+            assert_eq!(outcome, Admission::Invalid);
+            assert!(why.to_string().contains("see work_status"), "which doesn't show it: {why}");
+        }
+        assert_eq!(tasks.len(), 1);
     }
 
     #[test]

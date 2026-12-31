@@ -12,16 +12,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -39,13 +37,19 @@ import com.codync.android.core.fill
 import com.codync.android.core.statusLabel
 import com.codync.android.core.workflowMatches
 import com.codync.android.design.*
-import com.kyant.shapes.Capsule
 import kotlinx.coroutines.CancellationException
 
-/** The Workflows tab, view only: list, one workflow, its runs, or one run, where an approval step is answered. */
-@Composable internal fun WorkflowsView(app: AccountContext, account: () -> Unit, state: AppState, store: AppStore, computers: List<AppState>, bottomInset: Dp, selectComputer: (String) -> Unit) {
-    val route = state.workflow ?: return
-    var runsOn by rememberSaveable { mutableStateOf(false) }
+/**
+ * One computer's workflows, a page of the Extensions tab, view only: list, one workflow, its runs, or one run, where an
+ * approval step is answered. [leave] goes back to the cards from the list, whose header has the computer's [picker].
+ */
+@Composable internal fun WorkflowsView(state: AppState, store: AppStore, bottomInset: Dp, leave: () -> Unit, picker: @Composable () -> Unit) {
+    val route = state.workflow
+    // Of this workflow alone, also when the page comes back with what it saved: another one opens on its own page.
+    var runsOn by key(route.id) { rememberSaveable { mutableStateOf(false) } }
+    // What the open search finds workflows by; null while it is closed. Out here: Back from a workflow returns to it, and leaving the
+    // page ends it.
+    val search = remember { mutableStateOf<String?>(null) }
     val back = remember { mutableStateOf<() -> Unit>({}) }
     val latest = rememberUpdatedState(route to runsOn)
     back.value = {
@@ -53,8 +57,7 @@ import kotlinx.coroutines.CancellationException
         when {
             current.runId != null || current.stepId != null -> store.showWorkflow(current.id, null)
             runs -> runsOn = false
-            current.id != null -> store.showWorkflow(null)
-            else -> store.closeWorkflows()
+            else -> store.showWorkflow(null)
         }
     }
     val pages = buildList {
@@ -71,7 +74,7 @@ import kotlinx.coroutines.CancellationException
     }
     NavStack(pages, key = { it.key }, pop = { back.value() }, Modifier.fillMaxSize()) { page ->
         when (page) {
-            WorkflowPage.List -> WorkflowListView(app, account, state, store, computers, bottomInset, selectComputer)
+            WorkflowPage.List -> WorkflowListView(state, store, search, bottomInset, leave, picker)
             is WorkflowPage.Detail -> WorkflowDetailView(state, store, page.id, { back.value() }) { runsOn = true }
             is WorkflowPage.Runs -> WorkflowRunsView(state, store, page.id, { back.value() }) { store.showWorkflow(page.id, it) }
             is WorkflowPage.Run -> WorkflowRunView(state, store, page.id, page.runId) { back.value() }
@@ -95,17 +98,12 @@ private sealed class WorkflowPage {
     }
 }
 
-@Composable private fun WorkflowListView(app: AccountContext, account: () -> Unit, state: AppState, store: AppStore, computers: List<AppState>, bottomInset: Dp,
-    selectComputer: (String) -> Unit) {
+@Composable private fun WorkflowListView(state: AppState, store: AppStore, search: MutableState<String?>, bottomInset: Dp, leave: () -> Unit, picker: @Composable () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var pinRevision by remember { mutableIntStateOf(0) }
     var loadError by remember { mutableStateOf<String?>(null) }
-    // The search field is open, and what it finds workflows by (title or id).
-    // Saveable: kept while a page pushed over the list is open, so Back returns to the search, as on iOS.
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val shown = remember(state.workflows, query) { workflowMatches(state.workflows, query) }
-    val pinned = remember(pinRevision, state.workflows) { WorkflowPins.load(context, state.computer.id).toSet() }
+    var query by search
+    val shown = remember(state.workflows, query) { workflowMatches(state.workflows, query.orEmpty()) }
+    val pinned = WorkflowPins.load(context, state.computer.id)
     LaunchedEffect(state.actualConnection, state.offersWorkflows) {
         if (state.actualConnection is LinkState.Ready && state.offersWorkflows) {
             try { store.refreshOpenWorkflows(); loadError = null }
@@ -113,25 +111,13 @@ private sealed class WorkflowPage {
             catch (error: Exception) { loadError = error.message }
         }
     }
-    // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
-        ScrollEdge(Edge.Top, top + 64.dp)
-        // The Bots tab's header: the title over the computer shown, then the computer to show and Search; no New yet.
-        ListHeader({ AccountSwitcherButton(app, account) }, tr("Workflows"), TitleLine.Name(state.hostName), searching, query, { query = it }, { searching = false; query = "" },
-            Modifier.statusBarsPadding()) {
-            if (computers.size > 1) DropdownMenu({
-                computers.map { other ->
-                    MenuItem(other.hostName, selected = other.computer.id == state.computer.id, verbatim = true) { selectComputer(other.computer.id) }
-                }
-            }, Modifier.size(44.dp).glass(Capsule()), label = fill(tr("Computer: {name}"), "name" to state.hostName)) {
-                Symbol("line.3.horizontal.decrease", size = 24.dp, tint = Palette.text)
-            }
-            HeaderButton("magnifyingglass", "Search") { searching = true }
+    HeaderStage(bottomInset, {
+        ListHeader({ GlassBackButton(leave) }, tr("Workflows"), TitleLine.Name(state.hostName), query != null, query.orEmpty(), { query = it }, { query = null }) {
+            picker()
+            HeaderButton("magnifyingglass", "Search") { query = "" }
         }
-    }) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s20).padding(top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset + Space.s8),
-            verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+    }) { room ->
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             loadError?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             if (state.workflows.isEmpty()) {
@@ -144,9 +130,7 @@ private sealed class WorkflowPage {
             if (shown.isNotEmpty()) CardSection(footer = "Hold a workflow to pin it on the bot list.") {
                 for (workflow in shown) row {
                     WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }, inCard = true) {
-                        val computer = state.computer.id
-                        WorkflowPins.toggle(context, computer, workflow.id)
-                        pinRevision++
+                        WorkflowPins.toggle(context, state.computer.id, workflow.id)
                     }
                 }
             }

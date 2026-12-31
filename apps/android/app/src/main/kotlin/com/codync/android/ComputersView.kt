@@ -53,15 +53,13 @@ import com.kyant.shapes.RoundedRectangle
  * Computer management: every computer this phone can use or ask for (paired here and in the account,
  * merged by computer ID), and the way to pair another (iOS `ComputersView`).
  */
-@Composable internal fun ComputersView(app: AccountContext, states: List<AppState>, accounts: AccountStore, pair: () -> Unit, ask: (CloudComputer) -> Unit,
-    marketplace: (String) -> Unit, workflows: (String) -> Unit) {
+@Composable internal fun ComputersView(app: AccountContext, states: List<AppState>, accounts: AccountStore, pair: () -> Unit, ask: (CloudComputer) -> Unit) {
     val signedIn = app.account.userId != null
     var confirmForget by remember { mutableStateOf<AppState?>(null) }
     var confirmRevoke by remember { mutableStateOf<CloudComputer?>(null) }
     var coloring by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
     var voice by remember { mutableStateOf<String?>(null) }
-    var network by remember { mutableStateOf<String?>(null) }
     var mcp by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(app.contextId) { accounts.refreshCloud() }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
@@ -74,7 +72,7 @@ import com.kyant.shapes.RoundedRectangle
                 val inAccount = app.cloudComputers.firstOrNull { it.computerId == id }
                 CardSection {
                     computerRows(state, store, inAccount != null, app.isStale(state, states), app.access[id]?.code, app.account.userId != null,
-                        ComputerActions({ marketplace(id) }, { workflows(id) }, store::openScreen, voice = { voice = id }, network = { network = id }, mcp = { mcp = id }, color = { coloring = id },
+                        ComputerActions(store::openScreen, voice = { voice = id }, mcp = { mcp = id }, color = { coloring = id },
                             rename = { naming = Naming("Computer name", state.hello?.text("name") ?: state.computer.name, "Leave it empty to use the hostname.",
                                 store::setComputerName) },
                             ask = inAccount?.let { c -> { ask(c) } }, revoke = inAccount?.takeIf { it.isGranted }?.let { c -> { confirmRevoke = c } }) {
@@ -105,10 +103,6 @@ import com.kyant.shapes.RoundedRectangle
     }
     val voiceState = states.firstOrNull { it.computer.id == voice }
     CodyncSheet(voiceState, { voice = null }) { state -> accounts.store(state.computer.id)?.let { VoiceChatSettings(state, it) } }
-    val networkState = states.firstOrNull { it.computer.id == network }
-    CodyncSheet(networkState?.network?.let { networkState to it }, { network = null }) { (state, view) ->
-        accounts.store(state.computer.id)?.let { NetworkSheet(view, it) }
-    }
     NameDialog(naming, "Name", { naming = null }, { it.take(CLOUD_NAME_LIMIT) }) { it.trim() }
     CodyncSheet(accounts.store(mcp), { mcp = null }) { McpAccessSheet(it) }
     val recoloring = lastOf(coloring)
@@ -127,13 +121,12 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 /** What the paired computer's row and its menu open; `revoke` is set when this phone's account access can be revoked. */
-private class ComputerActions(val marketplace: () -> Unit, val workflows: () -> Unit, val screen: () -> Unit, val voice: () -> Unit, val network: () -> Unit,
-    val mcp: () -> Unit, val color: () -> Unit,
+private class ComputerActions(val screen: () -> Unit, val voice: () -> Unit, val mcp: () -> Unit, val color: () -> Unit,
     val rename: () -> Unit, val ask: (() -> Unit)?, val revoke: (() -> Unit)?, val remove: () -> Unit)
 
 /**
  * The paired computer as the rows of its card: its connection and whether it's in the account, then
- * Marketplace, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke), how long it keeps
+ * Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), MCP access (list and revoke), how long it keeps
  * threads, whether a turn every agent rests for goes out again once one resets, whether it sends push alerts here
  * (saved with the computer, so another account's computer keeps its own), how it's reached, the Codync it runs
  * (and its update) and, for a stale pairing, Remove (iOS `ComputerRows`).
@@ -141,18 +134,14 @@ private class ComputerActions(val marketplace: () -> Unit, val workflows: () -> 
 private fun CardRows.computerRows(state: AppState, store: AppStore, inAccount: Boolean, stale: Boolean, code: String?, signedIn: Boolean, actions: ComputerActions) {
     row { ComputerSummary(state, inAccount, stale, code, actions) }
     if (state.connection is LinkState.Ready) {
-        row { RowLabel("Marketplace", "puzzlepiece.extension", chevron = true, modifier = Modifier.plainButton(action = actions.marketplace)) }
-        if (state.offersWorkflows) row { WorkflowsComputerRow(state, online = true, action = actions.workflows) }
         row { RowLabel("Voice chat", "waveform", chevron = true, modifier = Modifier.plainButton(action = actions.voice)) }
         state.screen?.let { capabilityRows(it, actions.screen) }
-        if (state.network?.shown == true) row { RowLabel("Network", NETWORK_ICON, chevron = true, modifier = Modifier.plainButton(action = actions.network)) }
         if (state.mcpAccess) row {
             RowLabel("MCP access", "key", chevron = true, modifier = Modifier.plainButton(action = actions.mcp))
         }
         threadKeepDays(state.hello)?.let { days -> row { DeleteOldThreadsRow(days, store::setThreadKeepDays) } }
         autoResend(state.hello)?.let { on -> row { AutoResendRow(on, store::setAutoResend) } }
     }
-    if (state.connection !is LinkState.Ready && state.offersWorkflows) row { WorkflowsComputerRow(state, online = false, action = {}) }
     if (BuildConfig.PUSH_CONFIGURED) row {
         ComputerNotificationsRow(state.computer.notificationLevel, state.hello?.let { state.notificationLevels }, store::notificationLevel)
     }
@@ -198,18 +187,6 @@ private val ROW_ICON = 26.dp
     }
 }
 
-/** Workflows for this computer. Offline, or before hello offers them, the row only explains the link. */
-@Composable private fun WorkflowsComputerRow(state: AppState, online: Boolean, action: () -> Unit) {
-    Column(Modifier.fillMaxWidth().plainButton(enabled = online, action = action), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
-            Symbol("workflow", size = 20.dp, tint = Palette.text)
-            Text(tr("Workflows"), Modifier.weight(1f), style = Type.body, color = Palette.text)
-            if (online) Symbol("chevron.right", size = 14.dp, tint = Palette.tertiary)
-        }
-        if (!online) Text(tr(computerStatusText(state, stale = false, appFormat()::day)), style = Type.footnote, color = Palette.secondary)
-    }
-}
-
 /** Name, connection, and an access request when this phone can't reach the computer; a long press opens its menu. */
 @Composable private fun ComputerSummary(state: AppState, inAccount: Boolean, stale: Boolean, code: String?, actions: ComputerActions) {
     val computer = state.computer
@@ -224,11 +201,8 @@ private val ROW_ICON = 26.dp
         listOfNotNull(
             MenuItem("Color", icon = "paintpalette", action = actions.color),
             if (canRename(state)) MenuItem("Rename…", icon = "pencil", action = actions.rename) else null,
-            if (online) MenuItem("Marketplace", icon = "puzzlepiece.extension", action = actions.marketplace) else null,
-            if (online && state.offersWorkflows) MenuItem("Workflows", icon = "workflow", action = actions.workflows) else null,
             if (online) MenuItem("Voice chat", icon = "waveform", action = actions.voice) else null,
             if (online && state.screen != null) MenuItem("Remote screen", icon = "display", action = actions.screen) else null,
-            if (online && state.network?.shown == true) MenuItem("Network", icon = NETWORK_ICON, action = actions.network) else null,
             actions.revoke?.let { MenuItem("Revoke this phone's access", icon = "lock.slash", destructive = true, divider = true, action = it) },
             if (!inAccount) MenuItem("Remove", icon = "trash", destructive = true, divider = actions.revoke == null, action = actions.remove) else null,
         )
@@ -272,8 +246,6 @@ private val ROW_ICON = 26.dp
         }
     }
 }
-
-private const val NETWORK_ICON = "codync.network"
 
 /** A computer in no account: adding it lets this phone reach it from anywhere. The computer confirms. */
 @Composable private fun AddToAccount(store: AppStore) {

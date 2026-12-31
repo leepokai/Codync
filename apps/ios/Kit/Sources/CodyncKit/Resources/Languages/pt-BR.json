@@ -4539,5 +4539,8 @@
   "Taken over": "Controle assumido",
   "The browser isn't open.": "O navegador não está aberto.",
   "Only http and https addresses can be opened": "Só é possível abrir endereços http e https",
-  "Next field": "Próximo campo"
+  "Next field": "Próximo campo",
+  "{count} open": "Abertos: {count}",
+  "{online} of {count} online": "{online} de {count} online",
+  "No network yet": "Ainda não há nenhuma rede"
 }

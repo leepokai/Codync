@@ -23,6 +23,8 @@ public struct NewThreadView: View {
     let store: (ComputerID) -> BotStore?
     let item: (_ computer: ComputerID, _ botId: String) -> RosterItem?
     let openDetails: (RosterItem) -> Void
+    /// Goes to the started thread's bot's chat.
+    let openChat: (RosterItem, WorkTask) -> Void
     @Environment(\.dismiss) private var dismiss
     /// The bot it's with; nil for no bot.
     @State private var with: BotReference?
@@ -51,12 +53,14 @@ public struct NewThreadView: View {
     private static let draftKey = "thread/new"
 
     public init(bots: [RosterItem], plain: BotStore?, store: @escaping (ComputerID) -> BotStore?,
-                item: @escaping (_ computer: ComputerID, _ botId: String) -> RosterItem?, openDetails: @escaping (RosterItem) -> Void) {
+                item: @escaping (_ computer: ComputerID, _ botId: String) -> RosterItem?, openDetails: @escaping (RosterItem) -> Void,
+                openChat: @escaping (RosterItem, WorkTask) -> Void) {
         self.bots = bots
         self.plain = plain
         self.store = store
         self.item = item
         self.openDetails = openDetails
+        self.openChat = openChat
         _with = State(initialValue: plain == nil ? (bots.first(where: \.bot.lead) ?? bots.first)?.ref : nil)
         _login = State(initialValue: Self.defaultLogin(on: plain))
     }
@@ -76,7 +80,7 @@ public struct NewThreadView: View {
 
     public var body: some View {
         if let started, let store = store(started.of.ref.computerId) {
-            ThreadChatView(botId: started.of.bot.id, task: started.task)
+            ThreadChatView(botId: started.of.bot.id, task: started.task, openChat: { openChat(started.of, $0) })
                 .environment(store)
         } else {
             page

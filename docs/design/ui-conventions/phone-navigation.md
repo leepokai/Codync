@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' Extensions tab (its cards, how Workflows, Browser, Network and Marketplace open and pick their computer) or their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open).
+description: Read when changing the phones' Extensions tab (its cards, how Workflows, Browser, Network and Marketplace open and pick their computer) or their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), or what stands at the top of a thread and over its message box.
 ---
 
 # Phone navigation
@@ -43,3 +43,7 @@ A list lies under the page at its left. A swipe to the right on the page moves i
 - **Back on Android** closes a menu, then a search in the drawer, then the drawer, then the page on top.
 
 `drawer_used` says what opened it and what closed it ([events](../../reference/analytics-events.md)).
+
+## A thread's page
+
+Its bar has one button at the top right, **⋯**. What the thread has open (its bot's browser, its pull request, its plan) stands over its message box in glass pills (`BoxPill`), and how much of its plan its account has used is a row of ⋯. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which pills come first and what ⋯ leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).

@@ -44,7 +44,7 @@ The comparison is of this checkout, uncommitted changes included, with its merge
 python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --pictures --text-fit'
 ```
 
-One machine does both, one after the other: about 16 minutes for the pictures and 20 for the texts, with the app's build. The base is the commit the branch left `origin/dev` at. What it drew comes back in `build/cloud-tests/<run>/android-screens/`: `android/android.html` with `before/` and `after/` beside it (none when no file changed that a picture can show), and `android-text/` with a picture of each text that doesn't fit.
+One machine does both, one after the other: 16 to 25 minutes for the pictures and 20 to 30 for the texts, with the app's build. The base is the commit the branch left `origin/dev` at. What it drew comes back in `build/cloud-tests/<run>/android-screens/`: `android/android.html` with `before/` and `after/` beside it (none when no file changed that a picture can show), and `android-text/` with a picture of each text that doesn't fit.
 
 - **It ends with 1 when a text doesn't fit**, `dev`'s own included, or a screen of the change can't be drawn. On a pull request's head that holds no merge: `tools/pr-gate.py` waits for the job and passes over how it ended (`ADVISORY`).
 - **The app's tests that draw need an OpenJDK build** (`JAVA_HOME`; the job has Temurin 21): on Oracle's JDK 21 most screens fail with "No bots yet".

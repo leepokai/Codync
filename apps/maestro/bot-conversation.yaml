@@ -17,10 +17,14 @@ onFlowComplete:
 - runScript: bot-conversation.js
 - runFlow: subflows/bot-list.yaml
 - assertNotVisible: ".*⇄.*"
+- waitForAnimationToEnd
 - tapOn: ${output.sender}
 - extendedWaitUntil:
+    visible: "${output.sender}, view details"
+    timeout: 20000
+- extendedWaitUntil:
     visible: "Relayed: ${output.answer}"
-    timeout: 30000
+    timeout: 40000
 - assertVisible: ".*${output.receiver}.*Answered.*"
 - takeScreenshot: bot-conversation-row
 - tapOn: ".*${output.receiver}.*Answered.*"

@@ -811,7 +811,8 @@ public extension Bot {
         case activity
         /// Its work: `WorkSections.counts`.
         case work
-        case lastMessage
+        /// Its chat's last turn didn't finish.
+        case failed
     }
 
     /// What the row says when `rosterLine` is `.needsYou` (a phrase to look up): the chat's own request, else that
@@ -857,15 +858,17 @@ public extension Bot {
         case .needsYou where !work.needsYou.isEmpty: return tr("Needs you")
         case .needsYou, .activity: return tr(activity)
         case .work: return work.counts(tr)
-        case .lastMessage: return ""
+        case .failed, nil: return ""
         }
     }
 
-    var rosterLine: RosterLine {
+    /// Nil while there is nothing to say under its name.
+    var rosterLine: RosterLine? {
         let work = WorkSections(work)
         if needsYou || !work.needsYou.isEmpty { return .needsYou }
         if isWorking { return .activity }
-        return work.isIdle ? .lastMessage : .work
+        if !work.isIdle { return .work }
+        return status == "failed" ? .failed : nil
     }
 
     /// Its place in the Bots list's Group by status (the desktop's `botStatusGroup`): it or one of its threads needs the

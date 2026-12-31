@@ -1,7 +1,7 @@
-# A bot's own folder and its projects on the phones: a new bot lives in its own folder, and its row in the list and its
-# chat's intro call it Own folder; its settings show its folder and an empty Projects list, with no Worktree mode. A bot
-# whose default project is a git repository shows that project's name in the list, the project as Default in its
-# settings and the Worktree mode, which switches, and goes once the project is removed. The phone must already be signed
+# A bot's own folder and its projects on the phones: a new bot lives in its own folder, which its chat's intro calls Own
+# folder; its settings show its folder and an empty Projects list, with no Worktree mode. A bot whose default project is a
+# git repository shows the project as Default in its settings and the Worktree mode, which switches, and goes once the
+# project is removed. The phone must already be signed
 # in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from
 # `welcome`, whose clearState undoes that; the flow makes its own bots there, the second with PROJECT_DIR, a git
 # repository, as its project, and ADD_DIR, another inside it, for the folder picker to add:
@@ -21,8 +21,6 @@ onFlowComplete:
 - runScript: own-folder.js
 - runFlow:
     file: subflows/bot-list.yaml
-- assertVisible: ".*· Own folder.*"
-- assertVisible: ".*· ${output.project.folder}.*"
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: ".* · Own folder"

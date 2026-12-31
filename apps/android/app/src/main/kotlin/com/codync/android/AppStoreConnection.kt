@@ -117,14 +117,13 @@ fun AppStore.connect() {
                                 // This phone's picks (color, route, push) may have changed during those calls.
                                 changeComputer { current -> if (current.id == fromHost.id) fromHost.keepingDevicePicks(current) else current }
                                 val rosterOwed = adoptHello(active, hello, requireNotNull(iconEpoch))
-                                refresh()
                                 backoff = 1_000
                                 reconcileMailbox(active)
                                 acknowledgeVisible()
                                 syncPush()
                                 coroutineScope {
                                     // A stale roster's long read runs beside the chat catch-up, never ahead of it.
-                                    rosterOwed?.let { versions -> launch { readRoster(active, versions); refresh() } }
+                                    rosterOwed?.let { versions -> launch { readRoster(active, versions) } }
                                     while (isActive) {
                                         if (state.value.mismatch != null) { awaitUpdate(active); continue }
                                         val cursor = withContext(Dispatchers.IO) { requireNotNull(database).revision() }
@@ -133,7 +132,7 @@ fun AppStore.connect() {
                                         } catch (_: StartedOver) {
                                             // The mirror is back at rev 0: its whole roster first (a bot later in the
                                             // batch is not all of it), then the catch-up from there.
-                                            readRoster(active, rosterVersions(hello)); refresh()
+                                            readRoster(active, rosterVersions(hello))
                                         } catch (_: Resync) { /* The cursor remains the last committed event. */ }
                                     }
                                 }
@@ -205,11 +204,19 @@ private fun rosterVersions(hello: JsonObject): String = BuildConfig.VERSION_NAME
  */
 internal fun showsNoBots(bots: List<Bot>): Boolean = roster(bots).isEmpty() && hiddenBots(bots).isEmpty()
 
+/** What it has to say is waited for; not of a computer that is offline, turned this phone away, sleeps or needs an update (iOS `BotStore.answers`). */
+internal val AppState.answers: Boolean get() = mismatch == null && (connection is LinkState.Ready || connection == LinkState.Connecting && !unanswered)
+
+/** Its bots are on their way for the first time (iOS `BotStore.awaitsBots`). */
+internal val AppState.awaitsBots: Boolean get() = answers && !rosterLoaded && showsNoBots(bots)
+
 /** The computer's whole roster, read without moving the event cursor (bot writes keep the newer rev), under [versions]. */
 private suspend fun AppStore.readRoster(active: EncryptedChannel, versions: String) {
     val roster = readReportedRoster(active)
     if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Roster: ${roster.size} bots")
     withContext(Dispatchers.IO) { requireNotNull(database).receiveRoster(roster, versions) }
+    // Its bots first: loaded and none here means that it has none ([awaitsBots]).
+    refresh()
     mutableState.update { it.copy(rosterLoaded = true) }
 }
 
@@ -329,17 +336,21 @@ internal fun canJoinAccount(hello: JsonObject?): Boolean = hello?.get("canJoinAc
 internal fun canAddToAccount(signedIn: Boolean, state: AppState): Boolean =
     signedIn && state.connection is LinkState.Ready && canJoinAccount(state.hello)
 
+/** This computer with [link] as the connection it shows. */
+internal fun AppState.showing(link: LinkState): AppState =
+    copy(connection = link, unanswered = if (link == LinkState.Connecting) unanswered else link !is LinkState.Ready)
+
 private fun AppStore.showConnection(link: LinkState) {
     mutableState.update { it.copy(actualConnection = link) }
     val immediate = link is LinkState.Ready || link is LinkState.Failed && link.isTerminal
     if (immediate) {
         graceJob?.cancel()
-        mutableState.update { it.copy(connection = link) }
+        mutableState.update { it.showing(link) }
     } else if (graceJob?.isActive != true) {
         val grace = if (state.value.connection is LinkState.Ready) 5_000L else 1_000L
         graceJob = contextScope.launch {
             delay(grace)
-            mutableState.update { it.copy(connection = it.actualConnection) }
+            mutableState.update { it.showing(it.actualConnection) }
         }
     }
 }

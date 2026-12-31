@@ -288,17 +288,16 @@ extension BotStore {
         eventsTask = Task { [weak self] in await self?.runEvents(client) }
     }
 
-    private func bump(_ r: Int64) {
-        rev = max(rev, r)
-        if !caughtUp && rev >= catchUpRev { caughtUp = true }
-    }
+    private func bump(_ r: Int64) { rev = max(rev, r) }
 
-    /// This stream's catch-up is over: what was cut short is dropped, and the roster matches the host.
+    /// This stream's catch-up is over: what was cut short is dropped, and the roster matches the host. The hello's count
+    /// says so, never its rev, which can be ahead of every event (a write no event carries).
     private func finishCatchUp() {
         finishRefetch()
         // More may have been said in another computer's group than its catch-up holds.
         groupsToRead.formUnion(groupsElsewhere)
         streamCaughtUp = true
+        caughtUp = true
         // `rosterIsCurrent` turned true even if no bot changed.
         onRosterChanged?()
     }

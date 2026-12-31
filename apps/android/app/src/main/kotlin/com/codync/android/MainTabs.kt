@@ -66,6 +66,7 @@ internal enum class AppTab { Bots, Threads, More }
     // What the lists and the extensions are drawn from: a bot's reply coming in changes nothing there.
     val plain = rememberUnchanged(states.map(AppState::withoutRows))
     val listed = rememberUnchanged(plain.withEachGroupOnce(shownIds))
+    val create = remember(app, plain, newBot, newGroup) { newChats(app, plain, newBot, newGroup) }
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
     val covering = open != null || app.removedChat || (tab == AppTab.Threads && thread != null)
@@ -143,7 +144,7 @@ internal enum class AppTab { Bots, Threads, More }
                 else if (open != null || app.removedChat) accounts.openBot(null)
             }) { entry ->
                 when {
-                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, barSpace,
+                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, create, edit, barSpace,
                         hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                         mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }

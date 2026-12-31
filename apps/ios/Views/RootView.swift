@@ -169,6 +169,7 @@ struct RootView: View {
         .withTabRow(away: tabRowGivesWay, dots: [.bots: botsDot, .threads: threadsDot, .more: extensionsDot].compactMapValues { $0 },
                     choose: choose)
         .tracked(.screenViewed(screen))
+        .createsBots()
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in
             if ref != nil { app.tab = .bots }

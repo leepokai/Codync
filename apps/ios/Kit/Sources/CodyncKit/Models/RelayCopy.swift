@@ -52,10 +52,6 @@ public enum RelayCopy {
         host(of: cloud).map { "Connected through Private relay (\($0))" } ?? "Connected through Cloudflare"
     }
 
-    public static func through(cloud: URL?) -> String {
-        host(of: cloud).map { "Through Private relay (\($0))" } ?? "Through Cloudflare"
-    }
-
     public static func pairing(cloud: URL?) -> String {
         host(of: cloud).map {
             "Connects on Wi-Fi, over Tailscale, or from anywhere through Private relay (\($0)), on its own. End-to-end encrypted."

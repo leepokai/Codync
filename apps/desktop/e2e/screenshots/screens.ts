@@ -289,14 +289,16 @@ export const screens: Record<string, (page: Page) => Promise<void>> = {
     await button(page, 'Credentials').click()
   },
   // The lowest window: four pages of the rail stand under More, one of them shown.
-  'rail-more': tall(async (page) => {
+  'rail-more': async (page) => {
+    await page.setViewportSize({ width: 1000, height: chatWindowMinHeight })
     const more = page.locator('.nav-rail').getByRole('button', { name: 'More', exact: true })
+    const network = page.getByRole('menuitemradio', { name: 'Network', exact: true })
     await more.click()
-    await page.getByRole('menuitemradio', { name: 'Network', exact: true }).click()
+    await network.click()
     await settled(page)
     await more.click()
-    await expect(page.getByRole('menuitemradio', { name: 'Network', exact: true })).toBeChecked()
-  }, chatWindowMinHeight, 1000),
+    await expect(network).toBeChecked()
+  },
   usage: rail('usage'),
   'usage-arrange': async (page) => {
     await rail('usage')(page)

@@ -33,6 +33,7 @@ export const OpenNetwork = createContext<(() => void) | null>(null)
 export type AppPage = 'bots' | 'threads' | 'workflows' | 'browser' | 'computers' | 'network' | 'marketplace' | 'usage' | 'settings'
 
 interface Entry { id: AppPage; title: string; icon: string }
+interface MoreEntry extends Entry { id: MorePage }
 
 const ENTRIES: Entry[] = [
   { id: 'bots', title: 'Bots', icon: 'bot' },
@@ -47,7 +48,7 @@ const ENTRIES: Entry[] = [
 
 /** The pages a low window keeps under More, all of them or none. */
 const MORE: readonly AppPage[] = ['workflows', 'browser', 'network', 'marketplace'] satisfies MorePage[]
-const goesUnderMore = (entry: Entry): entry is Entry & { id: MorePage } => MORE.includes(entry.id)
+const goesUnderMore = (entry: Entry): entry is MoreEntry => MORE.includes(entry.id)
 
 /** A page's rail icon, also shown beside its list's title. */
 export const pageIcon = (page: AppPage) => ENTRIES.find((entry) => entry.id === page)?.icon ?? 'gearshape'
@@ -69,19 +70,20 @@ interface Pages {
  */
 export function NavRail({ page, go, dots, approvals, workflows }: Pages & { approvals: number; workflows: boolean }) {
   const entries = ENTRIES.filter((entry) => workflows || entry.id !== 'workflows')
+  const underMore = entries.filter(goesUnderMore)
   const { box, room } = useRoom()
-  const inMore = railCrowded(entries.length, room) ? entries.filter(goesUnderMore) : []
+  const crowded = railCrowded(entries.length, room)
   return (
     <nav className="nav-rail drag">
       <div ref={box} className="nav-rail-pages">
-        {entries.map((entry) =>
-          entry === inMore[0] ? <MoreButton key="more" entries={inMore} fits={!railOverflows(entries.length - inMore.length + 1, room)} page={page} go={go} dots={dots} />
-          : inMore.some((folded) => folded === entry) ? null
-          : (
+        {entries.map((entry) => {
+          if (crowded && goesUnderMore(entry)) return entry === underMore[0] ? <MoreButton key="more" entries={underMore} fits={!railOverflows(entries.length - underMore.length + 1, room)} page={page} go={go} dots={dots} /> : null
+          return (
             <PageButton key={entry.id} {...entry} page={page} go={go} dot={dots[entry.id]}>
               {entry.id === 'computers' && approvals ? <span className="nav-rail-count" aria-hidden>{approvals}</span> : null}
             </PageButton>
-          ))}
+          )
+        })}
       </div>
       <div className="nav-rail-foot">
         <AccountNotice />
@@ -154,7 +156,7 @@ function MenuButton({ title, current = false, items, children }: { title: string
 
 /** The pages a low window keeps together, in a menu: the one shown is checked, and each has its dot, the highest of them on
  * More. `fits`: the rail has room for the rest, as it should. */
-function MoreButton({ entries, fits, page, go, dots }: Pages & { entries: (Entry & { id: MorePage })[]; fits: boolean }) {
+function MoreButton({ entries, fits, page, go, dots }: Pages & { entries: MoreEntry[]; fits: boolean }) {
   useEffect(() => reportRailMore(fits), [fits])
   const items = (): MenuItem[] => entries.map(({ id, title, icon }) => ({
     title, icon, dot: dots[id], selected: id === page,

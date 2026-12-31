@@ -1,4 +1,4 @@
-import { test, expect, type CDPSession, type Page } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { chatWindowMinHeight } from '../src/shared/chat-layout.ts'
 import { showOlderHost, showOnRail } from './app-model.ts'
 import { attach, setViewport, useEnglish } from './sandbox.ts'
@@ -16,14 +16,17 @@ const entry = (page: Page, name: string) => page.locator('.nav-rail').getByRole(
 const menu = (page: Page) => page.locator('[role="menu"]:not([data-ending-style])')
 const row = (page: Page, name: string) => menu(page).getByRole('menuitemradio', { name, exact: true })
 const names = (page: Page) => page.locator('.nav-rail-entry').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')))
+const menuTakesFocus = (page: Page) =>
+  expect.poll(() => menu(page).evaluate((el) => el.closest('.anchored-panel')!.contains(document.activeElement)), 'the menu took the focus').toBe(true)
 
-/** Attaches to a window `height` points high, and runs `check` in it. */
-async function inWindow(height: number, check: (page: Page, cdp: CDPSession) => Promise<void>) {
+/** Attaches to a window `height` points high, and runs `check` in it; `resize` gives it another height. */
+async function inWindow(height: number, check: (page: Page, resize: (height: number) => Promise<void>) => Promise<void>) {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
+  const resize = (height: number) => setViewport(cdp, 1100, height)
   try {
-    await setViewport(cdp, 1100, height)
-    await check(page, cdp)
+    await resize(height)
+    await check(page, resize)
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     // Takes back what a test showed on the rail, and an open menu.
@@ -33,7 +36,7 @@ async function inWindow(height: number, check: (page: Page, cdp: CDPSession) => 
 }
 
 test('the lowest window keeps four pages under More, and a higher one shows every page again', async () => {
-  await inWindow(chatWindowMinHeight, async (page, cdp) => {
+  await inWindow(chatWindowMinHeight, async (page, resize) => {
     await expect.poll(() => names(page)).toEqual(SHORT)
     const more = entry(page, 'More')
     await expect(more).not.toHaveAttribute('aria-current')
@@ -53,24 +56,25 @@ test('the lowest window keeps four pages under More, and a higher one shows ever
       await expect(more).toHaveAttribute('aria-current', 'true')
     }
 
-    await setViewport(cdp, 1100, 760)
+    await resize(760)
     await expect.poll(() => names(page)).toEqual(WHOLE)
     await expect(entry(page, UNDER_MORE.at(-1)!)).toHaveAttribute('aria-current', 'page')
   })
 })
 
-/** What can stand at the rail's foot above Settings, the buttons it adds there, and the lowest window that shows every page. */
-const FOOTS: { what: string; shown: { update?: boolean; notice?: boolean }; marks: string[]; whole: number }[] = [
-  { what: 'nothing more', shown: {}, marks: [], whole: 552 },
-  { what: 'an update', shown: { update: true }, marks: ['.update-badge'], whole: 588 },
-  { what: 'the account notice', shown: { notice: true }, marks: ['.nav-rail-notice'], whole: 592 },
-  { what: 'an update and the account notice', shown: { update: true, notice: true }, marks: ['.nav-rail-notice', '.update-badge'], whole: 628 },
+/** What can stand at the rail's foot above Settings, and the lowest window that then shows every page. */
+const FOOTS: { what: string; shown: { update?: boolean; notice?: boolean }; whole: number }[] = [
+  { what: 'nothing more', shown: {}, whole: 552 },
+  { what: 'an update', shown: { update: true }, whole: 588 },
+  { what: 'the account notice', shown: { notice: true }, whole: 592 },
+  { what: 'an update and the account notice', shown: { update: true, notice: true }, whole: 628 },
 ]
 
 /** Shows `foot` on the rail, once it stands there. */
 async function showFoot(page: Page, foot: (typeof FOOTS)[number]) {
   await showOnRail(page, foot.shown)
-  for (const mark of ['.nav-rail-notice', '.update-badge']) await expect(page.locator(`.nav-rail ${mark}`)).toHaveCount(foot.marks.includes(mark) ? 1 : 0)
+  await expect(page.locator('.nav-rail .nav-rail-notice')).toHaveCount(foot.shown.notice ? 1 : 0)
+  await expect(page.locator('.nav-rail .update-badge')).toHaveCount(foot.shown.update ? 1 : 0)
 }
 
 /** Checks that each of the rail's buttons is clear of the one above it, and the avatar, the last, in the window. */
@@ -118,13 +122,13 @@ async function countSwitches(page: Page) {
 }
 
 test('every page shows while a place stays empty above the foot, and a slow drag over that height switches once each way', async () => {
-  await inWindow(chatWindowMinHeight, async (page, cdp) => {
+  await inWindow(chatWindowMinHeight, async (page, resize) => {
     const switches = await countSwitches(page)
     for (const foot of FOOTS) {
       await showFoot(page, foot)
       const up = [...Array.from({ length: 9 }, (_, i) => foot.whole - 5 + i), 760]
       for (const height of [...up, ...up.toReversed()]) {
-        await setViewport(cdp, 1100, height)
+        await resize(height)
         await expect.poll(() => names(page), `${foot.what}, ${height} high`).toEqual(height < foot.whole ? SHORT : WHOLE)
         await checkFit(page, foot.what)
       }
@@ -148,14 +152,14 @@ test('a rail without Workflows shows every page in a lower window, until its foo
 })
 
 test('More works from the keyboard, and its menu goes with it when the window gets higher', async () => {
-  await inWindow(chatWindowMinHeight, async (page, cdp) => {
+  await inWindow(chatWindowMinHeight, async (page, resize) => {
     const more = entry(page, 'More')
     await expect(more).toHaveAttribute('aria-haspopup', 'menu')
     await expect(more).toHaveAttribute('aria-expanded', 'false')
     await more.focus()
     await page.keyboard.press('Enter')
     await expect(more).toHaveAttribute('aria-expanded', 'true')
-    await expect.poll(() => menu(page).evaluate((el) => el.closest('.anchored-panel')!.contains(document.activeElement)), 'the menu took the focus').toBe(true)
+    await menuTakesFocus(page)
     await page.keyboard.press('ArrowDown')
     await expect(row(page, 'Workflows')).toBeFocused()
     await page.keyboard.press('ArrowDown')
@@ -166,7 +170,7 @@ test('More works from the keyboard, and its menu goes with it when the window ge
     await expect(entry(page, 'Bots')).toHaveAttribute('aria-current', 'page')
 
     await page.keyboard.press('Enter')
-    await expect.poll(() => menu(page).evaluate((el) => el.closest('.anchored-panel')!.contains(document.activeElement))).toBe(true)
+    await menuTakesFocus(page)
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     await expect(row(page, 'Browser')).toBeFocused()
@@ -176,7 +180,7 @@ test('More works from the keyboard, and its menu goes with it when the window ge
 
     await more.click()
     await expect(menu(page)).toBeVisible()
-    await setViewport(cdp, 1100, 760)
+    await resize(760)
     await expect(page.locator('[role="menu"]'), 'no menu without More').toHaveCount(0)
     await expect.poll(() => names(page)).toEqual(WHOLE)
     await entry(page, 'Network').click()
@@ -185,7 +189,7 @@ test('More works from the keyboard, and its menu goes with it when the window ge
 })
 
 test('an install that failed marks More, and its page in the menu', async () => {
-  await inWindow(chatWindowMinHeight, async (page, cdp) => {
+  await inWindow(chatWindowMinHeight, async (page, resize) => {
     const more = entry(page, 'More')
     await expect(more.locator('[data-dot]')).toHaveCount(0)
     await showOnRail(page, { failedInstall: true })
@@ -194,7 +198,7 @@ test('an install that failed marks More, and its page in the menu', async () => 
     await expect(menu(page).locator('[data-dot]')).toHaveCount(1)
     await expect(menu(page).getByRole('menuitemradio', { name: /^Extensions/ }).locator('[data-dot]')).toHaveAttribute('data-dot', 'failed')
     await page.keyboard.press('Escape')
-    await setViewport(cdp, 1100, 760)
+    await resize(760)
     await expect(entry(page, 'Extensions').locator('[data-dot]')).toHaveAttribute('data-dot', 'failed')
   })
 })

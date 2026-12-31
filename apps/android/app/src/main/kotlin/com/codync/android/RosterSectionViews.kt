@@ -48,7 +48,7 @@ import com.codync.android.design.*
     val spoken = dot?.let { counted + ", " + translate(it.label) } ?: counted
     val tap = if (actions.isEmpty() && drag == null) Modifier.clickable(role = Role.Button, onClick = toggle)
         else Modifier.contextActions(onClick = toggle, reorder = drag) { actions }.semantics { role = Role.Button }
-    Row(modifier.fillMaxWidth().padding(top = Space.s14, bottom = Space.s2).then(tap)
+    Row(modifier.fillMaxWidth().then(tap)
         // One spoken line for the whole header (the count and the badge say nothing alone): clear the parts, then describe it.
         .clearAndSetSemantics {
             heading()
@@ -56,7 +56,7 @@ import com.codync.android.design.*
             stateDescription = state
             contentDescription = spoken
         }
-        .padding(vertical = Space.s6), verticalAlignment = Alignment.CenterVertically) {
+        .overRows(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             Text(header.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.secondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -74,20 +74,23 @@ import com.codync.android.design.*
     }
 }
 
-/** The plain "Bots" label over the bots in no section: a header's name, where its row starts; it folds nothing. */
-@Composable internal fun SectionLabel(modifier: Modifier = Modifier, drag: ContextDrag? = null, move: (Int) -> Unit = {}) {
+/** A plain label, "Pinned" or the "Bots" over the bots in no section, set like a header's name; it folds nothing. [drag] moves what
+ *  is under it among the sections. */
+@Composable internal fun RosterLabel(title: String, modifier: Modifier = Modifier, drag: ContextDrag? = null, move: (Int) -> Unit = {}) {
     val translate = translator()
-    Text(tr("Bots"), modifier.fillMaxWidth().padding(top = Space.s14, bottom = Space.s2).contextActions(reorder = drag) { emptyList() }.semantics {
+    Text(tr(title), modifier.fillMaxWidth().then(if (drag == null) Modifier else Modifier.contextActions(reorder = drag) { emptyList() }).semantics {
         heading()
-        customActions = moveActions(translate, move)
-    }.padding(vertical = Space.s6),
-        style = Type.footnote.semibold, color = Palette.secondary)
+        if (drag != null) customActions = moveActions(translate, move)
+    }.overRows(), style = Type.footnote.semibold, color = Palette.secondary)
 }
+
+/** A heading's place over the list's rows: its words start where their marks do. */
+private fun Modifier.overRows() = padding(start = Space.s12, end = Space.s12, top = Space.s12, bottom = Space.s6)
 
 /** A Group by status heading over the bots in no section (desktop `StatusLabel`): the group's name and how many bots it has. */
 @Composable internal fun StatusLabel(line: RosterLine.Status, modifier: Modifier = Modifier) {
     val title = tr(line.group.title(bots = true))
-    Row(modifier.fillMaxWidth().padding(top = Space.s14, bottom = Space.s2).clearAndSetSemantics { contentDescription = "$title, ${line.count}"; heading() }.padding(vertical = Space.s6),
+    Row(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$title, ${line.count}"; heading() }.overRows(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Text(title, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${line.count}", style = Type.footnote, color = Palette.tertiary)

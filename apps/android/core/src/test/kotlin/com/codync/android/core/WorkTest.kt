@@ -16,12 +16,6 @@ class WorkTest {
     private fun work(json: String) = bot(""","work":$json""").work
     private fun task(id: String, status: WorkStatus) = WorkTask(id, status = status)
 
-    @Test fun `a bot's folder name is its default project's, else its own folder's (null) or its project folder's`() {
-        assertEquals("app", bot(""","cwd":"/home/b","managedWorkspace":true,"projects":["/p/app","/p/web"]""").folderName)
-        assertNull(bot(""","cwd":"/home/b","managedWorkspace":true,"projects":[]""").folderName)
-        assertEquals("site", bot(""","cwd":"/p/site/"""").folderName)
-    }
-
     @Test fun `a thread's permissions decode as the host sends them, and as nothing from an older host`() {
         val tasks = work("""[{"id":"a","status":"working","permissions":{"mode":"agent-full-access"}},
             {"id":"b","status":"working","permissions":{"mode":null,"own":true}},{"id":"c","status":"working"}]""")

@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.NotificationDot
 import com.codync.android.core.ComputerSelection
-import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.core.fill
 import com.codync.android.design.*
@@ -46,8 +45,8 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
     MenuItem(title, selected = on, divider = divider, keepsOpen = true) { toggle(!on) }
 
 /**
- * A computer's heading above its bots: badge, name and connection, and while [folded] the highest [dot] of its bots'
- * chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on this device).
+ * A computer's heading above its bots: badge and name, what is wrong when it can't be reached or used, and while [folded]
+ * the highest [dot] of its bots' chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on this device).
  */
 @Composable internal fun ComputerSection(state: AppState, empty: Boolean, folded: Boolean, stale: Boolean, toggle: () -> Unit,
     move: (Int) -> Unit, modifier: Modifier = Modifier, drag: ContextDrag? = null, dot: NotificationDot? = null,
@@ -60,27 +59,24 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
     val shownDot = dot.takeIf { folded }
     val translate = translator()
     val turn by animateFloatAsState(if (folded) -90f else 0f, Motion.layout(), label = "Chevron")
-    val link = state.connection
-    val status = computerStatusText(state, stale, appFormat()::day)
-    val offline = state.unreachable
-    Column(modifier.fillMaxWidth().padding(top = Space.s24, bottom = Space.s2)) {
+    val trouble = state.trouble(stale, appFormat()::day)?.let(translate)
+    Column(modifier.fillMaxWidth().padding(top = Space.s8)) {
         Row(Modifier.fillMaxWidth().contextActions(onClick = toggle, reorder = drag) { emptyList() }
             .clearAndSetSemantics {
                 heading()
-                contentDescription = listOfNotNull(state.hostName, translate(status), shownDot?.let { translate(it.label) }).joinToString(", ")
+                contentDescription = listOfNotNull(state.hostName, trouble, shownDot?.let { translate(it.label) }).joinToString(", ")
                 stateDescription = translate(if (folded) "Collapsed" else "Expanded")
                 customActions = listOf(CustomAccessibilityAction(translate(if (folded) "Expand" else "Collapse")) { toggle(); true }) +
                     moveActions(translate, move) +
                     listOfNotNull(reconnect?.let { retry -> CustomAccessibilityAction(translate("Reconnect")) { reconnecting = true; retry(); true } })
-            }.padding(vertical = Space.s4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-            ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)
-            // The connection sits at the trailing edge, before Reconnect and the chevron; under the name where both don't fit.
+            }.padding(start = Space.s12, end = Space.s2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
+            ComputerBadge(state.hello?.text("device"), 18.dp, state.computer.color)
+            // What is wrong stands before the heading's buttons; under the name where both don't fit.
             WordsRow(Modifier.weight(1f), gap = Space.s8, words = {
-                Text(state.hostName, style = Type.subheadline.semibold, color = Palette.secondary, maxLines = 1)
+                Text(state.hostName, style = Type.footnote.semibold, color = Palette.secondary, maxLines = 1)
             }) {
-                Text(tr(status), style = Type.subheadline, color = if (offline) Palette.warning else Palette.tertiary)
+                if (trouble != null) Text(trouble, style = Type.footnote, color = if (state.unreachable) Palette.attention else Palette.tertiary)
             }
-            if (link is LinkState.Ready) Symbol(if (link.route == HostRoute.Direct) "wifi" else "cloud", size = 15.dp, tint = Palette.tertiary)
             shownDot?.let { NotificationDotView(it, Modifier.padding(start = Space.s4)) }
             if (reconnecting && connecting) Box(Modifier.size(44.dp, 40.dp).semantics { contentDescription = translate("Reconnecting…") },
                 contentAlignment = Alignment.Center) { Spinner() }
@@ -88,12 +84,12 @@ internal fun layoutOption(title: String, on: Boolean, divider: Boolean = false, 
                 .plainButton(action = { reconnecting = true; reconnect() }), contentAlignment = Alignment.Center) {
                 Symbol("arrow.clockwise", size = 16.dp, tint = Palette.secondary)
             }
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp, 40.dp), contentAlignment = Alignment.Center) {
                 Symbol("chevron.down", Modifier.rotate(turn), size = 14.dp, tint = Palette.tertiary)
             }
         }
         AnimatedVisibility(empty && !folded, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
-            Text(tr("No bots yet"), Modifier.padding(bottom = Space.s4), style = Type.footnote, color = Palette.tertiary)
+            Text(tr("No bots yet"), Modifier.padding(start = Space.s12, end = Space.s12, bottom = Space.s4), style = Type.footnote, color = Palette.tertiary)
         }
     }
 }

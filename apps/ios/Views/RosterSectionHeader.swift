@@ -40,10 +40,7 @@ struct RosterSectionHeader: View {
                 .rotationEffect(.degrees((section.folded || moving) ? -90 : 0))
                 .accessibilityHidden(true)
         }
-        // `ComputerSection`'s 14 + 6 points above and 2 + 6 below: about 46 points to tap.
-        .padding(.top, Space.s20)
-        .padding(.bottom, Space.s8)
-        .contentShape(Rectangle())
+        .rosterHeading()
         .onTapGesture(perform: toggle)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits([.isHeader, .isButton])
@@ -66,17 +63,28 @@ struct RosterSectionHeader: View {
     }
 }
 
-/// The plain "Bots" label over the bots in no section, set like a section heading's name so the
+/// A plain label, "Pinned" or the "Bots" over the bots in no section, set like a section heading's name so the
 /// rows line up; it folds nothing and has no menu.
-struct RosterBotsLabel: View {
+struct RosterLabel: View {
+    let title: String
+
     var body: some View {
-        Text(L10n.tr("Bots"))
+        Text(L10n.tr(title))
             .font(.footnote.weight(.semibold))
             .foregroundStyle(Palette.secondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, Space.s20)
-            .padding(.bottom, Space.s8)
+            .rosterHeading()
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+private extension View {
+    /// A heading's place over the drawer's rows: its words start where their marks do.
+    func rosterHeading() -> some View {
+        padding(.horizontal, Space.s12)
+            .padding(.top, Space.s12)
+            .padding(.bottom, Space.s6)
+            .contentShape(Rectangle())
     }
 }
 
@@ -96,8 +104,7 @@ struct RosterStatusLabel: View {
                 .foregroundStyle(Palette.tertiary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, Space.s20)
-        .padding(.bottom, Space.s8)
+        .rosterHeading()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }

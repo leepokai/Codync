@@ -73,7 +73,10 @@ private struct HiddenTabs: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ place: UIViewController, context _: Context) {
-        for case let tabs as UITabBarController in place.parent?.children ?? [] { tabs.view.accessibilityElementsHidden = hidden }
+        for case let tabs as UITabBarController in place.parent?.children ?? [] {
+            // Each tab's own view: for the one around them the system answers itself once VoiceOver or a UI test asks.
+            for tab in tabs.children { tab.viewIfLoaded?.accessibilityElementsHidden = hidden }
+        }
     }
 }
 

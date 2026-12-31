@@ -123,7 +123,8 @@ import UIKit
         #expect(!drawer.isOpen && drawer.x == 0)
     }
 
-    /// The system holds the tabs in a controller of its own, which what hides the page around it doesn't reach.
+    /// The system holds the tabs in a controller of its own, which what hides the page around it doesn't reach. Asked of the
+    /// tab's view: while VoiceOver is on, the controller's says it isn't hidden, whatever it was told.
     @Test func voiceOverReadsThePagesTabsOnlyWhileTheyAreInTheirPlace() async throws {
         let drawer = Drawer()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
@@ -132,7 +133,10 @@ import UIKit
         })
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        func hidden() -> Bool? { window.rootViewController?.children.compactMap { $0 as? UITabBarController }.first?.view.accessibilityElementsHidden }
+        func hidden() -> Bool? {
+            let tabs = window.rootViewController?.children.compactMap { $0 as? UITabBarController }.first
+            return tabs?.children.compactMap(\.viewIfLoaded).first?.accessibilityElementsHidden
+        }
 
         #expect(await until { hidden() == false })
         drawer.open()

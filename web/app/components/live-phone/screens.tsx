@@ -16,9 +16,8 @@ import {
   PencilSimple,
   Plus,
   Robot,
+  SquaresFour,
   Stop,
-  TreeStructure,
-  Globe,
   User,
   Waveform,
   WifiHigh,
@@ -212,8 +211,7 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
         {[
           { t: "Bots", I: Robot, on: true },
           { t: "Threads", I: ListChecks, on: false },
-          { t: "Workflows", I: TreeStructure, on: false },
-          { t: "Browser", I: Globe, on: false },
+          { t: "Extensions", I: SquaresFour, on: false },
           { t: "Settings", I: GearSix, on: false },
         ].map(({ t, I, on }) => (
           <span

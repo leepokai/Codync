@@ -73,11 +73,11 @@ internal fun ComposeTestRule.onRowButton(label: String, text: String): Semantics
     return buttons[index]
 }
 
-/** Marketplace opens from the paired computer's row in Computer management. */
+/** The paired computer's agents, connectors and skills, from their card on the Extensions tab (both are called Extensions). */
 internal fun ComposeTestRule.openMarketplace() {
-    computerAction("Manage computers")
-    waitUntil(10_000) { onAllNodesWithText("Marketplace").fetchSemanticsNodes().size == 1 }
-    onNodeWithText("Marketplace").performClick()
+    onNode(hasText("Extensions") and isSelectable()).performClick()
+    onNodeWithTag("card-extensions").performClick()
+    waitUntil(10_000) { onAllNodesWithText("Credentials").fetchSemanticsNodes().size == 1 }
 }
 
 /** The open chat's title ("<bot>, view details"): it opens the bot's details, a group's editor. */

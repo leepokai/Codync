@@ -2,7 +2,7 @@
 // The design's values on the phones (docs/design/visual-language.md): in the Swift and Kotlin sources a padding, margin
 // or gap is a step of `Space`, a corner one of `Radius`, a text's size a text style and a color one of `Palette`, never
 // a number or a color of its own. Read from the text, without a build, so repo-lint checks it on every pull request and
-// before each commit (SwiftLint and detekt run later, and their rules can't work out which token is meant).
+// before each commit (a rule of SwiftLint or detekt can't work out which token is meant).
 //
 //   node tools/phone-design-values.mjs [--fix]    --fix writes each number that a token holds as that token
 import { execFileSync } from 'node:child_process'
@@ -69,7 +69,7 @@ export const PHONES = {
 
 /** Where a token gets its value, and what is drawn rather than laid out (visual-language.md#what-is-checked). */
 const DEFINITIONS = /\/(?:Theme|DesignValues|AgentBrand|Palette|WidgetPalette|SystemLook|Type|CodyncTheme|AgentIcon)\.(?:swift|kt)$/
-const DRAWN = /\/(?:ThinkingOrb\w*|CharacterAvatar|ProviderMascot|NotificationDotView|NotificationDots?|LeadAgentBadge|LevelDots|ProviderIcon\w*|UsageRing|ReasoningSlider|WidgetSetupDemo|DrawnSymbols|Symbols?|Glass|QrViewfinder|VoiceControls|CustomIcon(?:View)?)\.(?:swift|kt)$/
+const DRAWN = /\/(?:ThinkingOrb\w*|CharacterAvatar|ProviderMascot|NotificationDotView|NotificationDots?|LeadAgentBadge|LevelDots|ProviderIcon\w*|ReasoningSlider|WidgetSetupDemo|DrawnSymbols|Symbols?|Glass|QrViewfinder|VoiceControls|CustomIcon(?:View)?)\.(?:swift|kt)$/
 
 /** Numbers in a length that aren't one: the size a tile's corner comes from, and a count (`CGFloat(depth + 1) * indent`). */
 const COUNTED = /\bRadius\.tile\([^()]*\)|\bCGFloat\([^()]*[a-z][^()]*\)/g

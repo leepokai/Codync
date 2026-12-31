@@ -77,7 +77,7 @@ A thread you start without a bot, with no folder picked, works in a folder of it
 
 ## What happens to the copies
 
-When a thread ends, Codync looks at its copy:
+When a thread ends, Codync looks at its copy (if the thread is still answering a question, once that is answered):
 
 - **Nothing changed:** no changed or new files and no commits. The copy is removed, with its branch.
 - **Something changed:** the copy and its branch stay, and the bot tells you the branch and where the copy is.

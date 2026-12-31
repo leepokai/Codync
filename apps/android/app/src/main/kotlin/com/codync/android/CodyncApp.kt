@@ -58,7 +58,6 @@ private data class Editing<T>(val computerId: String, val draft: T)
     var showPairing by rememberSaveable { mutableStateOf(false) }
     var showUsage by rememberSaveable { mutableStateOf(false) }
     var showStatus by rememberSaveable { mutableStateOf(false) }
-    var marketplace by rememberSaveable { mutableStateOf<String?>(null) }
     // New cloud computer, opened from the first-run pages, and a provider's key sheet over it.
     var startsCloud by rememberSaveable { mutableStateOf(false) }
     var cloudKeyFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -67,31 +66,33 @@ private data class Editing<T>(val computerId: String, val draft: T)
     var editor by remember { mutableStateOf<Editing<BotDraft>?>(null) }
     var groupEditor by remember { mutableStateOf<Editing<GroupDraft>?>(null) }
     var tab by rememberSaveable { mutableStateOf(AppTab.Bots) }
+    var extensions by rememberSaveable { mutableStateOf(ExtensionsPlace()) }
     // The last link shown, and the store that counted it: requests count from 0 again in each generation and each process.
     var handledNavigation by rememberSaveable { mutableStateOf(accounts.activityOwnerId to 0) }
     var handledGeneration by rememberSaveable { mutableIntStateOf(app.generation) }
     fun closeAll() {
-        showAccount = false; showComputers = false; showPairing = false; marketplace = null; startsCloud = false; cloudKeyFor = null
+        showAccount = false; showComputers = false; showPairing = false; startsCloud = false; cloudKeyFor = null
         creating = null; access = null; editor = null; groupEditor = null
     }
     // A new account or a fresh start drops whatever was open for the old one.
-    LaunchedEffect(app.generation) { if (handledGeneration != app.generation) { closeAll(); showUsage = false; showStatus = false; pairingNew = false; handledGeneration = app.generation } }
-    // A notification, widget or link: close everything, then pick the tab as the iPhone does (usage over Settings, the rest over Bots)
-    // and maybe show usage, the computers, the marketplace or a workflow.
+    LaunchedEffect(app.generation) { if (handledGeneration != app.generation) { closeAll(); showUsage = false; showStatus = false; pairingNew = false; extensions = ExtensionsPlace(); handledGeneration = app.generation } }
+    // A notification, widget or link: close everything, then pick the tab as the iPhone does (usage over Settings, a page of Extensions
+    // over its cards, the rest over Bots) and maybe show usage or the computers.
     LaunchedEffect(app.navigationRequest) {
         val handled = handledNavigation.second.takeIf { handledNavigation.first == accounts.activityOwnerId } ?: 0
         if (handled != app.navigationRequest) {
             closeAll()
             tab = when (app.navigationPage) {
                 LinkPage.Usage -> AppTab.Settings
-                LinkPage.Workflows -> AppTab.Workflows
+                LinkPage.Workflows, LinkPage.Marketplace -> AppTab.Extensions
                 LinkPage.Threads -> AppTab.Threads
                 else -> AppTab.Bots
             }
             showUsage = app.navigationPage == LinkPage.Usage
             showStatus = false
             showComputers = app.navigationPage == LinkPage.Computers
-            if (app.navigationPage == LinkPage.Marketplace) marketplace = app.currentComputerId
+            if (app.navigationPage == LinkPage.Workflows) extensions = ExtensionsPlace(ExtensionsPage.Workflows, app.navigationComputer)
+            if (app.navigationPage == LinkPage.Marketplace) extensions = ExtensionsPlace(ExtensionsPage.Marketplace, app.navigationComputer)
             handledNavigation = accounts.activityOwnerId to app.navigationRequest
         }
     }
@@ -129,7 +130,6 @@ private data class Editing<T>(val computerId: String, val draft: T)
     val edit = { computerId: String, bot: Bot ->
         if (bot.kind == "group") groupEditor = Editing(computerId, GroupDraft.from(bot)) else editor = Editing(computerId, BotDraft.from(bot))
     }
-    val openMarketplace = { id: String -> showAccount = false; showComputers = false; marketplace = id }
     // The sheets too: a bot's editor sets custom icons, which need sign-in.
     CompositionLocalProvider(LocalAccounts provides accounts) {
         Box(Modifier.fillMaxSize().background(Palette.background)) {
@@ -174,8 +174,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
                     }
                     Root.Tabs -> MainTabs(app, states, accounts, account = { showAccount = true }, manage = { showComputers = true },
                         newBot = { creating = NewTarget(group = false, computerId = it) }, newGroup = { creating = NewTarget(group = true, computerId = it) },
-                        edit = edit, marketplace = openMarketplace, tab = tab, onTab = { tab = it }, covered = showAccount || showComputers || showPairing || showUsage || showStatus ||
-                            marketplace != null || creating != null || access != null || editor != null || groupEditor != null || app.error != null,
+                        edit = edit, extensions = extensions, onExtensions = { extensions = it }, tab = tab, onTab = { tab = it },
                         status = { showStatus = true }, usage = { showUsage = true }) { chat ->
                         // A conversation, talking to the computer the bot lives on.
                         accounts.store(chat.computer.id)?.let { store -> ChatScreen(chat, store) { bot -> edit(chat.computer.id, bot) } }
@@ -189,9 +188,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
         }
         CodyncSheet(showComputers && !app.loading, { showComputers = false }) {
             AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Computers))
-            ComputersView(app, states, accounts, { showPairing = true }, { access = it }, openMarketplace) { id ->
-                accounts.focusWorkflows(id)
-            }
+            ComputersView(app, states, accounts, { showPairing = true }, { access = it })
         }
         CodyncSheet(access, { access = null }) { AccessRequestView(app, accounts, it) }
         CodyncSheet(showPairing && !app.loading, { showPairing = false }) {
@@ -213,11 +210,6 @@ private data class Editing<T>(val computerId: String, val draft: T)
         CodyncSheet(showUsage && !app.loading, { showUsage = false }) {
             AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Usage))
             UsageSheet(app, states, accounts)
-        }
-        // Each computer has its own Marketplace; it's opened from that computer's heading or row.
-        CodyncSheet(marketplace?.takeIf { root == Root.Tabs && it in computers }, { marketplace = null }) { id ->
-            AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Marketplace))
-            OnComputer(id, computers, accounts) { state, store -> key(id) { MarketplaceView(state, store) } }
         }
         CodyncSheet(creating?.takeIf { !app.loading }, { creating = null }) { target ->
             OnComputer(target.computerId, computers, accounts) { state, store ->

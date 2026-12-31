@@ -2,8 +2,8 @@
 //! their own approvals. Workflows aren't limited by bot: an app with the workflows scope sees, and at Allow runs,
 //! every one (docs/features/mcp-access.md).
 
-use super::access::{Code, Refusal, owner_work};
-use super::{Caller, calls, reachable, text, usable};
+use super::access::owner_work;
+use super::{Caller, calls, named, reachable, text};
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::Result;
@@ -12,8 +12,7 @@ use std::sync::Arc;
 
 /// The bot the call names, if the caller may use it.
 fn bot(hub: &Hub, me: &Caller, args: &Value) -> Result<BotConfig> {
-    let id = text(args, "botId")?;
-    usable(hub, me.principal, id).ok_or_else(|| Refusal::err(Code::NotFound, "no such bot you may use"))
+    named(hub, me.principal, text(args, "botId")?)
 }
 
 pub fn routines(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {

@@ -20,7 +20,7 @@ test("Add account opens a real agent's sign-in in a terminal, and leaving it sig
     profileId = undefined
   } finally {
     if (profileId) await dropLoginProfile(page, profileId).catch(() => {})
-    await page.reload() // Leaves Marketplace, which would cover what the next spec clicks.
+    await page.reload() // Leaves Extensions, which would cover what the next spec clicks.
     await browser.close()
   }
 })

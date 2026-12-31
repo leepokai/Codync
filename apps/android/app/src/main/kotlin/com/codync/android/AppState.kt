@@ -8,15 +8,15 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** Where a link lands once everything open is closed: the roster, or a sheet over it. */
+/** Where a link lands once everything open is closed: a tab, a sheet over it or a page of Extensions. */
 enum class LinkPage { Bots, Usage, Computers, Marketplace, Workflows, Threads }
 
 /** A thread a notification asked to open on the Threads tab: [botId] is the bot it is in (for a thread without a bot,
  *  the computer's hidden box), [threadId] its thread bot. */
 data class ThreadLink(val computerId: String, val botId: String, val threadId: String)
 
-/** The workflow stack item between the roster and a chat. A null id is the list; [stepId] is a step run on its own,
- *  outside any run (its push opens it alone). */
+/** Where a computer's Workflows page is. A null id is the list; [stepId] is a step run on its own, outside any run (its
+ *  push opens it alone). */
 data class WorkflowRoute(val id: String? = null, val runId: String? = null, val stepId: String? = null)
 
 /**
@@ -80,6 +80,8 @@ data class AccountContext(
     val lastComputerId: String? = null,
     val navigationRequest: Int = 0,
     val navigationPage: LinkPage = LinkPage.Bots,
+    /** The computer whose [navigationPage] it is; null is the last active one. */
+    val navigationComputer: String? = null,
     /** The thread a notification asked for, until the Threads tab has opened it. */
     val threadLink: ThreadLink? = null,
     val busy: Set<String> = emptySet(),
@@ -87,7 +89,7 @@ data class AccountContext(
     /** The [AccountStore.action] key [error] came from, when it came from one. */
     val failedAction: String? = null,
 ) {
-    /** The computer Usage acts on: the last active one, else the first. */
+    /** The computer Usage acts on, and the Extensions pages while none is picked: the last active one, else the first. */
     val currentComputerId: String? get() = computers.currentId(lastComputerId)
 
     /** Codync Cloud runs this account computer: its provider, region and whether it's asleep. */
@@ -125,8 +127,8 @@ data class AppState(
     /** A bot and the task of its whose card its chat brings into view once it holds it (a needs-you row of the view of all bots' work). */
     val conversationJump: Pair<String, String>? = null,
     val cardRequest: Pair<String, WorkTask>? = null,
-    /** Workflows open between the roster and a chat: the list, or one workflow and an optional run. */
-    val workflow: WorkflowRoute? = null,
+    /** Where its Workflows page is: the list, or one workflow and an optional run. */
+    val workflow: WorkflowRoute = WorkflowRoute(),
     val workflows: List<WorkflowSummary> = emptyList(),
     /** False after this host says it has workflows but rejects the methods. */
     val workflowsSupported: Boolean = true,
@@ -172,7 +174,7 @@ data class AppState(
     val agentSetups: List<AgentSetup> = emptyList(),
     /** The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends it when its terminal closes. */
     val runsSetups: Boolean = false,
-    /** Installs that ended or ask something since the user last looked: Marketplace shows each until it is opened or put away. */
+    /** Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or put away. */
     val setupNotices: List<AgentSetup> = emptyList(),
     /** The remote screen viewer is open (`codync://screen`, the chat header, Computers). */
     val screenRequest: ScreenRequest? = null,

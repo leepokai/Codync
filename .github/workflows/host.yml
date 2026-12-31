@@ -53,6 +53,31 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
+  # The code only Windows compiles, which the job above never sees: clippy again, for Windows' GNU target. Four minutes
+  # on Linux, beside the other jobs, instead of an error at the final run
+  # (docs/guides/test-stack/host-tests.md#windows-errors-on-every-push).
+  lint-windows:
+    name: lint for Windows
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnu
+      - name: Install Windows' C compiler
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends gcc-mingw-w64-x86-64
+      - run: cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
   # The pull request's final run decides whether the whole suite runs now (final-run.yml,
   # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing. A push that waits for it gets the tests
   # of what it changed. Tags ship a commit its PR already tested, and so does dev.
@@ -165,10 +190,10 @@ jobs:
       - name: Run this machine's share
         run: node ../tools/temp-home.mjs cargo nextest run --workspace --profile ci --partition slice:${{ matrix.machine }}/${{ matrix.of }}
 
-  # What one more machine of each OS does beside them: clippy, which also reads each OS's own cfg code (Linux's is the
-  # lint job's), the sandbox's tests under bubblewrap, and a real browser.
+  # What one more machine of each OS does beside them: a real browser, on Linux the sandbox's tests under bubblewrap, and
+  # on macOS clippy for its own code (Linux's and Windows' had theirs on the push).
   once:
-    name: clippy, sandbox and browser (${{ matrix.os }})
+    name: browser, sandbox, macOS clippy (${{ matrix.os }})
     needs: final
     if: needs.final.outputs.run == 'true' && !inputs.since
     strategy:
@@ -195,7 +220,7 @@ jobs:
         uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-nextest
-      - if: runner.os != 'Linux'
+      - if: runner.os == 'macOS'
         run: cargo clippy --workspace --all-targets -- -D warnings
       # The suite has the runner's default Linux sandbox, Landlock: Ubuntu 24.04's AppArmor refuses bubblewrap's
       # user namespaces. The sandbox's tests again under bubblewrap, where they fail instead of skipping without it.

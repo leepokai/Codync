@@ -25,6 +25,11 @@ struct WorkflowRunView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 if let run {
                     overview(run)
+                    if ["running", "approval"].contains(run.status) {
+                        Button(L10n.tr("Stop")) { Task { await control(run) } }
+                            .buttonStyle(.secondary)
+                            .disabled(busy || model.isOffline)
+                    }
                     if let error {
                         Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
                     }
@@ -128,6 +133,13 @@ struct WorkflowRunView: View {
                         .buttonStyle(.secondary)
                 }
                 .disabled(busy || model.isOffline)
+            }
+            if let run, ["failed", "stopped"].contains(run.status),
+               step.status == "failed", !step.nodeId.contains("#"),
+               run.steps.last(where: { $0.nodeId == step.nodeId })?.id == step.id {
+                Button(L10n.tr("Retry")) { Task { await control(run, retry: step.id) } }
+                    .buttonStyle(.primary)
+                    .disabled(busy || model.isOffline)
             }
             if step.status == "failed", let message = step.error, !message.isEmpty {
                 Text(L10n.tr(message)).font(.caption).foregroundStyle(Palette.danger)
@@ -247,6 +259,19 @@ struct WorkflowRunView: View {
             error = nil
         } catch {
             if run == nil { self.error = error.localizedDescription }
+        }
+    }
+
+    private func control(_ run: WorkflowRunDetail, retry: String? = nil) async {
+        guard !busy, let client = model.client else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            if let retry { try await client.retryWorkflowStep(retry) }
+            else { try await client.stopWorkflowRun(run.id) }
+            await reload()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 

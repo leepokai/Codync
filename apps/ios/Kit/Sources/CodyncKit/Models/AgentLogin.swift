@@ -129,7 +129,7 @@ public extension Backend {
     /// This agent once per login, named after `label`: its default login, then its login profiles. `logins`: the ones
     /// that can be picked (nil: the default login), when not all can; by default the default login while it's there
     /// (`hasDefaultLogin`) and the signed-in profiles, with the one `on` is on. An agent without a login has no row:
-    /// Marketplace lists it, to sign in to. The default login is named only beside login profiles.
+    /// Extensions lists it, to sign in to. The default login is named only beside login profiles.
     func loginSeats(label: String, on: AgentLogin, logins: [String?]? = nil) -> [LoginSeat] {
         let current = on.backend == id ? on.loginProfile : nil
         let own: [String?] = hasDefaultLogin || on == AgentLogin(backend: id) ? [nil] : []

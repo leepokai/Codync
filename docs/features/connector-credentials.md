@@ -1,7 +1,7 @@
 # Connector setup and credentials
 
 Codync uses one host-owned connection workflow on iOS and the desktop app (macOS, Linux). A
-Installing from Marketplace and a bot's connection request use the same installation,
+Installing from Extensions and a bot's connection request use the same installation,
 OAuth and verification endpoints. The clients never implement a separate password
 store. A phone submits credentials through its authenticated encrypted channel to
 its selected host.
@@ -148,7 +148,7 @@ A token with no refresh token is used until it expires. The sign-in ends, and th
 the user signs in again, when there is no refresh token left to use, the server refuses the refresh token
 (`invalid_grant`…), or it no longer knows Codync's client (its registration is then dropped too). Each end is logged
 (`connector sign-in ended`) and reported as `connector_sign_in_ended` with its `reason`; a server that can't be reached
-or answers 5xx keeps the sign-in. The agent reads "Sign in to … in Marketplace first." and can ask with
+or answers 5xx keeps the sign-in. The agent reads "Sign in to … in Extensions first." and can ask with
 `request_connection`. On a Codync Cloud computer the keeper holds the tokens and renews them itself
 (`host/src/keeper/proxy.rs`), as early, and a token with no refresh token there too only once it has expired; once
 the keeper drops a sign-in it can't renew, the host's next `connectorTarget` after a 401 signs it out with reason
@@ -217,7 +217,7 @@ an agent another bot found signed out, the card comes anyway, holding no message
 answers it). A bot keeps one such card per login in each chat; messages that fail later join it. A
 [thread](work.md#fallbacks-and-sign-in)'s card goes to its bot's chat, one per login for each
 thread, marked as its task's. Each held message goes out again to the chat it was written in. The
-card's Sign in opens the agent's sign-in sheet from Marketplace. As soon as a sign-in
+card's Sign in opens the agent's sign-in sheet from Extensions. As soon as a sign-in
 check (`agentAuth`, `agentAuthenticate`, `setAgentEnv`, `setLoginProfileKeys` for a card on an API key
 [login profile](login-profiles.md), connectorRequestFinish on the
 card, a new bot's check, or the re-check at host start and `refreshBackends`) finds

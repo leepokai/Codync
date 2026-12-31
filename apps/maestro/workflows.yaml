@@ -1,6 +1,5 @@
-# The Workflows tab on the phones is for looking and approving: the list, a workflow's details and its runs, with no
-# way to edit, start, stop or delete one. A run waiting on an approval offers only Approve and Reject, and Approve lets
-# it finish. A step run on its own waits outside any run, and its push opens that step alone with the same two
+# Phones can control runs and answer approvals. Definitions stay on the computer.
+# A step run on its own waits outside any run, and its push opens that step alone with the same two
 # answers: on Android through the link the push carries (`-e SCOPE`: see workflows.js);
 # iOS opens it from the notification's userInfo, which Maestro can't send, so check it there with `xcrun simctl push`.
 # The phone must already be signed in and connected to the host (a worktree's sandbox,
@@ -17,7 +16,10 @@ onFlowComplete:
 ---
 - runScript: workflows.js
 - runFlow: subflows/start-app.yaml
-- tapOn: "Workflows(, .*)?"
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
 - extendedWaitUntil:
     visible: ".*${output.workflow.title}.*"
     timeout: 20000
@@ -36,7 +38,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Run history"
     timeout: 10000
-- assertNotVisible: "Run now"
+- assertVisible: "Run now"
 - assertNotVisible: "Edit"
 - assertNotVisible: "Delete workflow"
 - takeScreenshot: workflows-detail
@@ -45,9 +47,24 @@ onFlowComplete:
     visible: "Approve"
     timeout: 10000
 - assertVisible: "Reject"
-- assertNotVisible: "Stop"
+- assertVisible: "Stop"
 - assertNotVisible: "Retry"
 - takeScreenshot: workflows-approval
+# A link to the workflow leads to its page also from the run over it (the iPhone's own link; Android has none).
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: codync-dev://workflows/${output.workflow.id}
+            FROM: "Approve"
+            EXPECT: "Run history"
+      - tapOn: "Run 1.*"
+      - extendedWaitUntil:
+          visible: "Approve"
+          timeout: 10000
 - tapOn: "Approve"
 - extendedWaitUntil:
     notVisible: "Approve"

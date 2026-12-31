@@ -1,13 +1,11 @@
 package com.codync.android
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +69,7 @@ private data class ThreadPieces(val browser: BrowserState.Open?, val pull: PullR
 
 /** The pills over a message box, side by side (iOS `BoxPillRow`); those that don't fit scroll sideways. */
 @Composable internal fun BoxPillRow(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.s16, end = Space.s16, bottom = Space.s8),
+    Row(Modifier.scrollsAcross().padding(start = Space.s16, end = Space.s16, bottom = Space.s8),
         horizontalArrangement = Arrangement.spacedBy(Space.s8), content = content)
 }
 

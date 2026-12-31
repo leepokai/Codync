@@ -29,8 +29,16 @@ const WAIT_LOCAL_SECS: u64 = crate::chat::team::mailbox::WAIT_MAX_SECS;
 const WAIT_CLOUD_SECS: u64 = 8;
 pub const MAX_MESSAGE: usize = 32_000;
 
-fn not_found() -> anyhow::Error {
-    Refusal::err(Code::NotFound, "no such thread you may see")
+/// No thread of that name for the caller, with every reason there may be: one it may not see is refused in the same
+/// words, so they tell it nothing of that one.
+fn not_found(hub: &Hub) -> anyhow::Error {
+    let old = match work::archive::keep_days(&hub.store) {
+        0 => String::new(),
+        days => format!(", or it ended over {days} days ago, which is how long Codync keeps a thread here"),
+    };
+    let why =
+        format!("no such thread: its id is wrong, this app may not see it, or it is gone (the user deleted it{old})");
+    Refusal::err(Code::NotFound, why)
 }
 
 /// A routine's run or another bot's request is its owner's work: ending it or running it again is theirs to do.
@@ -58,10 +66,10 @@ fn sees(p: &Principal, cfg: &BotConfig, client: Option<&str>) -> bool {
 /// The thread `{botId, taskId}` names, if the caller sees it.
 pub(super) fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConfig, String, Target)> {
     let (bot, task) = (text(args, "botId")?, text(args, "taskId")?);
-    let cfg = bot_of(hub, bot).ok_or_else(not_found)?;
-    let target = external::target(hub, bot, task).ok_or_else(not_found)?;
+    let cfg = bot_of(hub, bot).ok_or_else(|| not_found(hub))?;
+    let target = external::target(hub, bot, task).ok_or_else(|| not_found(hub))?;
     if !sees(p, &cfg, target.started_by.as_ref().map(|by| by.client.as_str())) {
-        return Err(not_found());
+        return Err(not_found(hub));
     }
     Ok((cfg, task.to_owned(), target))
 }
@@ -76,7 +84,7 @@ fn by_task(hub: &Hub, p: &Principal, task: &str) -> Result<(BotConfig, Target)> 
     });
     match (found.next(), found.next()) {
         (Some(one), None) => Ok(one),
-        (None, _) => Err(not_found()),
+        (None, _) => Err(not_found(hub)),
         (Some(_), Some(_)) => Err(invalid("several threads have that taskId: nothing was sent")),
     }
 }

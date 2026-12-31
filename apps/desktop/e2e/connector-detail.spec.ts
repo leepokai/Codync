@@ -25,7 +25,7 @@ async function keylessConnector(page: Page) {
 }
 
 async function search(page: Page, text: string) {
-  await openPage(page, 'Marketplace')
+  await openPage(page, 'Extensions')
   await page.getByRole('tab', { name: 'Connectors' }).click()
   const field = page.getByRole('textbox', { name: 'Search agents, connectors and skills' })
   await field.fill(text)

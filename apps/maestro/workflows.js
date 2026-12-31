@@ -20,7 +20,9 @@ if (typeof CLEANUP !== 'undefined') {
     'phase("Build")\nawait approval("Confirm build")\nphase("Review")\nawait approval("Publish release notes?")'
   const workflow = api('createWorkflow', { title, script }).workflow
   output.workflow = { id: workflow.id, title }
-  api('startWorkflowRun', { id: workflow.id, requestId: 'phases-' + Date.now() })
+  output.activeRun = api('startWorkflowRun', { id: workflow.id, requestId: 'phases-' + Date.now() }).run.id
+} else if (typeof STOP_ACTIVE !== 'undefined') {
+  api('stopWorkflowRun', { runId: output.activeRun })
 } else if (typeof PREVIEW !== 'undefined') {
   const title = 'Preview e2e ' + Date.now()
   const script = 'export const meta = {name: "' + title + '"}\n' +

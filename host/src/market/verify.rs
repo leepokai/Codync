@@ -27,7 +27,7 @@ pub(super) async fn check_connector(store: &Store, c: &super::Connector, port: u
 }
 
 /// Starts `c` as a bot would and lists its tools (`tools/list`'s entries as the server sent them). One that lists
-/// them is taken by sessions again at once (`unavailable::ran`), from Marketplace's check or its connector page alike.
+/// them is taken by sessions again at once (`unavailable::ran`), from Extensions' check or its connector page alike.
 pub(super) async fn tools(store: &Store, c: &super::Connector, port: u16) -> Result<Vec<Value>> {
     if c.oauth.as_ref().is_some_and(|o| !o.signed_in()) {
         bail!("Sign in before checking this connection.");

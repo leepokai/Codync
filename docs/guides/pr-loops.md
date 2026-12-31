@@ -40,7 +40,7 @@ flowchart TD
 
 - **Pushes cancelled whole CI runs.** Pull request #1352 took 54 minutes from open to merge. A fix was pushed 21 minutes into the runs, then a docs commit a minute later, and each push cancelled the runs in progress (every workflow's `concurrency`): three runs of about 21 minutes thrown away.
 - **The slow jobs set every round's pace.** On #1352: `Android e2e` about 31 minutes, `agent-upstream` about 29, the host's test suite about 24 on each OS, `Desktop e2e` about 18; everything else under 7 (`Prove`) or 3 ([today's times](#which-jobs-run-when)). Run on every push, they made each round of review fixes cost half an hour of waiting.
-- **The final gate rarely fails.** Before its pull request, a change is walked end to end, on this computer and, for Android and the host's Rust, [in the cloud](test-stack/in-the-cloud.md#in-a-change) ([after-code-change](after-code-change.md), step 1), so the slow jobs at the end seldom find something new. When they do, one more pass of the outer loop costs about as much as one round used to.
+- **Most changes pass the final gate.** Before its pull request, a change is walked end to end, on this computer and, for Android and the host's Rust, [in the cloud](test-stack/in-the-cloud.md#in-a-change) ([after-code-change](after-code-change.md), step 1). Of 222 that reached the gate from 2026-12-21 to 12-28, 34 really failed ([results](merging-many-prs/results.md#what-each-stage-catches)): each costs one more pass of the outer loop.
 - **Releases still run everything.** A release pull request into `main`, every push to a `release/*` branch, the nightly and manual runs keep every job on every run, as before: what the final gate defers on `dev`, the release checks again.
 
 ## The inner loop: review
@@ -83,15 +83,15 @@ Once the inner loop is done, on that one head:
 
 ## Which jobs run when
 
-On a pull request into `dev`, each only when the pull request touches its paths. The times are medians of our own, 2026-12-29 and 30, for the host tests of the first 12 to 20 runs in their new shape:
+On a pull request into `dev`, each only when the pull request touches its paths. The times are medians of our own, 2026-12-29 to 31, for the host tests of the first 12 to 20 runs in their new shape:
 
 | Job | Each round of the inner loop | The final gate | About |
 |---|---|---|---|
-| `Repository lint`, `Tool tests`, `Security scan`, `PR validation` | yes | from the round before (no new run) | 1 to 4 min |
+| `Repository lint`, `iOS lint`, `Tool tests`, `Security scan`, `PR validation` | yes | from the round before (no new run) | up to 4 min |
 | `Release desktop` (desktop typecheck, lint, unit tests, interface catalogs; the installers when what they are made from changed) | yes | from the round before | 1 min; Windows' installers 21 and 23 |
 | `UI screenshots` (the desktop's and Android's main screens before and after; a difference fails nothing: [how](ui-screenshots.md). A [text that doesn't fit](ui-screenshots.md#text-that-fits) on one does, in jobs of their own) | yes | from the round before | desktop 4 min, Android 19; the texts 4 and 22 |
 | `Android` (build, unit tests), `codync-cloud` | yes | from the round before | 8 and 5 min |
-| `codync-host / lint` (formatting, clippy) | yes | from the round before | 3 min |
+| `codync-host / lint` and `lint for Windows` (formatting, clippy) | yes | from the round before | 3 and 4 min |
 | `codync-host / changed` ([the host tests of what the change touched](test-stack/host-tests.md#what-runs-and-when)) | yes | from the round before | 7 min, 15 when it is the whole suite |
 | `Prove` (a `fix:` pull request) | yes | from the round before | 9 min |
 | Greptile | yes | from the round before | minutes |
@@ -130,7 +130,7 @@ Each step is decided by a script or a CI job reading the head's state, never by 
 |---|---|
 | A push waits until every check and reviewer is in | `tools/push-guard.py` (the `pre-push` hook), from `pr-gate.py`'s `busy()` on the pull request's head |
 | A Mac's push that changes Rust only macOS runs had that code's tests pass there | `tools/host-tests.py` (finds the code in the diff, records the commit that passed), checked by `tools/push-guard.py`; `CODYNC_PUSH_UNTESTED` lets one through that can't run them |
-| The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, it opens into `dev` and did when its checks started (`base_problem`), every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request, no conflict, a valid title |
+| The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, it opens into `dev` and did when its checks started (`base_problem`), every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request and `iOS lint` on one with iPhone Swift, no conflict, a valid title |
 | Which host tests a push runs, and on how many machines | `tools/host-tests.py --since`, asked by each of `host.yml`'s four `changed` jobs: the first runs all of what the change picks, or the four share the whole suite, and one with nothing to run ends within seconds |
 | A Mac still has to walk the change | `tools/pr-gate.py` with `tools/mac-walk.py`: on any computer but a Mac, from the diff and the commit status `walk on a Mac`; on a Mac, only once that status is there |
 | The label `ready-to-merge` goes on | `tools/pr-gate.py --final`, only on that `final_due` verdict. The after-code-change workflow passes `--final` once its loop has walked again and written the docs; the Codex skill runs it on exit 6 |

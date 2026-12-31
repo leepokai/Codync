@@ -19,7 +19,7 @@ if (typeof CLEANUP !== 'undefined') {
   api('stopWork', { botId: output.bot.id, taskId: task.id })
 } else {
   // Each phone's shard makes its own bot on the one host, so each task has a name of its own.
-  const id = Math.random().toString(36).slice(2, 6)
+  const id = String(Math.random()).slice(2, 6)
   const task = `Refactor the store ${id}`
   const held = `Draft the migration ${id}`
   const bot = api('createBot', {

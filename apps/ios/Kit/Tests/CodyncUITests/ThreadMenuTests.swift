@@ -5,7 +5,7 @@ import Testing
 
 /// What can be done to a thread, in its page's ⋯.
 @MainActor @Suite struct ThreadMenuTests {
-    private func items(_ task: WorkTask, usage: (() -> Void)? = nil) throws -> [MenuItem] {
+    private func items(_ task: WorkTask, usage: @escaping () -> Void = {}) throws -> [MenuItem] {
         var bot = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"b","name":"Bot","rev":1}"#.utf8))
         bot.work = [task]
         return ThreadMenu(task: task, bot: bot, home: "", enabled: true, routineRunsTalk: true, openChat: {}, details: {}, usage: usage,
@@ -24,7 +24,7 @@ import Testing
     }
 
     @Test func withoutAReadingOfItsPlanThereIsNoUsage() throws {
-        let rows = try items(WorkTask(id: "w", title: "w", status: .done)) {}
+        let rows = try items(WorkTask(id: "w", title: "w", status: .done))
         #expect(rows.map(\.title) == ["Open chat", "Details", "Copy title", "Drop"])
     }
 }

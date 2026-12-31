@@ -149,7 +149,7 @@ caught: [offline](agent-fallback/network.md).
 bot finds Claude Code out of usage, every bot on that login skips it until it resets. Each login rests by itself: a usage
 limit or sign-out on a login profile leaves the computer's own login, and the bots on it, alone, and the other way
 round. A login's usage limit rests until any `Resets in …` wait the error itself named (`fallback::reason::resets_at`), else the reset its own windows give ([usage limits](usage-limits.md#login-profiles)), or for an hour at a time while it has no reading (an API key, an account of an agent whose accounts aren't read). A rest ends at its time, when a turn on that agent (or model) ends normally, or with Switch back.
-A signed-out rest also ends when the agent is signed in (`agent_sign_in::signed_in`: the card, Marketplace, a turn of it
+A signed-out rest also ends when the agent is signed in (`agent_sign_in::signed_in`: the card, Extensions, a turn of it
 finishing, a re-check), on that login: the computer's own (with the custom commands of the agent), or the one login
 profile; a usage rest stays.
 Usage windows time a usage limit's rest. They never skip an agent on their own (extra usage can go past 100%), with
@@ -366,7 +366,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
 
 - **Settings → Agent card** (the Settings page of the bot's details; the desktop's, the phones' [differ](agent-fallback/phones.md)): while on a fallback, a first row worded as the
   whole sentence the message box's status row reads on hover, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" (only a usage limit gives
-  a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code is signed out", none says
+  a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code is signed out", none or a refused key says
   "… can't answer", and once its own agent rests no more, "Claude Code has recovered; your next message goes back to
   it") with **Switch back** (a login on a login profile goes by it, "Claude Code (Work)", and when both are one agent so does the
   computer's own, "Claude Code (Default login profile)"); under Model and Fast mode, **Fallbacks** with an info button and
@@ -381,7 +381,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   included: a login the chain has comes again on another model, and saving drops a step that repeats another's login
   and model; the step's own login stays offered even when it has signed out since; another agent starts on its first
   login the chain doesn't have, else its first, on its default model, and the step's own agent picked again brings back
-  its model, options and login), "Usage resets 3:00 PM" / "Resting until 3:00 PM" while resting, an **In use** chip (by
+  its model, options and login), "Usage resets 3:00 PM" / "Resting until 3:00 PM" while resting (the terminal too), an **In use** chip (by
   the step's login and model, `agentStep.agent`/`loginProfile`/`model` against the row's, so it goes with the step
   when the rows move and two models of one login aren't both in use), and a trash button (Remove). With two or more,
   a row is dragged into another place: touched and held (0.35 s on the iPhone, a `UILongPressGestureRecognizer` that
@@ -397,7 +397,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   login, picked in place like the bot's own, with its rest line, and the chat agent card's footer: the threads' own
   Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
-  like the rest of it. The bot's own Agent row says when it resets.
+  like the rest of it. The bot's own agent has its rest line in its panel.
   **On the phones**: [rows, panel and cards](agent-fallback/phones.md).
 - **Chat**: the same divider as a manual handoff, with each agent's logo and name ("Claude Code → Codex
   (Usage limit · Resets Tue 3:00 PM)"). A return reads "Switched back". The terminal uses ↪ and the names.
@@ -415,13 +415,13 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   **Recovered** dot when its head is back (`headBack`). Its panel opens, on a fallback or a thread's own pick, with a
   one-line status row: the login it stands in for as the rail draws it (its agent's logo and login
   badge, dimmed until it is back), why in a word or two and its reset ("Usage limit · Resets 3:00 PM", "Signed out",
-  "Can't answer", "Recovered · Your next message goes back to it"; on another model of the same login led by the
+  "Provider refused", "Can't answer", "Recovered · Your next message goes back to it"; on another model of the same login led by the
   head's model, "opus · Usage limit · …"; the head's rest read from `agentStep.headRest`; the text gives way, its time
   first), and **Switch back**, plus **Follow the bot** on a thread with a pick of its own and **Use the bot's settings**
   on one with settings of its own; buttons that don't fit beside a few words of the text move under it, never cut off. The whole sentence ("Using
   Codex: Claude Code reached its usage limit, resets 3:00 PM") is the row's tooltip and accessibility label, so the
   login's name and email are never spelled out in the row. The terminal UI keeps the sentence: it has no rail or logos
-  to stand for the login; its logins show "Resets 3:00 PM" while resting. A pick heads the chain ([going back](#carrying-the-turn-over)).
+  to stand for the login. In the panel a resting login of the chain says "Resets 3:00 PM", or why it can't answer (the desktop on hover). A pick heads the chain ([going back](#carrying-the-turn-over)).
   On a fallback the bot's chat panel shows its Permissions, Fast mode and Summarize long chats as they are, not as
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so

@@ -79,7 +79,7 @@ pub enum Event {
     RemoteScreenPaused,
     ImagePreviewOpened,
     ImagePreviewAction,
-    /// A connector's detail sheet opened (from Marketplace or a chat's connection request); nothing connects yet.
+    /// A connector's detail sheet opened (from Extensions or a chat's connection request); nothing connects yet.
     ConnectorDetailOpened,
     /// Connect tapped on a connector's detail sheet.
     ConnectorConnectTapped,
@@ -422,7 +422,8 @@ pub enum Event {
     BotMessageHeld,
     /// What one side of a conversation asked another ended (`state`: `answered`, `passed`, `failed`; `reason`: why it
     /// failed, `store::rounds::Reason`, of which `lost` must stay zero (Bug fixes dashboard); `underWay`: work was left
-    /// between it and its answer for a while) (`chat::rounds`).
+    /// between it and its answer for a while; `endedThread`: whoever has a thread work asked it, and that work was over by
+    /// then) (`chat::rounds`).
     QuestionEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,

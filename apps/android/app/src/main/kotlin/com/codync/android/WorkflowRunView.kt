@@ -99,7 +99,23 @@ import kotlinx.coroutines.launch
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary)
             else {
+                fun control(step: String? = null) {
+                    if (busy) return
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (step == null) store.stopWorkflowRun(runId) else store.retryWorkflowStep(step)
+                            run = store.fetchWorkflowRun(runId)
+                            error = null
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { error = failure.message }
+                        finally { busy = false }
+                    }
+                }
                 RunOverview(shown)
+                if (shown.status == "running" || shown.status == "approval") {
+                    SecondaryButton("Stop", enabled = !busy) { control() }
+                }
                 shown.error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
                 val names = state::workflowBotName
                 for ((index, step) in shown.steps.withIndex()) {
@@ -115,6 +131,10 @@ import kotlinx.coroutines.launch
                     }, onDecide = { approved ->
                         scope.decideStep(store, step.id, approved, { busy = it }, { error = it })
                     })
+                    if (shown.status in setOf("failed", "stopped") && step.status == "failed" &&
+                        '#' !in step.nodeId && shown.steps.lastOrNull { it.nodeId == step.nodeId }?.id == step.id) {
+                        PrimaryButton("Retry", enabled = !busy) { control(step.id) }
+                    }
                 }
             }
         }

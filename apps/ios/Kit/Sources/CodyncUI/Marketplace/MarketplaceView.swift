@@ -1,10 +1,10 @@
 import CodyncKit
 import SwiftUI
 
-/// Marketplace for the bots on one computer (the store in the environment): Agents, Login
-/// profiles, Connectors and Skills, one at a time. Each list scrolls; the connectors load more from the
-/// registry as their end comes into view (`ConnectorCatalog`). Installing happens on that
-/// computer; each bot turns connectors and skills on in its settings.
+/// Marketplace for the bots on one computer (the store in the environment), a page of the Extensions tab: what is
+/// installed there and its credentials, then Agents, Login profiles, Connectors and Skills, one at a time. Each list
+/// scrolls; the connectors load more from the registry as their end comes into view (`ConnectorCatalog`). Installing
+/// happens on that computer; each bot turns connectors and skills on in its settings.
 public struct MarketplaceView: View {
     @Environment(BotStore.self) var model
     @State var search = ""
@@ -22,7 +22,6 @@ public struct MarketplaceView: View {
     @State var section = MarketplaceSection.agents
     @State var showInstalled = false
     @State var showCredentials = false
-    @Environment(\.dismissModal) private var dismiss
     @Environment(\.horizontalSizeClass) var sizeClass
 
     /// Each computer has its own marketplace (the `BotStore` in the environment).
@@ -42,44 +41,37 @@ public struct MarketplaceView: View {
     private var installedCount: Int { model.installedConnectors.count + model.installedSkills.count }
 
     public var body: some View {
-        ZStack {
-            if showInstalled {
-                InstalledView { withAnimation(Motion.layout) { showInstalled = false } }
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-            } else {
-                page.transition(.move(edge: .leading).combined(with: .opacity))
+        page
+            .navigationDestination(isPresented: $showInstalled) { InstalledView().environment(model) }
+            .tracked(.screenViewed(.marketplace))
+            .task {
+                // Waits for the computer, so a catalog row's Added doesn't read an empty list.
+                _ = try? await model.ready()
+                await model.refreshPlugins()
             }
-        }
-        .background(Palette.background)
-        .tracked(.screenViewed(.marketplace))
-        .task {
-            // Waits for the computer, so a catalog row's Added doesn't read an empty list.
-            _ = try? await model.ready()
-            await model.refreshPlugins()
-        }
-        // Picks up CLIs installed or signed in outside Codync.
-        .task { await model.refreshBackends() }
-        .task { await loadConnectors() }
-        .task {
-            loadingSkills = true
-            do { skills = try await model.marketSkills() } catch { report(error) }
-            if !Task.isCancelled { loadingSkills = false }
-        }
-        .codyncSheet(item: $viewingConnector) { item in
-            ConnectorDetailSheet(item: item, from: .extensions) { Task { await loadConnectors() } }
-        }
-        .codyncSheet(isPresented: $showCredentials) { CredentialsView() }
-        .codyncSheet(isPresented: $addingConnector) { CustomConnectorSheet() }
-        .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
-        .codyncSheet(isPresented: $writingSkill) { NewSkillSheet() }
-        .codyncSheet(item: $agent) { AgentSheet(initial: $0.backend, opensInstall: $0.opensInstall) }
-        .codyncSheet(isPresented: $addingNode) { InstallSheet(backend: nil, step: .node) { addingNode = false } }
+            // Picks up CLIs installed or signed in outside Codync.
+            .task { await model.refreshBackends() }
+            .task { await loadConnectors() }
+            .task {
+                loadingSkills = true
+                do { skills = try await model.marketSkills() } catch { report(error) }
+                if !Task.isCancelled { loadingSkills = false }
+            }
+            .codyncSheet(item: $viewingConnector) { item in
+                ConnectorDetailSheet(item: item, from: .extensions) { Task { await loadConnectors() } }
+            }
+            .codyncSheet(isPresented: $showCredentials) { CredentialsView() }
+            .codyncSheet(isPresented: $addingConnector) { CustomConnectorSheet() }
+            .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
+            .codyncSheet(isPresented: $writingSkill) { NewSkillSheet() }
+            .codyncSheet(item: $agent) { AgentSheet(initial: $0.backend, opensInstall: $0.opensInstall) }
+            .codyncSheet(isPresented: $addingNode) { InstallSheet(backend: nil, step: .node) { addingNode = false } }
     }
 
     private var page: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Space.s32) {
-                header
+            VStack(alignment: .leading, spacing: Space.s24) {
+                here
                 searchField
                 if sizeClass == .compact {
                     VStack(alignment: .leading, spacing: Space.s8) {
@@ -106,61 +98,46 @@ public struct MarketplaceView: View {
             .frame(maxWidth: .infinity)
         }
         .background(Palette.background)
-        // dismissModal slides the sheet away; clearing the binding would cut it off.
-        .toolbar {
-            ModalCloseItem { dismiss() }
-        }
-        .showsSystemBar()
+        .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: Space.s16) {
-            // Everything here lives on one computer; say which.
-            HStack(spacing: Space.s10) {
-                ComputerBadge(model.computer, size: 32)
-                WordsRow {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(L10n.tr("Marketplace"))
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(Palette.text)
-                        Text(model.hostName)
-                            .font(.subheadline)
-                            .foregroundStyle(Palette.secondary)
-                            .lineLimit(1)
-                    }
-                } beside: {
-                    // Beside the title, in the room left of Close, so the list can fill the screen.
-                    Button { withAnimation(Motion.layout) { showCredentials = true } } label: {
-                        Label(L10n.tr("Credentials"), systemImage: "lock.shield")
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                }
-            }
+    /// What the computer has already, and the keys kept there.
+    private var here: some View {
+        CardSection {
             if installedCount > 0 {
-                Button { withAnimation(Motion.layout) { showInstalled = true } } label: {
-                    HStack(spacing: Space.s8) {
+                Button { showInstalled = true } label: {
+                    row {
                         HStack(spacing: -Space.s8) {
                             ForEach(Array(model.installedConnectors.prefix(3))) { c in
                                 ServiceLogo(website: nil, name: c.name, registryName: c.registryName, size: 26)
                             }
                             ForEach(Array(model.installedSkills.prefix(max(0, 3 - min(3, model.installedConnectors.count))))) { _ in
-                                SkillGlyph()
-                                    .frame(width: 26, height: 26)
+                                SkillGlyph().frame(width: 26, height: 26)
                             }
                         }
-                        VStack(alignment: .leading, spacing: Space.s2) {
-                            Text(L10n.tr("{count} installed").replacingOccurrences(of: "{count}", with: String(installedCount)))
-                            Text(L10n.tr("Connectors & skills")).font(.caption)
-                        }
-                        .foregroundStyle(Palette.secondary)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+                    } words: {
+                        Text(L10n.fill(L10n.tr("{count} installed"), ["count": "\(installedCount)"]))
+                        Text(L10n.tr("Connectors & skills")).font(.footnote).foregroundStyle(Palette.secondary)
                     }
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
+            Button { showCredentials = true } label: {
+                row { Image(systemName: "lock.shield").font(.system(size: 17)).frame(width: 26) } words: { Text(L10n.tr("Credentials")) }
+            }
+            .buttonStyle(.plain)
         }
-        .padding(.top, Space.s32)
+    }
+
+    private func row(@ViewBuilder icon: () -> some View, @ViewBuilder words: () -> some View) -> some View {
+        HStack(spacing: Space.s12) {
+            icon()
+            VStack(alignment: .leading, spacing: Space.s2) { words() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+        }
+        .foregroundStyle(Palette.text)
+        .contentShape(Rectangle())
     }
 
     /// One sentence for the open section, tucked under its tab.
@@ -244,7 +221,7 @@ enum MarketplaceSection: String, CaseIterable, Identifiable {
     }
 }
 
-/// The agent sheet Marketplace shows; `opensInstall`: on its install's progress (a notice).
+/// The agent sheet Extensions shows; `opensInstall`: on its install's progress (a notice).
 struct AgentTarget: Identifiable {
     let backend: Backend
     var opensInstall = false

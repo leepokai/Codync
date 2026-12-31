@@ -169,15 +169,10 @@ internal suspend fun AccountStore.activated(): AccountContext = state.first { cu
     (current.account.ready || !current.account.configured || current.account.error != null) &&
     current.contextId == LocalStore.referenceId(current.account.userId ?: "local") }
 
-/** Opens the Workflows tab on one computer, and one workflow when [id] is set. */
-internal fun AccountStore.focusWorkflows(computerId: String, id: String? = null, runId: String? = null, stepId: String? = null) {
-    openBot(null)
-    stores.value.forEach { store ->
-        if (store.id == computerId) {
-            if (id == null) store.openWorkflows() else store.showWorkflow(id, runId, stepId)
-        } else store.closeWorkflows()
-    }
-    mutableState.update { it.copy(error = null, navigationRequest = it.navigationRequest + 1, navigationPage = LinkPage.Workflows) }
+/** Opens one computer's Workflows page on workflow [id], its run or a step run on its own. */
+internal fun AccountStore.focusWorkflows(computerId: String, id: String, runId: String? = null, stepId: String? = null) {
+    store(computerId)?.showWorkflow(id, runId, stepId)
+    navigate(LinkPage.Workflows, computerId)
 }
 
 /** Opens a notification's `codync://bot` [uri] once its account is active: checks it names this account and a paired
@@ -217,10 +212,10 @@ fun AccountStore.openThreadLink(uri: Uri, threadId: String) = openNotification(u
 /** The Threads tab opened the notification's thread. */
 internal fun AccountStore.threadLinkOpened() = mutableState.update { it.copy(threadLink = null) }
 
-/** Closes what's open, then shows [page] over the roster. */
-private fun AccountStore.navigate(page: LinkPage) {
+/** Closes what's open, then shows [page], [computer]'s where it is about one. */
+private fun AccountStore.navigate(page: LinkPage, computer: String? = null) {
     openBot(null)
-    mutableState.update { it.copy(error = null, navigationRequest = it.navigationRequest + 1, navigationPage = page) }
+    mutableState.update { it.copy(error = null, navigationRequest = it.navigationRequest + 1, navigationPage = page, navigationComputer = computer) }
 }
 
 /** A notification's or widget's `codync://bot` or `codync://usage` link: its bot's chat, or that computer's usage. */
@@ -324,7 +319,7 @@ fun AccountStore.talkToLead() = whenActivated { ready ->
     store.requestCall(lead.id)
 }
 
-/** `codync://computers` and `codync://plugins`: Computer management, or the last active computer's Marketplace, over the roster. */
+/** `codync://computers` and `codync://plugins`: Computer management, or the last active computer's Extensions page. */
 fun AccountStore.openPage(page: LinkPage) = whenActivated { ready ->
     if (page != LinkPage.Marketplace || ready.computers.isNotEmpty()) navigate(page)
 }

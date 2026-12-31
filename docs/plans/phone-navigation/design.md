@@ -60,7 +60,7 @@ The app remembers the last bot and the last thread for each account.
 
 - A swipe right opens the drawer on a tab's first page, and goes back on a page over it. A thread opened from a bot's chat is such a page.
 - A table or a code block scrolls first, unless it is at its start or the finger began within 24 of the left edge.
-- It takes over after 7, when the way across is more than 1.15 times the way down.
+- It takes over where the phone itself tells a swipe from a tap, when the way across is more than 1.15 times the way down.
 - On release it goes where the throw would rest: open when `x + velocity × 0.42` is past half its width. Past its end it follows at 0.18.
 - The spring has no bounce: response 0.36 for the drawer.
 - A drawer that starts to move puts the keyboard away. A new touch takes over a drawer still moving.
@@ -85,7 +85,7 @@ A thread's title is in the middle when it fits there, else between the buttons. 
 
 ## Extensions
 
-Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Marketplace are shown; Browser lists every computer's. A box at the bottom searches all four.
+Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [phone navigation](../../design/ui-conventions/phone-navigation.md#extensions). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
 
 ## Links and what opens them
 
@@ -94,11 +94,11 @@ Two columns of cards, no color: symbol, name and one line on what would make som
 | A bot: notification, widget, Live Activity, Shortcut, share, `codync://bot/…` | Bots, that chat |
 | A thread's notification | Threads, that thread |
 | A workflow's notification, `codync://workflows[/id]` | Extensions, Workflows, that workflow |
-| `codync://plugins` | Extensions, Marketplace |
+| `codync://plugins` | The third tab, Extensions |
 | `codync://usage` | Usage, over the tab in front |
 | `codync://computers` | Computers, over the tab in front |
 
-Each puts the drawer and the pages in the way aside. Android keeps the tab over a restart: a saved Workflows or Browser is Extensions, a saved Settings is Bots.
+Each puts the drawer and the pages in the way aside. Android restores the tab after the system closed the app, but not one saved by another version of the app: its tabs and pages may no longer exist.
 
 ## Android
 

@@ -30,7 +30,6 @@ import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.TransferableContent
 import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +42,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -401,7 +399,7 @@ import kotlinx.coroutines.launch
 
 /** The files of draft [draftKey] above its field, each with its remove button. */
 @Composable private fun DraftFiles(files: List<OutgoingFile>, store: AppStore, draftKey: String) {
-    if (files.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.s10, end = Space.s10, top = Space.s8),
+    if (files.isNotEmpty()) Row(Modifier.scrollsAcross().padding(start = Space.s10, end = Space.s10, top = Space.s8),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         for (file in files) ComposerAttachment(file) { store.removeDraftFile(draftKey, file) }
     }
@@ -483,7 +481,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         val capsuleLayer = remember(text) { CommandCapsules(text) }
         Row {
             BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(horizontal = Space.s10, vertical = ComposerRow.over)
-                .focusRequester(focus).onFocusChanged { focuses(it.isFocused) }.then(field).then(sendKey),
+                .focusRequester(focus).onFocusChanged { focuses(it.isFocused) }.then(field).then(sendKey).keepsSwipesWhileTyping(),
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),

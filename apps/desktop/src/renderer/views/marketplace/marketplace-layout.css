@@ -1,4 +1,4 @@
-/* The Marketplace sheet's layout: the section chips and one section, whose list scrolls. */
+/* The Extensions sheet's layout: the section chips and one section, whose list scrolls. */
 /* Header, search and chips stay put, one section fills the rest; in a window too low for that, all of it scrolls. */
 .market-frame {
   --edge-gap: var(--space-20);

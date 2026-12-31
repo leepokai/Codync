@@ -218,7 +218,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 {s.badge ? <span className="model-picker-badge">{s.badge}</span> : null}
               </ToggleAction>
             ))}
-            {/* Another agent or login is added (installed, signed in) in Marketplace, then shows here. */}
+            {/* Another agent or login is added (installed, signed in) in Extensions, then shows here. */}
             {openMarketplace ? (
               <Action className="model-picker-agent model-picker-add" title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
                 onClick={() => {

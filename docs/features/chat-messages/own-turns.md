@@ -79,7 +79,8 @@ or Antigravity's.
 
 Through 2.67.0 a Stop between two rounds reached no agent, and the next began. That gap is about five seconds on Kilo, up to
 300 ms on DeepSeek Harness, under 200 ms on OpenCode and 100 ms or less on Codex. Qwen Code has none, since it begins a round
-as it ends the last: there a Stop that crossed that moment was lost.
+as it ends the last: there a Stop that crossed that moment was lost. On OpenCode one Stop in ten of a running goal also took 15 s
+and ended its process (6 of 59, 2.7.0): its last word of the goal, read once the session had closed, was taken for a new turn.
 
 ## Across a host restart
 

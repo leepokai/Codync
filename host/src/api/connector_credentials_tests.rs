@@ -117,7 +117,7 @@ async fn a_refused_key_needs_reconnect_until_a_new_one_is_saved() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// A chat that started while its connector was paused went without it: the check in Extensions (or its page) that
+/// A chat that started while its connector was paused went without it: the check in Marketplace (or its page) that
 /// lists its tools brings it back to that chat too, not only to new ones.
 #[tokio::test]
 async fn a_check_that_ends_a_pause_refreshes_the_bots_using_it() {

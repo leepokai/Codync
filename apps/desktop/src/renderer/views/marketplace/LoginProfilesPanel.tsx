@@ -17,7 +17,7 @@ import { SetupTerminalView } from './SetupTerminal'
 type ProfileRoute = { kind: 'signIn'; loginProfile: string } | { kind: 'keys'; loginProfile: string }
 
 /**
- * The Login profiles tab of Extensions: every agent here that takes login profiles, each with its default login and
+ * The Login profiles tab of Marketplace: every agent here that takes login profiles, each with its default login and
  * its others, where they are added, named, signed in, given keys and removed. `focus` scrolls to one agent's (from a
  * bot's "Add login profile…" or the model panel). The agent's own setup (install, its default sign-in) stays in its
  * sheet, which `onAgent` opens.

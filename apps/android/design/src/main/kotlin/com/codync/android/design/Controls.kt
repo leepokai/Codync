@@ -76,6 +76,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -428,13 +429,17 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     Row(modifier.fillMaxWidth().clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = Space.s14, vertical = Space.s10),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol("magnifyingglass", size = 19.dp, tint = Palette.secondary)
-        PlainTextField(text, onChange, Modifier.weight(1f).focusRequester(focus), prompt, singleLine = true, imeAction = ImeAction.Search,
+        PlainTextField(text, onChange, Modifier.weight(1f).focusRequester(focus), prompt, singleLine = true, keyboard = plainKeyboard(ImeAction.Search),
             actions = if (onSearch != null) KeyboardActions(onSearch = { onSearch() }) else KeyboardActions.Default)
         if (text.isNotEmpty()) Box(Modifier.clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = clear }) {
             Symbol("xmark.circle.fill", size = 18.dp, tint = Palette.tertiary)
         }
     }
 }
+
+/** The keyboard of a field that takes a search, a name or a path: it leaves each word as typed (iOS `plainTextInput`). */
+fun plainKeyboard(action: ImeAction = ImeAction.Default) =
+    KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = action)
 
 /** `TextField(...).textFieldStyle(.plain)`: no chrome, its text in the [style]'s ink if it has one, a placeholder in the secondary ink. */
 @Composable fun PlainTextField(text: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, prompt: String = "",

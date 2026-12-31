@@ -56,7 +56,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   const status = connectorStatus(installed, option, failed)
 
   useEffect(() => {
-    // Opened from a chat before Extensions loaded the installed list: load it, so the card and the event read what is there.
+    // Opened from a chat before Marketplace loaded the installed list: load it, so the card and the event read what is there.
     void store.ready()
       .then(() => plugins.refresh(), () => undefined)
       .then(() => analytics.track({ event: 'connector_detail_opened', from, state: statusEvent(connectorStatus(installedFor(item, plugins.installedConnectors), option)) }))
@@ -90,7 +90,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
         setFailed(false)
         setSettingUp(false)
         done?.()
-        // A chat's request is answered: back to the chat. From Extensions the page stays, now Connected.
+        // A chat's request is answered: back to the chat. From Marketplace the page stays, now Connected.
         if (requestId) dismiss()
       } else {
         finish('cancelled')

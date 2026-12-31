@@ -12,8 +12,8 @@ struct ComputerSection: View {
     let dot: NotificationDot?
     let toggle: () -> Void
     let move: (ComputerID, Int) -> Void
-    /// This computer's own Extensions; nil while it can't be reached.
-    let extensions: (() -> Void)?
+    /// This computer's own Marketplace; nil while it can't be reached.
+    let marketplace: (() -> Void)?
     /// This computer's workflows; nil while it is offline or the host has no workflows.
     let workflows: (() -> Void)?
     /// Reconnect now; nil unless it reads Offline.
@@ -48,7 +48,7 @@ struct ComputerSection: View {
             Button(L10n.tr("Move down")) { move(store.computer.id, 1) }
             if reconnect != nil { Button(L10n.tr("Reconnect"), action: retry) }
             if let workflows { Button(L10n.tr("Workflows"), action: workflows) }
-            if let extensions { Button(L10n.tr("Extensions"), action: extensions) }
+            if let marketplace { Button(L10n.tr("Marketplace"), action: marketplace) }
         }
     }
 
@@ -102,10 +102,10 @@ struct ComputerSection: View {
                 .accessibilityLabel(L10n.tr("Workflows"))
                 .help(L10n.tr("Workflows"))
             }
-            if let extensions {
+            if let marketplace {
                 // After the chevron, as on the desktop; the glyph is light like it, the target finger-sized.
-                Button(action: extensions) {
-                    Image(systemName: "square.grid.2x2")
+                Button(action: marketplace) {
+                    Image(systemName: "puzzlepiece.extension")
                         .font(.subheadline.weight(.semibold))
                         .fixedTextSize()
                         .foregroundStyle(Palette.secondary)
@@ -113,8 +113,8 @@ struct ComputerSection: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(L10n.tr("Extensions"))
-                .help(L10n.tr("Extensions"))
+                .accessibilityLabel(L10n.tr("Marketplace"))
+                .help(L10n.tr("Marketplace"))
             }
         }
         .padding(.vertical, Space.s4)

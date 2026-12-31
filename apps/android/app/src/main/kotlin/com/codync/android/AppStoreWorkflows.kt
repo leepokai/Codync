@@ -1,7 +1,7 @@
 package com.codync.android
 
 import android.content.Context
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import com.codync.android.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
@@ -22,11 +22,10 @@ internal fun pinnedWorkflows(context: Context, state: AppState): List<WorkflowSu
 /** Pinned workflow ids for one computer, on this phone only. At most 20. */
 internal object WorkflowPins {
     private const val FILE = "codync-workflows"
-    /** The pins changed since the app started, by computer: every tab stays alive, so a list that drew them has to follow a change made on another page. */
-    private val changed = mutableStateMapOf<String, List<String>>()
+    /** Counts the changes: every tab stays alive, so a list that drew the pins has to read them again after one made on another page. */
+    private val changes = mutableIntStateOf(0)
     fun load(context: Context, computerId: String): List<String> {
-        changed[computerId]?.let { return it }
-        val raw = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(key(computerId), null) ?: return emptyList()
+        val raw = changes.intValue.let { context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(key(computerId), null) } ?: return emptyList()
         return runCatching { WireJson.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
     }
     fun toggle(context: Context, computerId: String, id: String): List<String> {
@@ -39,8 +38,8 @@ internal object WorkflowPins {
         save(context, computerId, load(context, computerId).filter { it != id })
     }
     private fun save(context: Context, computerId: String, ids: List<String>) {
-        changed[computerId] = ids
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(key(computerId), WireJson.encodeToString(ids)).apply()
+        changes.intValue++
     }
     private fun key(computerId: String) = "pinnedWorkflows.$computerId"
 }

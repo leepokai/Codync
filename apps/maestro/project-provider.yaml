@@ -23,8 +23,21 @@ tags:
 - extendedWaitUntil:
     visible: "on current-a"
     timeout: 90000
+# The settings open over the chat's keyboard and put it away: left up, it covered `1 linked`. After a message the iPhone's
+# is still up and Android's only now and then, so there a tap on the box brings it back. "Space" is a key of it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Ask .*"
+      - assertVisible: "Space"
 - takeScreenshot: project-provider-off
 - tapOn: "${output.bot.name}, view details"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible: "Space"
 - tapOn: "Settings"
 # The switch, its lines one element on the iPhone, with the project's files under it.
 - runFlow:

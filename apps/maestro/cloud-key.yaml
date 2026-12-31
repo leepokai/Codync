@@ -37,7 +37,7 @@ env:
           stopApp: false
 # An account with no computer starts on first-run setup's install page, which it skips to reach the bots.
 - extendedWaitUntil:
-    visible: "(Install Codync.*|Skip|Extensions.*)"
+    visible: "(Install Codync.*|Skip|Threads.*)"
     timeout: 20000
 - runFlow:
     when:
@@ -62,16 +62,14 @@ env:
 - extendedWaitUntil:
     visible: "Provider"
     timeout: 10000
-# Keys an earlier run left go first, each from its row's ⋯ (More; only a provider with a key has one).
+# Keys an earlier run left go first, each from its row's ⋯ (only a provider with a key has one).
 - repeat:
     while:
       visible:
-        text: "More"
-        below: "Provider"
+        id: "cloudProviderKey\\..*"
     commands:
       - tapOn:
-          text: "More"
-          below: "Provider"
+          id: "cloudProviderKey\\..*"
       - tapOn: "Remove key"
       - waitForAnimationToEnd
       - extendedWaitUntil:
@@ -158,8 +156,7 @@ env:
     visible: ${'.*' + BOAT_KEY.slice(0, BOAT_KEY.indexOf('_') + 1) + '…' + BOAT_KEY.slice(-4)}
     timeout: 10000
 - tapOn:
-    text: "More"
-    below: "Provider"
+    id: "cloudProviderKey\\.boat"
 - extendedWaitUntil:
     visible: "Remove key"
     timeout: 10000

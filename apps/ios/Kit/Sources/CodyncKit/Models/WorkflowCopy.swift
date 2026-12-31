@@ -14,6 +14,7 @@ public enum WorkflowCopy {
         case "stopping": "Stopping"
         case "done": "Done"
         case "failed": "Failed"
+        case "lost": "Interrupted"
         case "stopped": "Stopped"
         case "skipped": "Skipped"
         case nil: nil

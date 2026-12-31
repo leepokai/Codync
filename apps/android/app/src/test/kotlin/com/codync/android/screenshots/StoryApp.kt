@@ -311,10 +311,11 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         if (said() == before) throw AssertionError("Touching \"$label\" changed nothing. Is it further down (reach) or under something?")
     }
 
-    /** [label] as it stands, or as the story's long words made it. */
+    /** [label] as it stands, or as the story's long words made it; or a test tag, for what shares its words with something else. */
     private fun named(label: String) = SemanticsMatcher("called \"$label\"") { node ->
         val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty() + listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText))
-        texts.any { LongWords.without(it.text) == label } || node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { LongWords.without(it) == label }
+        texts.any { LongWords.without(it.text) == label } || node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { LongWords.without(it) == label } ||
+            node.config.getOrNull(SemanticsProperties.TestTag) == label
     }
 
     /** The topmost of the nodes called [label]: a sheet lies over the same words. */

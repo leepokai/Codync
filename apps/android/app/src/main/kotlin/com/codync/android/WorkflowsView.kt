@@ -40,7 +40,7 @@ import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 
 /**
- * One computer's workflows, a page of the Extensions tab, view only: list, one workflow, its runs, or one run, where an
+ * One computer's workflows, a page of the More tab, view only: list, one workflow, its runs, or one run, where an
  * approval step is answered. [leave] goes back to the cards from the list, whose header has the computer's [picker]; from a
  * workflow opened [alone], which has no list under it, to what the search found.
  */
@@ -65,6 +65,10 @@ import kotlinx.coroutines.CancellationException
     val pages = buildList {
         if (!alone || route.id == null) add(WorkflowPage.List)
         val id = route.id ?: return@buildList
+        if (id.startsWith("claude:")) {
+            add(WorkflowPage.Run(id, id))
+            return@buildList
+        }
         add(WorkflowPage.Detail(id))
         if (runsOn) add(WorkflowPage.Runs(id))
         route.runId?.let { add(WorkflowPage.Run(id, it)) }
@@ -138,7 +142,7 @@ private sealed class WorkflowPage {
 
 @Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, onTogglePin: () -> Unit) =
     WorkflowSummaryLine(workflow, Modifier.contextActions(onClick = onOpen, items = {
-        listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
+        if (workflow.id.startsWith("claude:")) emptyList() else listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
     }), inCard = true)
 
 /** A workflow in a list (iOS `WorkflowSummaryLine`): its name, where it runs, its id and how its last run went. */

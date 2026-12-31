@@ -201,8 +201,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The drawer with the bot list closed again: what had opened it, and what closed it.
     case drawerUsed(DrawerOpening, DrawerEnd)
-    /// A search on the Extensions tab: what a tap opened from it, or how it was closed when nothing was.
-    case extensionsSearched(ExtensionSearch)
+    /// A search on the More tab: what a tap opened from it, or how it was closed when nothing was.
+    case moreSearched(MoreSearch)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -373,7 +373,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// something else.
     public enum DrawerEnd: String, Sendable { case row, closed, left }
     /// `left`: closed over results; `nothing`: closed without any.
-    public enum ExtensionSearch: String, Sendable { case workflow, agent, skill, connector, left, nothing }
+    public enum MoreSearch: String, Sendable { case workflow, agent, skill, connector, left, nothing }
     public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
@@ -409,7 +409,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Screen: String, Sendable {
         case bots, state, chat, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen", ownBrowser = "own_browser"
-        case extensions, browserSessions = "browser_sessions"
+        case more, browserSessions = "browser_sessions"
         case library, artifact, network, thread, allWork = "all_work", threadUsage = "thread_usage"
         case workflows, workflow, workflowRun, workflowStep
     }
@@ -661,7 +661,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .planUnavailable: "plan_unavailable"
         case .computerHeadingTapped: "computer_heading_tapped"
         case .drawerUsed: "drawer_used"
-        case .extensionsSearched: "extensions_searched"
+        case .moreSearched: "more_searched"
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
@@ -695,7 +695,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .drawerUsed(by, ended): return ["by": .string(by.rawValue), "ended": .string(ended.rawValue)]
-        case let .extensionsSearched(outcome): return ["outcome": .string(outcome.rawValue)]
+        case let .moreSearched(outcome): return ["outcome": .string(outcome.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]

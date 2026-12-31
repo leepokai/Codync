@@ -58,7 +58,7 @@ internal fun AndroidComposeTestRule<*, out ComponentActivity>.withPreviewAccount
     finally { runBlocking(Dispatchers.Main) { computers.forEach { accounts.close(it.id) } } }
 }
 
-/** The bot list, which lies under Bots and Extensions at their left: brought in by its button, which is gone while the list shows. */
+/** The bot list, which lies under Bots and More at their left: brought in by its button, which is gone while the list shows. */
 internal fun ComposeTestRule.openBotList() {
     val button = onAllNodesWithTag("open-drawer")
     if (button.fetchSemanticsNodes().isNotEmpty()) button[0].performClick()
@@ -85,12 +85,12 @@ internal fun ComposeTestRule.onRowButton(label: String, text: String): Semantics
     return buttons[index]
 }
 
-/** The tab called [title] in the row under the page: an icon, whose name is only read out. */
-internal fun tab(title: String) = hasContentDescription(title) and isSelectable()
+/** The tab called [title] in the row under the page: an icon, whose name is only read out. By its id too: a page's ⋯ is called More as well. */
+internal fun tab(title: String) = hasTestTag("tab-${title.lowercase()}") and hasContentDescription(title)
 
-/** The paired computer's agents, connectors and skills, from their card on the Extensions tab (both are called Extensions). */
+/** The paired computer's agents, connectors and skills, from their card on the More tab. */
 internal fun ComposeTestRule.openMarketplace() {
-    onNode(tab("Extensions")).performClick()
+    onNode(tab("More")).performClick()
     onNodeWithTag("card-extensions").performClick()
     waitUntil(10_000) { onAllNodesWithText("Credentials").fetchSemanticsNodes().size == 1 }
 }

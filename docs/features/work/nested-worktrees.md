@@ -31,9 +31,12 @@ Before Codync removes a worktree that is over, it looks at every other worktree 
 
 ## When it goes after all
 
-A held worktree is a kept one, so it is looked at again every hour and at each host start. Once everything in it is
-committed on a branch, and nothing is locked or at work there, it goes like any other. The task's report names the
-worktree that holds the folder and why, so that the bot can tell the user.
+A held worktree is a kept one, so it is looked at again: every hour and at each host start while its task is in the
+bot's box, only at host start for a deleted bot's, a workflow step's or another computer's. Once everything in it is
+committed on a branch, and nothing is locked or at work there, it goes like any other.
+
+The task's report names the worktree that holds the folder and why, so that the bot can tell the user. A thread from
+another computer is looked over there once it has reported, so only that computer's `host.log` says it.
 
 ## What isn't looked for
 

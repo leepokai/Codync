@@ -24,6 +24,7 @@ where it is pinned (its `TOOLS`; one it can't find fails the check, so a tool th
 | Tool | Pinned in | What it is for |
 | --- | --- | --- |
 | Maestro | `tools/maestro.json` (version and checksum), which `tools/maestro-install.mjs` reads here and in both phone workflows | The phones' flows |
+| SwiftLint | `tools/swiftlint/pins.json`: the version, the checksum of its Mac archive and the digest of its Linux image, which `tools/swiftlint/run.mjs` reads here and in CI | [The iPhone's UI rules](../clean-code/lint-rules.md#the-iphones-ui-rules) |
 | gitleaks, actionlint, osv-scanner | `.github/workflows/security.yml`: the version in the download's address, the checksum in the list under it | The security scan |
 | semgrep, zizmor | The same step: `pipx install <tool>==<version>`, no checksum | The security scan |
 | agent-browser, with Chrome for Testing | `host/crates/browser/src/pins.json`: version, address, size and checksum per system | A bot's own browser. Both ship to users; Chrome's own releases aren't watched, so take the newest stable one with it ([the browser's pins](#the-browsers-pins)) |
@@ -34,13 +35,27 @@ To upgrade one:
 1. Read the release notes of every version in between, as in steps 1 and 2 of [those steps](../dependency-updates.md#processing-a-dependabot-pull-request).
 2. Change the version and its checksum together. The checksum is the one GitHub has for the file:
    `gh api repos/<owner>/<repo>/releases/tags/<tag> --jq '.assets[] | "\(.name) \(.digest)"'`.
-3. Run what uses it. The security scan runs on the pull request itself. **Maestro takes the flows on both phones before
-   it merges**: Android's run on the pull request (a change to `tools/maestro*` starts them), the iPhone's when you start
-   them on the branch (`gh workflow run ios-e2e.yml --ref <branch>`), since a pull request into `dev` doesn't. A flow
-   that fails there and passes on `dev` is the new version's, and is fixed in the same pull request. On a Mac, also run
-   an iPhone and an Android at once (the emulator needs [a reason](../test-stack/in-the-cloud.md#android-on-this-computer-after-all)):
+   SwiftLint's `mac` is that of `portable_swiftlint.zip`, and its `linux` [the image's digest](#swiftlints-image).
+3. Run what uses it. The security scan runs on the pull request itself, and so does SwiftLint on Linux; on a Mac run
+   `node tools/swiftlint/run.mjs`. **Maestro takes the flows on both phones before it merges**: Android's run on the
+   pull request (a change to `tools/maestro*` starts them), the iPhone's when you start them on the branch (`gh workflow
+   run ios-e2e.yml --ref <branch>`), since a pull request into `dev` doesn't. A flow that fails there and passes on `dev`
+   is the new version's, and is fixed in the same pull request. On a Mac, also run an iPhone and an Android at once (the emulator needs [a reason](../test-stack/in-the-cloud.md#android-on-this-computer-after-all)):
    the runner uses two hidden options of Maestro's
    ([several runs at once](../test-stack/maestro.md#several-runs-at-once)), which no release note covers.
+
+### SwiftLint's image
+
+Its digest, `linux` in `tools/swiftlint/pins.json`, is what the registry answers for the version, `sha256:` left out:
+
+```sh
+T=$(curl -s 'https://ghcr.io/token?scope=repository:realm/swiftlint:pull' | jq -r .token)
+curl -sI -H "Authorization: Bearer $T" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+  https://ghcr.io/v2/realm/swiftlint/manifests/<version> | grep -i docker-content-digest
+```
+
+With a digest Docker reads no tag, so an old one would go unseen: each run asks SwiftLint for its version, and fails when
+it isn't the one in `pins.json`.
 
 ### The browser's pins
 

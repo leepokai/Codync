@@ -1,6 +1,5 @@
 package com.codync.android.design
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -70,7 +69,7 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
     }
     if (!mounted) return
     val dismiss by rememberUpdatedState(onDismiss)
-    BackHandler(isPresented) { dismiss() }
+    OverlayCloses(isPresented) { dismiss() }
     Overlay { SheetFrame(shown.value, fitted, { dismiss() }, content) }
 }
 

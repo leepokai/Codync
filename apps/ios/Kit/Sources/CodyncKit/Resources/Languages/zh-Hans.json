@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "运行时决定",
+  "Return": "返回",
+  "Phase": "阶段",
+  "On error": "出错时",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code 会跳过账号连接器，内置工具仍可能可用。",
   "Codex disables entire plugins, including their other features.": "Codex 会停用整个插件，包括其他功能。",
   "Copilot plugins can still load MCP servers.": "Copilot 插件仍可加载 MCP 服务器。",
@@ -976,6 +980,7 @@
   "Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.": "安装 Antigravity CLI（curl -fsSL https://antigravity.google/cli/install.sh | bash），然后在 Codync 里用“Log in with Google”登录。",
   "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.": "这个登录是通过注册表版本的 Antigravity 完成的，`agy` 无法读取。请重新登录。",
   "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the model {model}.": "供应商 {provider} 拒绝了请求。它在 OpenCode 里的密钥缺失、不正确，或无权使用模型 {model}。",
+  "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot.": "发给供应商 {provider} 的请求失败了。这个供应商在 OpenCode 里的设置会读取 {variables}，但 Codync 启动的智能体拿不到，即使你的终端里有。请到“扩展”的“登录配置”，在 OpenCode 选择“添加 API 密钥”，从登录 shell 导入它，再为这个 Bot 选择那个登录配置。",
   "Claude Code refused {request}: {error}": "Claude Code 拒绝了 {request}：{error}",
   "The Claude Code session has ended.": "Claude Code 会话已结束。",
   "The Claude Code session has ended: {reason}": "Claude Code 会话已结束：{reason}",

@@ -1,0 +1,199 @@
+//! Claude owns these runs. Keep observations apart from executable workflows so
+//! an observed run can never turn into a script, a trigger or a control target.
+use crate::{
+    hub::Hub,
+    store::{Store, now_ms},
+};
+use anyhow::{Context as _, Result};
+use codync_agent::events::{TaskChange, TaskEnd, TaskKind};
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+pub(crate) const TABLES: &str = "
+CREATE TABLE IF NOT EXISTS native_workflow_runs(
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT NOT NULL UNIQUE,bot_id TEXT NOT NULL,task TEXT NOT NULL,
+ title TEXT NOT NULL,started INTEGER NOT NULL,ended INTEGER,status TEXT NOT NULL,steps TEXT NOT NULL DEFAULT '{}');
+CREATE UNIQUE INDEX IF NOT EXISTS native_running ON native_workflow_runs(bot_id,task) WHERE ended IS NULL;
+CREATE INDEX IF NOT EXISTS native_owner ON native_workflow_runs(bot_id);";
+
+/// A shim can keep a task alive across restarts. Match both ids before actors start.
+pub(crate) fn recover(store: &Store, kept: &std::collections::HashSet<(&str, &str)>) -> Result<()> {
+    store.with_immediate(|tx| {
+        let mut query = tx.prepare("SELECT id,bot_id,task FROM native_workflow_runs WHERE ended IS NULL")?;
+        let lost = query
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let now = now_ms();
+        for (id, bot, task) in lost {
+            if !kept.contains(&(bot.as_str(), task.as_str())) {
+                tx.execute("UPDATE native_workflow_runs SET ended=?1,status='lost' WHERE id=?2", params![now, id])?;
+            }
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn finish(hub: &Hub, bot: &str, tasks: &[crate::hub::BackgroundTask], end: TaskEnd) {
+    for task in tasks.iter().filter(|task| task.kind == crate::hub::BackgroundKind::Workflow) {
+        record(hub, bot, &task.id, &TaskChange::Ended(end));
+    }
+}
+
+pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
+    if !matches!(
+        change,
+        TaskChange::Started { kind: TaskKind::Workflow, .. } | TaskChange::Workflow { .. } | TaskChange::Ended(_)
+    ) {
+        return;
+    }
+    let result = save(&hub.store, bot, task, change);
+    let outcome = match (&result, change) {
+        (Err(_), _) => Some("storage"),
+        (Ok(Some(_)), TaskChange::Started { .. }) => Some("started"),
+        (Ok(Some(_)), TaskChange::Ended(end)) => Some(end.as_str()),
+        _ => None,
+    };
+    if let Some(outcome) = outcome {
+        crate::analytics::capture(
+            hub,
+            crate::analytics::Event::NativeWorkflowSeen,
+            serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]),
+        );
+    }
+    match result {
+        Ok(Some(id)) => hub.emit_workflow(json!({"type":"workflow","change":"native","runId":id})),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = format!("{e:#}"), "failed to record native workflow state"),
+    }
+}
+
+fn save(store: &Store, bot: &str, task: &str, change: &TaskChange) -> Result<Option<String>> {
+    let now = now_ms();
+    store.with_immediate(|tx| {
+        if let TaskChange::Started { kind: TaskKind::Workflow, name, .. } = change {
+            let id = super::new_id();
+            let title: String = name.chars().take(160).collect();
+            let added = tx.execute(
+                "INSERT INTO native_workflow_runs(id,bot_id,task,title,started,status)
+                SELECT ?1,?2,?3,?4,?5,'running' FROM bots WHERE id=?2 AND deleted=0
+                ON CONFLICT(bot_id,task) WHERE ended IS NULL DO NOTHING",
+                params![id, bot, task, title, now],
+            )?;
+            return Ok((added == 1).then_some(id));
+        }
+        let Some(id) = tx
+            .query_row(
+                "SELECT id FROM native_workflow_runs WHERE bot_id=?1 AND task=?2 AND ended IS NULL",
+                params![bot, task],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+        else {
+            return Ok(None);
+        };
+        match change {
+            TaskChange::Workflow { steps, .. } => {
+                let old: String =
+                    tx.query_row("SELECT steps FROM native_workflow_runs WHERE id=?1", [&id], |r| r.get(0))?;
+                let mut all: BTreeMap<String, Value> = serde_json::from_str(&old)?;
+                for row in steps {
+                    let Some(index) = row["index"].as_u64() else { continue };
+                    let kind = if row["type"] == "workflow_agent" { "agent" } else { "phase" };
+                    let key = format!("{kind}:{index:016}");
+                    if all.len() < 2048 || all.contains_key(&key) {
+                        all.insert(key, row.clone());
+                    }
+                }
+                let data = serde_json::to_string(&all)?;
+                if data == old {
+                    return Ok(None);
+                }
+                tx.execute("UPDATE native_workflow_runs SET steps=?2 WHERE id=?1", params![id, data])?;
+            }
+            TaskChange::Ended(end) => {
+                let status = match end {
+                    TaskEnd::Completed => "done",
+                    other => other.as_str(),
+                };
+                tx.execute("UPDATE native_workflow_runs SET status=?2,ended=?3 WHERE id=?1", params![id, status, now])?;
+            }
+            _ => return Ok(None),
+        }
+        Ok(Some(id))
+    })
+}
+
+fn summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    Ok(json!({"sequence":r.get::<_,i64>(0)?,"id":r.get::<_,String>(1)?,"botId":r.get::<_,String>(2)?,
+        "title":r.get::<_,String>(3)?,"startedAt":r.get::<_,i64>(4)?,"endedAt":r.get::<_,Option<i64>>(5)?,
+        "status":r.get::<_,String>(6)?,"source":"claude","readOnly":true}))
+}
+
+pub(crate) fn list(store: &Store, before: Option<i64>) -> Result<Value> {
+    store.with_immediate(|tx|{
+        let mut q=tx.prepare("SELECT seq,id,bot_id,title,started,ended,status FROM native_workflow_runs WHERE seq<?1 ORDER BY seq DESC LIMIT 50")?;
+        let runs=q.query_map([before.unwrap_or(i64::MAX)],summary)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(json!({"runs":runs}))
+    })
+}
+
+pub(crate) fn detail(store: &Store, id: &str) -> Result<Value> {
+    store.with_immediate(|tx| {
+        let (mut run, raw) = tx
+            .query_row(
+                "SELECT seq,id,bot_id,title,started,ended,status,steps FROM native_workflow_runs WHERE id=?1",
+                [id],
+                |r| Ok((summary(r)?, r.get::<_, String>(7)?)),
+            )
+            .optional()?
+            .context("unknown native workflow run")?;
+        let steps: BTreeMap<String, Value> = serde_json::from_str(&raw)?;
+        run["updates"] = json!(steps.into_values().collect::<Vec<_>>());
+        Ok(json!({"run":run}))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn native_progress_is_read_only_scoped_and_closed_after_restart() {
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        for id in ["a", "b"] {
+            db.save_bot(&serde_json::from_value(json!({"id":id,"name":id,"cwd":"/","backend":"claude"})).unwrap())
+                .unwrap();
+        }
+        let start = TaskChange::Started {
+            kind: TaskKind::Workflow,
+            name: "Example".into(),
+            description: None,
+            tool_call: None,
+        };
+        let id = save(&db, "a", "task", &start).unwrap().unwrap();
+        assert_eq!(save(&db, "a", "task", &start).unwrap(), None);
+        let other = save(&db, "b", "task", &start).unwrap().unwrap();
+        recover(&db, &[("a", "task")].into()).unwrap();
+        assert_eq!(detail(&db, &id).unwrap()["run"]["status"], "running");
+        assert_eq!(detail(&db, &other).unwrap()["run"]["status"], "lost");
+        for state in ["start", "done"] {
+            let change = TaskChange::Workflow {
+                activity: None,
+                steps: vec![json!({"index":1,"type":"workflow_agent","state":state})],
+            };
+            save(&db, "a", "task", &change).unwrap();
+        }
+        save(&db, "a", "task", &TaskChange::Ended(TaskEnd::Completed)).unwrap();
+        recover(&db, &std::collections::HashSet::new()).unwrap();
+        let row = detail(&db, &id).unwrap();
+        assert_eq!(row["run"]["status"], "done");
+        assert_eq!(row["run"]["readOnly"], true);
+        assert_eq!(row["run"]["updates"][0]["state"], "done");
+        assert_eq!(detail(&db, &other).unwrap()["run"]["status"], "lost");
+        assert!(super::super::store::load(&db, &id).unwrap().is_none());
+        db.delete_bot("a").unwrap();
+        assert!(detail(&db, &id).is_err());
+        assert_eq!(list(&db, None).unwrap()["runs"][0]["id"], other);
+    }
+    use std::path::Path;
+}

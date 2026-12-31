@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "실행 시 결정",
+  "Return": "반환",
+  "Phase": "단계",
+  "On error": "오류 발생 시",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code는 계정 커넥터를 건너뜁니다. 기본 도구는 남을 수 있습니다.",
   "Codex disables entire plugins, including their other features.": "Codex는 다른 기능을 포함한 플러그인 전체를 비활성화합니다.",
   "Copilot plugins can still load MCP servers.": "Copilot 플러그인은 여전히 MCP 서버를 불러올 수 있습니다.",
@@ -976,6 +980,7 @@
   "Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.": "Antigravity CLI(curl -fsSL https://antigravity.google/cli/install.sh | bash)를 설치한 뒤 Codync에서 “Log in with Google”로 로그인하세요.",
   "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.": "이 로그인은 Antigravity 레지스트리 버전으로 로그인한 것이라 `agy`에서 읽을 수 없습니다. 다시 로그인하세요.",
   "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the model {model}.": "{provider} 제공업체가 요청을 거부했습니다. OpenCode에 이 제공업체의 키가 없거나, 키가 잘못되었거나, 그 키로는 {model} 모델을 사용할 수 없습니다.",
+  "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot.": "{provider} 제공업체에 보낸 요청이 실패했습니다. OpenCode의 이 제공업체 설정은 {variables}을(를) 읽지만, 터미널에 있더라도 Codync가 시작한 에이전트에는 없습니다. 확장의 '로그인 프로필'에서 OpenCode의 'API 키 추가'를 선택해 로그인 셸에서 가져온 다음, 이 봇에 그 로그인 프로필을 선택하세요.",
   "Claude Code refused {request}: {error}": "Claude Code가 {request} 요청을 거부했습니다: {error}",
   "The Claude Code session has ended.": "Claude Code 세션이 종료되었습니다.",
   "The Claude Code session has ended: {reason}": "Claude Code 세션이 종료되었습니다: {reason}",

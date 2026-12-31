@@ -1,6 +1,6 @@
-//! Many logins of `OpenCode` in one bot's chain, each at its provider's limit (#1690), on the relay fixture standing in
-//! for `opencode`: it answers with the error `OpenCode` 2.x does, the provider's words in its message and what failed
-//! only in `data.errorName` (docs/upstream-agents/opencode.md).
+//! Many logins of `OpenCode` in one bot's chain, each at its provider's limit, and a provider whose key a login lacks
+//! (#1690), on the relay fixture standing in for `opencode`: it answers with the error `OpenCode` 2.x does, the
+//! provider's words in its message and what failed only in `data.errorName` (docs/upstream-agents/opencode.md).
 #![cfg(unix)]
 
 use common::host::Host;
@@ -9,11 +9,14 @@ use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
-/// A host whose `opencode` is the relay fixture named after its login: `own`, or what the login's `LOGIN` key says. Each
-/// start is a line of `starts.txt` in the folder it works in.
+/// A host whose `opencode` is the relay fixture named after its login: `own`, or what the login's `LOGIN` key says,
+/// which is the key of provider `gateway` too. Each start is a line of `starts.txt` in the folder it works in.
 async fn opencode_host() -> Host {
     let bin = std::env::temp_dir().join(format!("codync-opencode-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&bin).expect("create the test folder");
+    let config = bin.join("config");
+    std::fs::create_dir_all(config.join("opencode")).expect("create the test folder");
+    let gateway = json!({"provider": {"gateway": {"options": {"apiKey": "{env:LOGIN}"}}}});
+    std::fs::write(config.join("opencode/opencode.json"), gateway.to_string()).expect("write the test file");
     let opencode = bin.join("opencode");
     let relay = common::fixture_command("relay_agent.py", "\"${LOGIN:-own}\"");
     let script = format!("#!/bin/sh\necho \"${{LOGIN:-own}}\" >> starts.txt\nexec {relay}\n");
@@ -22,6 +25,7 @@ async fn opencode_host() -> Host {
     let refusals = bin.join("refused.log");
     Host::start_with(&[
         (common::PATH_FIRST, bin.as_os_str()),
+        ("XDG_CONFIG_HOME", config.as_os_str()),
         // The `opencode` of the computer it runs on, or one it could download, never answers in its place.
         ("CODYNC_REFUSE_REAL_AGENTS", refusals.as_os_str()),
     ])
@@ -56,6 +60,17 @@ fn fails(host: &Host, bot: &str, name: &str, kind: &str, status: u16) {
         .expect("write the test file");
 }
 
+/// Every prompt to `name`'s fixture in `bot`'s folder fails with the JSON-RPC `error`.
+fn fails_with(host: &Host, bot: &str, name: &str, error: &Value) {
+    std::fs::write(host.workspace(bot).join(format!("{name}.error.json")), error.to_string())
+        .expect("write the test file");
+}
+
+/// What `OpenCode` answers when a provider refuses the key it got, or that it got none.
+fn refused() -> Value {
+    json!({"code": -32000, "message": "Authentication required: provider authentication required"})
+}
+
 async fn resting(host: &Host, bot: &str) -> Vec<Value> {
     common::bot(&host.snapshot().await, bot)["resting"].as_array().expect("resting is a list").clone()
 }
@@ -66,6 +81,18 @@ async fn answer(host: &Host, bot: &str, text: &str) -> Value {
     let entries = entries(host, bot).await;
     let said = entries.iter().rfind(|e| e["kind"] == "agent" && e["data"]["final"] == true).expect("a reply");
     said["data"]["text"].clone()
+}
+
+/// How `bot`'s chat says that its answer to `text` failed.
+async fn failure(host: &Host, bot: &str, text: &str) -> String {
+    let failures = async || {
+        let entries = entries(host, bot).await;
+        entries.into_iter().filter(|e| e["data"]["style"] == "error").collect::<Vec<_>>()
+    };
+    let before = failures().await.len();
+    host.call("send", json!({"botId": bot, "text": text})).await;
+    common::eventually("the failure", Duration::from_secs(30), async || failures().await.len() > before).await;
+    failures().await.last().expect("a failure")["data"]["text"].as_str().expect("text is a string").to_owned()
 }
 
 #[tokio::test]
@@ -179,4 +206,73 @@ async fn a_model_its_provider_lacks_moves_the_bot_on_and_rests_nothing() {
     fails(&host, &bot, "own", "provider.invalid-request", 404);
     assert_eq!(answer(&host, &bot, "Hello").await, "second answered");
     assert_eq!(resting(&host, &bot).await, Vec::<Value>::new());
+}
+
+/// A key the user's config takes from a variable that only their terminal sets reaches no agent (#1690): the failure
+/// names it. On a login that has one, the key itself is what's wrong.
+#[tokio::test]
+async fn a_refusal_names_the_variable_its_login_lacks() {
+    let host = opencode_host().await;
+    let bot = create(&host, "gateway/glm", json!([])).await;
+    for name in ["own", "second"] {
+        fails_with(&host, &bot, name, &refused());
+    }
+    let unset = failure(&host, &bot, "Hello").await;
+    assert!(unset.contains("The request to the provider gateway failed.") && unset.contains(" LOGIN,"), "{unset}");
+
+    let second = login(&host, "second").await;
+    host.call("updateBot", json!({"id": bot, "loginProfile": second["loginProfile"]})).await;
+    let wrong = failure(&host, &bot, "Hello").await;
+    assert!(wrong.contains("The provider gateway refused the request.") && !wrong.contains("LOGIN"), "{wrong}");
+}
+
+/// The variable a failure names, added to the login while the agent that lacks it still runs: the next message goes out
+/// with it, and isn't refused again for a key that is right.
+#[tokio::test]
+async fn the_named_variable_added_with_edit_keys_answers_the_next_message() {
+    let host = opencode_host().await;
+    let added = host.call("addLoginProfile", json!({"backend": "opencode", "kind": "apiKey"})).await;
+    let login = &added["loginProfile"]["id"];
+    let set = async |keys: Value| {
+        host.call("setLoginProfileKeys", json!({"loginProfile": login, "vars": keys})).await;
+    };
+    set(json!({"OTHER_KEY": "sk-1"})).await;
+    let bot = create(&host, "gateway/glm", json!([])).await;
+    host.call("updateBot", json!({"id": bot, "loginProfile": login})).await;
+    fails_with(&host, &bot, "own", &refused());
+    let unset = failure(&host, &bot, "Hello").await;
+    assert!(unset.contains(" LOGIN,"), "{unset}");
+
+    set(json!({"LOGIN": "second"})).await;
+    assert_eq!(answer(&host, &bot, "And now?").await, "second answered");
+}
+
+/// `OpenCode`'s Claude Agent runs Claude Code, and a sign-in to `OpenCode` doesn't sign that in: the chat keeps the words
+/// that say what does, instead of asking to sign in to `OpenCode`, and a bot with a next step moves on.
+#[tokio::test]
+async fn claude_code_signed_out_inside_opencode_says_so_and_moves_the_bot_on() {
+    let host = opencode_host().await;
+    let alone = create(&host, "claude-agent/opus", json!([])).await;
+    let with_next = create(&host, "claude-agent/sonnet", standin()).await;
+    let words = "Internal error: Claude Code is not logged in. Run `claude auth login` in a terminal.";
+    let signed_out =
+        json!({"code": -32603, "message": words, "data": {"service": "session", "errorName": "provider.unknown"}});
+    for bot in [&alone, &with_next] {
+        fails_with(&host, bot, "own", &signed_out);
+    }
+    let failure = failure(&host, &alone, "Hello").await;
+    assert!(failure.contains("Claude Code is not logged in. Run `claude auth login`"), "{failure}");
+    assert_eq!(answer(&host, &with_next, "Hello").await, "standin answered");
+}
+
+/// `OpenCode` opens a session on the model any session of the login used last, and may name it once more while the host
+/// puts the session on the bot's own: the failure is still that of the bot's provider.
+#[tokio::test]
+async fn a_refusal_names_the_bots_provider_whatever_model_its_session_opened_on() {
+    let host = opencode_host().await;
+    let bot = create(&host, "gateway/glm", json!([])).await;
+    std::fs::write(host.workspace(&bot).join("own.models"), "other/mini gateway/glm").expect("write the test file");
+    fails_with(&host, &bot, "own", &refused());
+    let failure = failure(&host, &bot, "Hello").await;
+    assert!(failure.contains("The request to the provider gateway failed."), "{failure}");
 }

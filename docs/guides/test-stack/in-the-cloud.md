@@ -4,7 +4,7 @@ description: Read when a tool refuses to run Android on this computer, or to hav
 
 # Tests in the cloud, before the pull request
 
-`tools/cloud-tests.mjs` has cloud CI run chosen tests of a pushed branch and brings back what they found. It is how a change's Android side is built, tested and looked at before its pull request, whatever computer the change is made on ([who tests what](who-tests-what.md)): building, unit tests, lint, instrumented tests, Maestro flows, screenshots. It runs the host's Rust tests too. Cloud CI is GitHub's machines here, not the Codync cloud in `cloud/`, which has [tests of its own](../cloudflare-testing.md).
+`tools/cloud-tests.mjs` has cloud CI run chosen tests of a pushed branch and brings back what they found. Before a change's pull request, it runs the tests no computer runs, whatever computer the change is made on ([who tests what](who-tests-what.md)): the host's Rust tests, and all of Android: building, unit tests, lint, instrumented tests, Maestro flows, screenshots. Cloud CI is GitHub's machines here, not the Codync cloud in `cloud/`, which has [tests of its own](../cloudflare-testing.md).
 
 ## Contents
 
@@ -40,6 +40,8 @@ python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --tags smoke,tasks --in
 - **On Windows** run `node tools/cloud-tests.mjs` by itself: `run-long.py` is for macOS and Linux only.
 - **Go on meanwhile**: start with `--no-wait` before the walk here, collect with `--run <id>,…` after.
 - **Android takes about 12 minutes** for a few flows, two instrumented classes and the Gradle checks together, each job queued 5 to 7 seconds (2026-12-28): 4 to 5 for the builds, the rest on the emulators, up to three for the flows.
+- **The host's tests take about 7 minutes** when a change picks some of them and 15 for the whole suite on its four machines ([medians](host-tests.md#what-runs-and-when)), once they have a machine.
+- **At a busy hour a run mostly waits for machines.** From 19:07 to 20:26 UTC on 2026-12-30, half of the 29 jobs of five runs waited over 4 minutes for one, the longest 13, while no job ran longer than 17. Two Android flows took 28 and 39 minutes ([run](https://github.com/leepokai/Codync/actions/runs/52819925507), [run](https://github.com/leepokai/Codync/actions/runs/52826002326)), the host's whole suite 25 and 44 ([run](https://github.com/leepokai/Codync/actions/runs/52819922311), [run](https://github.com/leepokai/Codync/actions/runs/52825998783); two short jobs, gone since, still waited before it). All passed: wait on, and past `run-long.py`'s hour collect the run with `--run <id>`.
 - It ends 0 when all passed, 1 when something failed, and prints each job with the time it queued and ran, and each flow.
 
 ## What comes back
@@ -57,7 +59,7 @@ In this order, each only when the one before said nothing:
 
 1. Look at the pictures and logs it brought back.
 2. Run that one test again, by its name. One that passes now is [flaky](flaky.md): find why.
-3. Run it on this computer; Android needs [a reason](#android-on-this-computer-after-all) for that.
+3. Run it on this computer: a host test by its name, Android only for [a reason](#android-on-this-computer-after-all).
 
 **A job that stopped before its first flow** has tested nothing: start the same run again. On a machine that took 211 s to boot its emulator, `tools/ci-android-display.sh` found no status bar and ended the job ([run](https://github.com/leepokai/Codync/actions/runs/52782295201), 2026-12-30); the next run on that commit passed.
 
@@ -68,7 +70,7 @@ In this order, each only when the one before said nothing:
 | When | What runs in the cloud |
 | --- | --- |
 | The walk before the pull request | That command, started first, while the rest is walked here. The pull request opens only once both passed |
-| The walk after the reviews | Only what the review fixes touched; nothing when they changed no code it tests |
+| The walk after the reviews | Only what the review fixes touched of Android; nothing when they changed no code it tests. Their pushes ran the Rust tests |
 | The final gate | Everything, on the settled head, as on every pull request into `dev` |
 
 A failure in either walk is fixed and pushed, and only the tests that failed or that the fix touches run again: **three rounds of fixing at most**, then the change stops and is reported, unmerged. Once the second walk passes, the fast checks run again on what it pushed, before the final gate.

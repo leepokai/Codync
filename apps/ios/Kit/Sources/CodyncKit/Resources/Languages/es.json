@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "Se determina al ejecutar",
+  "Return": "Devolver",
+  "Phase": "Fase",
+  "On error": "En caso de error",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code omite los conectores de la cuenta. Pueden quedar herramientas integradas.",
   "Codex disables entire plugins, including their other features.": "Codex desactiva los complementos con todas sus funciones.",
   "Copilot plugins can still load MCP servers.": "Los complementos de Copilot aún pueden cargar servidores MCP.",
@@ -976,6 +980,7 @@
   "Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.": "Instala Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash) y luego inicia sesión desde Codync con «Log in with Google».",
   "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.": "Este inicio de sesión se hizo con la versión de Antigravity del registro y `agy` no puede leerlo. Vuelve a iniciar sesión.",
   "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the model {model}.": "El proveedor {provider} rechazó la solicitud. Su clave en OpenCode falta, es incorrecta o no permite el modelo {model}.",
+  "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot.": "La solicitud al proveedor {provider} falló. Su configuración en OpenCode lee {variables}, pero los agentes que inicia Codync no lo tienen, aunque tu terminal sí. En «Perfiles de inicio de sesión», dentro de Extensiones, elige «Agregar clave de API» para OpenCode, impórtalo de tu shell de inicio de sesión y elige ese perfil de inicio de sesión para este bot.",
   "Claude Code refused {request}: {error}": "Claude Code rechazó {request}: {error}",
   "The Claude Code session has ended.": "La sesión de Claude Code terminó.",
   "The Claude Code session has ended: {reason}": "La sesión de Claude Code terminó: {reason}",

@@ -1,6 +1,6 @@
 // Camera for the workflow canvas. World = (client - camera) / scale. No React.
 
-export interface Camera { x: number; y: number; scale: number }
+export interface Camera { x: number; y: number; scale: number; minScale?: number }
 export interface Size { width: number; height: number }
 export interface Point { x: number; y: number }
 
@@ -10,8 +10,6 @@ export const ZOOM_STEP = 1.2
 export const SNAP = 8
 export const FIT_MARGIN = 64
 
-export const clampScale = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale))
-
 export const snap = (value: number, grid = SNAP) => Math.round(value / grid) * grid
 
 export function worldPoint(camera: Camera, client: Point, origin: Point): Point {
@@ -20,10 +18,10 @@ export function worldPoint(camera: Camera, client: Point, origin: Point): Point 
 
 /** Zoom around a viewport point so the world point under it stays put. */
 export function zoomAt(camera: Camera, anchor: Point, factor: number): Camera {
-  const scale = clampScale(camera.scale * factor)
+  const scale = Math.min(MAX_SCALE, Math.max(camera.minScale ?? MIN_SCALE, camera.scale * factor))
   const worldX = (anchor.x - camera.x) / camera.scale
   const worldY = (anchor.y - camera.y) / camera.scale
-  return { scale, x: anchor.x - worldX * scale, y: anchor.y - worldY * scale }
+  return { ...camera, scale, x: anchor.x - worldX * scale, y: anchor.y - worldY * scale }
 }
 
 export function zoomStep(camera: Camera, anchor: Point, direction: 1 | -1) {
@@ -49,7 +47,7 @@ export function wheelCamera(camera: Camera, input: { deltaX: number; deltaY: num
 export interface Bounds { x: number; y: number; width: number; height: number }
 
 /** Scale and translation that frame every node, or the viewport center when the canvas is empty. */
-export function fitCamera(nodes: Bounds[], viewport: Size, margin = FIT_MARGIN): Camera {
+export function fitCamera(nodes: Bounds[], viewport: Size, margin = FIT_MARGIN, preview?: 'start' | 'overview'): Camera {
   if (!nodes.length) return { x: viewport.width / 2, y: viewport.height / 2, scale: 1 }
   const minX = Math.min(...nodes.map((node) => node.x))
   const minY = Math.min(...nodes.map((node) => node.y))
@@ -59,12 +57,13 @@ export function fitCamera(nodes: Bounds[], viewport: Size, margin = FIT_MARGIN):
   const contentH = Math.max(maxY - minY, 1)
   const availableW = Math.max(viewport.width - margin * 2, 1)
   const availableH = Math.max(viewport.height - margin * 2, 1)
-  const scale = clampScale(Math.min(availableW / contentW, availableH / contentH))
-  return {
+  const scale = Math.max(preview ? 0 : MIN_SCALE, Math.min(MAX_SCALE, availableW / contentW, availableH / contentH))
+  const fit: Camera = {
     scale,
     x: (viewport.width - contentW * scale) / 2 - minX * scale,
     y: (viewport.height - contentH * scale) / 2 - minY * scale,
   }
+  return preview ? framePreview(nodes, viewport, fit, preview) : fit
 }
 
 /** 200ms, or 240ms when the camera travels a long way. */
@@ -77,7 +76,7 @@ export const easeOut = (t: number) => 1 - (1 - t) ** 3
 
 export function lerpCamera(from: Camera, to: Camera, t: number): Camera {
   const k = easeOut(Math.min(1, Math.max(0, t)))
-  return { x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, scale: from.scale + (to.scale - from.scale) * k }
+  return { ...to, x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, scale: from.scale + (to.scale - from.scale) * k }
 }
 
 /** Where a world point sits inside the minimap rectangle. */
@@ -99,4 +98,15 @@ export function boundsOf(rects: Bounds[], pad = 80): Bounds {
 /** The world rectangle currently inside the viewport. */
 export function viewBounds(camera: Camera, viewport: Size): Bounds {
   return { x: -camera.x / camera.scale, y: -camera.y / camera.scale, width: viewport.width / camera.scale, height: viewport.height / camera.scale }
+}
+
+/** An unreadably small overview is useful on demand. Start a long script at its first step. */
+function framePreview(nodes: Bounds[], viewport: Size, fit: Camera, mode: 'start' | 'overview'): Camera {
+  const first = nodes[0]
+  if (fit.scale < MIN_SCALE) fit.minScale = fit.scale
+  if (mode === 'overview' || !first || fit.scale >= 0.72) return fit
+  const scale = Math.min(0.9, Math.max(0.6, (viewport.width - 64) / first.width))
+  const action = nodes.find(node => node.x > first.x)
+  const focus = action && (action.x - first.x + action.width) * scale > viewport.width - 64 ? action : first
+  return { ...fit, scale, x: 32 - focus.x * scale, y: Math.max(56, viewport.height * 0.28) - focus.y * scale }
 }

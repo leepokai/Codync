@@ -6,8 +6,8 @@ description: Read when you ask what a change must run end to end, here and in CI
 
 Drive the desktop app with Playwright (`npm run e2e` against the sandbox) and, on a Mac, the iPhone with Maestro (`apps/maestro`, on the worktree's own simulator, always through `tools/maestro-run.mjs`, which runs [several phones at once](maestro.md#several-runs-at-once) and waits for its turn; finish Playwright cleanup first on the same host: [test devices](../dev-app/worktree-sandboxes.md)); Computer Use (cua-driver, in the background) only for the native steps they can't reach.
 
-- **Minimal e2e** (default): this computer's own app, on a Mac the iPhone's too, with only the Playwright specs and Maestro tags the change's [tier](../after-code-change/tiers-and-tests.md#tiers) picks; Android's picked flows [in the cloud](in-the-cloud.md), before the pull request as well. [Who tests what](who-tests-what.md) has every app at every stage.
-- **Full e2e** (the full tier's platform code, packaging, the desktop main process; or when asked): the whole Playwright suite on macOS and Linux (Lima `codync-linux`; skipped and reported when it isn't installed, not set up), and on Windows in CI: `desktop-e2e.yml` runs it on the pull request; the UTM VM is optional ([Windows testing](../windows-testing.md)).
+- **Minimal e2e** (default): this computer's own app, on a Mac the iPhone's too, with only the Playwright specs and Maestro tags the change's [tier](../after-code-change/tiers-and-tests.md#tiers) picks; Android's picked flows and the host's Rust tests [in the cloud](in-the-cloud.md), before the pull request as well. [Who tests what](who-tests-what.md) has every app at every stage.
+- **Full e2e** (the full tier's platform code, packaging, the desktop main process; or when asked): the whole Playwright suite in this computer's own app. The other systems' run on the pull request (`desktop-e2e.yml`), so no virtual machine of them is needed here; [the Windows one](../windows-testing.md) is for looking at it by hand.
 
 An outside contributor's pull request is normally only read ([our own version](../issue-pr-review/outside-pull-requests.md#our-own-version)). One the
 maintainer wants merged itself is the exception: until the maintainer approves it for this Mac, its code is
@@ -15,7 +15,7 @@ built, tested and walked only in the `codync-untrusted` Lima VM (the Linux app's
 `tools/untrusted-vm.py desktop-e2e`), and a walk that needs the iPhone simulator or the macOS app waits for that
 approval ([running outside code](../security-check/outside-code.md#running-outside-code)).
 
-A change made on Linux or Windows can't build the iPhone app there: its iPhone side is first checked by the release pull request's `ios-e2e.yml`, so a Mac walk is worth asking for when it changes iOS-only code.
+A change made on Linux or Windows can't build the iPhone app there: [a Mac walks that part before the merge](who-tests-what.md#a-mac-walks-what-only-it-builds), and the merge gate asks for it.
 
 Which tool runs what in an `after-code-change` e2e: [by tool](#e2e-checks-by-tool).
 

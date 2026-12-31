@@ -820,10 +820,16 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
 }
 
 fn step_json(step: &StepRow, graph: &Graph) -> Value {
-    let title = graph.nodes.iter().find(|n| n.id == step.node_id).map_or_else(|| step.kind.clone(), step_title);
+    let title = step.label.as_deref().filter(|s| !s.is_empty()).map_or_else(
+        || graph.nodes.iter().find(|n| n.id == step.node_id).map_or_else(|| step.kind.clone(), step_title),
+        str::to_owned,
+    );
+
     json!({
         "id": step.id,
         "nodeId": step.node_id,
+        "phase":step.phase,
+        "agents":step.agents,
         "attempt": step.attempt,
         "requestId": step.request_id,
         "kind": step.kind,
@@ -890,6 +896,9 @@ struct RunRow {
 }
 
 struct StepRow {
+    label: Option<String>,
+    phase: Option<String>,
+    agents: Vec<String>,
     id: String,
     node_id: String,
     attempt: i64,
@@ -937,30 +946,43 @@ fn load_run(store: &Store, id: &str) -> Result<Option<RunRow>> {
     })
 }
 
+const STEP_SELECT: &str = "SELECT id, node_id, attempt, request_id, kind, bot_id, status, input, output,
+    branch, passes, truncated, error, started_at, ended_at, label, phase, COALESCE(agents, '[]')
+    FROM workflow_steps LEFT JOIN workflow_executions ON step_id=id";
+
+fn read_step(r: &rusqlite::Row<'_>) -> rusqlite::Result<StepRow> {
+    Ok(StepRow {
+        id: r.get(0)?,
+        node_id: r.get(1)?,
+        attempt: r.get(2)?,
+        request_id: r.get(3)?,
+        kind: r.get(4)?,
+        bot: r.get(5)?,
+        status: StepStatus::parse(&r.get::<_, String>(6)?).unwrap_or(StepStatus::Failed),
+        input: r.get(7)?,
+        output: r.get(8)?,
+        branch: r.get::<_, Option<String>>(9)?.as_deref().and_then(|b| match b {
+            "yes" => Some(Branch::Yes),
+            "no" => Some(Branch::No),
+            _ => None,
+        }),
+        passes: r.get(10)?,
+        truncated: r.get::<_, i64>(11)? == 1,
+        error: r.get(12)?,
+        started: r.get(13)?,
+        ended: r.get(14)?,
+        label: r.get(15)?,
+        phase: r.get(16)?,
+        agents: serde_json::from_str(&r.get::<_, String>(17)?).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(17, rusqlite::types::Type::Text, Box::new(error))
+        })?,
+    })
+}
+
 fn load_steps(store: &Store, run: &str) -> Result<Vec<StepRow>> {
     store.with_immediate(|tx| {
-        let mut st = tx.prepare(
-            "SELECT id, node_id, attempt, request_id, kind, bot_id, status, input, output, branch, passes, truncated, error, started_at, ended_at FROM workflow_steps WHERE run_id = ?1 ORDER BY created_at, id",
-        )?;
-        let rows = st.query_map([run], |r| {
-            Ok(StepRow {
-                id: r.get(0)?,
-                node_id: r.get(1)?,
-                attempt: r.get(2)?,
-                request_id: r.get(3)?,
-                kind: r.get(4)?,
-                bot: r.get(5)?,
-                status: StepStatus::parse(&r.get::<_, String>(6)?).unwrap_or(StepStatus::Failed),
-                input: r.get(7)?,
-                output: r.get(8)?,
-                branch: r.get::<_, Option<String>>(9)?.as_deref().and_then(|b| match b { "yes" => Some(Branch::Yes), "no" => Some(Branch::No), _ => None }),
-                passes: r.get(10)?,
-                truncated: r.get::<_, i64>(11)? == 1,
-                error: r.get(12)?,
-                started: r.get(13)?,
-                ended: r.get(14)?,
-            })
-        })?.collect::<Result<Vec<_>, _>>()?;
+        let mut st = tx.prepare(&format!("{STEP_SELECT} WHERE run_id=?1 ORDER BY created_at, workflow_steps.rowid"))?;
+        let rows = st.query_map([run], read_step)?.collect::<Result<Vec<_>, _>>()?;
         Ok(in_attempt_order(rows))
     })
 }
@@ -1433,6 +1455,9 @@ pub fn step_value(hub: &Hub, step: &str) -> Result<Value> {
         None => live_graph(hub, &meta.workflow)?,
     };
     let row = load_steps_one(&hub.store, step)?.unwrap_or_else(|| StepRow {
+        label: None,
+        phase: None,
+        agents: Vec::new(),
         id: step.to_owned(),
         node_id: meta.node,
         attempt: 1,
@@ -1462,35 +1487,7 @@ fn empty_graph() -> Graph {
 
 fn load_steps_one(store: &Store, id: &str) -> Result<Option<StepRow>> {
     store.with_immediate(|tx| {
-        tx.query_row(
-            "SELECT id, node_id, attempt, request_id, kind, bot_id, status, input, output, branch, passes, truncated, error, started_at, ended_at FROM workflow_steps WHERE id = ?1",
-            [id],
-            |r| {
-                Ok(StepRow {
-                    id: r.get(0)?,
-                    node_id: r.get(1)?,
-                    attempt: r.get(2)?,
-                    request_id: r.get(3)?,
-                    kind: r.get(4)?,
-                    bot: r.get(5)?,
-                    status: StepStatus::parse(&r.get::<_, String>(6)?).unwrap_or(StepStatus::Failed),
-                    input: r.get(7)?,
-                    output: r.get(8)?,
-                    branch: r.get::<_, Option<String>>(9)?.as_deref().and_then(|b| match b {
-                        "yes" => Some(Branch::Yes),
-                        "no" => Some(Branch::No),
-                        _ => None,
-                    }),
-                    passes: r.get(10)?,
-                    truncated: r.get::<_, i64>(11)? == 1,
-                    error: r.get(12)?,
-                    started: r.get(13)?,
-                    ended: r.get(14)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(Into::into)
+        tx.query_row(&format!("{STEP_SELECT} WHERE id=?1"), [id], read_step).optional().map_err(Into::into)
     })
 }
 
@@ -1647,6 +1644,9 @@ mod tests {
 
     fn row(id: &str, node: &str, status: StepStatus, error: Option<&str>) -> StepRow {
         StepRow {
+            label: None,
+            phase: None,
+            agents: Vec::new(),
             id: id.into(),
             node_id: node.into(),
             attempt: 1,

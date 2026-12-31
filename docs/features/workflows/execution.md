@@ -4,6 +4,28 @@ description: Read when reviewing project workflow sources, agent restrictions, i
 
 # Workflow execution
 
+## Claude Code native runs
+
+Claude Code keeps control of its own Workflow tool. For native Claude sessions the host records observed
+background workflow starts, phase and agent updates, and ends separately from runnable definitions.
+`workflowNativeRuns` pages 50 summaries using the previous page’s last sequence as `before`.
+`workflowNativeRun` takes a run id. These records have no run, retry, permission or stop operation.
+Only reported properties are shown. The adapter discards prompt and output previews. Each update retains
+up to 256 phase and agent changes, with up to 2,048 entries per run. After a restart, runs in a kept agent’s background list stay open by bot and task id.
+Unclaimed or failed handoffs and missing processes are marked lost. Stopping a waiting thread closes its runs as stopped.
+Deleting the bot removes its observations.
+
+## Nested workflows
+
+Use `workflow("review", args)` or a literal `workflow({scriptPath: ".claude/workflows/review.js"}, args)`.
+Resolve project files first and local titles second. A path never falls back. Resolve at most 16 distinct calls, one
+level deep. Require unambiguous, enabled, approved scripts accessible to the starter. Bind the selected files, their
+revisions and branches to the starter. A changed dependency requires another review before running.
+The parent supplies its settings, budget and journal. Keep the child's arguments scoped to the call.
+The host stores the resolved sources in the private run snapshot so restart uses the original code.
+Agent options may use a literal model constant and one literal options spread, including two conditional choices.
+Declare bot, agent type and permission options directly. The host verifies dispatched agents against those choices.
+
 ## Project scripts
 
 The local client lists plain JavaScript files in registered projects with `workflowProjectFiles`.
@@ -13,6 +35,7 @@ underscores and internal dots. A link cannot supply the directory or the script.
 `approveProjectWorkflow` to pin that file in the computer list. Discovery never runs or approves a script.
 An approved reference has its own id, history, starter and local triggers. Removing it leaves the checkout alone.
 External edits block all new runs until the usual file review approves the new bytes.
+Existing content-only approvals acquire a branch on the first matching read. Earlier starter settings acquire it after their first successful preflight. A later branch change requires review even with identical bytes.
 The host reports only the outcome of project reviews in `workflow_project_reviewed`.
 
 ## Agent definitions and tool restrictions

@@ -798,8 +798,8 @@ struct Actor {
     /// An Antigravity turn ended `end_turn` after a final `"\n⚠ …\n"` chunk naming a limit that wasn't recognized.
     #[handoff(derived = "set and read as a turn ends")]
     end_turn_mentions_limit: bool,
-    /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
-    /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
+    /// The agent's process is stale (its tools changed, or the grants, keys or sign-in it started with are gone): a new
+    /// one starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
     /// As `restart_before_turn`, unless the agent runs work in the background then, which a restart would end; the
@@ -901,7 +901,8 @@ impl Actor {
             done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
-        let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
+        let done =
+            crate::agent::auth::prompt_result(&self.hub, &self.cfg, &self.cfg.cwd, done, self.session_model()).await;
         if std::mem::take(&mut self.stopped_for_mode) && self.go_on_in_mode(&done, &text, done_tx).await {
             return;
         }

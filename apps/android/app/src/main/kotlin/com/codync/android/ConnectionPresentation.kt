@@ -83,6 +83,10 @@ internal fun statusText(state: AppState, day: (Long) -> String): String = if (st
     }
 }
 
+/** Why nothing can be asked of the computer now, as [statusText] says it; null while it answers. */
+internal fun AppState.outOfReach(day: (Long) -> String): String? =
+    if (connection is LinkState.Ready && mismatch == null) null else statusText(this, day)
+
 /** The status line in Computer management: one that's offline while its new identity is around says so. */
 internal fun computerStatusText(state: AppState, stale: Boolean, day: (Long) -> String): String =
     if (stale && !state.connection.unauthorized) "Older copy of this computer · ${statusText(state, day)}" else statusText(state, day)

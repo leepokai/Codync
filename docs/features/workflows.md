@@ -28,9 +28,15 @@ A failed optional call resolves to `null`. Start a new run to try that call agai
 
 A manual run is allowed while the workflow is paused. A schedule or webhook does not start a paused workflow. Pausing does not cancel the run that is already going, and it does not bump the graph revision.
 
+Run and step details use the script label as the title when supplied. They include the phase and an ordered list of up to 64 executor display names (`agents`). The host appends a name after dispatch, skipping consecutive duplicates. Older runs have an empty list when no such record exists.
+
 An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`, with a separate transcript. The paired client can page it with `workflowStepEntries` (stepId and optional before sequence, 50 entries). Tool calls, thoughts and answers stay with the step even when a one-off actor is removed. Deleting the step removes its transcript. The named bot’s chat keeps a workflow notice, questions, permissions, sign-in and folder trust cards. Late writes after step deletion are ignored. The bot's reply is the step's output. A step whose agent can't start, neither the bot's own nor the next in its list, fails with the reason, and the bot goes on with what waited behind it. Incoming trigger text is labeled as untrusted event content, not a new instruction. When the workflow was created by a different bot, the prompt says so. A step that repeats more than 20 times fails with `This step repeated too many times`.
 
 An approval step waits until someone accepts or rejects it. Rejecting stops the run. An output step either posts a notice into a bot's chat or sends a done notification. The notification's `userInfo` carries the workflow, run and step ids.
+
+For a dynamic script, workflow detail may include a read-only `preview` alongside the saved `graph`. It contains copies of triggers, inferred calls and branches. Node fields `previewKind`, `label` and `sourceLine` describe the call site (one-based, when known). A runtime marker means the host cannot determine the steps statically, for example in a loop. The parser uses bounded traversal without evaluating JavaScript. Invalid source has no preview. Desktop uses the existing canvas in read-only mode and links to the matching script revision. Phones and the terminal use the preview for detail rows only. Never save the preview or pass it to the runner.
+
+The desktop Script dialog keeps the opened revision and its own draft until a successful save or cancellation. Errors and conflicts leave the editor open. CodeMirror shows logical lines and indents continuations visually. Cancel discards the draft. A newer revision cannot be overwritten by a draft opened against an older one.
 
 The local user can inspect a script without saving or evaluating it. `previewWorkflowExecution` takes `script` and an optional starter bot id (`starter`). It lists literal agent requests in source order, including branches that may never run. A named bot uses its own chain. A one-off request specifies a harness, a Claude model name, or neither (the starter's chain). A missing bot or unlisted model gives the step a problem. Catalog checks use the last local model list without starting an agent. Preview does not grant permission to run.
 
@@ -46,7 +52,7 @@ With a JSON Schema, the first prompt and every retry describe the required JSON.
 
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
-See [workflow execution](workflows/execution.md) for project sources, agent restrictions, isolation and budgets.
+See [workflow execution](workflows/execution.md) for Claude Code native runs, nested workflows, project sources, agent restrictions, isolation and budgets.
 
 ## Where a definition lives
 

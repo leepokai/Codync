@@ -27,23 +27,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: markdown-link.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "Open report"
@@ -81,20 +65,12 @@ onFlowComplete:
       platform: iOS
     commands:
       - stopApp: com.apple.mobilesafari
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
 - runFlow:
     when:
       platform: Android
     commands:
       - stopApp: com.android.chrome
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "Open report"

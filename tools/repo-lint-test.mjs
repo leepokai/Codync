@@ -348,6 +348,7 @@ try {
   const start = '- runFlow:\n    when:\n      platform: iOS\n    commands:\n      - launchApp:\n          appId: x\n          arguments:\n            "-a": true\n'
   const bot = '- tapOn: ${output.bot.name}\n'
   for (const [flow, flagged] of [[start + bot, true], [`- launchApp\n- runScript: x.js\n${bot}`, true], [`- runFlow: subflows/bot-list.yaml\n${bot}`, false],
+    [`- runFlow: subflows/start-app.yaml\n${bot}`, true], [`- runFlow: subflows/start-app.yaml\n- runFlow:\n    file: subflows/show-bots.yaml\n${bot}`, false],
     [`${start}- extendedWaitUntil:\n    visible: \${output.bot.name}\n    timeout: 60000\n${bot}`, false], [`${start}- runFlow:\n    file: subflows/open.yaml\n${bot}`, false], [`${start}- tapOn: "Settings"\n${bot}`, false]]) {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-first-tap') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
@@ -368,12 +369,18 @@ try {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-rating-window') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
+  // Only a start with arguments, permissions or a state of its own is written out, whichever phone they are for.
+  for (const [flow, flagged] of [[`${app('ios', off)}${app('android')}`, true], [app('ios'), true], ['- launchApp\n', true], [app('ios', '          stopApp: true\n'), true],
+    [`${app('ios', `${off}            "-appLanguage": "it"\n`)}${app('android')}`, false], [`${app('ios')}${app('android', '          stopApp: false\n')}`, false], ['- runFlow: subflows/start-app.yaml\n', false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-own-start') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
   // Centering a row of a bot's details can leave it behind the iPhone's pinned tabs, so a flow brings it up with
   // show-rows.yaml; a scroll back up, another page and one after the details are closed or left pass.
   const details = '- tapOn: "${output.bot.name}, view details"\n- tapOn: "Settings"\n'
   const centered = (more = '') => `- scrollUntilVisible:\n    element: "Shared folders"\n${more}    centerElement: true\n- tapOn: "Shared folders"\n`
   for (const [flow, flagged] of [[details + centered(), true], [`${details}- runFlow:\n    commands:\n${centered().replace(/^(?=.)/gm, '      ')}`, true],
-    [details + centered('    direction: UP\n'), false], [`${details}- tapOn: "Close details"\n${centered()}`, false], [`${details}- runFlow: subflows/bot-list.yaml\n${centered()}`, false],
+    [details + centered('    direction: UP\n'), false], [`${details}- tapOn: "Close details"\n${centered()}`, false], [`${details}- runFlow: subflows/bot-list.yaml\n${centered()}`, false], [`${details}- runFlow: subflows/start-app.yaml\n${centered()}`, false],
     [`- tapOn: "Settings"\n${centered()}`, false], [`${details}- scrollUntilVisible:\n    element: "A"\n${centered('    direction: UP\n')}`, false]]) {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-centered-row') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)

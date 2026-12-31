@@ -88,13 +88,27 @@ internal sealed interface TitleLine {
     }
 }
 
-/** A page with its glass [header] over it: [content] scrolls under that, softly blurred at the top, inside the room given to it. */
-@Composable internal fun HeaderStage(bottomInset: Dp, header: @Composable () -> Unit, content: @Composable (PaddingValues) -> Unit) {
+/**
+ * A page with its glass [header] over it: [content] scrolls under that, softly blurred at the top, inside the room given to it.
+ * A [search] box stands over the row of tabs, and over a keyboard; the page then ends in the row's ground behind it.
+ */
+@Composable internal fun HeaderStage(bottomInset: Dp, header: @Composable () -> Unit, search: (@Composable () -> Unit)? = null,
+    content: @Composable (PaddingValues) -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
+    val gap = tabRowGap()
+    val page = Modifier.fillMaxSize().background(Palette.background)
+    GlassStage(if (search == null) page else page.overKeyboard(gap + TAB_ROW_HEIGHT), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
         Box(Modifier.statusBarsPadding()) { header() }
-    }) { content(PaddingValues(start = Space.s20, end = Space.s20, top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset + Space.s8)) }
+        if (search != null) {
+            TabRowGround(gap, Modifier.align(Alignment.BottomCenter))
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = gap + TAB_ROW_HEIGHT)) { search() }
+        }
+    }) {
+        // [bottomInset] already keeps the fade over the row of tabs free, in which the box stands.
+        val clear = if (search == null) Space.s8 else SEARCH_ROOM - Space.s32 + Space.s16
+        content(PaddingValues(start = Space.s20, end = Space.s20, top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset + clear))
+    }
 }
 
 /** A pushed page's glass Back, as the chat's header has it. */

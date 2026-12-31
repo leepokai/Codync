@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar, what a row says, why rows keep their places), what the Bots tab opens on, what the Account sheet holds (Settings, Computers), or the Extensions tab (its cards, how Workflows, Browser, Network and Extensions pick their computer).
+description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar, what a row says, why rows keep their places), what the Bots tab opens on, what the Account sheet holds (Settings, Computers), or the Extensions tab (its cards, its search, how Workflows, Browser, Network and Extensions pick their computer).
 ---
 
 # Phone navigation
@@ -72,6 +72,8 @@ The line says what would make somebody open the card, never what the card is for
 *Needs you* is amber, with the [dot](../notification-dots.md) at the card's top right. A computer that can't be reached says why on the three cards about it. Until it has answered once, a card whose number would be none says nothing: *Nothing installed* must be true when it is read.
 
 **One computer for three cards.** Workflows, Network and Extensions are one computer's. Its badge at the top right (`ComputerPicker`, a menu of every computer with what is wrong beside one that can't be reached) picks it for all three, on the cards and on those pages, and the line under the title names it. A computer whose workflow waits for an approval says *Needs you* in that menu, and while it isn't the one shown, the badge has the amber dot: the tab's dot counts the runs of every computer, so something on the page has to say where. With one computer there is no badge, and the cards' title stands alone. It starts on the computer used last, as Usage does. Browser has no badge: it lists every computer's, each in a card of its own, because a page that needs the user can be on any of them.
+
+**Search** is a box on glass (`SearchBox`) where a chat has its message box: 48 high, its end 80 from the bottom of the screen, 8 over the keyboard. Words in it put results in place of the cards, for the picked computer: **Workflows**, **Agents**, **Skills**, then **Connectors**, last because the registry is asked only once typing pauses for 0.3 s and answers late. A row opens what its own list opens. Its × empties the box and puts the keyboard away. `extensions_searched` says what was opened from it, or that nothing was ([events](../../reference/analytics-events.md)).
 
 **Links** land on the page with the cards under it, so Back always leads to them: a pinned workflow (and on iPhone `codync://workflows`; Android has no such link) on Workflows (and that workflow, at the run or step they name), a workflow's notification on its run, `codync://plugins` on the agents, connectors and skills. The same workflow link or notification opened again leads there again, also from a page opened over it. An account that is left takes the pages and the picked computer with it.
 

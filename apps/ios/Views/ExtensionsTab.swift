@@ -16,25 +16,58 @@ enum ExtensionsPage: Hashable {
 
 /// The Extensions tab: a card for each thing a computer has beside its bots, opening its page over the cards. Workflows,
 /// Network and Extensions (its agents, connectors and skills) are one computer's, picked at the top right for all three;
-/// Browser lists every computer's.
+/// Browser lists every computer's. The box at the bottom searches that computer's workflows, agents, connectors and skills,
+/// in place of the cards.
 struct ExtensionsTab: View {
     /// The highest dot of the bots the Bots tab doesn't show.
     let others: NotificationDot?
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
+    @State private var query = ""
+    @FocusState private var typing: Bool
+    /// Whether the search has results, and whether one was opened from it.
+    @State private var found = false
+    @State private var opened = false
 
     var body: some View {
         NavigationStack(path: Bindable(app).extensions) {
             onComputer("Extensions", named: accounts.computers.count > 1) {
-                ExtensionCards { app.extensions = [$0] }
+                // One view for both: a box put on each of them would be another box, without the keyboard.
+                ZStack {
+                    if words.isEmpty {
+                        ExtensionCards { app.extensions = [$0] }
+                    } else {
+                        ExtensionResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
+                    }
+                }
             }
-            .overTabRow()
+            .overTabRow {
+                // Without a computer there is nothing to search.
+                if app.extensionsStore != nil {
+                    SearchBox(text: $query, typing: $typing, close: closeSearch).padding(.horizontal, Space.s16).padding(.bottom, Space.s8)
+                }
+            }
             .toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.
                 destination(page).overTabRow().id(page)
             }
         }
+    }
+
+    private var words: String { query.trimmingCharacters(in: .whitespaces) }
+
+    private func opened(from search: AnalyticsEvent.ExtensionSearch) {
+        opened = true
+        typing = false
+        Analytics.shared.capture(.extensionsSearched(search))
+    }
+
+    private func closeSearch() {
+        if !words.isEmpty, !opened { Analytics.shared.capture(.extensionsSearched(found ? .left : .nothing)) }
+        query = ""
+        opened = false
+        typing = false
     }
 
     @ViewBuilder private func destination(_ page: ExtensionsPage) -> some View {

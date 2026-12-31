@@ -7,9 +7,10 @@ public extension EnvironmentValues {
 }
 
 public extension View {
-    /// A page the row of tabs stands on: it scrolls clear of the row, over which stands what waits for an answer. Every page
-    /// of a stack carries it, one pushed by another page too: put on the stack, none of its pages has the room.
-    func overTabRow() -> some View { modifier(OverTabRow()) }
+    /// A page the row of tabs stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's
+    /// own `box`. Every page of a stack carries it, one pushed by another page too: put on the stack, none of its pages has the
+    /// room.
+    func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())) }
 
     /// What stands at the end of a page the row is on: it leaves the row its `room`, and the page ends there in its own color.
     /// Nil: the row isn't on the page.
@@ -27,11 +28,18 @@ public extension View {
     }
 }
 
-private struct OverTabRow: ViewModifier {
+private struct OverTabRow<Box: View>: ViewModifier {
+    let box: Box
     @Environment(\.tabRowRoom) private var room
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners().overTabs(room: room) }
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                AccessBanners()
+                box
+            }
+            .overTabs(room: room)
+        }
     }
 }
 

@@ -39,6 +39,18 @@ class DrawerTest {
         assertEquals(354f, drawer.x, 0f)
     }
 
+    @Test fun oneListShowsAtATimeAndTheThreadsAreKeptOnceAskedFor() {
+        assertFalse(drawer.listsThreads || drawer.shows(DrawerList.Bots))
+        drawer.turnTo(DrawerList.Threads)
+        drawer.open()
+        assertTrue(drawer.shows(DrawerList.Threads) && !drawer.shows(DrawerList.Bots))
+        drawer.turnTo(DrawerList.Bots)
+        assertTrue("never the other list while one is on the screen", drawer.shows(DrawerList.Threads))
+        drawer.close()
+        drawer.turnTo(DrawerList.Bots)
+        assertEquals(DrawerList.Bots to true, drawer.list to drawer.listsThreads)
+    }
+
     @Test fun aScreenOfAnotherWidthKeepsAnOpenDrawerOpenAndAClosedOneClosed() {
         drawer.open()
         drawer.fit(320f, 276f)

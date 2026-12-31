@@ -448,9 +448,14 @@ def unexplained(comments):
     return sorted(platform.split(":")[0] for platform in changed - explained)
 
 
+def matching(paths, globs):
+    """The paths one of the fnmatch `globs` names."""
+    return [p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in globs)]
+
+
 def sensitive(paths):
     """The changed paths that make a pull request sensitive (SENSITIVE)."""
-    return [p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in SENSITIVE)]
+    return matching(paths, SENSITIVE)
 
 
 def min_score(base, touched):
@@ -593,7 +598,7 @@ def missing(rollup, base, title="", changed=()):
     done = passed(rollup)
     if base != "main":
         needs = [("Prove", "prove")] if FIX.match(title) else []
-        needs += [check for check, globs in PATH_CHECKS.items() if any(fnmatch.fnmatchcase(p, g) for p in changed for g in globs)]
+        needs += [check for check, globs in PATH_CHECKS.items() if matching(changed, globs)]
         return [f"{w} / {j}" for w, j in needs if (w, j) not in done]
     runs = [c for c in rollup if c.get("__typename") == "CheckRun"]
     shards = {(c.get("workflowName"), m[1]): int(m[2]) for c in runs if (m := SHARD.match(c.get("name") or ""))}
@@ -604,8 +609,7 @@ def missing(rollup, base, title="", changed=()):
 
 def proven(rollup, paths):
     """Whether CI saw the pull request's tests fail without its fix."""
-    edits_it = any(fnmatch.fnmatchcase(p, g) for p in paths for g in PROVE_PATHS)
-    return ("Prove", "proven") in passed(rollup) and not edits_it
+    return ("Prove", "proven") in passed(rollup) and not matching(paths, PROVE_PATHS)
 
 
 def busy(s):

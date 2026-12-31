@@ -3,6 +3,10 @@ package com.codync.android
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.codync.android.design.LocalTabShown
 import com.codync.android.design.OnLeave
@@ -44,7 +49,13 @@ class HiddenTabTest {
 
     @Test fun `a field lets go of the keyboard as its tab hides`() {
         var shown by mutableStateOf(true)
-        compose.setContent { TabLayer(shown) { BasicTextField("Fix the crash", {}, Modifier.testTag("box")) } }
+        compose.setContent {
+            Column {
+                // As the page in front does: a window whose field lets go of the focus gives it to the first that can take it.
+                Box(Modifier.size(1.dp).focusable())
+                TabLayer(shown) { BasicTextField("Fix the crash", {}, Modifier.testTag("box")) }
+            }
+        }
         compose.onNodeWithTag("box").requestFocus()
         compose.onNodeWithTag("box").assertIsFocused()
         compose.runOnIdle { shown = false }

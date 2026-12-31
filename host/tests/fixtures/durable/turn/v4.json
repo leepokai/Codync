@@ -1,0 +1,8 @@
+{
+  "started": 1794650400000,
+  "follow_up": 2,
+  "own": true,
+  "hold": {"said": "auto", "carried": "ask", "row": "ask"},
+  "own_row": true,
+  "hops": 4
+}

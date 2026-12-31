@@ -104,8 +104,6 @@ class AnalyticsTest {
         assertEquals("drawer_used", AnalyticsEvent.DrawerUsed(DrawerOpening.Swipe, DrawerEnd.Row).name)
         assertEquals("""{"by":"swipe","ended":"row"}""", json(AnalyticsEvent.DrawerUsed(DrawerOpening.Swipe, DrawerEnd.Row)))
         assertEquals("""{"from":"search","state":"connected"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Search, ConnectorState.Connected)))
-        assertEquals("drawer_used", AnalyticsEvent.DrawerUsed(DrawerOpening.Swipe, DrawerEnd.Row).name)
-        assertEquals("""{"by":"swipe","ended":"row"}""", json(AnalyticsEvent.DrawerUsed(DrawerOpening.Swipe, DrawerEnd.Row)))
         assertEquals("extensions_searched", AnalyticsEvent.ExtensionsSearched(ExtensionSearch.Skill).name)
         assertEquals("""{"outcome":"skill"}""", json(AnalyticsEvent.ExtensionsSearched(ExtensionSearch.Skill)))
         assertEquals("connector_connect_tapped", AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.Setup).name)

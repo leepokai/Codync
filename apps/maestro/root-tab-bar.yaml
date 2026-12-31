@@ -20,15 +20,17 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.bot.name}, view details"
     timeout: 10000
-# The Extensions tab stands for the row: nothing else on these pages reads so.
-- assertVisible: "Extensions(, .*)?"
+# The third tab stands for the row.
+- assertVisible:
+    id: "tab-extensions"
 - takeScreenshot: root-tab-bar
 - runFlow: subflows/show-threads.yaml
 - tapOn: "New thread"
 - extendedWaitUntil:
     visible: "What should it work on\\?"
     timeout: 10000
-- assertNotVisible: "Extensions(, .*)?"
+- assertNotVisible:
+    id: "tab-extensions"
 # A swipe-back let go early leaves the page open, the row still away.
 - runFlow:
     when:
@@ -40,8 +42,10 @@ onFlowComplete:
           duration: 800
       - waitForAnimationToEnd
       - assertVisible: "What should it work on\\?"
-      - assertNotVisible: "Extensions(, .*)?"
+      - assertNotVisible:
+          id: "tab-extensions"
 - runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
-    visible: "Extensions(, .*)?"
+    visible:
+      id: "tab-extensions"
     timeout: 10000

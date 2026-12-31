@@ -12,8 +12,9 @@ name: PR validation
 # docs/guides/security-check.md#build-and-dependency-changes-from-outside); it reads the PR the same way. Dependabot's
 # PRs (docs/guides/dependency-updates.md) are checked only for files that steer agents and reviewers.
 # The to-dev job moves a Dependabot pull request opened against main (a security update: GitHub always opens those on
-# the default branch, whatever dependabot.yml's target-branch says) onto dev, where every pull request goes. It never
-# checks out anything and only changes the base through the API; its token can write pull requests and nothing else.
+# the default branch, whatever dependabot.yml's target-branch says) onto dev, where every pull request goes, and cancels
+# the checks that opening it on main started. It never checks out anything and does both through the API; its token can
+# write pull requests and runs, nothing else.
 on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
@@ -74,6 +75,7 @@ jobs:
       github.event.pull_request.user.type == 'Bot' &&
       github.event.pull_request.head.repo.full_name == github.repository
     permissions:
+      actions: write # cancel the runs below
       pull-requests: write
     runs-on: ubuntu-latest
     steps:
@@ -81,3 +83,18 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GH_TOKEN: ${{ github.token }}
         run: gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -f base=dev --jq '"#\(.number) now targets \(.base.ref)"'
+      # The move itself neither stops nor starts a run, so a release's whole suite went on for a base the pull request no
+      # longer has, on the few Macs every release shares. The push that merges dev in starts the checks that count.
+      - name: Cancel what opening it on main started
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" --jq '.workflow_runs[] | select(.status != "completed") | .id')"
+          for run in $runs; do
+            # GitHub refuses to cancel a run that has just ended, which is as good.
+            gh api --silent --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/cancel" ||
+              [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .status)" = completed ] ||
+              left="$left $run"
+          done
+          [ -z "$left" ] || { echo "::error::still running for main:$left"; exit 1; }

@@ -244,17 +244,17 @@ public struct AgentRest: Codable, Hashable, Sendable {
         self.model = model
     }
 
-    /// "Resets 3:00 PM": beside a resting login or model in a message box's list.
-    public var resetsLine: String { L10n.fill(L10n.tr("Resets {time}"), ["time": RelativeTime.clock(Date(milliseconds: until))]) }
-
     /// "Usage resets 3:00 PM" / "Resting until 3:00 PM".
     public var line: String {
         let time = RelativeTime.clock(Date(milliseconds: until))
         return reason == "usageLimit" ? "Usage resets \(time)" : "Resting until \(time)"
     }
 
-    /// "Resets 3:00 PM", or why it rests where no time says it better ("Signed out"): beside an agent's name.
-    public var shortLine: String { reason == "usageLimit" ? resetsLine : L10n.tr(shortReason) }
+    /// "Resets 3:00 PM", or why it rests where no time says it better ("Signed out"): beside an agent, a login or a model.
+    public var shortLine: String {
+        guard reason == "usageLimit" else { return L10n.tr(shortReason) }
+        return L10n.fill(L10n.tr("Resets {time}"), ["time": RelativeTime.clock(Date(milliseconds: until))])
+    }
 
     /// Why it rests, in the banner's words: "is signed out", "is rate limited"…
     /// A usage limit says when it resets instead, and a missing model or mode never rests an agent (`rest::record`).
@@ -269,7 +269,7 @@ public struct AgentRest: Codable, Hashable, Sendable {
         }
     }
 
-    /// Why it rests, in a word or two: "Usage limit", "Signed out"… (the status row's).
+    /// Why it rests, in a word or two: "Usage limit", "Signed out"…
     var shortReason: String {
         switch reason {
         case "usageLimit": "Usage limit"
@@ -277,6 +277,7 @@ public struct AgentRest: Codable, Hashable, Sendable {
         case "rateLimited": "Rate limited"
         case "overloaded": "Overloaded"
         case "signedOut": "Signed out"
+        case "providerAuth": "Provider refused"
         case "notStarting": "Couldn't start"
         default: "Can't answer"
         }

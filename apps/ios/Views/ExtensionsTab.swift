@@ -23,8 +23,9 @@ struct ExtensionsTab: View {
     var body: some View {
         NavigationStack(path: Bindable(app).extensions) {
             onComputer("Extensions", named: accounts.computers.count > 1) {
-                ExtensionCards { app.extensions = [$0] }.overTabRow()
+                ExtensionCards { app.extensions = [$0] }
             }
+            .overTabRow()
             .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.

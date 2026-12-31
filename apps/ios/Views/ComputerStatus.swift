@@ -35,21 +35,12 @@ extension AccountStore {
         if case .unauthorized = store.connection { return store.statusText }
         return isStale(store.computer.id) ? "Older copy of this computer · \(store.statusText)" : store.statusText
     }
-}
 
-/// How the phone reaches a computer right now: a subtle icon, direct Wi-Fi/LAN or the encrypted relay.
-struct RouteIcon: View {
-    let route: HostRoute?
-    var cloud: URL?
-
-    var body: some View {
-        switch route {
-        case .direct:
-            Image(systemName: "wifi").accessibilityLabel(L10n.tr("Wi-Fi or Tailscale"))
-        case .relay:
-            Image(systemName: "cloud").accessibilityLabel(L10n.tr(RelayCopy.through(cloud: cloud)))
-        case nil:
-            EmptyView()
+    /// What the bot list says beside the computer's name: nothing while it answers, or is asked for the first time.
+    func trouble(_ store: BotStore) -> String? {
+        switch store.connection {
+        case .online where store.mismatch == nil, .connecting where !store.isUpdating: nil
+        default: statusText(store)
         }
     }
 }

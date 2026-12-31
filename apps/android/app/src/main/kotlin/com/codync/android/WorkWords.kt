@@ -64,15 +64,15 @@ internal fun backgroundLabel(task: WorkTask, tr: (String) -> String): Background
     return BackgroundLabel(text, first.startedAt)
 }
 
-/** How a roster row's line reads: what needs the user, something going on (the moving mark), or plain words. */
-internal enum class BotLineKind { NeedsYou, Working, Waiting }
+/** How a roster row's line reads: what needs the user, something going on (the moving mark), plain words, or a failure. */
+internal enum class BotLineKind { NeedsYou, Working, Waiting, Failed }
 
 internal data class BotLine(val kind: BotLineKind, val text: String)
 
 /**
  * A roster row's line while something goes on, the most pressing thing first (iOS `Bot.rosterLine`): the chat or one
- * of its tasks needs the user, what its chat does, how many tasks work and wait (either part alone when the other is none). Null when the row reads as
- * usual (its last message).
+ * of its tasks needs the user, what its chat does, how many tasks work and wait (either part alone when the other is none),
+ * or that its last turn failed. Null while there is nothing to say under its name.
  */
 internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
     val needsYou = bot.status == "needsYou"
@@ -84,6 +84,7 @@ internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
         bot.status == "working" -> BotLine(BotLineKind.Working, tr(bot.activity.ifEmpty { "Working…" }))
         working > 0 -> BotLine(BotLineKind.Working, workCounts(bot.work, tr))
         waiting > 0 -> BotLine(BotLineKind.Waiting, workCounts(bot.work, tr))
+        bot.status == "failed" -> BotLine(BotLineKind.Failed, tr("Something went wrong"))
         else -> null
     }
 }

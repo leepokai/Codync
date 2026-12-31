@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what the Account sheet holds (Settings, Computers), the Extensions tab or one of its cards, or how Workflows, Browser, Network and Extensions pick their computer.
+description: Read when changing the phones' row of tabs, the rows of their bot list, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what the Account sheet holds (Settings, Computers), the Extensions tab or one of its cards, or how Workflows, Browser, Network and Extensions pick their computer.
 ---
 
 # Phone navigation
@@ -23,6 +23,16 @@ How the iPhone and Android apps are moved around in, one section for each part a
 The avatar at the top left of every tab's first page opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, and so are **State** and **Usage** over Settings, each with the system's Back.
 
 A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
+
+## The bot list
+
+What the Bots tab opens on. A row says who is there, and more only while something goes on: the chat behind it has the rest. Code: `BotListView.swift`, `BotRow.swift` and `DrawerRow.swift` on iPhone, `RosterList.kt` and `DrawerRow.kt` on Android, the last named for the drawer the list moves into.
+
+- **A row** is a mark of 34, the name, and a second line while the bot needs the user (amber), works or has threads at work, and once a turn failed (*Something went wrong*, in danger ink). The name is semibold where there is a [dot](../notification-dots.md). No time, no last message and no *Online*. A finger's ground stands 8 from the edge with corner `m`; at the accessibility text sizes the words wrap.
+- **Pinned** comes first: the workflows of every shown computer, then their bots, each computer's in its own order. The bots right under it have the **Bots** label when they have no heading of their own, or they would read as pinned too.
+- **A computer's heading** says something only when that computer can't be reached or used. Its bots and pinned workflows are faint then: what they say was last known before.
+- **Before there is a bot** it offers to make the first one, or leads to Computers. While a computer still sends its bots it only shows that it loads (`awaitsBots`): nobody knows yet that there is none. One that can't be reached isn't waited for, also while it is tried again, or the list would come and go with every attempt.
+- **A question about a bot** (Delete, New session) is asked at its row (`RowQuestions`): iOS points the card at the view that asks, and for the whole list that arrow pointed at nothing.
 
 ## Extensions
 

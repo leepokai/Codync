@@ -61,7 +61,7 @@ OpenCode runs models of many providers, each on an account of its own. When one 
 
 With many OpenCode logins in the list, each is tried once, in order. Earlier versions stopped at the first login instead: update Codync on that computer to fix it. When a provider limits how often it can be asked, is overloaded or refuses the connection, OpenCode first tries again by itself, usually for about a minute and a half, so each such login takes that long.
 
-A rest also ends early when any turn on that agent finishes normally: on that model, when only one of its models rests. **Switch back** ends the rest of the bot's own agent.
+A rest also ends early when any turn on that agent finishes normally: on that model, when only one of its models rests, or when a newer usage reading shows the limit is no longer used up — a limit your provider reset ahead of its usual time doesn't hold the agent back until the old reset. **Switch back** ends the rest of the bot's own agent.
 
 Before going back to an agent whose rest is over, Codync reads its usage again: if it's still used up, the agent rests until its reset instead. An agent that fails again within 10 minutes of being gone back to rests twice as long as before, so a conversation doesn't swing between two agents.
 

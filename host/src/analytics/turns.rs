@@ -341,6 +341,12 @@ pub fn fallback_flapped(hub: &Hub, agent: &str, reason: crate::agent::fallback::
     capture(hub, Event::FallbackFlapped, obj(json!({"agent": agent, "reason": reason})));
 }
 
+/// `rest_ended_early`: a fresher usage reading showed `agent`'s login has room, so its usage-limit rest ended
+/// before its reset time.
+pub fn rest_ended_early(hub: &Hub, agent: &str, reason: crate::agent::fallback::Reason) {
+    capture(hub, Event::RestEndedEarly, obj(json!({"agent": agent, "reason": reason})));
+}
+
 /// `job_fell_back`: a one-shot job (`fallback::jobs`), `work` (`name`, `title`, `dream` or `side`), moved past `agent`,
 /// the first of its bot's list; `to` answered it, or none did.
 pub fn job_fell_back(hub: &Hub, work: &str, agent: &str, to: Option<&str>) {

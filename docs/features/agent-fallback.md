@@ -148,7 +148,7 @@ caught: [offline](agent-fallback/network.md).
 [login profile](login-profiles.md), `<agent>#profile-<id>`) are the computer's: once one
 bot finds Claude Code out of usage, every bot on that login skips it until it resets. Each login rests by itself: a usage
 limit or sign-out on a login profile leaves the computer's own login, and the bots on it, alone, and the other way
-round. A login's usage limit rests until any `Resets in …` wait the error itself named (`fallback::reason::resets_at`), else the reset its own windows give ([usage limits](usage-limits.md#login-profiles)), or for an hour at a time while it has no reading (an API key, an account of an agent whose accounts aren't read). A rest ends at its time, when a turn on that agent (or model) ends normally, or with Switch back.
+round. A login's usage limit rests until any `Resets in …` wait the error itself named (`fallback::reason::resets_at`), else the reset its own windows give ([usage limits](usage-limits.md#login-profiles)), or for an hour at a time while it has no reading (an API key, an account of an agent whose accounts aren't read). A rest ends at its time, when a turn on that agent (or model) ends normally, with Switch back, or when a full usage reading taken after the rest began shows none of the login's own windows used up any more: a limit the provider reset early no longer holds the login back until the old reset time (`rest::retime`).
 A signed-out rest also ends when the agent is signed in (`agent_sign_in::signed_in`: the card, Extensions, a turn of it
 finishing, a re-check), on that login: the computer's own (with the custom commands of the agent), or the one login
 profile; a usage rest stays.

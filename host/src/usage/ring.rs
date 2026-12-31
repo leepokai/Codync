@@ -92,7 +92,7 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_000;
-    const CURRENT: Checked = Checked { updated_at: 900, failed_at: None };
+    const CURRENT: Checked = Checked { updated_at: 900, failed_at: None, complete: true };
 
     fn w(id: &str, label: &str, percent: f64) -> Window {
         Window::new(id, label, percent, Some(NOW + 10_000))
@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn a_reading_whose_checks_fail_is_out_of_date() {
-        let failing = Checked { updated_at: 900, failed_at: Some(950) };
+        let failing = Checked { updated_at: 900, failed_at: Some(950), complete: true };
         let ring = ring_of(&[w("seven_day", "Weekly", 10.0)], failing, NOW).expect("still shown");
         assert!(ring.out_of_date);
         assert!(!ring_of(&[w("seven_day", "Weekly", 10.0)], CURRENT, NOW).expect("shown").out_of_date);

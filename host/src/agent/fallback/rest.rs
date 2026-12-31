@@ -35,6 +35,8 @@ const SIGNED_OUT: i64 = 60 * MINUTE;
 /// only the user outside Codync helps, so look again soon.
 const SIGNED_OUT_ELSEWHERE: i64 = 10 * MINUTE;
 const NOT_STARTING: i64 = 5 * MINUTE;
+/// A usage window this full is used up.
+const USED_UP: f64 = 99.5;
 /// How long before an outage was found its failures count as its own: the agents retry for minutes first.
 const OUTAGE_LEAD: i64 = 30 * MINUTE;
 
@@ -111,21 +113,50 @@ fn save(store: &Store, key: &str, value: &impl Serialize) {
 }
 
 /// Usage-limit rests whose login's windows (`usage`, just read) now give a reset time other than their own end take
-/// it, so a rest guessed at an hour (no reset known when it began) ends when the limit really resets. The logins whose
-/// rest changed.
-pub fn retime(store: &Store, usage: &Usage, now: i64) -> Vec<String> {
+/// it, so a rest guessed at an hour (no reset known when it began) ends when the limit really resets. A full reading
+/// taken after a rest began that shows none of the login's own windows used up ends the rest instead: the provider
+/// reset the limit early, and nothing would end the rest before the old reset time. The logins whose rest changed,
+/// and among them those whose rest ended early.
+pub fn retime(store: &Store, usage: &Usage, now: i64) -> (Vec<String>, Vec<String>) {
     let mut changed = Vec::new();
+    let mut ended = Vec::new();
     for (login, mut rest) in all(store).filter(|(_, r)| r.until > now && r.reason == Reason::UsageLimit) {
-        let Some(resets) = reset_time(usage, login::backend_of(&login), login::login_profile(&login), None, now) else {
+        let backend = login::backend_of(&login);
+        let profile = login::login_profile(&login);
+        if let Some(resets) = reset_time(usage, backend, profile, None, now) {
+            if resets != rest.until {
+                rest.until = resets;
+                save(store, &key(&login), &rest);
+                changed.push(login);
+            }
             continue;
-        };
-        if resets != rest.until {
-            rest.until = resets;
-            save(store, &key(&login), &rest);
-            changed.push(login);
+        }
+        // No used-up window with a future reset. That alone isn't room (a used-up window may say no reset, or a
+        // past one): only a reading taken after the rest began, with its checks succeeding, showing none of the
+        // login's own windows used up ends it.
+        let Some((windows, checked)) = usage.reading(backend, profile) else { continue };
+        if !shows_room(windows, checked, &rest, now) {
+            continue;
+        }
+        if clear(store, &login) {
+            changed.push(login.clone());
+            ended.push(login);
         }
     }
-    changed
+    (changed, ended)
+}
+
+/// Whether the reading (`windows` at `checked`) shows `rest`'s login has room again: a full reading (not some
+/// windows merged onto older ones, whose `checked` is restamped for the whole login), read after the rest began
+/// with its checks succeeding, and no window of the login's own (not a note, not one model's own) is used up at
+/// `now`.
+fn shows_room(windows: &[crate::usage::Window], checked: crate::usage::Checked, rest: &Rest, now: i64) -> bool {
+    if !checked.complete || checked.failed_at.is_some() || checked.updated_at <= rest.since {
+        return false;
+    }
+    let own: Vec<&crate::usage::Window> =
+        windows.iter().filter(|w| w.text.is_none() && !models_chain::is_scoped(&w.id)).collect();
+    !own.is_empty() && !own.iter().any(|w| w.percent >= USED_UP && w.resets_at.is_none_or(|at| at > now))
 }
 
 /// The logins whose rest (theirs, or one of their models') ended after `after` and by `now`.
@@ -153,7 +184,12 @@ pub fn reset_time(
     let windows = usage.windows(backend, login_profile)?;
     let own = family.and_then(Family::scoped_window);
     let holds = |id: &str| !models_chain::is_scoped(id) || Some(id) == own;
-    windows.iter().filter(|w| w.percent >= 99.5 && holds(&w.id)).filter_map(|w| w.resets_at).filter(|t| *t > now).max()
+    windows
+        .iter()
+        .filter(|w| w.percent >= USED_UP && holds(&w.id))
+        .filter_map(|w| w.resets_at)
+        .filter(|t| *t > now)
+        .max()
 }
 
 /// Agent `backend`'s accounts on one login (`login_profile`'s, or the computer's own, which a command of its own
@@ -401,9 +437,9 @@ mod tests {
         let mut usage = Usage::default();
         let full = codync_agent::usage::Window::new("seven_day", "Weekly", 100.0, Some(5 * UNKNOWN_RESET));
         usage.land_for_test("claude", vec![full]);
-        assert_eq!(retime(&store, &usage, 1), ["claude".to_owned()]);
+        assert_eq!(retime(&store, &usage, 1).0, ["claude".to_owned()]);
         assert_eq!(get(&store, "claude", 1).map(|r| r.until), Some(5 * UNKNOWN_RESET));
-        assert!(retime(&store, &usage, 1).is_empty(), "already on it");
+        assert!(retime(&store, &usage, 1).0.is_empty(), "already on it");
         assert_eq!(get(&store, "codex", 1).map(|r| r.until), Some(MINUTE), "only a usage limit's rest");
     }
 
@@ -422,6 +458,93 @@ mod tests {
 
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         record(&store, "claude", Reason::UsageLimit, 0, Some(UNKNOWN_RESET));
-        assert!(retime(&store, &usage, 1).is_empty(), "a model's week doesn't stretch the login's rest");
+        assert!(retime(&store, &usage, 1).0.is_empty(), "a model's week doesn't stretch the login's rest");
+    }
+
+    #[test]
+    fn a_usage_limit_rest_ends_when_a_fresher_reading_shows_the_limit_reset_early() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
+        let since = 1_000_000;
+        let resets = since + 5 * 24 * 60 * MINUTE;
+        record(&store, "codex", Reason::UsageLimit, since, Some(resets)).expect("rests");
+        // A later reading: the weekly window is at 23% with a new reset, so the limit was reset early (#1873).
+        let mut usage = Usage::default();
+        usage.land_at_for_test(
+            "codex",
+            since + 60 * MINUTE,
+            vec![codync_agent::usage::Window::new("seven_day", "Weekly", 23.0, Some(resets + 2 * 24 * 60 * MINUTE))],
+        );
+        let (changed, ended) = retime(&store, &usage, since + 60 * MINUTE);
+        assert_eq!(changed, ["codex".to_owned()]);
+        assert_eq!(ended, ["codex".to_owned()], "ended early, not just retimed");
+        assert!(get(&store, "codex", since + 60 * MINUTE).is_none(), "the early reset ends the rest");
+        let (changed, ended) = retime(&store, &usage, since + 60 * MINUTE);
+        assert!(changed.is_empty() && ended.is_empty(), "already over");
+    }
+
+    #[test]
+    fn a_stale_or_failing_reading_does_not_end_a_usage_limit_rest() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
+        let since = 1_000_000;
+        record(&store, "codex", Reason::UsageLimit, since, Some(since + 5 * 24 * 60 * MINUTE)).expect("rests");
+        let low =
+            |percent, resets_at| vec![codync_agent::usage::Window::new("seven_day", "Weekly", percent, resets_at)];
+        // A reading from before the rest began says nothing about it.
+        let mut usage = Usage::default();
+        usage.land_at_for_test("codex", since - MINUTE, low(23.0, Some(since + 6 * 24 * 60 * MINUTE)));
+        assert!(retime(&store, &usage, since + MINUTE).0.is_empty(), "not retimed by an older reading");
+        assert!(get(&store, "codex", since + MINUTE).is_some(), "a reading older than the rest leaves it");
+        // A fresh reading whose checks now fail lists old windows: it proves nothing either.
+        usage.land_at_for_test("codex", since + MINUTE, low(23.0, Some(since + 6 * 24 * 60 * MINUTE)));
+        usage.providers[0].checked.failed_at = Some(since + 2 * MINUTE);
+        assert!(retime(&store, &usage, since + 2 * MINUTE).0.is_empty(), "not retimed while checks fail");
+        assert!(get(&store, "codex", since + 2 * MINUTE).is_some(), "a failing check leaves it");
+        // Still used up: no reset time known or a future one, the rest holds either way.
+        usage.land_at_for_test("codex", since + 3 * MINUTE, low(100.0, None));
+        assert!(retime(&store, &usage, since + 3 * MINUTE).0.is_empty(), "not retimed while still used up");
+        assert!(get(&store, "codex", since + 3 * MINUTE).is_some(), "a full window with no reset still holds");
+        usage.land_at_for_test("codex", since + 4 * MINUTE, low(100.0, Some(since + 6 * 24 * 60 * MINUTE)));
+        assert_eq!(retime(&store, &usage, since + 4 * MINUTE).0, ["codex".to_owned()], "retimed to the new reset");
+        assert_eq!(get(&store, "codex", since + 4 * MINUTE).map(|r| r.until), Some(since + 6 * 24 * 60 * MINUTE));
+    }
+
+    #[test]
+    fn a_partial_reading_does_not_end_a_usage_limit_rest() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
+        let since = 1_000_000;
+        record(&store, "codex", Reason::UsageLimit, since, Some(since + 5 * 24 * 60 * MINUTE)).expect("rests");
+        let mut usage = Usage::default();
+        usage.land_at_for_test(
+            "codex",
+            since + MINUTE,
+            vec![codync_agent::usage::Window::new("five_hour", "5-hour", 10.0, Some(since + 6 * 24 * 60 * MINUTE))],
+        );
+        // As a status line landing leaves it (`usage::tests` pin the classification itself): some windows at a
+        // time, restamped as the login's reading.
+        usage.providers[0].checked.complete = false;
+        assert!(retime(&store, &usage, since + MINUTE).0.is_empty(), "not ended by some windows at a time");
+        assert!(get(&store, "codex", since + MINUTE).is_some());
+        usage.providers[0].checked.complete = true;
+        assert_eq!(retime(&store, &usage, since + MINUTE).1, ["codex".to_owned()], "ended by the next full reading");
+        assert!(get(&store, "codex", since + MINUTE).is_none());
+    }
+
+    #[test]
+    fn a_rest_on_a_login_profile_ends_only_on_that_profiles_reading() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
+        let since = 1_000_000;
+        let profile = login::key("codex", None, Some("a1"));
+        record(&store, &profile, Reason::UsageLimit, since, Some(since + 5 * 24 * 60 * MINUTE)).expect("rests");
+        let low =
+            || vec![codync_agent::usage::Window::new("seven_day", "Weekly", 23.0, Some(since + 6 * 24 * 60 * MINUTE))];
+        let mut usage = Usage::default();
+        usage.land_at_for_test("codex", since + MINUTE, low());
+        assert!(retime(&store, &usage, since + MINUTE).0.is_empty(), "the default login's room isn't the profile's");
+        assert!(get(&store, &profile, since + MINUTE).is_some());
+        usage.land_profile_at_for_test("codex", "a1", since + 2 * MINUTE, low());
+        let (changed, ended) = retime(&store, &usage, since + 2 * MINUTE);
+        assert_eq!(changed, vec![profile.clone()]);
+        assert_eq!(ended, vec![profile.clone()], "the profile's own reading ends it");
+        assert!(get(&store, &profile, since + 2 * MINUTE).is_none());
     }
 }

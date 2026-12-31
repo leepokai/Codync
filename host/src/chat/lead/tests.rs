@@ -171,7 +171,7 @@ async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
                 text: None,
             }],
             source: "agent",
-            checked: Checked { updated_at: crate::store::now_ms(), failed_at: None },
+            checked: Checked { updated_at: crate::store::now_ms(), failed_at: None, complete: true },
             default_login_profile: None,
             login_profiles: Vec::new(),
         }],

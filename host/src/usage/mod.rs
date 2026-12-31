@@ -150,11 +150,16 @@ pub struct Checked {
     /// Cleared by the next reading.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failed_at: Option<i64>,
+    /// The reading at `updated_at` was a full one (a probe's), not only some windows (a status line's): a partial
+    /// reading merged onto older windows says the windows it didn't bring are current when they may be stale.
+    /// Never sent: the apps show when it was read, not how.
+    #[serde(skip)]
+    pub complete: bool,
 }
 
 impl Checked {
     fn now() -> Self {
-        Self { updated_at: crate::store::now_ms(), failed_at: None }
+        Self { updated_at: crate::store::now_ms(), failed_at: None, complete: true }
     }
 
     /// A check lands: a reading, or a failure ([`Reading::Unknown`]) marked at the first one since the last
@@ -167,13 +172,21 @@ impl Checked {
                 self.failed_at.get_or_insert_with(crate::store::now_ms);
                 Reading::Unknown
             }
+            // Some windows at a time: they land the same way (after a failure they stand for the whole login,
+            // above), but the reading isn't a full one, however it lands.
             Reading::Some(new) if self.failed_at.is_some() => {
-                *self = Self::now();
+                *self = Self { updated_at: crate::store::now_ms(), failed_at: None, complete: false };
                 Reading::All(new)
             }
-            reading => {
+            Reading::Some(new) => {
+                self.updated_at = crate::store::now_ms();
+                self.failed_at = None;
+                self.complete = false;
+                Reading::Some(new)
+            }
+            Reading::All(new) => {
                 *self = Self::now();
-                reading
+                Reading::All(new)
             }
         }
     }
@@ -196,7 +209,12 @@ impl Usage {
 
     /// The windows of `backend`'s login: `profile`'s, or the default one's.
     pub fn windows(&self, backend: &str, profile: Option<&str>) -> Option<&[Window]> {
-        self.plan(backend, profile).map(|(windows, _)| windows)
+        self.reading(backend, profile).map(|(windows, _)| windows)
+    }
+
+    /// [`Self::windows`], with when they were read: since when its checks fail, if they do.
+    pub fn reading(&self, backend: &str, profile: Option<&str>) -> Option<(&[Window], Checked)> {
+        self.plan(backend, profile)
     }
 
     /// Whether the user turned agent `id`'s usage off: the apps get none of its readings.
@@ -285,6 +303,29 @@ impl Usage {
     pub fn land_for_test(&mut self, id: &str, windows: Vec<Window>) {
         tests::land(self, id, "claude", None, Reading::All(windows));
     }
+
+    /// `id`'s default login read `windows` at `at`, all it shows: the reading's time is the test's, not the clock's.
+    pub fn land_at_for_test(&mut self, id: &str, at: i64, windows: Vec<Window>) {
+        tests::land(self, id, "claude", None, Reading::All(windows));
+        if let Some(provider) = self.providers.iter_mut().find(|p| p.id == id) {
+            provider.checked.updated_at = at;
+        }
+    }
+
+    /// Login profile `profile` of `id` read `windows` at `at`, all it shows (the row is listed if it wasn't).
+    pub fn land_profile_at_for_test(&mut self, id: &str, profile: &str, at: i64, windows: Vec<Window>) {
+        let reader = services::reader(id).expect("a reader");
+        self.list_login_profiles(reader, None, vec![(profile.to_owned(), "Profile".to_owned())]);
+        tests::land(self, id, "claude", Some(profile), Reading::All(windows));
+        if let Some(row) = self
+            .providers
+            .iter_mut()
+            .find(|p| p.id == id)
+            .and_then(|p| p.login_profiles.iter_mut().find(|l| l.id == profile))
+        {
+            row.checked.updated_at = at;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -339,10 +380,19 @@ pub async fn poll(hub: Arc<Hub>) {
     loop {
         read_all(&hub, Asked::ByTimer).await;
         crate::chat::work::plan_ring::resend_moved(&hub, hub.usage.locked());
-        // A usage limit's rest ends when the reading says it resets (one begun without a reset time guessed an hour).
-        let retimed = crate::agent::fallback::rest::retime(&hub.store, &hub.usage.locked(), crate::store::now_ms());
-        for login in retimed {
-            crate::agent::fallback::tell_bots(&hub, &login);
+        // A usage limit's rest ends when the reading says it resets (one begun without a reset time guessed an hour),
+        // or early, when the reading shows the limit was reset ahead of that time.
+        let (retimed, ended_early) =
+            crate::agent::fallback::rest::retime(&hub.store, &hub.usage.locked(), crate::store::now_ms());
+        for login in &retimed {
+            crate::agent::fallback::tell_bots(&hub, login);
+        }
+        for login in &ended_early {
+            crate::analytics::rest_ended_early(
+                &hub,
+                crate::agent::fallback::login::backend_of(login),
+                crate::agent::fallback::Reason::UsageLimit,
+            );
         }
         let next = tokio::time::Instant::now() + POLL_EVERY;
         // An agent that just became wanted (a new bot's, one the user turned on) reads right away.
@@ -658,6 +708,26 @@ mod tests {
         assert_eq!((u.providers[0].default_login_profile.as_deref(), u.providers[0].windows.len()), (None, 1));
     }
 
+    #[test]
+    fn a_partial_reading_is_not_a_complete_one() {
+        let weekly = vec![Window::new("seven_day", "Weekly", 100.0, None)];
+        let five = vec![Window::new("five_hour", "5-hour", 10.0, None)];
+        let mut u = Usage::default();
+        land(&mut u, "claude", "claude", None, Reading::All(weekly.clone()));
+        assert!(u.providers[0].checked.complete, "a probe's full reading");
+        land(&mut u, "claude", "statusline", None, Reading::Some(five.clone()));
+        assert!(!u.providers[0].checked.complete, "some windows at a time");
+        assert_eq!(u.providers[0].windows.len(), 2, "the others stay, from the full reading");
+        land(&mut u, "claude", "claude", None, Reading::All(weekly.clone()));
+        land(&mut u, "claude", "claude", None, Reading::Unknown);
+        assert!(u.providers[0].checked.failed_at.is_some(), "the check failed");
+        land(&mut u, "claude", "statusline", None, Reading::Some(five));
+        assert!(!u.providers[0].checked.complete, "standing for the whole login after a failure is still partial");
+        assert_eq!(u.providers[0].windows.len(), 1, "the windows it didn't bring go");
+        land(&mut u, "claude", "claude", None, Reading::All(weekly));
+        assert!(u.providers[0].checked.complete, "the next full reading");
+    }
+
     /// #516: a check that fails keeps the last windows, and the apps must be able to tell them from a fresh
     /// reading of the same numbers, on the default login and on a login profile alike.
     #[test]
@@ -748,7 +818,7 @@ mod tests {
     #[test]
     fn a_note_does_not_count_as_the_plan_running_out() {
         let now = crate::store::now_ms();
-        let checked = Checked { updated_at: now, failed_at: None };
+        let checked = Checked { updated_at: now, failed_at: None, complete: true };
         let note = Window { percent: 99.0, ..Window::note("cost", "Cost today", "$9") };
         assert!(!over(&[note], checked, 75.0, now));
         assert!(over(&[Window::new("five_hour", "5-hour", 80.0, None)], checked, 75.0, now));
@@ -758,7 +828,11 @@ mod tests {
     fn not_knowing_the_usage_is_not_near_the_limit() {
         let now = crate::store::now_ms();
         let high = [Window::new("five_hour", "5-hour", 90.0, Some(now + 3_600_000))];
-        let read = |ago: i64, failed: bool| Checked { updated_at: now - ago, failed_at: failed.then_some(now) };
+        let read = |ago: i64, failed: bool| Checked {
+            updated_at: now - ago,
+            failed_at: failed.then_some(now),
+            complete: true,
+        };
         assert!(over(&high, read(60_000, false), 75.0, now), "a fresh reading counts");
         assert!(over(&high, read(60_000, true), 75.0, now), "one failed check keeps a fresh reading");
         // Checks failing for an hour (the API unreachable): what was read then says nothing about now.

@@ -334,6 +334,8 @@ pub enum Event {
     /// (`unavailable` / `failed`), `servers`, `account_servers`, `background`, `seconds`.
     AgentMcpRead,
     SessionReset,
+    /// A completed Claude task tool returned no readable checklist change. No task data.
+    ClaudeChecklistUnreadable,
     /// The user rewound a chat to one of their messages (`agent::bot::rewind`): `outcome` (`rewound` / `failed` with a
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
@@ -1150,6 +1152,7 @@ impl Event {
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",
             Self::SessionReset => "session_reset",
+            Self::ClaudeChecklistUnreadable => "claude_checklist_unreadable",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
             Self::ApprovalCut => "approval_cut",

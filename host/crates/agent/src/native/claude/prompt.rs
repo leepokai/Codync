@@ -55,12 +55,25 @@ pub async fn transcript(id: &str, cwd: &Path) -> Option<PathBuf> {
     tokio::task::spawn_blocking(move || find_transcript(&id, &cwd)).await.ok().flatten()
 }
 
-/// How many compactions session `id`'s transcript holds (its `compact_boundary` lines); 0 for a new session.
-pub async fn compactions(id: &str, cwd: &Path) -> u32 {
-    let Some(path) = transcript(id, cwd).await else { return 0 };
-    let Ok(text) = tokio::fs::read_to_string(&path).await else { return 0 };
-    let count = text.lines().filter(|l| l.contains("\"compact_boundary\"")).count();
-    u32::try_from(count).unwrap_or(u32::MAX)
+/// Restore only durable state. In-flight calls and streaming flags belong to the old process.
+pub async fn resume_reader(id: &str, cwd: &Path) -> super::Reader {
+    let Some(path) = transcript(id, cwd).await else { return super::Reader::new() };
+    tokio::task::spawn_blocking(move || {
+        std::fs::read_to_string(path).map_or_else(|_| super::Reader::new(), |text| restored(&text))
+    })
+    .await
+    .unwrap_or_default()
+}
+
+fn restored(text: &str) -> super::Reader {
+    let mut history = super::Reader::new();
+    for line in replay_lines(text) {
+        history.read(line);
+    }
+    let mut reader = super::Reader::after(history.compactions);
+    reader.checklist = history.checklist;
+    reader.checklist.end_turn();
+    reader
 }
 
 /// Claude Code's folder name for a working directory: every character but letters and digits becomes `-`.
@@ -113,5 +126,24 @@ mod tests {
         .join("\n");
         let kinds: Vec<Value> = replay_lines(&text).map(|l| l["type"].clone()).collect();
         assert_eq!(kinds, [json!("user"), json!("assistant")]);
+    }
+}
+
+#[cfg(test)]
+mod resume_tests {
+    use super::*;
+    use crate::events::Event;
+
+    #[test]
+    fn resumed_task_update_keeps_the_other_tasks() {
+        let mut reader = restored(concat!(
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"a","name":"TaskList","input":{}}]}}"#,
+            "\n",
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]},"toolUseResult":{"tasks":[{"id":"1","subject":"One","status":"pending"},{"id":"2","subject":"Two","status":"pending"}]}}"#
+        ));
+        reader.read(json!({"type":"assistant","message":{"content":[{"type":"tool_use","name":"TaskUpdate","id":"b","input":{"taskId":"2","status":"completed"}}]}}));
+        let result = reader.read(json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b"}]},"tool_use_result":{"taskId":"2","success":true}}));
+        assert!(result.events.iter().any(|event| matches!(event, Event::Plan { entries }
+            if entries[0]["content"] == "One" && entries[1]["status"] == "completed")));
     }
 }

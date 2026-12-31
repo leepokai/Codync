@@ -492,6 +492,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
               <Text>{stepTitle(step, tr)}</Text>
               {step.agents?.length ? <Text tone="secondary">{step.agents.join(' → ')}</Text> : null}
               {details(step)}
+              {step.canRetry ? <Button onClick={() => void retry(step.id)}>Retry</Button> : null}
               {step.kind === 'agent' ? <StepActivity key={step.id} step={step} /> : null}
               {step.status === 'approval' ? (
                 <HStack gap={8}>
@@ -686,8 +687,14 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   }
 
   async function retry(stepId: string) {
-    const { step: result } = await retryWorkflowStep(await store.ready(), stepId)
-    setSolo((current) => [...current, result])
+    const run = historical ? viewed : liveRun
+    try {
+      const { step: result } = await retryWorkflowStep(await store.ready(), stepId)
+      if (run?.steps.some((step) => step.id === stepId)) await adoptRun(run.id)
+      else setSolo((current) => [...current, result])
+    } catch (error) {
+      if (!store.reportWorkflowFailure(error)) setNotice(error instanceof Error ? error.message : String(error))
+    }
   }
 
   async function decide(stepId: string, approved: boolean) {

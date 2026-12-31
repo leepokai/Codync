@@ -67,7 +67,11 @@ By default, six workflow agents can work at once on this computer. Runs take tur
 You or a bot can start the same dynamic script several times at once. Each run keeps its own inputs, approvals and timers.
 Pass a JSON value in `args` to `run_workflow`, or use `input` for text. A timer keeps its deadline after restart.
 Returning from the script cancels unused timers. An error in a timer callback fails the run.
+
+When a run fails or stops, choose **Retry** on a failed step or select it and press **r** in the terminal. Only the latest attempt of each step can be retried. Earlier attempts stay in the run. If another run of the same graph is open, wait for it to finish. An agent cannot retry after the run’s token budget runs out.
 If an optional agent failed and the script continued, start a new run to try that agent again.
+
+If a step you ran by itself fails, choose **Retry** on the desktop canvas when no run is open.
 
 An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code can also enforce simple object schemas up to 8 KiB when every field is required and extra fields are forbidden. Claude Code launched through a Windows batch file uses the instructions alone. Codync checks the answer even if the agent changes. Keep references inside the schema file.
 
@@ -82,6 +86,7 @@ before the prompt and refuse a step that requires tool restrictions. Command cla
 Use `await agent("Check the patch", { isolation: "worktree" })` for a one-off agent.
 Codync starts from the current commit, without uncommitted edits. It uses the workflow’s linked project
 or the starter’s default Git project. The starter must have access to that project.
+If you retry a failed step, Codync creates a fresh checkout. Changes from the previous attempt stay in its original folder.
 If Codync restarts during setup, it checks that the checkout belongs to the same project and step before using it again. A clean checkout is removed. If the agent leaves changes or unmerged commits, the run keeps the folder and branch. Find both at the top of the step’s output.
 
 ## Limit token use for one run

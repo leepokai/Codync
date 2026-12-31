@@ -392,6 +392,8 @@ pub enum Event {
     WorkflowReplayed,
     /// Final result of one scripted agent call, excluding schema retries.
     WorkflowStepRan,
+    /// Whether the host accepted a request to retry a workflow step.
+    WorkflowStepRetried,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
@@ -1182,6 +1184,7 @@ impl Event {
             Self::WorkflowWorktree => "workflow_worktree",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
+            Self::WorkflowStepRetried => "workflow_step_retried",
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",

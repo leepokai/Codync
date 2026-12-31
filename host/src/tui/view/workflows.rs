@@ -346,8 +346,10 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
     let cut = steps.get(page.cursor).filter(|step| w(&title(step)) + 2 + w(&state(step)) > usize::from(inner.width));
     let keys = if native {
         "Read only"
+    } else if page.can_retry_selected() {
+        "j/k step · ↵ output · r try again · esc back"
     } else {
-        "j/k step · ↵ output · y approve · u reject · s stop · r try again · esc back"
+        "j/k step · ↵ output · y approve · u reject · s stop · esc back"
     };
     let inner = foot(buf, inner, sheet, cut.map(title).as_deref(), keys);
     let status = tr(status_word(run["status"].as_str().unwrap_or("")));
@@ -646,6 +648,17 @@ mod tests {
         let mut app = test_app();
         app.overlays.push(Overlay::Workflows(Box::new(WorkflowSheet { page, ..WorkflowSheet::default() })));
         app
+    }
+
+    #[tokio::test]
+    async fn workflow_retry_hint_follows_the_selected_attempt() {
+        let run = json!({"id":"r","status":"failed","steps":[
+            {"id":"a","status":"failed","canRetry":false}, {"id":"b","status":"failed"}
+        ]});
+        let mut app = on(WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() })));
+        assert!(!shown(&app).contains("try again"));
+        app.on_key(KeyCode::Down.into());
+        assert!(shown(&app).contains("try again"), "{}", shown(&app));
     }
 
     #[tokio::test]

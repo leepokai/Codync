@@ -5,6 +5,13 @@ different schedules: the iPhone app waits for App Review, the desktop app and st
 update when their owner (or the automatic updater, on by default for hosts that update themselves) installs a release. Any client can
 meet an older or a newer host.
 
+## Workflow retries
+
+Current hosts send an explicit `canRetry` boolean on every workflow step. Older hosts omit it.
+In that case the phones keep their previous latest-failed-attempt check, and the desktop canvas
+and terminal keep Retry on failed steps. Claude observations remain read-only. An explicit false
+always suppresses Retry. The existing retry method is unchanged.
+
 ## Rule
 
 Each side names the **oldest version of the other side** it still works with. Versions are

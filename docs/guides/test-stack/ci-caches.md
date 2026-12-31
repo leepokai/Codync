@@ -27,8 +27,11 @@ The times are medians of the runs from 2026-12-24 to 31, on macOS of the one run
 
 - **`host-test`** is the debug build: `cargo test`, `cargo clippy` and `cargo build` share its dependencies. **`dev-app`** is the profile Codync Dev is built in ([native-host.mjs](../../../apps/desktop/tools/native-host.mjs)), and the one of an installer on a pull request into `dev`.
 - **`main`'s are for release pull requests and the nightly runs**, which can't read `dev`'s, and only for macOS: the five Macs set how long those take ([keeping them busy](ci-jobs.md#keeping-the-five-macos-runners-busy)).
-- **A new one replaces the old one.** A push that changes `Cargo.lock`, a `Cargo.toml` or the toolchain saves them again, each built from nothing in 10 to 25 minutes (until then runs start from the old one). Then the old copy is deleted: GitHub would keep it, read a minute ago, and drop `main`'s first, read days ago. While both are there, the total is up to 1.4 GB more.
-- **Gradle's** is saved by `android.yml` on pushes to `dev`.
+- **A push saves them again** when it changes `Cargo.lock`, a `Cargo.toml` or the toolchain, in 10 to 25 minutes. A version bump alone doesn't: it changes no cache's name. Nor does a change to `.cargo/config.toml` alone, which does change the names: runs go on from the old one until the next push that saves. Each is built from nothing, since one that starts from the old one keeps what that had: `dev`'s Linux copy had grown to 1.7 GB that way, `main`'s took 1.2.
+- **A new one replaces the old one.** Until it is there, runs start from the old one, or from nothing when the toolchain changed. Then the old copy is deleted: GitHub would keep it, read a minute ago, and drop `main`'s first, read days ago. While both are there, the total is up to 1.4 GB more.
+- **Gradle's** is saved by `android.yml` on pushes to `dev`, under a new name each time a `*.gradle.kts` file or the Gradle wrapper changes (five times in the week to 2026-12-31). Nothing deletes the older ones: GitHub drops them when it needs the room, or once nobody has read them for 7 days.
+
+**Unverified** until it has run: `rust-cache-save.yml` runs only on `dev` and, from the next release on, on `main`. That it saves these caches and deletes the ones they replace, and what they come to together, shows only there.
 
 ## What isn't, and why
 
@@ -42,6 +45,15 @@ The times are medians of the runs from 2026-12-24 to 31, on macOS of the one run
 ## A job that builds everything from nothing
 
 `gh cache list --ref refs/heads/dev` lists what is there (`refs/heads/main` for a release pull request). One that is missing comes back with `gh workflow run rust-cache.yml --ref dev`, or `--ref main`.
+
+**It is listed, and the job's log says `No cache found`**: the job looks for another name. A Rust cache is called `v0-rust-<shared-key>-<system>-<Rust>-<dependencies>`, and a job takes an older one whose last part differs, never one whose `<Rust>` does.
+
+- **`<Rust>` stands for every Rust on the runner**: ours (1.99.0 on 2026-12-31) and the one GitHub's image brings (1.100.1). When GitHub updates an image's, no job on that image finds its cache until the next push that saves them. Start `rust-cache.yml` by hand.
+- **Two images have to bring the same one**: Linux's cache is saved on Ubuntu 24.04 and mostly read on 26.04 (`ubuntu-latest`), macOS' is saved on `macos-26` and read on `xcode-27` too. On 2026-12-31 they did. While they don't, the jobs on the other image build from nothing, and starting the workflow doesn't help them.
+- **A variable the job sets** counts in `<Rust>` too when its name begins with `CARGO`, `RUST`, `CC`, `CFLAGS`, `CXX` or `CMAKE`.
+- **Nobody saves its `shared-key`**: `cache-read-only` checks only that the step has one.
+
+**One that is there is never built again**, not even after `rust-cache-save.yml` changes how: its name stays the same. Delete it (`gh cache delete <key> --ref refs/heads/dev`), then start the workflow; until that is done, the jobs that read it build from nothing. A cache whose `shared-key` is renamed or given up isn't deleted either: it goes the way Gradle's older ones do.
 
 ## Adding one
 

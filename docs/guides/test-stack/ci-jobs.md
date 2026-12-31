@@ -126,7 +126,7 @@ Both phones' suites are split by how long each flow took before, and nobody edit
 - **A new flow** counts as a middling one until a run has timed it.
 - **No times** (no artifact yet, or an unreadable one): the flows are dealt out in turn and the whole suite runs.
 
-An artifact and not GitHub's cache: the repository's 10 GB of caches fill up so fast that one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
+An artifact and not one of GitHub's [caches](ci-caches.md): a job saves none of its own there, and while pull requests still did, one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads the artifact without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
 
 **What a split can't even out**: a flow that fails runs once more, after the simulator boots again. `tasks.yaml` alone takes 20 minutes on an iPhone, so its retry made one shard last 100 minutes on 2026-12-23. When a shard is late, look for a retry in its log first.
 

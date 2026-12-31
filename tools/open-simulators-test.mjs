@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, describe, test } from 'node:test'
 import { iosSimulator } from './ios-simulator.mjs'
-import { idleMinutes, inUse, markClosing, openNow, PREFIX, seenIn, settle, tested, usedByHand } from './open-simulators.mjs'
+import { forget, idleMinutes, inUse, markClosing, openNow, PREFIX, seenIn, settle, tested, usedByHand, watch } from './open-simulators.mjs'
 import { computer, root, skip } from './phone-stand-ins.mjs'
 import { once } from './queue-db.mjs'
 import { until } from './until.mjs'
@@ -300,6 +300,42 @@ test('whoever wants a simulator that is being shut down waits until it is, unles
     assert.match((await waiting).how, /start a` opens it again/)
     closing(999_999_999)
     assert.ok(await settle(mac.a.serial))
+  })
+})
+
+describe('what looks after one, while another process shuts it down', { skip }, () => {
+  /** A simulator that nothing looks after yet, though it is to be shut down once it is idle. */
+  const unwatched = (mac) => {
+    inUse({ udid: mac.a.serial, name: mac.a.name })
+    mac.sql('UPDATE simulators SET idle = ?', IDLE.CODYNC_SIMULATOR_IDLE_MINUTES)
+  }
+
+  test('leaves the mark of that process, or whoever wants the simulator would no longer wait for it', () => {
+    const mac = lab()
+    return on(mac, async () => {
+      unwatched(mac)
+      once((db) => markClosing(db, mac.a.serial, 'to make room for b (ios)'))
+      // It has looked once when this returns.
+      const watching = watch(mac.a.serial)
+      const { watcher, closer } = mac.row(mac.a)
+      forget(mac.a.serial)
+      await watching
+      assert.deepEqual([watcher, closer], [process.pid, process.pid])
+    })
+  })
+
+  test('leaves word of why, also when that happens as it looks', () => {
+    const mac = lab()
+    return on(mac, async () => {
+      unwatched(mac)
+      // Whoever reads the process list then finds the simulator gone.
+      writeFileSync(join(mac.home, 'bin/simulators-in-ps'), `#!${process.execPath}
+const { DatabaseSync } = require('node:sqlite')
+new DatabaseSync('${mac.file}').exec("UPDATE simulators SET closed = 1, why = 'to make room for b (ios)'")
+`)
+      await watch(mac.a.serial)
+      assert.deepEqual([mac.row(mac.a)?.why, mac.row(mac.a)?.watcher], ['to make room for b (ios)', null])
+    })
   })
 })
 

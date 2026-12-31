@@ -283,9 +283,9 @@ function look(udid, gone) {
   const seen = seenIn(processes(), row)
   const { used, tested } = lastUse(row, seen)
   const next = once((db) => {
-    // Whoever used it since the look began did so without this look seeing it: look again.
+    // Whoever used it or shut it down since the look began did so without this look seeing it: look again.
     const now = rowOf(db, udid)
-    if (now?.used !== row.used || now.closer !== row.closer || onRun(db, row, gone)) return 'again'
+    if (now?.used !== row.used || now.closed !== row.closed || onRun(db, row, gone)) return 'again'
     if (!seen.open) {
       // Who shut it down to make room left word of that, for whoever asks.
       if (row.closed) db.prepare('UPDATE simulators SET watcher = NULL WHERE udid = ?').run(udid)

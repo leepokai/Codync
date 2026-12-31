@@ -49,8 +49,8 @@ struct Composer: View {
     @FocusState private var focused: Bool
     @State private var dictation = Dictation()
     @State private var calls = CallGuard()
-    /// A new thread's send while it is on its way, cancelled when the box goes.
-    @State private var starting: Task<Void, Never>?
+    /// A new thread is on its way; also with the box gone, when it is to be found on the Threads tab.
+    @State private var starting = false
     /// Why a Plan item just chosen opens no plan thread here (the bot's `planUnavailable`), shown as a notice.
     @State private var planHeldBack: String?
     @Namespace private var ownGlass
@@ -75,7 +75,7 @@ struct Composer: View {
 
     /// The computer, or what holds messages for it, takes one now.
     private var takesMessages: Bool {
-        if let start { return start.ready && starting == nil && model.connection == .online }
+        if let start { return start.ready && !starting && model.connection == .online }
         // A thread's message has no mailbox to wait in.
         if thread != nil { return !model.isOffline }
         // Offline computers still take text: the relay holds it for them, or with no relay this phone does.
@@ -306,6 +306,9 @@ struct Composer: View {
     /// grows from its end, so its row would jump up with it and slide back down.
     @State private var isBarAlone = false
 
+    /// The keyboard comes with an artifact's box opened by its button, and with a new thread's asked for by name.
+    private var takesKeyboard: Bool { about?.takesKeyboard == true || start?.takesKeyboard == true }
+
     /// Two layers, as on the desktop: the field on top; under it the + for files, what the bot runs on, the mic and
     /// send / stop / call, or while it dictates the dictation bar and send.
     private var box: some View {
@@ -338,7 +341,7 @@ struct Composer: View {
                 } else {
                     controls.transition(.opacity)
                 }
-                if starting != nil {
+                if starting {
                     Spinner().frame(width: buttonSize, height: buttonSize)
                 } else {
                     trailingButton
@@ -370,14 +373,15 @@ struct Composer: View {
             model.setComposerDraft(draft, for: draftKey)
             if let place { capsuleTaken(place, deleted: old.count - new.count > 1 ? .several : .one, rest: new) }
         }
-        .onAppear { if about?.takesKeyboard == true { focused = true } }
+        .onChange(of: takesKeyboard, initial: true) {
+            guard takesKeyboard else { return }
+            focused = true
+            start?.takesKeyboard = false
+        }
         // Another chat in the same view never inherits the reply.
         .onChange(of: botId) { replyingTo = nil }
         .onChange(of: replyingTo?.id) { if replyingTo != nil { focused = true } }
-        .onDisappear {
-            dictation.stop()
-            starting?.cancel()
-        }
+        .onDisappear { dictation.stop() }
         // A queued message brought back here: its quote returns, and the box's outline flashes once.
         .onChange(of: model.lastRecall) { _, recall in
             guard let recall, recall.draftKey == draftKey else { return }
@@ -618,18 +622,20 @@ struct Composer: View {
     /// A new thread's send: the box keeps its text until the computer took it.
     private func send(_ start: ComposerStart) {
         let text = draft
-        starting = Task {
-            if await start.send(text), !Task.isCancelled { draft = "" }
-            starting = nil
+        starting = true
+        Task {
+            if await start.send(text) { draft = "" }
+            starting = false
         }
     }
 }
 
-/// A new thread's box (the desktop's composer with `thread.send`): its draft, whether it can go, what the thread runs
-/// on in the box's row, and the send, true once the computer took it.
+/// A new thread's box (the desktop's composer with `thread.send`): its draft, whether it can go, whether it takes the
+/// keyboard (once), what the thread runs on in the box's row, and the send, true once the computer took it.
 struct ComposerStart {
     var draftKey: String
     var ready: Bool
+    @Binding var takesKeyboard: Bool
     var controls: AnyView
     var send: (String) async -> Bool
 }

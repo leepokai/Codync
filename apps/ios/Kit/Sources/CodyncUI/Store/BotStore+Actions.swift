@@ -750,6 +750,7 @@ extension BotStore {
     /// A waiting task, or one that ended, leaves the box.
     public func dropWork(_ botId: String, task: String) {
         olderThreads.remove(task, of: botId)
+        onThreadDropped?(botId, task)
         perform(replay: true) { try await $0.work("dropWork", botId: botId, taskId: task) }
     }
 

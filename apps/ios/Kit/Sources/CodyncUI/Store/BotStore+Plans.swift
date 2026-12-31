@@ -14,22 +14,29 @@ public extension BotStore {
     }
 
     /// `botId`'s task `taskId` as the app has it: in its bot's `work`, else among the older threads paged in.
-    func task(_ taskId: String, of botId: String) -> WorkTask? {
-        bots[botId]?.work.first { $0.id == taskId } ?? olderThreads.task(taskId, of: botId)
+    func task(_ taskId: String, of botId: String) -> WorkTask? { heldTask(of: botId) { $0.id == taskId } }
+
+    internal func heldTask(of botId: String, where matches: (WorkTask) -> Bool) -> WorkTask? {
+        bots[botId]?.work.first(where: matches) ?? olderThreads.task(of: botId, where: matches)
     }
 
     /// `task`, else looked for among the computer's older threads: a chat's row may open a thread long past its bot's
     /// `work`. nil once it is gone, or on a host that keeps none.
     func findTask(_ taskId: String, of botId: String) async throws -> WorkTask? {
-        if let held = task(taskId, of: botId) { return held }
+        try await findTask(of: botId) { $0.id == taskId }
+    }
+
+    /// The first of `botId`'s tasks that `matches`, looked for the same way.
+    func findTask(of botId: String, where matches: (WorkTask) -> Bool) async throws -> WorkTask? {
+        if let held = heldTask(of: botId, where: matches) { return held }
         let generation = olderThreadsGeneration
         var before: Int64?
         while hello?.threadKeepDays != nil {
             let asked = before
             let page = try await withLink(replay: true) { try await $0.olderThreads(before: asked, of: botId) }
             // The computer deleted old threads meanwhile: this page may hold one that went.
-            guard generation == olderThreadsGeneration else { return try await findTask(taskId, of: botId) }
-            if let found = page.threads.first(where: { $0.task.id == taskId }) { return found.task }
+            guard generation == olderThreadsGeneration else { return try await findTask(of: botId, where: matches) }
+            if let found = page.threads.first(where: { matches($0.task) }) { return found.task }
             before = page.threads.compactMap(\.task.endedAt).min()
             guard page.more, before != nil, before != asked else { return nil }
         }

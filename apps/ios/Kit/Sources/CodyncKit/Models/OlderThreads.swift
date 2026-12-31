@@ -130,8 +130,10 @@ public struct OlderThreadList: Equatable, Sendable {
     }
 
     /// `botId`'s older thread `taskId` as last read: a kept one over its paged row.
-    public func task(_ taskId: String, of botId: String) -> WorkTask? {
-        (kept + rows).first { $0.botId == botId && $0.task.id == taskId }?.task
+    public func task(_ taskId: String, of botId: String) -> WorkTask? { task(of: botId) { $0.id == taskId } }
+
+    public func task(of botId: String, where matches: (WorkTask) -> Bool) -> WorkTask? {
+        (kept + rows).first { $0.botId == botId && matches($0.task) }?.task
     }
 
     /// `botId`'s older threads by bot, for `WorkTask.merging`: a kept one first, over its paged row.

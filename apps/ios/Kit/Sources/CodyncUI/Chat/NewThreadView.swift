@@ -1,8 +1,8 @@
 import CodyncKit
 import SwiftUI
 
-/// The page a thread starts from, pushed over the Threads list: the desktop's `ThreadStart`, a chat nothing was said
-/// in yet. In the middle who it's with (the bot's avatar, or without a bot the agent's logo) and "New thread with …";
+/// The page a thread starts from, the Threads tab's while a new one stands in it: the desktop's `ThreadStart`, a chat
+/// nothing was said in yet. In the middle who it's with (the bot's avatar, or without a bot the agent's logo) and "New thread with …";
 /// under it the chat's composer, its row holding the bot chip (the bots from `bots`, each on its own model, mode
 /// and folder, then **No bot**), the folder chip and the model chip (the model panel; without a bot, with its
 /// permission control). It opens on no bot on the computer `plain` that starts one that way, else on the lead bot.
@@ -13,21 +13,18 @@ import SwiftUI
 /// settings on its threads' agent); the bot's own setup stays. Without
 /// a bot it runs on the agent and model the panel picks, at first the last such thread's on that computer in its
 /// mode, else in the agent's Auto mode.
-/// Text only: `startThread` takes no files. Sent, the page becomes the new thread's chat once it
-/// has its thread, so Back goes to the list; with none within 10 seconds, the list, then the bot's details
-/// (`openDetails`; a thread without a bot: nothing).
+/// Text only: `startThread` takes no files. Sent, the thread takes the page's place (`AccountStore.begin`).
 public struct NewThreadView: View {
     let bots: [RosterItem]
     /// The computer a thread without a bot starts on; nil where none can.
     let plain: BotStore?
-    let store: (ComputerID) -> BotStore?
-    let item: (_ computer: ComputerID, _ botId: String) -> RosterItem?
-    let openDetails: (RosterItem) -> Void
-    /// Goes to the started thread's bot's chat.
-    let openChat: (RosterItem, WorkTask) -> Void
-    @Environment(\.dismiss) private var dismiss
-    /// The bot it's with; nil for no bot.
-    @State private var with: BotReference?
+    /// What the tabs' row takes over the page's end.
+    let room: CGFloat
+    /// The box takes the keyboard, once.
+    @Binding var typing: Bool
+    @Environment(AccountStore.self) private var accounts
+    /// Who the user picked for it; until then no bot where it can be, else the lead.
+    @State private var picked: Companion?
     @State private var login: AgentLogin
     @State private var model: String?
     @State private var options: [String: String] = [:]
@@ -46,22 +43,14 @@ public struct NewThreadView: View {
     /// when that changes on another device.
     @State private var botPick: ThreadSetup.Model?
     @State private var error: String?
-    /// The thread it started, shown in this page's place.
-    @State private var started: ThreadTarget?
 
-    /// One draft per computer for the new thread, whoever it's with.
-    private static let draftKey = "thread/new"
+    private enum Companion: Equatable { case bot(BotReference), none }
 
-    public init(bots: [RosterItem], plain: BotStore?, store: @escaping (ComputerID) -> BotStore?,
-                item: @escaping (_ computer: ComputerID, _ botId: String) -> RosterItem?, openDetails: @escaping (RosterItem) -> Void,
-                openChat: @escaping (RosterItem, WorkTask) -> Void) {
+    public init(bots: [RosterItem], plain: BotStore?, room: CGFloat, typing: Binding<Bool>) {
         self.bots = bots
         self.plain = plain
-        self.store = store
-        self.item = item
-        self.openDetails = openDetails
-        self.openChat = openChat
-        _with = State(initialValue: plain == nil ? (bots.first(where: \.bot.lead) ?? bots.first)?.ref : nil)
+        self.room = room
+        _typing = typing
         _login = State(initialValue: Self.defaultLogin(on: plain))
     }
 
@@ -71,6 +60,16 @@ public struct NewThreadView: View {
         return (seats.first { $0.login == AgentLogin(backend: "claude") } ?? seats.first)?.login ?? AgentLogin(backend: "")
     }
 
+    private func store(_ id: ComputerID) -> BotStore? { accounts.store(for: id) }
+
+    /// The bot it's with; nil for no bot.
+    private var with: BotReference? {
+        switch picked {
+        case let .bot(ref): ref
+        case .some(.none): nil
+        case nil: plain == nil ? (bots.first(where: \.bot.lead) ?? bots.first)?.ref : nil
+        }
+    }
     /// The bot it's with; nil for no bot, or for one that went away with its computer.
     private var bot: RosterItem? { with.flatMap { ref in bots.first { $0.ref == ref } } }
     /// The computer it starts on: its bot's, or without one `plain`.
@@ -79,15 +78,6 @@ public struct NewThreadView: View {
     private var ready: Bool { with == nil ? !login.backend.isEmpty && plain != nil : target != nil }
 
     public var body: some View {
-        if let started, let store = store(started.of.ref.computerId) {
-            ThreadChatView(botId: started.of.bot.id, task: started.task, openChat: { openChat(started.of, $0) })
-                .environment(store)
-        } else {
-            page
-        }
-    }
-
-    private var page: some View {
         intro
             .padding(.horizontal, Space.s24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -119,6 +109,7 @@ public struct NewThreadView: View {
                 remote = nil
                 botPick = nil
             }
+            .tracked(.screenViewed(.newThread))
     }
 
     /// Who it's with and "New thread with …", as the desktop's intro.
@@ -145,7 +136,9 @@ public struct NewThreadView: View {
         if let box = target ?? plain ?? bots.lazy.compactMap({ store($0.ref.computerId) }).first {
             VStack(alignment: .leading, spacing: 0) {
                 Composer(botId: bot?.bot.id ?? "", replyingTo: .constant(nil),
-                         start: ComposerStart(draftKey: Self.draftKey, ready: ready, controls: AnyView(controls), send: send))
+                         start: ComposerStart(draftKey: BotStore.newThreadDraft, ready: ready, takesKeyboard: $typing,
+                                              controls: AnyView(controls), send: send),
+                         bottom: Space.s8)
                     .environment(box)
                     // One draft per computer: another computer's box loads its own.
                     .id(box.computer.id)
@@ -158,6 +151,7 @@ public struct NewThreadView: View {
                         .padding(.bottom, Space.s8)
                 }
             }
+            .overTabs(room: room)
         }
     }
 
@@ -279,14 +273,18 @@ public struct NewThreadView: View {
         }
     }
 
-    /// Who it's with: the bots (each with its computer once they're on several), then No bot where it can be.
+    /// Who it's with: the bots that can be reached now (each with its computer once they're on several), then No bot where
+    /// it can be.
     private var withMenu: some View {
+        let offered = bots.filter { store($0.ref.computerId)?.connection == .online }
         let many = Set(bots.map(\.ref.computerId)).count > 1
         return DropdownMenu {
-            bots.map { item in
+            offered.map { item in
                 MenuItem(many ? "\(item.bot.name) · \(store(item.ref.computerId)?.hostName ?? item.computer.name)" : item.bot.name,
-                         selected: item.ref == with) { with = item.ref }
-            } + (plain == nil ? [] : [MenuItem("No bot", icon: "app.dashed", selected: with == nil, divider: !bots.isEmpty) { with = nil }])
+                         selected: item.ref == with) { picked = .bot(item.ref) }
+            } + (plain == nil ? [] : [MenuItem("No bot", icon: "app.dashed", selected: with == nil, divider: !offered.isEmpty) {
+                picked = Companion.none
+            }])
         } label: {
             ChipLabel {
                 if let bot {
@@ -328,7 +326,7 @@ public struct NewThreadView: View {
         }
     }
 
-    /// Starts the thread; true once the computer took it. Its chat then takes this page's place.
+    /// Starts the thread; true once the computer took it.
     private func send(_ text: String) async -> Bool {
         let start: (store: BotStore, botId: String?, setup: ThreadSetup?)
         if with == nil, let plain {
@@ -339,23 +337,12 @@ public struct NewThreadView: View {
             return false
         }
         error = nil
-        let botId: String, taskId: String
         do {
-            (botId, taskId) = try await start.store.startThread(botId: start.botId, text: text, setup: start.setup)
+            try await accounts.begin(text, on: start.store, botId: start.botId, setup: start.setup)
+            return true
         } catch {
             self.error = error.localizedDescription
             return false
         }
-        start.store.setComposerDraft("", for: Self.draftKey)
-        let computer = start.store.computer.id
-        let task = await start.store.threadStarted(botId: botId, taskId: taskId)
-        guard !Task.isCancelled, let item = item(computer, botId) else { return true }
-        if let task {
-            started = ThreadTarget(of: item, task: task)
-        } else {
-            dismiss()
-            if !item.bot.plain { openDetails(item) }
-        }
-        return true
     }
 }

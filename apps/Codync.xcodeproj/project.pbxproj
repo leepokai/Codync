@@ -98,6 +98,7 @@
 		C18990A9B2767A5A1E24B960 /* CreateSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AE5E4B11F1D5D370A465580 /* CreateSheet.swift */; };
 		C4955AC9599223DF7BA9BE97 /* TabRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 792812EB3E1EF1E19B050C82 /* TabRow.swift */; };
 		C7ED489193AC0934515D2E85 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D0DE72EEAEC947C1D3CA237F /* PrivacyInfo.xcprivacy */; };
+		C9B9A15F88DEB004E3BB7262 /* ThreadListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D699AEEBD7C38CD6C72CEE2 /* ThreadListView.swift */; };
 		CF8160C37D98BD7C1472CF49 /* ReviewInvitationModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B021A5F4CCAA3D180C2CB /* ReviewInvitationModifier.swift */; };
 		E0D116BF893B81AEC0D2135A /* BotShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300202AE0BDAB4961D1E4423 /* BotShortcuts.swift */; };
 		E1C181D77EA48DCDFEC2F15D /* CustomActivityIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 365F24B61AEDCFE6C389E904 /* CustomActivityIcon.swift */; };
@@ -171,6 +172,7 @@
 		09B4BF594A570A303880D6E4 /* SectionNameDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SectionNameDialog.swift; sourceTree = "<group>"; };
 		0A87B0091DAF0E4807D62017 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		0C44BCF971511A5E94D073D5 /* CodyncOrb-Dot.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncOrb-Dot.ttf"; sourceTree = "<group>"; };
+		0D699AEEBD7C38CD6C72CEE2 /* ThreadListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThreadListView.swift; sourceTree = "<group>"; };
 		0FF2AEFAC71F91DA44C36839 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
 		120FD9DBA315A6DD543463D8 /* CodyncBot-tablet-Ink.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "CodyncBot-tablet-Ink.ttf"; sourceTree = "<group>"; };
 		1318104275E5BEC47B7088AD /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -443,6 +445,7 @@
 				6ABB70475ABEE88EFAFBA1BB /* ShortcutLeadSettings.swift */,
 				9AD0BD16672E128A4F26272B /* SignInButtons.swift */,
 				792812EB3E1EF1E19B050C82 /* TabRow.swift */,
+				0D699AEEBD7C38CD6C72CEE2 /* ThreadListView.swift */,
 				7D01C8AC683C194B9A3EBB59 /* ThreadsTab.swift */,
 				CFEBE2E6A9D0AF0A0D89FFE7 /* UsageView.swift */,
 				D57A7C09154869DD84BACE19 /* WelcomeView.swift */,
@@ -1038,6 +1041,7 @@
 				0137767F43A65AB592869ADD /* ShortcutLeadSettings.swift in Sources */,
 				76E77CC8A2B7C74213512FAB /* SignInButtons.swift in Sources */,
 				C4955AC9599223DF7BA9BE97 /* TabRow.swift in Sources */,
+				C9B9A15F88DEB004E3BB7262 /* ThreadListView.swift in Sources */,
 				644C67B6C25596FAB0CB4251 /* ThreadsTab.swift in Sources */,
 				684F7F77EECBA0BD95BDD658 /* UsageView.swift in Sources */,
 				501377099B6CF42761B230CB /* WelcomeView.swift in Sources */,

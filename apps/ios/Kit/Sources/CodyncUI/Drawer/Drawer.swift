@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// The list under the page at its left, and where the page stands: at rest, under a finger or on its way
+/// The lists under the page at its left, one at a time, and where the page stands: at rest, under a finger or on its way
 /// (docs/design/ui-conventions/phone-navigation.md#the-drawer).
 @MainActor
 @Observable
@@ -14,6 +14,12 @@ public final class Drawer {
     public private(set) var isOpen = false
     /// Some of it is on the screen.
     public private(set) var isShown = false
+    /// The list in it. Not changed while some of it is on the screen.
+    public var list = AnalyticsEvent.DrawerList.bots {
+        didSet { if list == .threads { listsThreads = true } }
+    }
+    /// The thread list has been asked for once: it is kept from then on.
+    private(set) var listsThreads = false
     private(set) var width = Drawer.width(on: 402)
     /// The list takes the whole screen, nothing of the page beside it: while something is searched for in it.
     public var fillsScreen = false {
@@ -36,6 +42,9 @@ public final class Drawer {
     /// Where a finger at `x` holds the page: past the drawer's end it follows only a little.
     static func held(at x: CGFloat, width: CGFloat) -> CGFloat { max(0, x > width ? width + (x - width) * 0.18 : x) }
 
+    /// Whether `list` is on the screen, or some of it.
+    public func shows(_ list: AnalyticsEvent.DrawerList) -> Bool { isShown && self.list == list }
+
     public func open() {
         openedBy = .button
         rest(open: true)
@@ -44,7 +53,7 @@ public final class Drawer {
     /// `ended`: what closed it, for `drawer_used`.
     public func close(_ ended: AnalyticsEvent.DrawerEnd = .closed) {
         guard isOpen else { return }
-        Analytics.shared.capture(.drawerUsed(openedBy, ended))
+        Analytics.shared.capture(.drawerUsed(list, openedBy, ended))
         rest(open: false)
     }
 
@@ -91,32 +100,25 @@ public final class Drawer {
     }
 }
 
-/// The drawer under a tab's page, which moves aside as a whole. `swipes`: whether a swipe on the page opens it.
-public struct DrawerStage<Panel: View, Page: View>: View {
+/// The drawer under a tab's page, which moves aside as a whole.
+public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
     private let drawer: Drawer
-    private let swipes: Bool
-    private let panel: Panel
+    private let bots: Bots
+    private let threads: Threads
     private let page: Page
 
-    public init(_ drawer: Drawer, swipes: Bool, @ViewBuilder panel: () -> Panel, @ViewBuilder page: () -> Page) {
+    public init(_ drawer: Drawer, @ViewBuilder bots: () -> Bots, @ViewBuilder threads: () -> Threads, @ViewBuilder page: () -> Page) {
         self.drawer = drawer
-        self.swipes = swipes
-        self.panel = panel()
+        self.bots = bots()
+        self.threads = threads()
         self.page = page()
     }
 
     public var body: some View {
         let open = min(1, drawer.x / drawer.width)
         ZStack(alignment: .leading) {
-            panel
-                .environment(\.standsStill, !drawer.isShown)
-                .frame(width: drawer.width)
-                .offset(x: (open - 1) * 34)
-                // Out of the way too, not only clear: a UI test finds its rows by where they are.
-                .animation(nil) { $0.opacity(drawer.isShown ? 1 : 0).offset(x: drawer.isShown ? 0 : -2 * drawer.width) }
-                .allowsHitTesting(drawer.isShown)
-                .accessibilityHidden(!drawer.isOpen)
-                .accessibilityAction(.escape) { drawer.close() }
+            panel(.bots, bots, open: open)
+            if drawer.listsThreads { panel(.threads, threads, open: open) }
             page
                 .accessibilityHidden(drawer.isOpen)
                 .overlay { if drawer.isShown { PageEdge(open: open, tapped: drawer.isOpen ? { drawer.close() } : nil) } }
@@ -125,7 +127,21 @@ public struct DrawerStage<Panel: View, Page: View>: View {
         }
         .background(Palette.background, ignoresSafeAreaEdges: .all)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { drawer.fit($0) }
-        .gesture(DrawerSwipe(drawer: drawer, enabled: swipes))
+        .gesture(DrawerSwipe(drawer: drawer))
+    }
+
+    /// One of its lists, kept in its place while the other shows.
+    private func panel(_ kind: AnalyticsEvent.DrawerList, _ list: some View, open: CGFloat) -> some View {
+        let shown = drawer.shows(kind)
+        return list
+            .environment(\.standsStill, !shown)
+            .frame(width: drawer.width)
+            .offset(x: (open - 1) * 34)
+            // Out of the way too, not only clear: a UI test finds its rows by where they are.
+            .animation(nil) { $0.opacity(shown ? 1 : 0).offset(x: shown ? 0 : -2 * drawer.width) }
+            .allowsHitTesting(shown)
+            .accessibilityHidden(!(shown && drawer.isOpen))
+            .accessibilityAction(.escape) { drawer.close() }
     }
 }
 

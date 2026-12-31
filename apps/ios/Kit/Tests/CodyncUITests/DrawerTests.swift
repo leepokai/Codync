@@ -36,6 +36,18 @@ import Testing
         #expect(drawer.x == 354)
     }
 
+    @Test func oneListShowsAtATimeAndTheThreadsAreKeptOnceAskedFor() {
+        let drawer = Drawer()
+        drawer.fit(402)
+        #expect(!drawer.listsThreads && !drawer.shows(.bots))
+        drawer.list = .threads
+        drawer.open()
+        #expect(drawer.shows(.threads) && !drawer.shows(.bots))
+        drawer.close()
+        drawer.list = .bots
+        #expect(drawer.listsThreads)
+    }
+
     @Test func aTurnedPhoneKeepsAnOpenDrawerOpenAndAClosedOneClosed() {
         let drawer = Drawer()
         drawer.fit(402)

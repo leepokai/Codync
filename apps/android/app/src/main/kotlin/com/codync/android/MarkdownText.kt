@@ -1,7 +1,6 @@
 package com.codync.android
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,7 +115,7 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
             Text(inline(block.text, code, links), Modifier.padding(start = Space.s10), style = Type.body, color = Palette.secondary)
         }
         is Block.Code -> Box(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.s)).background(Palette.codeBackground)
-            .horizontalScroll(rememberScrollState())) {
+            .scrollsAcross()) {
             // text-fit-ok: it scrolls sideways
             Text(block.text, Modifier.padding(Space.s10), style = Type.footnote.monospaced, color = Palette.text, softWrap = false)
         }
@@ -128,7 +127,7 @@ val LocalNetworkImages = staticCompositionLocalOf<ImageLoader> { error("Missing 
     val links = markdownLinks()
     val columns = maxOf(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0)
     val rows = listOf(table.header) + table.rows
-    Box(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = Space.s2)) {
+    Box(Modifier.scrollsAcross().padding(vertical = Space.s2)) {
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s16)) {
             for (column in 0 until columns) Column(Modifier.width(IntrinsicSize.Max), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
                 for ((index, row) in rows.withIndex()) {

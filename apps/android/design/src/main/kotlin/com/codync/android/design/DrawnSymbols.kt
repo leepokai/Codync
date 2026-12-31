@@ -15,8 +15,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 
 /**
- * The tab bar's two symbols, drawn here because no icon set has their shapes: overlapping speech
- * bubbles and a stack of cards. Original drawings in each symbol's proportions.
+ * Symbols drawn here because no icon set has their shapes: overlapping speech bubbles,
+ * a stack of cards and the drawer's two lines. Original drawings in each symbol's proportions.
  */
 internal class DrawnSymbol(private val width: Float, private val height: Float, private val shape: () -> Path) : Painter() {
     private var tint: ColorFilter? = null
@@ -59,3 +59,6 @@ internal val CardStack = DrawnSymbol(26f, 27.4f) {
     val stack = union(round(1f, 7.2f, 25f, 26.4f, 4.6f), round(3.7f, 3.9f, 22.3f, 5.8f, 1.7f, 0.3f))
     union(stack, round(6f, 1f, 20f, 2.6f, 1.3f, 0.3f))
 }
+
+/** What opens the drawer: two lines, the lower one shorter. */
+internal val DrawerLines = DrawnSymbol(22f, 22f) { union(round(1.4f, 6.5f, 20.6f, 8.5f, 1f), round(1.4f, 13.5f, 13.5f, 15.5f, 1f)) }

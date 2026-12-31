@@ -102,8 +102,11 @@ import kotlinx.coroutines.launch
     }
 
     companion object {
-        /** The list's bar needs 354; the 44 left beside it close the drawer. */
-        fun width(screen: Dp): Dp = minOf(354.dp, screen - 44.dp)
+        /** What the list's bar needs. */
+        val WIDTH = 354.dp
+
+        /** On a narrow [screen] less: the 44 left beside it close the drawer. */
+        fun width(screen: Dp): Dp = minOf(WIDTH, screen - 44.dp)
 
         /** Whether a page let go at [x] comes to rest open: where the throw would take it decides, so a gentle flick counts. */
         fun opens(x: Float, velocity: Float, width: Float): Boolean = x + velocity * 0.42f > width / 2

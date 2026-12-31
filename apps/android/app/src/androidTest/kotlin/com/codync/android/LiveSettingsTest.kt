@@ -39,7 +39,6 @@ class LiveSettingsTest {
             val listing = WireJson.decodeFromJsonElement<DirListing>(listingResponse)
             val store = compose.computerStore()
             compose.waitUntil(30_000) { !store.state.value.loading && store.state.value.bots.any { it.id == bot.id } && store.state.value.actualConnection is LinkState.Ready }
-            compose.runOnUiThread { store.openBot(null) }
             compose.rosterAction(bot.name, "Edit profile")
             compose.onNode(hasSetTextAction() and hasText(bot.name)).performTextReplacement("Unsaved draft")
             compose.onNodeWithContentDescription("Add project").performScrollTo().performClick()
@@ -48,7 +47,7 @@ class LiveSettingsTest {
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             compose.waitUntil(5_000) { compose.onAllNodesWithText(useFolder).fetchSemanticsNodes().isEmpty() }
             compose.onNode(hasSetTextAction() and hasText("Unsaved draft")).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithContentDescription("Close").performClick()
+            compose.closeSheet()
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Settings").fetchSemanticsNodes().isEmpty() }
             val cancelledBots = runBlocking { HostClient.bots(channel) }
             val cancelled = cancelledBots.single { it.id == bot.id }

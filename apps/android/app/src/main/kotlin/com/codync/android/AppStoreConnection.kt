@@ -117,14 +117,13 @@ fun AppStore.connect() {
                                 // This phone's picks (color, route, push) may have changed during those calls.
                                 changeComputer { current -> if (current.id == fromHost.id) fromHost.keepingDevicePicks(current) else current }
                                 val rosterOwed = adoptHello(active, hello, requireNotNull(iconEpoch))
-                                refresh()
                                 backoff = 1_000
                                 reconcileMailbox(active)
                                 acknowledgeVisible()
                                 syncPush()
                                 coroutineScope {
                                     // A stale roster's long read runs beside the chat catch-up, never ahead of it.
-                                    rosterOwed?.let { versions -> launch { readRoster(active, versions); refresh() } }
+                                    rosterOwed?.let { versions -> launch { readRoster(active, versions) } }
                                     while (isActive) {
                                         if (state.value.mismatch != null) { awaitUpdate(active); continue }
                                         val cursor = withContext(Dispatchers.IO) { requireNotNull(database).revision() }
@@ -133,7 +132,7 @@ fun AppStore.connect() {
                                         } catch (_: StartedOver) {
                                             // The mirror is back at rev 0: its whole roster first (a bot later in the
                                             // batch is not all of it), then the catch-up from there.
-                                            readRoster(active, rosterVersions(hello)); refresh()
+                                            readRoster(active, rosterVersions(hello))
                                         } catch (_: Resync) { /* The cursor remains the last committed event. */ }
                                     }
                                 }
@@ -210,6 +209,8 @@ private suspend fun AppStore.readRoster(active: EncryptedChannel, versions: Stri
     val roster = readReportedRoster(active)
     if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Roster: ${roster.size} bots")
     withContext(Dispatchers.IO) { requireNotNull(database).receiveRoster(roster, versions) }
+    // Its bots first: loaded and none here means that it has none ([awaitsBots]).
+    refresh()
     mutableState.update { it.copy(rosterLoaded = true) }
 }
 

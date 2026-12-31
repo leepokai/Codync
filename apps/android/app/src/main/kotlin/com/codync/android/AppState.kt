@@ -72,8 +72,8 @@ data class AccountContext(
     val sharing: SharedContent? = null,
     /** The chats shares went to, most recent first: the share sheet's Recent (iOS `shareRecipients`). */
     val shareRecipients: List<ShareRecipient> = emptyList(),
-    /** The open chat's computer was removed: the chat's place shows that until Back (iOS `ChatScreen`). */
-    val removedChat: Boolean = false,
+    /** The Bots tab's chats: its own, the bot's used last, then what was opened over it. */
+    val chats: List<ShownChat> = emptyList(),
     /** The computer the Usage sheet and widget show: the last one a chat was opened or sent on. */
     val lastComputerId: String? = null,
     val navigationRequest: Int = 0,
@@ -114,10 +114,8 @@ data class AppState(
     val hello: JsonObject? = null,
     val connection: LinkState = LinkState.Connecting,
     val actualConnection: LinkState = LinkState.Connecting,
-    /** The chat open on this computer; at most one computer has one (`AccountStore.openBot`). */
+    /** This computer's chat in front on the Bots tab; at most one computer has one ([AccountContext.chats]). */
     val selectedBot: String? = null,
-    /** The chat a conversation between bots was opened from: where back goes. */
-    val backTo: String? = null,
     /** A call to start in this bot's chat once it shows ("Talk to Codync"). */
     val callRequest: String? = null,
     /** A bot whose details open over its chat once it shows, and on which page: a heading or a row of the view of all bots' work. */
@@ -234,7 +232,7 @@ data class AppState(
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 
     /** Connection alone cannot make a cached roster current before event catch-up. */
-    internal val widgetBotsCurrent: Boolean get() {
+    internal val rosterIsCurrent: Boolean get() {
         val head = hello?.get("rev")?.jsonPrimitive?.longOrNull ?: return false
         return !loading && rosterLoaded && actualConnection is LinkState.Ready && mirrorRevision >= head
     }

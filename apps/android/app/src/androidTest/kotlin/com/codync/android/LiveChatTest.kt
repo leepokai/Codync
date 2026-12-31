@@ -27,10 +27,11 @@ class LiveChatTest {
     @Test fun aRealHostSendPermissionAndReplyRoundTrip() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("liveHost") == "true")
         val bot = "Android chat acceptance"
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag("open-drawer").fetchSemanticsNodes().isNotEmpty() }
+        compose.openBotList()
         compose.waitUntil(30_000) { compose.onAllNodesWithText(bot).fetchSemanticsNodes().isNotEmpty() }
-        val back = compose.onAllNodes(hasText("Back") or hasContentDescription("Back")).fetchSemanticsNodes()
-        if (back.isEmpty()) compose.onNodeWithText(bot).performClick()
-        compose.waitUntil(10_000) { compose.onAllNodes(chatTitle).fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText(bot).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodes(chatTitle and hasText(bot)).fetchSemanticsNodes().size == 1 }
         val message = "Android acceptance " + UUID.randomUUID()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val local = LocalStore(context)

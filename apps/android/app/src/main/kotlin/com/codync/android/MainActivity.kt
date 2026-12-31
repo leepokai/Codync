@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
                         OverlayRoot { CodyncApp(state, computers, accounts, launching)
                             // Held while sign-in restores too: signed out, the app is only the welcome.
                             LaunchLayer(state.loading || state.account.restoring,
-                                state.computers.all { computers[it.id]?.widgetBotsCurrent == true }) { launching = false } } } }
+                                state.computers.all { computers[it.id]?.rosterIsCurrent == true }) { launching = false } } } }
                 }
             } }
         }

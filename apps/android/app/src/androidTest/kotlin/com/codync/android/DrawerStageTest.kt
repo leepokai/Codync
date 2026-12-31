@@ -34,7 +34,7 @@ class DrawerStageTest {
 
     @Before fun aPageWithATableOverItsMessages() = compose.setContent { Hosted {
         val drawer = rememberDrawer()
-        DrawerStage(drawer, swipes = true, panel = { Text("Scout") }) {
+        DrawerStage(drawer, "Bot list", swipes = true, panel = { Text("Scout") }) {
             Column(Modifier.fillMaxSize()) {
                 DrawerButton("Bot list", null, drawer::open)
                 Box(Modifier.testTag("table").fillMaxWidth().scrollsAcross()) { Box(Modifier.size(2_000.dp, 120.dp)) }
@@ -84,10 +84,14 @@ class DrawerStageTest {
         compose.onNodeWithText("Message 0").assertDoesNotExist()
     }
 
-    @Test fun backClosesTheList() {
+    @Test fun talkBackHearsTheListComeAndGoAndBackClosesIt() {
+        val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Bot list")
+        compose.onNode(pane).assertDoesNotExist()
         compose.onNodeWithContentDescription("Bot list").performClick()
+        compose.onNode(pane).assertIsDisplayed()
         list.assertIsDisplayed()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNode(pane).assertDoesNotExist()
         list.assertDoesNotExist()
     }
 }

@@ -32,8 +32,8 @@ class ShortcutAndShareTest {
     @Test fun leavingTheChatDropsItsCallWhetherItWaitsForTheComputerOrForTheChat() = runBlocking(Dispatchers.Main) {
         for (openAnother in listOf(false, true)) {
             val store = previewStore(mac)
-            fun leaveAndReturn() { store.openBot(if (openAnother) "other" else null); store.openBot("lead") }
-            store.openBot("lead")
+            fun leaveAndReturn() { store.select(if (openAnother) "other" else null); store.select("lead") }
+            store.select("lead")
             store.requestCall("lead")
             leaveAndReturn()
             connect(store)
@@ -47,13 +47,13 @@ class ShortcutAndShareTest {
             store.requestCall("lead"); store.callWait?.join()
             leaveAndReturn()
             assertFalse(store.takeCallRequest("lead"))
-            store.openBot(null)
+            store.select(null)
         }
     }
 
     @Test fun aComputerThatCantBeReachedIsAnErrorNotACall() = runBlocking(Dispatchers.Main) {
         val store = previewStore(mac)
-        store.openBot("lead")
+        store.select("lead")
         store.requestCall("lead")
         withTimeout(25_000) { store.callWait?.join() }
         assertEquals("Can't reach the computer. Check that it's on, then try again.", store.state.value.error)
@@ -77,9 +77,11 @@ class ShortcutAndShareTest {
                 assertNull(store.state.value.callRequest)
                 connect(store); store.callWait?.join()
                 assertEquals("lead-linux", store.state.value.callRequest)
-                // Back drops a call the chat didn't take.
-                accounts.openBot(null)
+                // Another computer's chat in its place drops a call the chat didn't take.
+                requireNotNull(accounts.store(mac.id)).openBot("lead-mac")
+                assertNull(store.state.value.selectedBot)
                 assertNull(store.state.value.callRequest)
+                accounts.showChats(emptyList())
             }
         } finally { runBlocking(Dispatchers.Main) { accounts.chooseShortcutLead(previous) } }
     }
@@ -105,7 +107,7 @@ class ShortcutAndShareTest {
                 assertEquals("bot", store.state.value.selectedBot)
                 assertEquals(ShareRecipient(linux.id, "bot"), accounts.state.value.shareRecipients.first())
                 assertNull(accounts.state.value.sharing)
-                accounts.openBot(null)
+                accounts.showChats(emptyList())
             }
         } finally {
             runBlocking(Dispatchers.Main) {

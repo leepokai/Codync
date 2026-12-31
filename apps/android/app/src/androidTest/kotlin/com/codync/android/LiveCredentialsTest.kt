@@ -32,7 +32,6 @@ class LiveCredentialsTest {
         try {
             val store = compose.computerStore()
             compose.waitUntil(30_000) { !store.state.value.loading && store.state.value.actualConnection is LinkState.Ready }
-            compose.runOnUiThread { store.openBot(null) }
             compose.openMarketplace()
             compose.onNodeWithText("Credentials").performScrollTo().performClick()
             field("github.com").performTextReplacement(site)

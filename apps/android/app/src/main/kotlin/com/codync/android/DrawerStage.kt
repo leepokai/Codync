@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Constraints
@@ -46,10 +47,12 @@ import com.kyant.shapes.UnevenRoundedRectangle
 import kotlin.math.roundToInt
 
 /**
- * The [drawer] under a tab's [page], which moves aside as a whole (iOS `DrawerStage`); [panel] is its list. [swipes]: whether a
- * swipe on the page opens it. Both are placed anew at each step, not moved by a layer: a menu opens where its row was placed last.
+ * The [drawer] under a tab's [page], which moves aside as a whole (iOS `DrawerStage`); [panel] is its list, which TalkBack calls
+ * [title] as it comes. [swipes]: whether a swipe on the page opens it. Both are placed anew at each step, not moved by a layer: a menu
+ * opens where its row was placed last.
  */
-@Composable internal fun DrawerStage(drawer: Drawer, swipes: Boolean, panel: @Composable () -> Unit, page: @Composable () -> Unit) {
+@Composable internal fun DrawerStage(drawer: Drawer, title: String, swipes: Boolean, panel: @Composable () -> Unit, page: @Composable () -> Unit) {
+    val called = tr(title)
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
     val keeper = remember { SwipeKeeper() }
@@ -58,7 +61,7 @@ import kotlin.math.roundToInt
         .onSizeChanged { drawer.fit(it.width.toFloat(), with(density) { Drawer.width(it.width.toDp()).toPx() }) }
         .movedBySwipes(drawer, keeper, swipes), contentAlignment = AbsoluteAlignment.TopLeft) {
         CompositionLocalProvider(LocalStandsStill provides !drawer.isShown) {
-            Box(Modifier.underPage(drawer).readOut(drawer.isOpen)) { panel() }
+            Box(Modifier.underPage(drawer).readOut(drawer.isOpen).semantics { paneTitle = called }) { panel() }
         }
         Box(Modifier.fillMaxSize().absoluteOffset { IntOffset(drawer.x.roundToInt(), 0) }) {
             Box(Modifier.fillMaxSize().readOut(!drawer.isOpen)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, content = page) }

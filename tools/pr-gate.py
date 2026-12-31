@@ -890,7 +890,10 @@ def gate_line(s, code, details, rerun):
         if code == 2:
             parts.append(f"waiting={waiting_on(s)}")
             if s["missing"]:
-                parts.append(f"missing={quoted(','.join(s['missing']))}")
+                # With nothing else at work it never started: the head is older than its workflow.
+                idle = s["ci"] == "pass" and not s["running"]
+                hint = " (never started: merge origin/dev in and push)" if idle else ""
+                parts.append(f"missing={quoted(','.join(s['missing']) + hint)}")
         if s["deferred"]:
             parts.append(f"deferred={quoted(','.join(s['deferred']))}")
         if s["mac"]:

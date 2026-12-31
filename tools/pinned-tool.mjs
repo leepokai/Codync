@@ -13,7 +13,7 @@ const run = promisify(execFile)
 /** Downloads `url` to `file`; throws when what arrived isn't `checksum`. */
 async function download(url, file, checksum) {
   // GitHub answers 5xx now and then, so a failed try is followed by up to four more, a little later each time. Ten
-  // minutes a try: 350 MB on a line of 5 Mbit/s.
+  // minutes a try: Maestro's 350 MB on a line of 5 Mbit/s.
   await run('curl', ['-fsSL', '--retry', '4', '--retry-all-errors', '--max-time', '600', '-o', file, url])
     .catch((error) => { throw new Error(`Could not download ${url}: ${error.stderr.trim() || error.message}`) })
   const hash = createHash('sha256')

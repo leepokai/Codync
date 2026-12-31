@@ -151,20 +151,25 @@ for (const tells of ['codync', 'qwen']) {
       await test.info().attach('three replies', { body: await page.screenshot(), contentType: 'image/png' })
     })
   })
+}
 
+// DeepSeek Harness (`dsh`) tells of no round: it works on from its first reply on, and nothing says where its answer ends.
+for (const tells of ['codync', 'qwen', 'dsh']) {
   test(`a message sent while an agent works towards a goal is answered at its next pause: ${tells}`, async () => {
     await inGoalChat(`asked ${tells}`, { command: `${fixtureCommand(agent)} ${tells}` }, async ({ page, bot }) => {
       const replies = page.locator('.transcript .message.agent')
       const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
       await typeMessage(page, 'go')
       await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(1)
-      await expect.poll(() => status(page, bot.id)).toBe('idle')
+      if (tells !== 'dsh') await expect.poll(() => status(page, bot.id)).toBe('idle')
       wake(bot, 'goal')
+      await expect.poll(() => begun(bot)).toBeGreaterThan(1)
       await expect.poll(() => status(page, bot.id)).toBe('working')
 
       await typeMessage(page, 'and now?')
       // The steps up to the message are one reply, and its answer ends the next: what the agent goes on with is in neither.
-      await expect(replies).toHaveText([/^Started\.$/, /^step 1(?!\d)/, /^step \d+.*Started\.$/s])
+      const answer = tells === 'dsh' ? /Started\./ : /^step \d+.*Started\.$/s
+      await expect(replies).toHaveText([/^Started\.$/, /^step 1(?!\d)/, answer])
       await expect(page.locator('.queued-row')).toHaveCount(0)
       const answered = begun(bot)
       await expect.poll(() => begun(bot)).toBeGreaterThan(answered + 3)

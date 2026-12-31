@@ -1846,6 +1846,9 @@ async fn a_routine_run_cut_off_by_a_host_restart_picks_up_and_posts_once() {
     let held = routine(&host, &bot, "Held", "HOLD:held").await;
     host.call("runRoutine", json!({"botId": bot, "id": held})).await;
     let working = task(&host, &bot, "Held", "working").await;
+    // One its agent hadn't heard yet would start again as it was.
+    let heard = |p: &Value| p["text"].as_str().is_some_and(|t| t.contains("HOLD:held"));
+    wait("the run's prompt", async || host.log(&bot, "prompts.jsonl").into_iter().find(heard)).await;
 
     host.restart(|_| {}).await;
     // Its thread resumes the turn; what that turn says is the routine's message, once.

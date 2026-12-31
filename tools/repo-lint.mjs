@@ -609,9 +609,15 @@ const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
 })
 
 /** A tag of random letters in the script of a flow that types what the script makes. */
-const maestroTypedLetters = (src) => [...new Set(src.list(['apps/maestro/**/*.yaml', 'apps/maestro/**/*.js']).map((file) => file.replace(/\.\w+$/, '')))]
-  .filter((flow) => ['yaml', 'js'].every((end) => src.exists(`${flow}.${end}`)) && /^\s*-\s+inputText:.*\$\{output\./m.test(src.read(`${flow}.yaml`)))
-  .flatMap((flow) => src.read(`${flow}.js`).split('\n').flatMap((line, i) => (line.includes('.toString(36)') ? [`${flow}.js:${i + 1}:${line.trim()}`] : [])))
+const maestroTypedLetters = (src) => {
+  // A commit may change only one of the two.
+  const names = new Set(src.list(['apps/maestro/**/*.yaml', 'apps/maestro/**/*.js']).map((file) => file.replace(/\.\w+$/, '')))
+  return [...names].flatMap((name) => {
+    const [flow, script] = [`${name}.yaml`, `${name}.js`]
+    if (!src.exists(flow) || !src.exists(script) || !/^\s*-\s+inputText:.*\$\{output\./m.test(src.read(flow))) return []
+    return src.read(script).split('\n').flatMap((line, i) => (line.includes('.toString(36)') ? [`${script}:${i + 1}:${line.trim()}`] : []))
+  })
+}
 
 /** The tool tests and fixtures: the ones that build scratch repositories. */
 const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']

@@ -4541,5 +4541,8 @@
   "Next field": "下一个输入框",
   "{count} open": "{count} 个已打开",
   "{online} of {count} online": "{online} / {count} 台在线",
-  "No network yet": "还没有网络"
+  "No network yet": "还没有网络",
+  "Codync is still on version {version}": "Codync 还是 {version} 版",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "这次更新没有装成。请再试一次，或从 codync.dev 重新下载 Codync。你的机器人和对话都会保留。",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "Codync 在目前的位置无法自行更新。请把它移到“应用程序”文件夹，从那里打开后再更新一次。"
 }

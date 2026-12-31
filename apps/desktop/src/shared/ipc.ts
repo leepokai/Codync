@@ -180,6 +180,8 @@ export interface UpdateState {
   staged: boolean
   /** Restarting into the staged release (the host stops first). */
   installing: boolean
+  /** The person chose the update that didn't install, so a dialog says so at once (`error`). */
+  notInstalled: boolean
   autoCheck: boolean
   autoDownload: boolean
   lastCheck: number | null

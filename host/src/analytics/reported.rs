@@ -712,9 +712,13 @@ pub enum ComputerHeadingTarget {
 pub enum AppUpdateStage {
     Check,
     Download,
-    Install,
+    /// macOS's installer refused the download.
+    Unpack,
     /// Stopping the host before the installer runs.
     Prepare,
+    Install,
+    /// The app closed for the release and opened again without it.
+    Swap,
     #[serde(other)]
     Other,
 }
@@ -731,6 +735,10 @@ pub enum AppUpdateError {
     Signature,
     /// The release feed or its files (electron-updater's `ERR_UPDATER_*`).
     Feed,
+    /// macOS's installer found the old app still running.
+    AppRunning,
+    /// macOS's installer never got to it.
+    NotRun,
     #[serde(other)]
     Other,
 }
@@ -1992,7 +2000,11 @@ mod tests {
             ),
             (json!({"event": "ssh_kex_gap", "app": "desktop", "reason": "unanswered"}), Event::SshKexGap),
             (
-                json!({"event": "app_update_failed", "app": "desktop", "stage": "download", "error": "read_only", "manual": false}),
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "unpack", "error": "read_only", "manual": false}),
+                Event::AppUpdateFailed,
+            ),
+            (
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "swap", "error": "not_run", "manual": true}),
                 Event::AppUpdateFailed,
             ),
             (

@@ -15,12 +15,14 @@ interface UpdatesInstance extends EventEmitter {
   setAutoDownload(on: boolean): void
 }
 
-type ShipIt = { request: boolean; job: 'none' | 'idle' | 'running' }
+type ShipIt = { request: boolean; job: 'none' | 'idle' | 'running'; log?: string }
 
-export function updaterFixture(options: { version?: string; packaged?: boolean; main?: boolean; prefs?: Record<string, unknown>; shipIt?: ShipIt } = {}) {
+export function updaterFixture(options: { version?: string; packaged?: boolean; main?: boolean; platform?: 'darwin' | 'win32' | 'linux'; prefs?: Record<string, unknown>; shipIt?: ShipIt } = {}) {
+  const platform = options.platform ?? 'darwin'
   const calls = { check: 0, download: 0, install: 0, prepare: 0, resume: 0, quit: 0 }
   // macOS's installer job: whether its update request exists, and its launchd state.
   const shipIt = { ...(options.shipIt ?? { request: true, job: 'idle' }), removed: 0 }
+  const shipItLog = Buffer.from(options.shipIt?.log ?? '')
   const list = () => {
     if (shipIt.job === 'none') throw new Error('Could not find service')
     return shipIt.job === 'running' ? '{\n\t"PID" = 42;\n};' : '{\n\t"LastExitStatus" = 256;\n};'
@@ -65,6 +67,8 @@ export function updaterFixture(options: { version?: string; packaged?: boolean; 
     downloadUpdate: async () => { calls.download++; await behavior.download() },
     quitAndInstall: () => { calls.install++; behavior.install() },
   })
+  // Electron's own updater: macOS's installer, which unpacks and checks what electron-updater downloaded.
+  const macInstaller = new EventEmitter()
   const host = Object.assign(new EventEmitter(), {
     prepareForUpdate: async () => { calls.prepare++; await behavior.prepare() },
     resumeAfterCancelledUpdate: () => { calls.resume++ },
@@ -82,10 +86,17 @@ export function updaterFixture(options: { version?: string; packaged?: boolean; 
       spawn: (_bin: string, args: string[]) => { spawned.push([...args]); return { unref() {} } },
     },
     'node:events': { EventEmitter },
-    'node:fs': { existsSync: (file: string) => shipIt.request && file === '/Users/me/Library/Caches/com.pokai.Codync.ShipIt/ShipItState.plist' },
+    'node:fs': {
+      existsSync: (file: string) => file === '/Users/me/Library/Caches/com.pokai.Codync.ShipIt/ShipItState.plist' ? shipIt.request
+        : file === '/Users/me/Library/Caches/com.pokai.Codync.ShipIt/ShipIt_stderr.log' && shipIt.log !== undefined,
+      openSync: () => 3,
+      closeSync: () => {},
+      fstatSync: () => ({ size: shipItLog.length }),
+      readSync: (_fd: number, into: Buffer, offset: number, length: number, position: number) => shipItLog.copy(into, offset, position, position + length),
+    },
     'node:os': { homedir: () => '/Users/me' },
     'node:path': path,
-    electron: { app, ipcMain: ipc, shell: { openPath: async (target: string) => { opened.push(target); return '' } }, BrowserWindow: { getFocusedWindow: () => behavior.focused }, powerMonitor: { getSystemIdleTime: () => behavior.idleSeconds } },
+    electron: { app, autoUpdater: macInstaller, ipcMain: ipc, shell: { openPath: async (target: string) => { opened.push(target); return '' } }, BrowserWindow: { getFocusedWindow: () => behavior.focused }, powerMonitor: { getSystemIdleTime: () => behavior.idleSeconds } },
     'electron-updater': { autoUpdater: updater },
     './mac-provider': { MacDevProvider: class {} },
     '../shared/mac-release': { isMacBuild },
@@ -95,19 +106,29 @@ export function updaterFixture(options: { version?: string; packaged?: boolean; 
     './host-controller': { prefs: { get: (key: string) => preferences.get(key), set: (key: string, value: unknown) => preferences.set(key, value) } },
   }, {
     Date: class extends Date { static override now() { return now } },
-    process: { platform: 'darwin' },
+    Buffer,
+    process: { platform },
     setTimeout: timer, setInterval: timer, clearInterval: (id: number) => timers.delete(id),
   })
   const tracked: AnalyticsEvent[] = []
   const updates = new Updates(host, (event) => tracked.push({ ...event }))
   const sent: { window: number; channel: string; state: UpdateState }[] = []
-  updates.register(() => [0, 1].map((window) => ({ webContents: { send: (channel: string, state: UpdateState) => sent.push({ window, channel, state: { ...state } }) } })))
+  // As the app starts (main/index.ts): a copy that yields to a running install does nothing else.
+  const yielded = yieldsToInstall()
+  if (!yielded) updates.register(() => [0, 1].map((window) => ({ webContents: { send: (channel: string, state: UpdateState) => sent.push({ window, channel, state: { ...state } }) } })))
   const emit = async (event: string, value?: unknown) => { updater.emit(event, value); await settle() }
+  /** macOS's installer has unpacked and checked the download. */
+  const unpacked = async () => { macInstaller.emit('update-downloaded'); await settle() }
+  /** The release is downloaded and ready to install. */
+  const ready = async (info: { version: string }) => {
+    await emit('update-downloaded', info)
+    if (platform === 'darwin') await unpacked()
+  }
   const tick = async (ms: number) => {
     for (const [id, entry] of [...timers]) {
       if (entry.ms === ms && timers.has(id)) await entry.callback()
     }
     await settle()
   }
-  return { updates, tracked, yieldsToInstall, app, host, ipc, handlers, updater, calls, opened, spawned, behavior, preferences, sent, timers, shipIt, emit, tick, now: () => now, advance: (ms: number) => { now += ms } }
+  return { updates, tracked, yielded, app, host, ipc, handlers, updater, calls, opened, spawned, behavior, preferences, sent, timers, shipIt, emit, unpacked, ready, tick, now: () => now, advance: (ms: number) => { now += ms } }
 }

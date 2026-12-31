@@ -1,13 +1,13 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { existsSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { app, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
+import { app, autoUpdater as macInstaller, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
 import type { AnalyticsEvent } from '../shared/analytics'
 import type { UpdateState } from '../shared/ipc'
-import { updateFailure, type AppUpdateStage } from '../shared/update-failure'
+import { installerFailure, MOVE_TO_APPLICATIONS, NOT_INSTALLED, updateFailure, type AppUpdateError, type AppUpdateStage } from '../shared/update-failure'
 import { isMainEnvironment } from './account'
 import { identity } from './environment'
 import { prefs, type HostController } from './host-controller'
@@ -22,28 +22,35 @@ const { autoUpdater } = electronUpdater
  * coordinates its background services before the installer replaces the app: the host is
  * stopped first, and a restart marker makes the next launch reinstall it from the new bundle.
  */
-const macDev = app.isPackaged && process.platform === 'darwin' && identity.environment === 'dev' && isMacBuild(app.getVersion())
+const isMac = process.platform === 'darwin'
+const macDev = app.isPackaged && isMac && identity.environment === 'dev' && isMacBuild(app.getVersion())
 const enabled = app.isPackaged && (isMainEnvironment() || macDev)
 const shipIt = `${identity.appId}.ShipIt`
+const shipItFile = (name: string) => join(homedir(), 'Library/Caches', shipIt, name)
 
 const bundlePath = () => join(app.getPath('exe'), '../../..')
 
 /** How long another device's update request lasts: as long as that device shows it updating. */
 const REQUEST_WAIT = 10 * 60_000
+/** How long an install may take before an old copy that opens counts as its failure. */
+const INSTALL_WAIT = 120_000
+
+/** The install the app restarts or quits for: the release, the version that asked for it, and when. */
+interface PendingInstall { version: string; from: string; at: number }
+
+const pendingInstall = () => prefs.get('updateInstalling') as PendingInstall | undefined
 
 /**
  * macOS's installer (ShipIt) cancels when the old app runs again while it swaps the bundle
  * ("App Still Running"), and someone who sees no window for those seconds opens it. An old copy
  * launched during an install quits at once and opens the app again once the installer stops:
- * the new release after an install, this one after a failed attempt.
+ * the new release after an install, this one after a failed attempt (`Updates.afterInstall`).
  */
 export function yieldsToInstall(): boolean {
-  const pending = prefs.get('updateInstalling') as { version: string; at: number } | undefined
-  if (!pending) return false
-  const installing = pending.version !== app.getVersion() && Date.now() - pending.at < 120_000 && shipItRunning()
-  if (installing) reopenAfterInstall()
-  else prefs.set('updateInstalling', undefined)
-  return installing
+  const pending = pendingInstall()
+  if (pending?.from !== app.getVersion() || Date.now() - pending.at >= INSTALL_WAIT || !shipItRunning()) return false
+  reopenAfterInstall()
+  return true
 }
 
 /** A detached wait (two minutes at most) for the installer job to stop, then `open`. */
@@ -60,6 +67,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     downloadPercent: null,
     staged: false,
     installing: false,
+    notInstalled: false,
     autoCheck: prefs.get('updatesAutoCheck') !== false,
     // On unless turned off: installs still wait until Codync is idle and a restart interrupts no bot.
     autoDownload: prefs.get('updatesAutoDownload') !== false,
@@ -74,6 +82,9 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
    * release downloads, and installs once that interrupts no bot, without waiting for the person.
    */
   private requestedUntil = 0
+  /** macOS's installer is unpacking and checking the download. */
+  private unpacking = false
+  private lastError: unknown = null
   private preparing: Promise<boolean> | null = null
   private prepared = false
   private updateGeneration = 0
@@ -95,11 +106,13 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     })
     removeStuckShipIt()
     if (!enabled) return
+    const chosen = prefs.get('updateRelaunchInFront') === true
+    this.afterInstall(chosen)
     // macOS relaunches the updated app from the background, behind the app in front, and ignores
     // `app.focus` there (cooperative activation); opening its own bundle brings it forward.
-    if (prefs.get('updateRelaunchInFront') === true) {
+    if (chosen) {
       prefs.set('updateRelaunchInFront', false)
-      if (process.platform === 'darwin') void shell.openPath(bundlePath())
+      if (isMac) void shell.openPath(bundlePath())
     }
 
     if (macDev) {
@@ -109,20 +122,21 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     } else this.host.on('updateRequested', () => this.installRequested())
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
-    autoUpdater.on('checking-for-update', () => this.set({ checking: true, error: null }))
+    autoUpdater.on('checking-for-update', () => this.set({ checking: true }))
     autoUpdater.on('update-not-available', () => this.upToDate())
     autoUpdater.on('update-available', (info) => this.available(info))
     autoUpdater.on('download-progress', ({ percent }) => {
       const rounded = Math.floor(percent)
       if (this.state.downloadPercent !== null && rounded !== this.state.downloadPercent) this.set({ downloadPercent: rounded })
     })
-    // Ready to install: the person restarts from the Updates page, or it installs once idle.
     autoUpdater.on('update-downloaded', (info) => {
-      this.set({ staged: true, downloadPercent: null, availableVersion: info.version })
-      if (!this.installWhenDownloaded) return this.installWhenIdle()
-      this.installWhenDownloaded = false
-      void this.install(true)
+      this.set({ availableVersion: info.version, downloadPercent: 100 })
+      if (!isMac) return this.ready()
+      // macOS's installer unpacks and checks it next, for seconds or longer, and can refuse it: a restart before
+      // it is done would stop the host and wait for nothing.
+      this.unpacking = true
     })
+    if (isMac) macInstaller.on('update-downloaded', () => this.ready())
     // The latest release has no update feed for this platform until its build finishes
     // uploading: nothing to offer yet.
     autoUpdater.on('error', (error: Error & { code?: string }) =>
@@ -140,6 +154,20 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
       removeStuckShipIt()
       this.scheduled()
     }, 3600_000)
+  }
+
+  /** The first start after an install: the version that asked for it, open again, means the release isn't in place. */
+  private afterInstall(chosen: boolean) {
+    const pending = pendingInstall()
+    if (!pending) return
+    // Only macOS tells whether its installer still runs (`yieldsToInstall`); elsewhere this may be an old copy opened beside it.
+    if (!isMac && pending.from === app.getVersion() && Date.now() - pending.at < INSTALL_WAIT) return
+    prefs.set('updateInstalling', undefined)
+    if (pending.from !== app.getVersion()) return
+    const why = swapFailure(pending.at)
+    this.track({ event: 'app_update_failed', stage: 'swap', error: why, manual: chosen })
+    prefs.set('updateFailed', pending.version)
+    this.set({ availableVersion: pending.version, error: whatToDo(why), notInstalled: chosen })
   }
 
   setAutoCheck(on: boolean) {
@@ -169,11 +197,23 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     this.requestedUntil = 0
     const asked = this.userInitiated
     this.userInitiated = false
-    this.checked({ availableVersion: null })
+    this.checked({ availableVersion: null, error: null })
     if (asked) this.emit('upToDate')
   }
 
+  /** Ready to install: the person restarts from the Updates page, or it installs once idle. */
+  private ready() {
+    this.unpacking = false
+    this.set({ staged: true, downloadPercent: null })
+    if (!this.installWhenDownloaded) return this.installWhenIdle()
+    this.installWhenDownloaded = false
+    void this.install(true)
+  }
+
   private failed(error: unknown) {
+    // What macOS's installer refuses comes twice: from the installer, and from the download that waited for it.
+    if (error === this.lastError) return
+    this.lastError = error
     this.updateGeneration++
     this.requestedUntil = 0
     prefs.set('updateRelaunchInFront', false)
@@ -183,17 +223,30 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
       this.prepared = false
       this.host.resumeAfterCancelledUpdate()
     }
-    const stage: AppUpdateStage = this.state.installing ? 'install' : this.state.downloadPercent !== null ? 'download' : 'check'
+    const stage = this.failingStage()
+    const asked = this.asked
     this.reportFailure(stage, error)
-    this.installWhenDownloaded = false
-    const message = error instanceof Error ? error.message : String(error)
-    this.checked({ downloadPercent: null, installing: false, error: this.userInitiated || this.state.staged ? message : null })
+    if (stage === 'unpack' || stage === 'install') this.set({ error: whatToDo(updateFailure(error)), notInstalled: asked })
+    else if (asked) this.set({ error: error instanceof Error ? error.message : String(error) })
+    this.checked({ downloadPercent: null, installing: false })
+    this.unpacking = false
     this.userInitiated = false
+    this.installWhenDownloaded = false
+  }
+
+  private failingStage(): AppUpdateStage {
+    if (this.state.staged) return 'install'
+    if (this.unpacking) return 'unpack'
+    return this.state.downloadPercent !== null ? 'download' : 'check'
+  }
+
+  private get asked() {
+    return this.userInitiated || this.installWhenDownloaded
   }
 
   /** `app_update_failed`: a category only, never the error's message. */
   private reportFailure(stage: AppUpdateStage, error: unknown) {
-    this.track({ event: 'app_update_failed', stage, error: updateFailure(error), manual: this.userInitiated || this.installWhenDownloaded })
+    this.track({ event: 'app_update_failed', stage, error: updateFailure(error), manual: this.asked })
   }
 
   /** A minute of slack keeps the hourly timer from skipping a due check. */
@@ -210,7 +263,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     if (this.state.staged) return void this.install(true)
     if (this.state.downloadPercent !== null) return
     this.userInitiated = true
-    this.set({ error: null })
+    this.set({ error: null, notInstalled: false })
     reportedByEvent(autoUpdater.checkForUpdates())
   }
 
@@ -236,23 +289,25 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
 
   /**
    * Production follows GitHub latest. Distributed Dev follows its verified Mac feed.
+   * A release that failed before waits until the person or another device asks for it, or the app would close for it
+   * again and again. It isn't even downloaded: macOS installs what it has on the next Quit.
    */
   private available(info: UpdateInfo) {
-    this.checked({ availableVersion: info.version })
-    if (this.userInitiated || this.state.autoDownload || this.requested) {
-      this.set({ downloadPercent: 0 })
-      reportedByEvent(autoUpdater.downloadUpdate())
-    }
+    const waits = !this.userInitiated && !this.requested && failedBefore(info.version)
+    this.checked({ availableVersion: info.version, error: waits ? NOT_INSTALLED : null })
+    if (waits || !(this.userInitiated || this.state.autoDownload || this.requested)) return
+    this.set({ downloadPercent: 0 })
+    reportedByEvent(autoUpdater.downloadUpdate())
   }
 
   /**
    * Waits until a restart interrupts no bot and, unless another device asked for the update, the app is in
-   * the background and nobody has typed for ten minutes.
+   * the background and nobody has typed for ten minutes. One that failed before waits for Restart to update.
    */
   private installWhenIdle() {
     const timer = setInterval(async () => {
       if (!this.state.staged) return clearInterval(timer)
-      if (!this.requested && (!this.state.autoDownload || BrowserWindow.getFocusedWindow() || powerMonitor.getSystemIdleTime() < 600)) return
+      if (!this.requested && (!this.state.autoDownload || failedBefore(this.state.availableVersion) || BrowserWindow.getFocusedWindow() || powerMonitor.getSystemIdleTime() < 600)) return
       if (!(await this.host.isIdleForUpdate())) return
       clearInterval(timer)
       void this.install(false)
@@ -271,7 +326,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
         }
         this.prepared = true
         // Both installer paths (Restart, and Quit with a staged update) pass here right before quitting.
-        prefs.set('updateInstalling', { version: this.state.availableVersion, at: Date.now() })
+        prefs.set('updateInstalling', { version: this.state.availableVersion, from: app.getVersion(), at: Date.now() })
         this.set({ error: null })
         return true
       } catch (error) {
@@ -291,7 +346,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     if (this.state.installing) return
     // Restart to update, or the Update badge's restart once downloaded: the person asked (`app_update_failed`'s `manual`).
     if (inFront) this.userInitiated = true
-    this.set({ installing: true })
+    this.set({ installing: true, notInstalled: false })
     try {
       if (!(await this.prepare())) return this.set({ installing: false })
       if (inFront) prefs.set('updateRelaunchInFront', true)
@@ -308,8 +363,8 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
  * bound. An idle job without a request can't install anything: remove it.
  */
 function removeStuckShipIt() {
-  if (process.platform !== 'darwin') return
-  if (existsSync(join(homedir(), 'Library/Caches', shipIt, 'ShipItState.plist'))) return
+  if (!isMac) return
+  if (existsSync(shipItFile('ShipItState.plist'))) return
   execFile('/bin/launchctl', ['list', shipIt], (error, stdout) => {
     // Not submitted, or running right now (the next check finds it idle).
     if (error || stdout.includes('"PID" =')) return
@@ -317,8 +372,31 @@ function removeStuckShipIt() {
   })
 }
 
+/** What the person can do about a release that didn't install. Only a Mac runs an app from where it can't be replaced. */
+const whatToDo = (why: AppUpdateError) => (isMac && why === 'read_only' ? MOVE_TO_APPLICATIONS : NOT_INSTALLED)
+
+/** Whether the app closed for this release once and opened again without it (`Updates.afterInstall`). */
+const failedBefore = (version: string | null) => version !== null && version === prefs.get('updateFailed')
+
+/** Why the installer asked at `at` didn't put the release in place, by its own log. Only macOS's keeps one. */
+function swapFailure(at: number): AppUpdateError {
+  if (!isMac) return 'other'
+  const file = shipItFile('ShipIt_stderr.log')
+  if (!existsSync(file)) return 'not_run'
+  // The end is enough: an installer that failed for a long time leaves a big one.
+  const log = openSync(file, 'r')
+  try {
+    const { size } = fstatSync(log)
+    const tail = Buffer.alloc(Math.min(size, 64 * 1024))
+    readSync(log, tail, 0, tail.length, size - tail.length)
+    return installerFailure(tail.toString('utf8'), at)
+  } finally {
+    closeSync(log)
+  }
+}
+
 function shipItRunning() {
-  if (process.platform !== 'darwin') return false
+  if (!isMac) return false
   try {
     return execFileSync('/bin/launchctl', ['list', shipIt], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).includes('"PID" =')
   } catch {

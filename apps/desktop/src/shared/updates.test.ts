@@ -3,6 +3,7 @@ import test from 'node:test'
 import { EventEmitter } from 'node:events'
 import { QuitLifecycle } from '../main/quit-lifecycle.ts'
 import { updateAction } from './update-action.ts'
+import { MOVE_TO_APPLICATIONS, NOT_INSTALLED } from './update-failure.ts'
 import { deferred, settle } from './test-support/main-module.ts'
 import { updaterFixture } from './test-support/updater.ts'
 
@@ -47,7 +48,7 @@ test('manual check downloads with progress, then waits for Restart to update', a
   assert.deepEqual(updateAction(f.updates.state), { label: 'Downloading… 42%', enabled: false })
   f.updates.check()
   assert.equal(f.calls.check, 1, 'a click while downloading does nothing')
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   assert.equal(f.updates.state.staged, true)
   assert.equal(f.updates.state.downloadPercent, null)
   assert.deepEqual(updateAction(f.updates.state), { label: 'Restart to update', enabled: true })
@@ -79,13 +80,13 @@ test('the Update badge downloads the release if needed, then restarts into it', 
   f.ipc.emit('updates:install')
   await f.emit('update-available', release)
   assert.equal(f.calls.download, 1)
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   assert.equal(f.calls.install, 1, 'restarts without a second click')
   assert.equal(f.preferences.get('updateRelaunchInFront'), true)
-  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, at: f.now() })
+  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now() })
 
   const staged = updaterFixture()
-  await staged.emit('update-downloaded', release)
+  await staged.ready(release)
   staged.ipc.emit('updates:install')
   await settle()
   assert.equal(staged.calls.check, 0)
@@ -98,7 +99,7 @@ test('the Update badge clicked during an automatic download restarts once it fin
   await f.emit('download-progress', { percent: 30 })
   f.ipc.emit('updates:install')
   assert.equal(f.calls.check, 0, 'the running download continues')
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   assert.equal(f.calls.install, 1)
 })
 
@@ -115,7 +116,7 @@ test('another device asking this computer to update downloads the release and re
   assert.equal(f.calls.download, 1, 'downloads even with automatic downloads off')
   f.behavior.focused = true
   f.behavior.hostIdle = false
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   await f.tick(30_000)
   assert.equal(f.calls.prepare + f.calls.install, 0, 'a working bot is never stopped')
   f.behavior.hostIdle = true
@@ -125,7 +126,7 @@ test('another device asking this computer to update downloads the release and re
 
   const staged = updaterFixture()
   staged.behavior.focused = true
-  await staged.emit('update-downloaded', release)
+  await staged.ready(release)
   staged.host.emit('updateRequested')
   await staged.tick(30_000)
   assert.equal(staged.calls.check, 0)
@@ -134,7 +135,7 @@ test('another device asking this computer to update downloads the release and re
   const lapsed = updaterFixture()
   lapsed.behavior.focused = true
   lapsed.behavior.hostIdle = false
-  await lapsed.emit('update-downloaded', release)
+  await lapsed.ready(release)
   lapsed.host.emit('updateRequested')
   lapsed.advance(10 * 60_000)
   lapsed.behavior.hostIdle = true
@@ -142,24 +143,114 @@ test('another device asking this computer to update downloads the release and re
   assert.equal(lapsed.calls.install, 0, 'a request that lapsed waits for the person again')
 })
 
+const asked = { version: release.version, from: '2.11.2', at: Date.UTC(2026, 9, 9) - 60_000 }
+
 test('an older copy opened while the installer runs quits and reopens the app once it stops', () => {
-  const recent = { version: release.version, at: Date.UTC(2026, 9, 9) - 60_000 }
-  for (const [name, marker, job] of [
-    ['this version', { ...recent, version: '2.11.2' }, 'running'],
-    ['marker too old', { ...recent, at: recent.at - 61_000 }, 'running'],
-    ['installer idle', recent, 'idle'],
-    ['installer gone', recent, 'none'],
-  ] as const) {
-    const f = updaterFixture({ prefs: { updateInstalling: marker }, shipIt: { request: true, job } })
-    assert.equal(f.yieldsToInstall(), false, name)
-    assert.equal(f.preferences.get('updateInstalling'), undefined, name)
-    assert.deepEqual(f.spawned, [], name)
-  }
-  assert.equal(updaterFixture().yieldsToInstall(), false)
-  const f = updaterFixture({ prefs: { updateInstalling: recent }, shipIt: { request: true, job: 'running' } })
-  assert.equal(f.yieldsToInstall(), true)
-  assert.deepEqual(f.preferences.get('updateInstalling'), recent)
+  const f = updaterFixture({ prefs: { updateInstalling: asked }, shipIt: { request: true, job: 'running' } })
+  assert.equal(f.yielded, true)
+  assert.deepEqual(f.preferences.get('updateInstalling'), asked, 'the copy that opens next still learns how it ended')
   assert.deepEqual(f.spawned.map((args) => args.slice(2)), [['com.pokai.Codync.ShipIt', '/Applications/Codync.app']])
+  for (const [name, marker, job] of [
+    ['the release itself', { ...asked, from: '2.11.1' }, 'running'],
+    ['asked too long ago', { ...asked, at: asked.at - 61_000 }, 'running'],
+    ['installer idle', asked, 'idle'],
+    ['installer gone', asked, 'none'],
+  ] as const) {
+    const opened = updaterFixture({ prefs: { updateInstalling: marker }, shipIt: { request: true, job } })
+    assert.equal(opened.yielded, false, name)
+    assert.equal(opened.preferences.get('updateInstalling'), undefined, name)
+    assert.deepEqual(opened.spawned, [], name)
+  }
+})
+
+test('an app that opens again without the release it closed for says so, reports why and offers it again', async () => {
+  const at = new Date(asked.at + 30_000)
+  const time = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')} ${at.toTimeString().slice(0, 8)}.401`
+  const log = `${time} ShipIt[5463:14075] Installation error: Error Domain=NSPOSIXErrorDomain Code=13 "Permission denied" UserInfo={NSLocalizedDescription=Permission denied}\n`
+  const f = updaterFixture({ prefs: { updateInstalling: asked, updateRelaunchInFront: true }, shipIt: { request: true, job: 'idle', log } })
+  assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'swap', error: 'permission', manual: true }])
+  assert.equal(f.updates.state.error, NOT_INSTALLED)
+  assert.equal(f.updates.state.notInstalled, true, 'the person who chose it is told at once')
+  assert.deepEqual(updateAction(f.updates.state), { label: `Update to ${release.version}`, enabled: true })
+  assert.equal(f.preferences.get('updateInstalling'), undefined, 'said once')
+  f.updates.installNow()
+  assert.equal(f.updates.state.notInstalled, false)
+  await f.emit('update-available', release)
+  assert.equal(f.updates.state.error, null)
+  await f.ready(release)
+  assert.equal(f.calls.install, 1)
+
+  const silent = updaterFixture({ prefs: { updateInstalling: asked } })
+  assert.deepEqual(silent.tracked, [{ event: 'app_update_failed', stage: 'swap', error: 'not_run', manual: false }], 'an installer that left no log never ran')
+  assert.equal(silent.updates.state.error, NOT_INSTALLED)
+  assert.equal(silent.updates.state.notInstalled, false, 'nobody chose it, so nothing pops up')
+})
+
+test('a release that failed to install waits until someone asks for it again; a newer one goes on by itself', async () => {
+  // The start after the failure, then a check the app does by itself.
+  const failed = async () => {
+    const f = updaterFixture({ prefs: { updateInstalling: asked } })
+    await f.tick(30_000)
+    await f.emit('update-available', release)
+    assert.equal(f.calls.download, 0, 'macOS would install a downloaded one on the next Quit')
+    assert.deepEqual([f.updates.state.availableVersion, f.updates.state.error], [release.version, NOT_INSTALLED])
+    return f
+  }
+  const later = await failed()
+  const restarted = updaterFixture({ prefs: Object.fromEntries(later.preferences) })
+  await restarted.tick(30_000)
+  await restarted.emit('update-available', release)
+  assert.equal(restarted.calls.download, 0, 'nor after another start')
+  await restarted.emit('update-available', { version: '2.11.4' })
+  assert.equal(restarted.calls.download, 1)
+  assert.equal(restarted.updates.state.error, null)
+  await restarted.ready({ version: '2.11.4' })
+  await restarted.tick(30_000)
+  assert.equal(restarted.calls.install, 1)
+
+  const update = await failed()
+  update.updates.installNow()
+  await update.emit('update-available', release)
+  await update.ready(release)
+  assert.equal(update.calls.install, 1)
+
+  const check = await failed()
+  check.updates.check()
+  await check.emit('update-available', release)
+  assert.equal(check.calls.download, 1)
+  await check.ready(release)
+  await check.tick(30_000)
+  assert.equal(check.calls.install, 0, 'it never closes the app by itself again')
+  check.updates.check()
+  await settle()
+  assert.equal(check.calls.install, 1)
+
+  const phone = await failed()
+  phone.host.emit('updateRequested')
+  await phone.emit('update-available', release)
+  await phone.ready(release)
+  await phone.tick(30_000)
+  assert.equal(phone.calls.install, 1)
+})
+
+test('an app that opens as the release, or as any other version, says nothing about the install', () => {
+  for (const version of [release.version, '2.12.0']) {
+    const f = updaterFixture({ version, prefs: { updateInstalling: asked } })
+    assert.deepEqual(f.tracked, [])
+    assert.deepEqual([f.updates.state.notInstalled, f.updates.state.error], [false, null])
+    assert.equal(f.preferences.get('updateInstalling'), undefined)
+  }
+})
+
+test('where nothing tells whether the installer still runs, an old copy opened within two minutes is no failure yet', () => {
+  for (const platform of ['win32', 'linux'] as const) {
+    const beside = updaterFixture({ platform, prefs: { updateInstalling: asked } })
+    assert.deepEqual(beside.tracked, [], platform)
+    assert.deepEqual(beside.preferences.get('updateInstalling'), asked, platform)
+    const later = updaterFixture({ platform, prefs: { updateInstalling: { ...asked, at: asked.at - 60_000 } } })
+    assert.deepEqual(later.tracked, [{ event: 'app_update_failed', stage: 'swap', error: 'other', manual: false }], platform)
+    assert.equal(later.updates.state.error, NOT_INSTALLED, platform)
+  }
 })
 
 test('the app relaunched by a chosen restart opens its own bundle once to come forward', () => {
@@ -198,7 +289,7 @@ test('a latest release whose build is still uploading counts as up to date, not 
 test('host stop failure preserves the staged release, reports an error and permits retry', async () => {
   const f = updaterFixture()
   f.behavior.prepare = async () => { throw new Error('stop failed') }
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   f.updates.check()
   await settle()
   assert.equal(f.calls.install, 0)
@@ -217,21 +308,71 @@ test('host stop failure preserves the staged release, reports an error and permi
 
 test('installer error restarts the stopped host and retry prepares it again', async () => {
   const f = updaterFixture()
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   f.updates.check()
   await settle()
-  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, at: f.now() })
+  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now() })
   await f.emit('error', new Error('signature rejected'))
   assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'install', error: 'signature', manual: true }])
   assert.equal(f.calls.resume, 1)
-  assert.equal(f.updates.state.error, 'signature rejected')
+  assert.deepEqual([f.updates.state.error, f.updates.state.notInstalled], [NOT_INSTALLED, true])
   assert.equal(f.updates.state.installing, false)
   assert.equal(f.preferences.get('updateRelaunchInFront'), false)
   assert.equal(f.preferences.get('updateInstalling'), undefined)
   f.updates.check()
+  assert.equal(f.updates.state.notInstalled, false, 'a new try, so its own failure is told again')
   await settle()
   assert.equal(f.calls.prepare, 2)
   assert.equal(f.calls.install, 2)
+})
+
+test('a finished download is ready only once macOS has unpacked it, and a restart asked for meanwhile waits with the host running', async () => {
+  const f = updaterFixture()
+  await f.emit('update-available', release)
+  await f.emit('update-downloaded', release)
+  assert.equal(f.updates.state.staged, false)
+  assert.deepEqual(updateAction(f.updates.state), { label: 'Downloading… 100%', enabled: false })
+  f.app.emit('before-quit', { preventDefault: () => assert.fail('nothing is ready to install, so Quit just quits') })
+  f.updates.installNow()
+  await settle()
+  assert.equal(f.calls.prepare, 0, 'the host keeps running')
+  await f.unpacked()
+  assert.equal(f.calls.prepare, 1)
+  assert.equal(f.calls.install, 1)
+
+  for (const platform of ['win32', 'linux'] as const) {
+    const other = updaterFixture({ platform })
+    await other.emit('update-downloaded', release)
+    assert.equal(other.updates.state.staged, true, platform)
+  }
+})
+
+test('an update macOS refuses to unpack leaves the host running, says what to do and can be tried again', async () => {
+  const f = updaterFixture()
+  const refuse = async () => {
+    await f.emit('update-available', release)
+    await f.emit('update-downloaded', release)
+    // The installer's error, then the same one from the download that waited for the installer.
+    const error = new Error('Cannot update while running on a read-only volume. The application is on a read-only volume.')
+    await f.emit('error', error)
+    await f.emit('error', error)
+  }
+  await refuse()
+  assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'unpack', error: 'read_only', manual: false }])
+  assert.equal(f.updates.state.error, MOVE_TO_APPLICATIONS)
+  assert.equal(f.updates.state.notInstalled, false, 'nobody chose it, so nothing pops up')
+  assert.deepEqual(updateAction(f.updates.state), { label: `Update to ${release.version}`, enabled: true })
+  f.updates.installNow()
+  assert.equal(f.calls.check, 1, 'starts over instead of waiting for an update the installer no longer has')
+  await refuse()
+  assert.deepEqual(f.tracked[1], { event: 'app_update_failed', stage: 'unpack', error: 'read_only', manual: true })
+  assert.deepEqual([f.updates.state.error, f.updates.state.notInstalled], [MOVE_TO_APPLICATIONS, true])
+  assert.equal(f.updates.state.installing, false)
+  assert.equal(f.calls.prepare + f.calls.install, 0, 'the host never stops for it')
+  // Moved to Applications, it updates by itself again: the release itself never failed.
+  const moved = updaterFixture({ prefs: Object.fromEntries(f.preferences) })
+  await moved.emit('update-available', release)
+  assert.equal(moved.calls.download, 1)
 })
 
 test('download errors are visible for manual checks without restarting a running host', async () => {
@@ -266,7 +407,7 @@ test('normal Quit without a staged update leaves the host alone', () => {
 
 test('Quit with a staged update waits for the host then retries Quit once', async () => {
   const f = updaterFixture()
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   const stopped = deferred()
   f.behavior.prepare = () => stopped.promise
   let prevented = false
@@ -277,7 +418,7 @@ test('Quit with a staged update waits for the host then retries Quit once', asyn
   await settle()
   assert.equal(f.calls.quit, 1)
   assert.equal(f.calls.install, 0)
-  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, at: f.now() }, 'an old copy opened while it installs yields')
+  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now() }, 'an old copy opened while it installs yields')
   f.app.emit('before-quit', { preventDefault: () => assert.fail('prepared Quit must proceed') })
 })
 
@@ -285,7 +426,7 @@ test('failed preparation cancels Quit and reports a retryable error', async () =
   const f = updaterFixture()
   const lifecycle = new QuitLifecycle(f.app, new EventEmitter())
   f.updates.on('quitCanceled', () => lifecycle.cancelQuit())
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   f.behavior.prepare = async () => { throw new Error('busy') }
   f.app.emit('before-quit', { preventDefault() {} })
   assert.equal(lifecycle.isQuitting, true)
@@ -335,7 +476,7 @@ for (const block of ['disabled', 'focused', 'recentInput', 'busyHost'] as const)
     if (block === 'focused') f.behavior.focused = true
     if (block === 'recentInput') f.behavior.idleSeconds = 599
     if (block === 'busyHost') f.behavior.hostIdle = false
-    await f.emit('update-downloaded', release)
+    await f.ready(release)
     await f.tick(30_000)
     assert.equal(f.calls.prepare + f.calls.install, 0)
     f.updates.setAutoDownload(true)
@@ -354,7 +495,7 @@ test('repeated clicks during host shutdown must invoke the installer once', asyn
   const stopped = deferred()
   f.behavior.prepare = () => stopped.promise
   f.updates.check()
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   f.updates.check()
   f.updates.check()
   stopped.resolve()
@@ -367,24 +508,24 @@ test('an updater error during host shutdown cancels installation and restores th
   const f = updaterFixture()
   const stopped = deferred()
   f.behavior.prepare = () => stopped.promise
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   f.updates.check()
   await f.emit('error', new Error('invalid archive'))
   stopped.resolve()
   await settle()
   assert.equal(f.calls.install, 0)
   assert.equal(f.calls.resume, 1)
-  assert.equal(f.updates.state.error, 'invalid archive')
+  assert.equal(f.updates.state.error, NOT_INSTALLED)
 })
 
 test('a synchronous installer failure restores the host and permits retry', async () => {
   const f = updaterFixture()
   f.behavior.install = () => { throw new Error('installer unavailable') }
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   f.updates.check()
   await settle()
   assert.equal(f.calls.resume, 1)
-  assert.equal(f.updates.state.error, 'installer unavailable')
+  assert.equal(f.updates.state.error, NOT_INSTALLED)
   f.behavior.install = () => {}
   f.updates.check()
   await settle()
@@ -396,14 +537,14 @@ test('an update error while preparing a normal Quit prevents that Quit', async (
   const f = updaterFixture()
   const stopped = deferred()
   f.behavior.prepare = () => stopped.promise
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   f.app.emit('before-quit', { preventDefault() {} })
   await f.emit('error', new Error('archive removed'))
   stopped.resolve()
   await settle()
   assert.equal(f.calls.quit, 0)
   assert.equal(f.calls.resume, 1)
-  assert.equal(f.updates.state.error, 'archive removed')
+  assert.equal(f.updates.state.error, NOT_INSTALLED)
 })
 
 test('manual installation crosses the native quit boundary after stopping the host', async () => {
@@ -422,7 +563,7 @@ test('manual installation crosses the native quit boundary after stopping the ho
     closed = true
     f.app.emit('before-quit', { preventDefault: () => assert.fail('host has already stopped') })
   }
-  await f.emit('update-downloaded', release)
+  await f.ready(release)
   f.updates.check()
   await settle()
   assert.equal(closed, false)

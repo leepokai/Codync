@@ -449,8 +449,9 @@ pub async fn settle(hub: Option<&Hub>, worktree: &Worktree) -> Left {
     settle_with(hub, worktree, || true).await
 }
 
-/// [`settle`], asking `claim_remove` right before touching the folder on disk: returning `false` leaves the worktree
-/// intact as [`Left::InUse`] (a task reopened while its worktree was being looked over, or its thread asked something).
+/// [`settle`], asking `claim_remove` once nothing in it has to stay: returning `false` leaves the worktree intact as
+/// [`Left::InUse`] (a task reopened while its worktree was being looked over, or its thread asked something). From
+/// `true` on nobody starts there any more, and it is looked over once more before its folder is touched.
 async fn settle_with(hub: Option<&Hub>, worktree: &Worktree, claim_remove: impl FnOnce() -> bool) -> Left {
     match remove_if_done(hub, worktree, claim_remove).await {
         Ok(left) => left,
@@ -513,6 +514,21 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree, claim_remove: im
         finish_cut_short(hub, dir).await?;
         return Ok(Left::Removed);
     }
+    if done_with(dir, worktree).await?.is_none() {
+        return Ok(Left::Kept);
+    }
+    if !claim_remove() {
+        return Ok(Left::InUse);
+    }
+    // A side session may have come and gone since that look: what it left stays.
+    let Some(repo) = done_with(dir, worktree).await? else { return Ok(Left::Kept) };
+    super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
+    remove(dir, &repo, worktree).await?;
+    Ok(Left::Removed)
+}
+
+/// The repository (its common git dir) to remove `worktree`, in `dir`, from, when nothing in it has to stay.
+async fn done_with(dir: &Path, worktree: &Worktree) -> Result<Option<PathBuf>> {
     let git = |args: &'static [&'static str]| crate::git::run(dir, args, LIMIT);
     // Untracked files count whatever the user's `status.showUntrackedFiles` says, which git's own check on
     // removal follows: this one is what keeps a thread's new files. The shared folders Codync linked in git passes over.
@@ -520,7 +536,7 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree, claim_remove: im
     let on = git(&["rev-parse", "--abbrev-ref", "HEAD"]).await?;
     // On another branch: it did something there.
     if !status.is_empty() || on != worktree.branch {
-        return Ok(Left::Kept);
+        return Ok(None);
     }
     let tip = git(&["rev-parse", "HEAD"]).await?;
     // From the repository itself: a worktree can't remove the folder it is run in.
@@ -529,16 +545,11 @@ async fn remove_if_done(hub: Option<&Hub>, worktree: &Worktree, claim_remove: im
     if tip != worktree.base
         && crate::git::run(&repo, &["merge-base", "--is-ancestor", &tip, "HEAD"], LIMIT).await.is_err()
     {
-        return Ok(Left::Kept);
+        return Ok(None);
     }
     let admin = crate::git::rev_parse_path(dir, &["--git-dir"], LIMIT).await?;
     ensure!(!tokio::fs::try_exists(admin.join("locked")).await.unwrap_or(false), NotRemoved::Locked);
-    if !claim_remove() {
-        return Ok(Left::InUse);
-    }
-    super::leftovers::stop(hub, dir, super::leftovers::When::Removal).await;
-    remove(dir, &repo, worktree).await?;
-    Ok(Left::Removed)
+    Ok(Some(repo))
 }
 
 /// When `dir`'s `.git` file went (what a removal that stopped halfway left: git deletes the folder entry by entry), it
@@ -785,6 +796,8 @@ pub(super) fn settle_then(
     let Ok(runtime) = tokio::runtime::Handle::try_current() else { return then(hub) };
     let (hub, bot, task) = (hub.clone(), bot.to_owned(), task.to_owned());
     runtime.spawn(async move {
+        // As the host starts, a side session whose agent ran on is at work once its actor has taken that over.
+        hub.adoptions.sides_settled().await;
         // A host that stops here looks it over again when it starts (`recheck`).
         let left = settle_with(Some(&hub), &worktree, || claim_removal(&hub, &bot, &task)).await;
         if left == Left::InUse {
@@ -1432,6 +1445,23 @@ mod tests {
             super::super::tasks::load(&self.hub.store, &self.owner.id)[0].worktree.as_ref().map(|w| w.left)
         }
 
+        /// A side session of its thread, in its conversation with its bot. Its actor runs, and does nothing by itself.
+        fn side(&self) -> BotConfig {
+            use crate::chat::team::conversation::{Side, between};
+            // Nothing takes up what is put on a page.
+            self.hub.rounds.hold();
+            let talk = between(&self.hub, &self.thread, Side::Bot(&self.owner)).expect("their conversation");
+            let id = crate::chat::group::chats::id(&talk.id, &self.thread.id);
+            self.hub.list_ended_actor(&id);
+            BotConfig { id, ..self.thread.clone() }
+        }
+
+        /// A turn of `side` runs from now on.
+        fn works(&self, side: &BotConfig) {
+            use crate::hub::BotStatus;
+            self.hub.set_runtime(&side.id, |rt| (rt.status, rt.started_at) = (BotStatus::Working, Some(20)));
+        }
+
         /// The look at the claimed worktree, to its end.
         async fn looked_over(&self) {
             let (done_tx, done_rx) = tokio::sync::oneshot::channel();
@@ -1466,17 +1496,11 @@ mod tests {
     #[tokio::test]
     async fn a_worktree_stays_while_a_side_session_of_its_thread_answers_there() {
         use super::super::{Outcome, dispatch, finished as turn_over};
-        use crate::chat::team::conversation::{Side, between};
-        use crate::hub::BotStatus;
         let Some(repo) = repo().await else { return };
         let done = finished(&repo).await;
         let (hub, bot, path) = (&done.hub, &done.owner.id, Path::new(&done.claimed.path));
-        // Nothing takes up what is put on a page.
-        hub.rounds.hold();
-        let talk = between(hub, &done.thread, Side::Bot(&done.owner)).expect("their conversation");
-        let side = BotConfig { id: crate::chat::group::chats::id(&talk.id, &done.thread.id), ..done.thread.clone() };
-        hub.list_ended_actor(&side.id);
-        hub.set_runtime(&side.id, |rt| (rt.status, rt.started_at) = (BotStatus::Working, Some(20)));
+        let side = done.side();
+        done.works(&side);
 
         done.looked_over().await;
         assert_eq!((done.left(), path.is_dir()), (Some(Left::InUse), true));
@@ -1492,6 +1516,50 @@ mod tests {
         };
         tokio::time::timeout(LIMIT, gone).await.expect("it is looked over once the answer is given");
         assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    /// The look finds nothing in the worktree, and a side session comes, writes a file and is done before the folder is
+    /// removed.
+    #[tokio::test]
+    async fn what_a_side_session_wrote_while_its_worktree_was_looked_over_stays() {
+        let Some(repo) = repo().await else { return };
+        let done = finished(&repo).await;
+        let notes = Path::new(&done.claimed.cwd).join("notes.txt");
+        let left = settle_with(None, &done.claimed, || {
+            std::fs::write(&notes, "x").expect("a file");
+            claim_removal(&done.hub, &done.owner.id, &done.task)
+        })
+        .await;
+        assert_eq!((left, notes.exists()), (Left::Kept, true));
+        let _ = crate::git::run(&repo, &["worktree", "remove", "--force", &done.claimed.path], LIMIT).await;
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    /// The host starts while a side session's agent, which ran on through the restart, still works in the worktree, and
+    /// that session's actor has yet to take the agent over: nothing says so far that somebody works there.
+    #[tokio::test]
+    async fn a_worktree_is_looked_over_once_the_agents_that_ran_on_there_are_taken_over() {
+        let Some(repo) = repo().await else { return };
+        let done = finished(&repo).await;
+        let (hub, side) = (&done.hub, done.side());
+        hub.adoptions.leave_side(&side.id);
+        let look = done.looked_over();
+        tokio::pin!(look);
+        let waits = async {
+            while !hub.adoptions.sides_awaited() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::select! {
+            () = &mut look => panic!("it was looked over before: {:?}", done.left()),
+            () = waits => {}
+        }
+        done.works(&side);
+        hub.adoptions.side_settled(&side.id);
+        look.await;
+        assert_eq!((done.left(), Path::new(&done.claimed.path).is_dir()), (Some(Left::InUse), true));
+        let _ = crate::git::run(&repo, &["worktree", "remove", "--force", &done.claimed.path], LIMIT).await;
         let _ = std::fs::remove_dir_all(repo);
     }
 

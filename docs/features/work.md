@@ -1154,7 +1154,7 @@ another stays in that one's folder, and the bot's own folder never gets one.
   left running there through its shell stops when its task ends (`orphan_dev_servers_stopped`): only what has an agent
   above it, or left its tree there; the host's dev servers and what the user runs there (a terminal, an editor) stay.
   A task the user stopped is looked over once its thread's turn has ended, and one whose worktree a side session
-  answers in, even from midway through the look, once that is done (`sides_work`, `side_rests`).
+  answers in, once that is done (`sides_work`, `side_rests`).
 - **At host start** every kept worktree, and one whose look the last process didn't finish, is looked over again
   (`recheck`, from `pick_up`): one the user has merged since goes, with its branch. So does a worktree under
   `~/.codync/worktrees` that no task has as its own or works in any more (one inherited by a task that followed
@@ -1166,9 +1166,9 @@ another stays in that one's folder, and the bot's own folder never gets one.
   task's worktree is being looked over (`Left::Settling`) or removed (`Left::Removing`) the task tried again waits; the
   look notes kept, removed or gone and runs the dispatcher again. A message to the task's thread while it is looked over
   takes the worktree back as in use, and it stays. Before the look touches the folder it claims it under the box's lock
-  (`claim_removal`, `Removing`): from there a message moves the thread to its task's folder at once, though the old one
-  may still be on disk (`Worktree::leaves`), and an actor still running from before moves at its next turn
-  (`leave_gone_folder`, also when a worktree disappeared on disk). A host that stops halfway finishes the removal when it
+  (`claim_removal`, `Removing`) and looks once more: from there a message moves the thread to its task's folder at
+  once, though the old one may still be on disk (`Worktree::leaves`), and an actor still running from before moves at
+  its next turn (`leave_gone_folder`, also when a worktree disappeared on disk). A host that stops halfway finishes the removal when it
   starts (`recheck`). If a reopened finished task still cannot start, it stays **Done** with its earlier result,
   reports the failed attempt on its own in plain words naming any missing folder, and counts `work_resume_failed`; work
   that did start again and failed mid-turn is still **Failed**.

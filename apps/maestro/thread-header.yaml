@@ -117,18 +117,15 @@ onFlowComplete:
 - assertVisible:
     id: "thread-usage"
 - takeScreenshot: thread-header-try-again
-# Open chat leads to the chat of the thread's bot, also once a link has led away from that chat: the iPhone opened an
-# empty page then (the link is its own; Android has none).
-- tapOn:
-    id: "thread-more"
-- tapOn: "Open chat"
-- extendedWaitUntil:
-    visible: "Ask ${output.bot.name}"
-    timeout: 10000
+# Open chat leads to the chat of the thread's bot, also once a link has led away from that chat. Only the iPhone goes
+# that way first: its system stack showed an empty page then, and Android has no such stack.
 - runFlow:
     when:
       platform: iOS
     commands:
+      - tapOn:
+          id: "thread-more"
+      - tapOn: "Open chat"
       - runFlow:
           file: subflows/open-link.yaml
           env:
@@ -136,15 +133,11 @@ onFlowComplete:
             FROM: "Ask ${output.bot.name}"
             EXPECT: "Credentials"
       - runFlow: subflows/show-threads.yaml
-      - extendedWaitUntil:
-          visible:
-            id: "thread-more"
-          timeout: 10000
-      - tapOn:
-          id: "thread-more"
-      - tapOn: "Open chat"
-      - extendedWaitUntil:
-          visible: "Ask ${output.bot.name}"
-          timeout: 10000
+- tapOn:
+    id: "thread-more"
+- tapOn: "Open chat"
+- extendedWaitUntil:
+    visible: "Ask ${output.bot.name}"
+    timeout: 10000
 - takeScreenshot: thread-header-chat
 - runFlow: subflows/thread-back.yaml

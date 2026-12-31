@@ -22,9 +22,8 @@ if (typeof CLEANUP !== 'undefined') {
   const id = String(Math.random()).slice(2, 6)
   const task = `Refactor the store ${id}`
   const held = `Draft the migration ${id}`
-  const name = `Header check ${id}`
   const bot = api('createBot', {
-    name, backend: 'claude', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [],
+    name: `Header check ${id}`, backend: 'claude', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [],
     notify: false,
   }).bot
   // The ring shows only an agent whose usage is shown: another flow or spec may have hidden Claude's.
@@ -36,7 +35,7 @@ if (typeof CLEANUP !== 'undefined') {
     body: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 12, resets_at }, seven_day: { used_percentage: 42, resets_at } } }),
   })
   if (usage.status !== 204) throw new Error(`statusline: ${usage.status} ${usage.body}`)
-  output.bot = { id: bot.id, name, task, held, renamed: `Split the store ${id}`, renamedInRow: `Store split ${id}` }
+  output.bot = { id: bot.id, name: bot.name, task, held, renamed: `Split the store ${id}`, renamedInRow: `Store split ${id}` }
   api('send', { botId: bot.id, text: `ADD ${task}|CONTEXT:176000/200000` })
   api('send', { botId: bot.id, text: `ADD ${held}|HOLD:${id}` })
 }

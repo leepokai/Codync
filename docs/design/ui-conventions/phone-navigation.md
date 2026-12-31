@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar, what a row says, why rows keep their places), what the Bots tab opens on, what the Account sheet holds (Settings, Computers), or the Extensions tab (its cards, how Workflows, Browser, Network and Extensions pick their computer).
+description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar, what a row says, why rows keep their places), what the Bots tab opens on, what the Account sheet holds (Settings, Computers), or the More tab (its cards, how Workflows, Browser, Network and Extensions pick their computer).
 ---
 
 # Phone navigation
@@ -8,11 +8,11 @@ How the iPhone and Android apps are moved around in, one section for each part a
 
 ## The row of tabs
 
-**Bots**, **Threads** and **Extensions** are three icons in a row of the app's own at the bottom, with no names and no bar behind them, so it can stand low under the thumb. Code: `TabRow.swift` on iPhone, over the system's `TabView`, whose bar stays hidden: `TabView` still keeps each tab's place. On Android `TabRow` in the `design` module.
+**Bots**, **Threads** and **More** are three icons in a row of the app's own at the bottom, with no names and no bar behind them, so it can stand low under the thumb. Code: `TabRow.swift` on iPhone, over the system's `TabView`, whose bar stays hidden: `TabView` still keeps each tab's place. On Android `TabRow` in the `design` module.
 
 - **Size.** Three places of 86 by 52, wider and higher than what is drawn so a thumb finds them. Each has a ground of 64 by 40, a capsule in `fieldStrong` that slides to the chosen tab. The ground ends 26 from the bottom of an iPhone's screen, 14 where the phone keeps nothing free there; on Android 6 above the gesture handle or the three buttons.
-- **Symbols.** `bot` at 26, `checklist` at 20, `square.grid.2x2` at 21 on iPhone, in boxes of 26, 26 and 25 on Android: drawn as large, since Material keeps more room around its own. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
-- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color. The tab in front has none: its page shows what it would say. On Extensions the Bots tab speaks only for the bot it shows, since the drawer's button there speaks for the others.
+- **Symbols.** `bot` at 26, `checklist` at 20, `circle.grid.2x2` at 21 on iPhone; on Android each in a box of 26, which draws them as large. Material has no four circles: Android's are our own drawables, in the lines of the bot mark. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
+- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color. The tab in front has none: its page shows what it would say. On More the Bots tab speaks only for the bot it shows, since the drawer's button there speaks for the others.
 - **Room.** A page scrolls clear of the row (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row, on Bots under the chat's bar, and in the open drawer under its list.
 - **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat and under a thread, which have their own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
 - **A tap on the tab in front** goes back to its first page; there already, to the start of its list, or to the chat's newest message.
@@ -20,7 +20,7 @@ How the iPhone and Android apps are moved around in, one section for each part a
 
 ## The drawer
 
-The bot list lies under the page at its left, on **Bots** and **Extensions**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws both and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app).
+The bot list lies under the page at its left, on **Bots** and **More**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws both and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app).
 
 - **The page** moves as a whole, round at its left corners (50, close to the phone's own) under a veil of `fieldStrong` that comes with it: no shadow, which would be drawn again at every step. The drawer is 354 wide, or 44 less than a narrow screen: a tap on what is left of the page closes it.
 - **The swipe** counts once it is clearly more across than down (1.15 times), and is judged by where it would come to rest (its place plus 0.42 of its speed), never by a speed it must reach. Past its end the page gives only a little. A finger takes over a page on its way, and the spring that ends a swipe (0.36 s, no bounce) starts at the finger's speed. Once some of the drawer shows, a swipe either way moves the page, also one that begins on the list.
@@ -54,9 +54,9 @@ The avatar in the drawer's bar, and on Threads at the top left, opens it: **Sett
 
 A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
 
-## Extensions
+## More
 
-The third tab (`square.grid.2x2`) holds what a computer has beside its bots: four cards in two columns, **Workflows**, **Browser**, **Network** and **Extensions** (agents, connectors and skills, by the name and the four squares they have on every client), each pushing its page over them. Its bar has the drawer's button at the leading end. Code: `ExtensionsTab.swift` on iPhone, `ExtensionsTab.kt` on Android; the pages keep their own files.
+The third tab (`circle.grid.2x2`) holds what a computer has beside its bots: four cards in two columns, **Workflows**, **Browser**, **Network** and **Extensions** (agents, connectors and skills, by the name and the four squares they have on every client), each pushing its page over them. The tab has a name and a mark of its own, since Extensions is one of the four. The ⋯ of a thread and of a few pages is called More too: a test finds the tab by its id, `tab-more`. Its bar has the drawer's button at the leading end. Code: `ExtensionsTab.swift` on iPhone, `ExtensionsTab.kt` on Android; the pages keep their own files.
 
 A card is the agent bubble's ground with corner `xl`, at least 132 high: the name (body, semibold), one line under it and its symbol at the bottom left. The symbols are the text's ink, not a color each: a color there would only decorate, and amber has to stand out. In a window wide enough for a sidebar the four stand in one row; at the accessibility text sizes they are one column, so no name is cut.
 

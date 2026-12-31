@@ -200,7 +200,6 @@ MAP = {
     "square.and.arrow.up": "ios_share",
     "square.and.pencil": "edit_square",
     "square.grid.2x2": "grid_view",
-    "square.grid.2x2.fill": "grid_view+",
     "square.grid.3x3": "apps",
     "square.on.square": "content_copy",
     "star": "star",

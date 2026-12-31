@@ -548,7 +548,7 @@ host answers and sends it once the host is up.
 | `screen` | iOS / Android | Desktop | Terminal UI |
 |---|---|---|---|
 | `bots` | Bots tab | — (always shown) | — |
-| `extensions` | Extensions tab: its four cards | — | — |
+| `more` | More tab: its four cards | — | — |
 | `workflows` | Workflows, from its card | Workflows page | — |
 | `workflow` | a workflow's details | — | — |
 | `workflowEditor` | — | a workflow's graph | — |

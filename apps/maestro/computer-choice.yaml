@@ -38,7 +38,7 @@ tags:
 - assertVisible: "No threads right now"
 - assertVisible: "Approve on .*"
 - tapOn:
-    id: "tab-extensions"
+    id: "tab-more"
 - assertVisible: "No computer yet"
 - assertVisible: "Approve on .*"
 - takeScreenshot: ${maestro.platform}-computer-choice-waiting

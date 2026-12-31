@@ -22,7 +22,7 @@ onFlowComplete:
     timeout: 10000
 # The third tab stands for the row.
 - assertVisible:
-    id: "tab-extensions"
+    id: "tab-more"
 - takeScreenshot: root-tab-bar
 - runFlow: subflows/show-threads.yaml
 - tapOn: "New thread"
@@ -30,7 +30,7 @@ onFlowComplete:
     visible: "What should it work on\\?"
     timeout: 10000
 - assertNotVisible:
-    id: "tab-extensions"
+    id: "tab-more"
 # A swipe-back let go early leaves the page open, the row still away.
 - runFlow:
     when:
@@ -43,9 +43,9 @@ onFlowComplete:
       - waitForAnimationToEnd
       - assertVisible: "What should it work on\\?"
       - assertNotVisible:
-          id: "tab-extensions"
+          id: "tab-more"
 - runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
     visible:
-      id: "tab-extensions"
+      id: "tab-more"
     timeout: 10000

@@ -93,4 +93,3 @@ onFlowComplete:
       STEP: switched
       MODEL: e2e-switched
 - takeScreenshot: thread-folder-model
-- runFlow: subflows/thread-back.yaml

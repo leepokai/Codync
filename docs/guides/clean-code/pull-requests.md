@@ -1,5 +1,5 @@
 ---
-description: Read before you open, gate or merge a pull request of our own into `dev`, answer a reviewer's finding, or when Greptile is out of credits.
+description: Read before you open, gate or merge a pull request of our own into `dev`, edit its description, answer a reviewer's finding, or when Greptile is out of credits.
 ---
 
 # Pull requests of our own
@@ -33,9 +33,9 @@ Agents touch only the change's own hunks, never another agent's uncommitted work
 
 ## The description once the checks are in
 
-After a push the title and the description may still change: the checks have only begun. Once they are in, and up to the merge, nobody edits either, but for a line a red check asks for. An edit starts the checks that read them again, and the gate waits for those: `PR validation` and `Repository lint` (about 15 seconds and 2 minutes), and [`Prove`](../test-stack/ci-jobs.md#the-prove-check) when the title, the base or a `Prove: N/A` line changed. What there is to add goes in a comment.
+After a push the title and the description may still change: the checks have only begun. Once they are in, and up to the merge, nobody edits either, but for a line a red check asks for. An edit starts the checks that read them again, and the gate waits for those: `PR validation` and `Repository lint` (about 15 seconds and 2 minutes, once a machine is free), and [`Prove`](../test-stack/ci-jobs.md#the-prove-check) when the title or the base changed, or the description has or had a `Prove: N/A` line. What there is to add goes in a comment.
 
-So the *Evidence* table's row for CI is written when the pull request opens, and holds until the merge: the link of the branch's runs, `https://github.com/leepokai/Codync/actions?query=branch:<branch>`, and that the merge waits for all of them, never that they passed. On #1888 it was filled in after the final run had passed, when every edit still ran `Prove`: that took 22 minutes more, longer than the merge step may last, and the merge had to be made by hand.
+So the *Evidence* table's row for CI is written when the pull request opens, and holds until the merge: the link of the branch's runs, `https://github.com/leepokai/Codync/actions?query=branch:<branch>`, and that the merge waits for all of them, never that they passed. On #1888 it was filled in after the final run had passed, when every edit still ran `Prove`: that took 22 minutes more, longer than the merge step may last, and the merge had to be made by hand. Most of it was waiting for a machine: `PR validation`, which runs for seconds, was done after 20.
 
 ## When Greptile is out of credits
 

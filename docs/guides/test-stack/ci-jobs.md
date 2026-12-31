@@ -41,7 +41,9 @@ It runs Rust tests in `host/`, the desktop app's `node --test`, the tests of `cl
 `discord/`, Android unit tests (not those that draw the [screens' pictures](../ui-screenshots.md)) and `tools/*-test.{mjs,py}`;
 never iOS, Playwright or Maestro (no macOS runner, no app).
 Other titles run nothing, so a reviewer treats a bug fix under another type as a finding. An edited title, base or
-`Prove: N/A` line runs it again. Any other edit of the description runs nothing, and the last run's answer stays.
+`Prove: N/A` line runs it again. Any other edit of the description runs nothing: a run in progress goes on, and the last
+run's answer stays. **A limit**: the workflow looks for the text `Prove: N/A` before and after the edit, not at what
+changed. So while the description holds it (such a line, or the template's comment left in), every edit runs it again.
 
 The workflow runs the base branch's copy of the script, but GitHub takes the workflow file from the pull request, and
 the PR's tests run in the same job. So a PR that edits `.github/workflows/`, the script or the helpers it runs is never counted

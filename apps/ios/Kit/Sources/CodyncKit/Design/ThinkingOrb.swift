@@ -1,5 +1,10 @@
 import SwiftUI
 
+public extension EnvironmentValues {
+    /// Nothing here is on the screen, though it is laid out (a closed drawer): what moves by itself rests.
+    @Entry var standsStill = false
+}
+
 /// The halftone thinking orb: what a bot is doing, as light flowing over a fixed dot grid.
 /// Supply an adjacent status label; this decorative view is hidden from VoiceOver.
 public struct ThinkingOrb: View {
@@ -13,6 +18,7 @@ public struct ThinkingOrb: View {
     let animated: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.standsStill) private var standsStill
     @SwiftUI.State private var visible = false
     @SwiftUI.State private var epoch = Date.now
 
@@ -24,7 +30,7 @@ public struct ThinkingOrb: View {
     }
 
     public var body: some View {
-        let running = animated && !reduceMotion && visible && scenePhase == .active
+        let running = animated && !reduceMotion && !standsStill && visible && scenePhase == .active
         // One view whether it runs or rests: swapping a TimelineView for a still drawing as `visible` flips made a
         // `List` cell that shows it (the folder picker's loading row) resize, reappear and flip it again, forever.
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !running)) { timeline in

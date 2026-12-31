@@ -1400,3 +1400,49 @@ async fn a_nested_call_uses_approved_bytes_and_a_private_argument_scope() {
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "10", "{done}");
 }
+
+#[tokio::test]
+async fn retrying_an_isolated_failure_uses_a_new_checkout_and_leaves_the_old_attempt_alone() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    let repo = host.home.join("project");
+    std::fs::create_dir(&repo).unwrap();
+    let refusal = repo.join("isolated.refusal");
+    std::fs::write(&refusal, "").unwrap();
+    if !common::git::git_repo(&repo) {
+        return;
+    }
+    let starter = host.fixture_bot("Isolated", "relay_agent.py", "isolated").await;
+    host.call("updateBot", json!({"id":starter,"projects":[repo]})).await;
+    let script =
+        "export const meta = {name:'Separate'}\nreturn await agent('check', { isolation:'worktree',required:true });";
+    let made = host.call("createWorkflow", json!({"title":"Separate","script":script})).await;
+    let id = &made["workflow"]["id"];
+    host.call("setWorkflowStarter", json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]}))
+        .await;
+    let started = host.call("startWorkflowRun", json!({"id":id,"requestId":"first"})).await;
+    let run = started["run"]["id"].as_str().unwrap();
+    let failed = wait_status(&host, run, "failed").await;
+    let step = &failed["run"]["steps"][0];
+    assert_eq!(step["canRetry"], true, "{failed}");
+    assert_eq!(step["error"], "The agent declined to continue.");
+    std::fs::remove_file(refusal).unwrap();
+    assert!(
+        common::git::git_in(&repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "allow the next attempt"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    host.call("retryWorkflowStep", json!({"stepId":step["id"]})).await;
+    let done = wait_status(&host, run, "done").await;
+    let steps = done["run"]["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 2);
+    assert_eq!(steps[0]["id"], step["id"]);
+    assert_eq!(steps[0]["status"], "failed");
+    assert_ne!(steps[0]["canRetry"], true);
+    assert_eq!(steps[1]["status"], "done");
+    assert_ne!(steps[1]["id"], step["id"]);
+}

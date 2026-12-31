@@ -1333,9 +1333,11 @@ pub fn stop_one(hub: &Hub, step_id: &str) -> Result<()> {
 
 /// Runs the same node again. A closed run is reopened; a different open run blocks it.
 pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
-    let Some(row) = step_meta(&hub.store, step_id)? else { bail!("This step was deleted") };
+    let Some(row) = step_meta(&hub.store, step_id)? else {
+        return Err(crate::analytics::Refused::error("deleted", "This step was deleted"));
+    };
     if row.status.is_open() {
-        bail!("This step is still running");
+        return Err(crate::analytics::Refused::error("busy", "This step is still running"));
     }
     let Some(run_id) = row.run.clone() else {
         return run_solo(hub, &row.workflow, &row.node, &new_id());
@@ -1343,7 +1345,7 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
     let gate = hub.workflows.enter();
     runnable(&hub.store, &row.workflow)?;
     if node_busy(&hub.store, &run_id, &row.node)? {
-        bail!("This step is still running");
+        return Err(crate::analytics::Refused::error("busy", "This step is still running"));
     }
     if super::script_run::is_script_run(&hub.store, &run_id) {
         drop(gate);
@@ -1353,7 +1355,7 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
     if let Some(open) = open_run(&hub.store, &row.workflow)?
         && open != run_id
     {
-        bail!("A run is already in progress");
+        return Err(crate::analytics::Refused::error("busy", "A run is already in progress"));
     }
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -1412,7 +1414,7 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
             tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
         super::script::draws(&snapshot)?;
         if row.kind == "agent" && super::budget::exhausted(tx, run_id)? {
-            bail!("Workflow token budget exhausted");
+            return Err(crate::analytics::Refused::error("budget", "Workflow token budget exhausted"));
         }
         // An optional failure resolved to null. Later calls may have consumed it.
         if row.status == StepStatus::Failed
@@ -1422,7 +1424,7 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
                 |r| r.get::<_, bool>(0),
             )?
         {
-            bail!("Start a new run to retry an optional step");
+            return Err(crate::analytics::Refused::error("optional", "Start a new run to retry an optional step"));
         }
         tx.execute(
             "UPDATE workflow_runs SET status = 'running', error = NULL, ended_at = NULL, updated_at = ?2 WHERE id = ?1",
@@ -1705,6 +1707,37 @@ mod tests {
             started: None,
             ended: None,
         }
+    }
+
+    #[test]
+    fn workflow_retry_respects_open_runs_prior_attempts_and_spent_budgets() {
+        queued(|hub| {
+            let id = created(hub, canvas("t>p"), None);
+            let started = start(hub, &id, "r", None, RunSource::Manual, Input::Text(""), None).unwrap();
+            let mut run = load_run(&hub.store, started["run"]["id"].as_str().unwrap()).unwrap().unwrap();
+            let steps = [
+                row("old", "a", StepStatus::Failed, None),
+                row("new", "a", StepStatus::Done, None),
+                row("prior", "call-1#prior", StepStatus::Failed, None),
+                row("current", "call-1", StepStatus::Failed, None),
+            ];
+            let eligible = |run: &RunRow| {
+                let mut shown = vec![json!({}); steps.len()];
+                mark_retryable(&hub.store, run, &steps, &mut shown).unwrap();
+                shown.iter().map(|s| s["canRetry"] == true).collect::<Vec<_>>()
+            };
+            assert_eq!(eligible(&run), [false; 4]);
+            run.status = "failed".into();
+            assert_eq!(eligible(&run), [false; 4], "the graph still has an open run");
+            run.exec = "script".into();
+            assert_eq!(eligible(&run), [false, false, false, true]);
+            hub.store.with_immediate(|tx| {
+                tx.execute("INSERT INTO workflow_budgets(run_id,tokens) VALUES(?1,1)", [&run.id])?;
+                tx.execute("INSERT INTO workflow_usage(step_id,tokens,incomplete) SELECT id,1,0 FROM workflow_steps WHERE run_id=?1 LIMIT 1", [&run.id])?;
+                Ok(())
+            }).unwrap();
+            assert_eq!(eligible(&run), [false; 4]);
+        });
     }
 
     #[test]

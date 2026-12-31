@@ -313,6 +313,7 @@ host answers and sends it once the host is up.
 | `workflow_run_empty` | host | A run of a canvas ended with nothing done but its trigger: [no line leads from it to a step](../design/workflows.md#starting-a-run). A trigger the user left unconnected counts too, and so does a canvas without steps | `source` (`schedule`, `webhook`, `manual`). *Bug fixes* insight, fixed in 2.65.0: a schedule or a webhook starting nothing because the script's first step didn't read `args.input` (`schedule`, `webhook`) |
 | `workflow_models_checked` | host | Save model names or preview a workflow | `action` (save or preview), `outcome` (saved, failed, ready, invalid or unavailable). No model, prompt or login. |
 | `workflow_limit_changed` | host | Set how many workflow agents can work on this computer at once | `outcome` (saved, invalid or failed). No workflow identifiers. |
+| `workflow_step_retried` | host | A client requested a retry of a workflow step | `client`, `outcome` (accepted or failed), `error` category on failure. No step IDs or error text. |
 | `workflow_step_ran` | host | Final answer of a scripted agent step, excluding drafts | `kind` (agent or one_off), `outcome` (done, failed, stopped or schema). No prompts or answers. |
 | `workflow_worktree` | host | A workflow step finishes in its own checkout | `outcome` (kept or removed). No paths or branch names. |
 | `workflow_budget` | host | A script run with a token limit finishes. | `outcome` is done, failed or exhausted. No token counts or content. |

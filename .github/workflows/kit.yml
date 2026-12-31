@@ -39,6 +39,8 @@ jobs:
           ref: ${{ inputs.ref }}
       # What ios-lint.yml checks on Linux before a change reaches dev, by the same script and SwiftLint version: here it
       # shows that a Mac still finds the same.
+      - name: Install SwiftLint
+        run: node ../../../tools/swiftlint/run.mjs --install
       - name: The app's UI rules (apps/ios/.swiftlint.yml)
         run: node ../../../tools/swiftlint/run.mjs
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0

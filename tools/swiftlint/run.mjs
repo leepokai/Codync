@@ -5,6 +5,8 @@
 //
 //   node tools/swiftlint/run.mjs            the whole app
 //   node tools/swiftlint/run.mjs --staged   what a commit changes, as it is staged (.githooks/pre-commit)
+//   node tools/swiftlint/run.mjs --install  nothing yet: only downloads SwiftLint where it is missing, a step of its
+//                                           own in CI, whose failure tools/pr-gate.py takes for a failed download
 //
 // Exits 1 when the code breaks a rule and 2 when it couldn't be checked. On its own SwiftLint passes in silence where it
 // finds no SourceKit, and without a rule whose regex it can't read. So samples.swift, which breaks every rule, is
@@ -56,14 +58,20 @@ async function program(root) {
     .catch((error) => { throw new Unavailable(error.message) })]
 }
 
-/** What SwiftLint finds in the app and the samples in `root`. */
-async function swiftlint(root) {
+/** The pinned SwiftLint, called with its arguments on the files in `root`; downloaded first where it is missing. */
+async function installed(root) {
   const [command, ...before] = await program(root)
   const call = (...args) => run(command, [...before, ...args], { cwd: join(root, APP), maxBuffer: 64 * 1024 * 1024 })
     // 2 is a rule broken, which the samples always do.
     .catch((error) => { if (error.code === 2) return error; throw new Unavailable(error.stderr?.trim() || error.message) })
   const version = (await call('version')).stdout.trim()
   if (version !== pins.version) throw new Error(`${OURS}/pins.json names SwiftLint ${pins.version}, but what it pins for ${process.platform} is ${version}.`)
+  return call
+}
+
+/** What SwiftLint finds in the app and the samples in `root`. */
+async function swiftlint(root) {
+  const call = await installed(root)
   // For a folder it goes by the config's `included`, a file it takes as it is.
   return JSON.parse((await call('lint', '--strict', '--quiet', '--no-cache', '--reporter', 'json', '.', join(root, SAMPLES))).stdout)
 }
@@ -110,6 +118,10 @@ async function main() {
   try {
     // Before a commit it is a Mac's: an image of 250 MB is too much to wait for there.
     if (staged && process.platform !== 'darwin') throw new Unavailable('only a Mac runs SwiftLint before a commit')
+    if (process.argv.includes('--install')) {
+      await installed(ROOT)
+      return
+    }
     const broken = await (staged ? ofCommit() : ofApp())
     for (const { file, line, character, reason, rule_id: rule } of broken) console.log(`${file}:${line}:${character}: ${reason} (${rule})`)
     process.exitCode = broken.length ? 1 : 0

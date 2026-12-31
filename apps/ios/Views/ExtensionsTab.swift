@@ -21,8 +21,8 @@ struct ExtensionsTab: View {
 
     var body: some View {
         NavigationStack(path: Bindable(app).extensions) {
-            onComputer("Extensions", named: accounts.computers.count > 1) { store in
-                ExtensionCards(store: store) { app.extensions = [$0] }.overTabRow()
+            onComputer("Extensions", named: accounts.computers.count > 1) {
+                ExtensionCards { app.extensions = [$0] }.overTabRow()
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
             .navigationDestination(for: ExtensionsPage.self) { page in
@@ -34,7 +34,7 @@ struct ExtensionsTab: View {
 
     @ViewBuilder private func destination(_ page: ExtensionsPage) -> some View {
         switch page {
-        case .workflows: onComputer("Workflows") { _ in WorkflowsView { app.extensions.append(.workflow($0.id)) } }
+        case .workflows: onComputer("Workflows") { WorkflowsView { app.extensions.append(.workflow($0.id)) } }
         case let .workflow(id, runId, stepId):
             if let store = app.extensionsStore {
                 WorkflowDetailView(workflowId: id, pendingRunId: runId, pendingStepId: stepId).environment(store)
@@ -43,17 +43,17 @@ struct ExtensionsTab: View {
             BrowserManager { app.extensions.append(.browserSession($0)) }
                 .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
         case let .browserSession(place): BrowserSessionView(place)
-        case .network: onComputer("Network") { _ in NetworkPage() }
-        case .marketplace: onComputer("Marketplace") { _ in MarketplaceView() }
+        case .network: onComputer("Network") { NetworkPage() }
+        case .marketplace: onComputer("Marketplace") { MarketplaceView() }
         }
     }
 
     /// A page about the tab's computer: its title over that computer's name, and the menu that picks another.
-    private func onComputer(_ title: String, named: Bool = true, @ViewBuilder page: (BotStore) -> some View) -> some View {
+    private func onComputer(_ title: String, named: Bool = true, @ViewBuilder page: () -> some View) -> some View {
         let store = app.extensionsStore
         return Group {
             if let store {
-                page(store).environment(store).id(store.computer.id)
+                page().environment(store).id(store.computer.id)
             } else {
                 EmptyState(title: "No computer yet", systemImage: "square.grid.2x2")
             }
@@ -72,8 +72,8 @@ struct ExtensionsTab: View {
 
 /// The cards: a name, one line that says what would make somebody open it, and its icon.
 private struct ExtensionCards: View {
-    let store: BotStore
     let open: (ExtensionsPage) -> Void
+    @Environment(BotStore.self) private var store
     @Environment(AccountStore.self) private var accounts
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var textSize
@@ -117,7 +117,8 @@ private struct ExtensionCards: View {
 
     /// What a card of this computer says: why it can't be reached, or nothing until the computer answered.
     private func line(_ line: ExtensionLine, known: Bool) -> ExtensionLine {
-        store.connection == .online ? (known || loaded ? line : ExtensionLine("")) : ExtensionLine(L10n.tr(store.statusText))
+        guard store.connection == .online else { return ExtensionLine(L10n.tr(store.statusText)) }
+        return known || loaded ? line : ExtensionLine("")
     }
 
     private func card(_ title: String, _ page: ExtensionsPage, _ line: ExtensionLine, @ViewBuilder icon: () -> some View) -> some View {

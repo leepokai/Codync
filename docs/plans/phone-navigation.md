@@ -34,7 +34,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 |---|---|---|
 | The page that adds agents, connectors and skills is called Marketplace, on every client and in the manual | built | #1887 |
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
-| Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | building | |
+| Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own; Settings and Computers move into the account's sheet | building | |
 | A search box over that row on Extensions, for what its cards hold | open | |
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | open | |

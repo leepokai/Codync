@@ -42,6 +42,13 @@ impl Session<'_> {
         self.acp.notify("session/cancel", json!({"sessionId": self.id})).await
     }
 
+    /// Asks the agent to stop turn `id`, which it began by itself. Codync's adapter for Codex reads which one is meant: a
+    /// cancel that finds nothing running is the next prompt's to it ([`cancel`](Self::cancel)).
+    pub async fn cancel_own(&self, id: &str) -> Result<()> {
+        let params = json!({"sessionId": self.id, "_meta": {"codync": {"ownTurn": id}}});
+        self.acp.notify("session/cancel", params).await
+    }
+
     /// Hands `prompt` to the running turn (`_session/steering`, where [`Capabilities::steering`](super::Capabilities)
     /// says the agent can). A turn that just ended doesn't take it: it is left for the next one.
     pub async fn steer(&self, prompt: Value) -> Result<Steered> {

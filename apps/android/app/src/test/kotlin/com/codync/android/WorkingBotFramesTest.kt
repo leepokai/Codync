@@ -3,12 +3,17 @@ package com.codync.android
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.codync.android.design.CharacterAvatar
 import com.codync.android.design.CodyncTheme
 import com.codync.android.design.ThinkingOrb
+import com.codync.android.design.lastOf
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -58,5 +63,24 @@ class WorkingBotFramesTest {
             }
         } finally { observer.dispose() }
         assertTrue("$drawn frames drawn in 2 s", drawn in 40..64)
+    }
+
+    /** A thread's page puts its bot and that one's computer together each time: that alone must not ask for the next time. */
+    @Test fun aPageThatKeepsWhatItShowsIsComposedOnceForAReply() {
+        compose.mainClock.autoAdvance = false
+        var reply by mutableStateOf("On it")
+        val composed = mutableListOf<String>()
+        compose.setContent {
+            composed += reply
+            lastOf(Any())
+        }
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        compose.runOnIdle {
+            composed.clear()
+            reply = "Done"
+            Snapshot.sendApplyNotifications()
+        }
+        repeat(10) { compose.mainClock.advanceTimeByFrame() }
+        compose.runOnIdle { assertEquals(listOf("Done"), composed) }
     }
 }

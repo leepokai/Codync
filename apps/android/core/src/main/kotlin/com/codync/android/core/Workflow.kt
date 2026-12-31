@@ -143,6 +143,7 @@ data class WorkflowStep(
     val supportsActivity: Boolean = false,
     val phase: String? = null,
     val agents: List<String> = emptyList(),
+    val canRetry: Boolean? = null,
     val foldedUnder: String? = null,
     val moreStates: Map<String, Int> = emptyMap(),
     val nodeId: String = "",
@@ -173,7 +174,13 @@ data class WorkflowRunDetail(
     val error: String? = null,
     val graph: Graph = Graph(),
     val steps: List<WorkflowStep> = emptyList(),
-)
+) {
+    // Older hosts omit the flag. Keep their previous retry behavior.
+    fun canRetry(step: WorkflowStep): Boolean = step.canRetry ?: (
+        source != "claude" && status in setOf("failed", "stopped") && step.status == "failed" &&
+            '#' !in step.nodeId && steps.lastOrNull { it.nodeId == step.nodeId }?.id == step.id
+        )
+}
 
 /** A live `workflow` event. It carries no `rev`; a body that does not parse is ignored. */
 data class WorkflowChanged(

@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' Extensions tab (its cards, how each opens its page and picks its computer) or their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), or what stands at the top of a thread and over its message box.
+description: Read when changing the phones' Extensions tab (its cards, how each opens its page and picks its computer) or their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), or what stands at the top right of a thread.
 ---
 
 # Phone navigation
@@ -48,4 +48,4 @@ A list lies under the page at its left. A swipe to the right on the page moves i
 
 ## A thread's page
 
-Its bar has one button at the top right, **⋯**. What the thread has open (its bot's browser, its pull request, its plan) stands over its message box in glass pills (`BoxPill`), and how much of its plan its account has used is a row of ⋯. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which pills come first and what ⋯ leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
+What can be seen of a thread stays in sight at its top right, on every phone and wherever the page was opened: its pull request's state on a glass button of its own, then one glass capsule with its plan, **Try again**, its account's usage as a ring, and **⋯**, each only where the thread has it. None of them moves into ⋯ or over the message box: of what a thread has open, only its bot's browser stands there. The title takes the room they leave, which on the narrowest iPhones can be none ([known limits](../../features/work/in-the-apps.md#a-threads-page)). There is no ＋ among them: a new thread starts from the list. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which of its rows a place leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).

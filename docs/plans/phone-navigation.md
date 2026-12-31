@@ -1,7 +1,7 @@
 ---
 description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the Extensions cards), or ask why a phone screen moved.
 status: building
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Phone navigation: three tabs, a drawer and a card page
@@ -17,6 +17,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: Three tabs, Bots, Threads and Extensions, drawn as icons alone with their names for VoiceOver and TalkBack. Why: the row under the message box must stay low, and three marks are told apart without words.
 - 2026-12-31: The bot list and the thread list move into one drawer at the left, under the header they have today. Why: a list is a way to a conversation, and the conversation is what people open the app for.
 - 2026-12-31: Bots opens the last bot's chat and Threads the last thread, each a tab's first page with the tabs under it. ＋, or a second tap on Threads, gives a new thread, and so does a phone without any. Why: both tabs then work by one rule.
+- 2026-12-31: The top right of a thread's page stays as it was: its pull request's state, then one capsule with its plan, Try again, the usage ring and ⋯. No ＋ there: a new thread comes from ＋ over the list, or a second tap on Threads. Why: how a thread stands has to be seen without opening anything, so a state that can be shown stays on the page and doesn't go into a menu. This takes back #1915, which had put the pull request and the plan over the message box and the usage into ⋯.
 - 2026-12-31: Extensions is a page of four cards in two columns: Workflows, Browser, Network, Extensions. Why: four things used now and then don't each need a tab, and Network was three taps deep.
 - 2026-12-31: The page that adds agents, connectors and skills is called Marketplace on every client, no longer Extensions. Why: the phones' third tab has that name, and one word for two places can't be explained. Replaced the same day by the next.
 - 2026-12-31: The page that adds agents, connectors and skills is called Extensions, with four squares, on every client. The name Marketplace and its puzzle piece (#1887) are taken back before any release had them. Why: people know the page by its own name and icon. Code and analytics keep `marketplace` for the page and `extensions` for where an event came from, as before.
@@ -41,8 +42,8 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | open | |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | open | |
-| What a thread has open (its pull request, browser, plan) sits over its message box; its bar keeps ⋯ alone, with the usage in it | built | #1915 |
-| Threads the same way: the last thread, its list in the drawer, a thread's bar with ＋ and ⋯ | open | |
+| A thread's top right as it was before #1915 | built | #1945 |
+| Threads the same way: the last thread, its list in the drawer with ＋ over it | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |
 | The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |
 | A call's bar on all three tabs, search over the whole screen, bots by status, the iPad's standing sidebar; what this replaces is taken out | open | |

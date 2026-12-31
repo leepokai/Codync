@@ -283,8 +283,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// How full its thread's conversation is; nil until its agent says (and for an agent that never does), and from an
     /// older host.
     public var context: Context?
-    /// How much of its plan the account its thread runs on has used, Usage in its ⋯. Nil without a reading of that plan,
-    /// and from an older host.
+    /// How much of its plan the account its thread runs on has used: its header's ring. Nil without a reading of that
+    /// plan, and from an older host.
     public var plan: PlanRing?
     /// Who started it; nil from a host before dots, where no thread notifies.
     public var origin: ThreadOrigin?
@@ -502,7 +502,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         background = (try? c.decodeIfPresent([Lenient<BackgroundTask>].self, forKey: .background))?.compactMap(\.value) ?? []
         pr = try? c.decodeIfPresent(PullRequest.self, forKey: .pr)
         context = (try? c.decodeIfPresent(Context.self, forKey: .context)).flatMap { $0 }.flatMap { $0.size > 0 ? $0 : nil }
-        // One this app can't read says nothing rather than failing the row.
+        // One this app can't read (a level a newer host adds) shows no ring rather than failing the row.
         plan = (try? c.decodeIfPresent(PlanRing.self, forKey: .plan)).flatMap { $0 }
         origin = try? c.decodeIfPresent(ThreadOrigin.self, forKey: .origin)
         dot = origin == .user ? try? c.decodeIfPresent(NotificationDot.self, forKey: .dot) : nil
@@ -768,6 +768,12 @@ public struct WorkSections: Equatable, Sendable {
         case .failed, .stopped: task.canRetry ? [.retry, .drop] : [.drop]
         case .done: [.drop]
         }
+    }
+
+    /// The one action a thread's header keeps a tap away beside its ⋯, by how it stands: Try again once it failed or
+    /// was stopped. Stop is the composer's, and the rest wait in the menu (Android `quickAction`).
+    public func quickAction(for task: WorkTask, maxThreads: ThreadLimit?) -> WorkAction? {
+        actions(for: task, maxThreads: maxThreads).contains(.retry) ? .retry : nil
     }
 
     /// `2 working · 3 waiting`, a part with none left out.

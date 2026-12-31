@@ -29,9 +29,10 @@ tags:
       - launchApp:
           appId: com.pokai.Codync.android.dev
           stopApp: false
-- extendedWaitUntil:
-    visible: ${BOT_NAME}
-    timeout: 60000
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${BOT_NAME}"
 - tapOn: ${BOT_NAME}
 # Android says it can't load the chat's history, 20 seconds after it opens.
 - runFlow:

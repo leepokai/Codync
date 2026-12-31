@@ -332,6 +332,7 @@ impl App {
             KeyCode::Char('n') => self.create_workflow(),
             KeyCode::Enter => {
                 if let Some(id) = selected_id(&sheet) {
+                    sheet.page = WorkflowPage::Detail(Box::new(WorkflowDetail::pending(id.clone())));
                     self.fetch_workflow(&id, false);
                 }
             }

@@ -421,6 +421,41 @@ else console.log('up')
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
   })
 
+  /** The sandbox's host, for the setup scripts: `answer` replies to each call of its API, by name. */
+  const host = async (t, mac, answer) => {
+    const server = createHttpServer((req, res) => res.end(JSON.stringify(answer(basename(req.url)))))
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    t.after(() => server.close())
+    writeFileSync(join(mac.home, '.codync-dev-a/sandbox.json'), JSON.stringify({ worktree: root, port: server.address().port }))
+  }
+
+  /** Whether the lab's iPhone was booted again, as it is before a retry. */
+  const bootedAgain = (mac) => existsSync(join(mac.home, 'ios.log')) && mac.log('ios').includes(`stopped ${mac.ios[0].serial}`)
+
+  test("a retry gets a setup of its own, and its phone boots again once the app has heard the first one's bots go", async (t) => {
+    const mac = lab(['a'])
+    const calls = []
+    await host(t, mac, (method) => {
+      calls.push(bootedAgain(mac) ? `${method} after the boot` : method)
+      return { bot: { id: String(calls.length) } }
+    })
+    writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ 'project-provider': 'Assertion is false' }))
+    await passes(mac.run(['--flows', 'project-provider.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1']))
+    const setup = ['createBot', 'createBot', 'deleteBot', 'deleteBot']
+    assert.deepEqual(calls, [...setup, ...setup.map((method) => `${method} after the boot`)])
+    assert.equal(mac.runs().length, 2)
+  })
+
+  test("a flow that failed isn't left out when its setup finds less on the retry", async (t) => {
+    const mac = lab(['a'])
+    await host(t, mac, () => ({ bot: { id: '1', cwd: mac.home }, browser: { setup: { state: bootedAgain(mac) ? 'missing' : 'ready' }, open: [{ botId: '1', asks: true }] } }))
+    writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ 'bot-browser': 'Assertion is false' }))
+    const { ended } = mac.run(['--flows', 'bot-browser.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1'])
+    await failsWith(ended, '1 Maestro run(s) failed.')
+    assert.match((await ended).stderr, /bot-browser\.yaml not run: this sandbox has no browser for its bots/)
+  })
+
   test('a stand-in reading the devices while a test changes them finds the whole list', () => {
     const mac = lab(['a'])
     const reading = openSync(join(mac.home, 'android.json'), 'r')

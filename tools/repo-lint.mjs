@@ -608,14 +608,19 @@ const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
   })
 })
 
-/** A tag of random letters in the script of a flow that types what the script makes. */
+/** A tag of random letters in a script of a flow that types what its scripts make: its own, or the setup its header names. */
 const maestroTypedLetters = (src) => {
-  // A commit may change only one of the two.
-  const names = new Set(src.list(['apps/maestro/**/*.yaml', 'apps/maestro/**/*.js']).map((file) => file.replace(/\.\w+$/, '')))
-  return [...names].flatMap((name) => {
-    const [flow, script] = [`${name}.yaml`, `${name}.js`]
-    if (!src.exists(flow) || !src.exists(script) || !/^\s*-\s+inputText:.*\$\{output\./m.test(src.read(flow))) return []
-    return src.read(script).split('\n').flatMap((line, i) => (line.includes('.toString(36)') ? [`${script}:${i + 1}:${line.trim()}`] : []))
+  // A commit may change only the flow, a script of it or a shared step.
+  if (!src.list(['apps/maestro/**']).length) return []
+  const scripts = new Set(src.tree(['apps/maestro/**/*.js', 'apps/maestro/**/*.mjs']))
+  const flows = src.readAll(src.tree(['apps/maestro/**/*.yaml']))
+  // What a shared step types comes from the flow: `inputText: ${TEXT}` in the step, `TEXT: ${output.tag}` in the flow.
+  const given = flows.flatMap(({ text }) => [...text.matchAll(/^\s*-\s+inputText:.*\$\{([A-Z_]+)\}/gm)].map(([, name]) => name))
+  const typed = new RegExp(`^\\s*(${['-\\s+inputText', ...new Set(given)].join('|')}):.*\\$\\{`, 'm')
+  return flows.filter(({ text }) => typed.test(text)).flatMap(({ file, text }) => {
+    const setup = text.match(/^# maestro-run: setup (\S+)/m)?.[1]
+    return [file.replace(/\.yaml$/, '.js'), `${dirname(file)}/${setup}`].filter((script) => scripts.has(script)).flatMap((script) =>
+      src.read(script).split('\n').flatMap((line, i) => (line.includes('.toString(36)') ? [`${script}:${i + 1}:${line.trim()}`] : [])))
   })
 }
 

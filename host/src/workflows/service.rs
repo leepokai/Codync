@@ -331,8 +331,20 @@ impl Workflows {
             bail!("This step was deleted");
         }
         let lane = agent::transcript(step);
-        let entries = hub.store.history(&lane.chat, before.unwrap_or(i64::MAX), 50)?;
-        Ok(json!({"entries":entries}))
+        let mut entries = hub.store.history(&lane.chat, before.unwrap_or(i64::MAX), 51)?;
+        let more = entries.len() > 50;
+        if more {
+            entries.remove(0);
+        }
+        let before = entries.first().filter(|_| more).map(|e| e.seq);
+        let lines: Vec<_> = entries
+            .iter()
+            .filter_map(|entry| {
+                let data = &entry.data;
+                ["text", "title", "name"].iter().find_map(|key| data[*key].as_str().filter(|s| !s.trim().is_empty()))
+            })
+            .collect();
+        Ok(json!({"entries":entries,"text":lines.join("\n\n"),"before":before}))
     }
 
     pub fn step(&self, hub: &Hub, step_id: &str) -> Result<Value> {

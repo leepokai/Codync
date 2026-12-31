@@ -201,6 +201,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The drawer with the bot list closed again: what had opened it, and what closed it.
     case drawerUsed(DrawerOpening, DrawerEnd)
+    /// A search on the More tab: what a tap opened from it, or how it was closed when nothing was.
+    case moreSearched(MoreSearch)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -322,8 +324,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Why a picture action failed: its bytes aren't there, it couldn't be read or encoded, the pasteboard write
     /// failed, or a download failed. Never the picture or its name.
     public enum ImageError: String, Sendable { case unavailable, convert, clipboard, transfer }
-    /// Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request.
-    public enum ConnectorFrom: String, Sendable { case extensions, chat }
+    /// Where a connector's detail sheet opened: the Extensions page's catalog, the search over the phones' cards, or a
+    /// chat's connection request.
+    public enum ConnectorFrom: String, Sendable { case extensions, search, chat }
     /// What a connector's detail sheet showed as it opened.
     public enum ConnectorState: String, Sendable {
         case notConnected = "not_connected", connected, needsSignIn = "needs_sign_in", needsRuntime = "needs_runtime"
@@ -369,6 +372,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// `row`: one was tapped; `closed`: the page was taken back without one; `left`: a link, an alert or a shortcut opened
     /// something else.
     public enum DrawerEnd: String, Sendable { case row, closed, left }
+    /// `left`: closed over results; `nothing`: closed without any.
+    public enum MoreSearch: String, Sendable { case workflow, agent, skill, connector, left, nothing }
     public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
@@ -656,6 +661,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .planUnavailable: "plan_unavailable"
         case .computerHeadingTapped: "computer_heading_tapped"
         case .drawerUsed: "drawer_used"
+        case .moreSearched: "more_searched"
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
@@ -689,6 +695,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .drawerUsed(by, ended): return ["by": .string(by.rawValue), "ended": .string(ended.rawValue)]
+        case let .moreSearched(outcome): return ["outcome": .string(outcome.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]

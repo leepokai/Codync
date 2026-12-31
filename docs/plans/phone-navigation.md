@@ -38,7 +38,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
 | A page of cards takes the place of the Workflows and Browser tabs, with one choice of computer for them; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | building | |
-| A search box over that row on More, for what its cards hold | open | |
+| A search box over that row on More, for what its cards hold | building | |
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | built | #1924 |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | building | |

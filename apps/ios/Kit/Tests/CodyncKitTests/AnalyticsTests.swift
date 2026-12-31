@@ -118,6 +118,10 @@ import Testing
     #expect(AnalyticsEvent.agentBrowsed(.left).name == "agent_browsed")
     #expect(AnalyticsEvent.drawerUsed(.swipe, .row).name == "drawer_used")
     #expect(try json(.drawerUsed(.swipe, .row)) == #"{"by":"swipe","ended":"row"}"#)
+    // Only what kind of thing the search led to, never the words.
+    #expect(AnalyticsEvent.moreSearched(.skill).name == "more_searched")
+    #expect(try json(.moreSearched(.skill)) == #"{"outcome":"skill"}"#)
+    #expect(try json(.connectorDetailOpened(.search, state: .notConnected)) == #"{"from":"search","state":"not_connected"}"#)
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)
     #expect(try json(.connectorConnectTapped(.extensions, step: .signIn)) == #"{"from":"extensions","step":"sign_in"}"#)

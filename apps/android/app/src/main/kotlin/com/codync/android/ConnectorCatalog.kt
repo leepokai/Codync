@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.codync.android.core.CatalogPage
+import com.codync.android.core.MarketConnector
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -60,3 +61,7 @@ internal class ConnectorCatalog<T>(
         } finally { if (request == mine) loadingMore = false }
     }
 }
+
+/** The registry's connectors this computer can install. */
+internal fun AppStore.connectorCatalog() =
+    ConnectorCatalog<MarketConnector>({ it.name }) { search, cursor -> marketConnectors(search, cursor).let { it.items to it.nextCursor } }

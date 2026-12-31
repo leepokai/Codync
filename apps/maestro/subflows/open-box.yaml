@@ -2,4 +2,4 @@
 # the model it runs on and the dictation engine (docs/guides/composer.md#the-box).
 appId: com.pokai.Codync.ios.dev
 ---
-- tapOn: "(Ask .*|Message this thread|Message · @ to pick.*)"
+- tapOn: "((Ask|Queue a message for) .*|Message this thread|Message · @ to pick.*)"

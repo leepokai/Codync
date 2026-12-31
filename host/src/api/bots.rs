@@ -15,6 +15,13 @@ use std::sync::Arc;
 
 /// The methods a bot's MCP servers call the host's tools through.
 const BOT_TOOL_CALLS: [&str; 6] = ["routineCall", "memoryCall", "chatCall", "teamCall", "manageCall", "remoteCall"];
+/// Those of the servers that are the agent's own tools, which its mode holds.
+const AGENT_TOOL_CALLS: [&str; 5] = ["workflowCall", "computerCall", "browserCall", "connectorCall", "composioCall"];
+
+/// Whether a bot's agent calls a tool of Codync's by `method`, in the turn of its `botId`.
+pub(super) fn calls_tool(method: &str) -> bool {
+    BOT_TOOL_CALLS.contains(&method) || AGENT_TOOL_CALLS.contains(&method)
+}
 
 /// Where a message's files go and are read back from: `bot`'s chat, or with `task` the thread of that task of the
 /// bot's, which the thread's agent reads them from.
@@ -842,3 +849,6 @@ async fn send_elsewhere(hub: &Arc<Hub>, row: &BotConfig, b: &Value) -> Result<En
     }
     across::writing::send(hub, row, data).await
 }
+
+#[cfg(test)]
+mod tests;

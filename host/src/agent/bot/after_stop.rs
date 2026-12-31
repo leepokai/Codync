@@ -2,16 +2,38 @@
 //! (`background_tasks`, `untold_turns`) runs nothing between two rounds that a cancel could end, and may begin the next
 //! while one is on its way to it. So the Stop is kept, and a round that begins after it is stopped as it begins, whether
 //! the user pressed it in a round or between two.
+//!
+//! The turn it stops may take up to [`CANCEL_GRACE`] to end (#1792). What its agent still says, asks for or calls until
+//! then goes nowhere, and what came of the bot's work begins no turn after it.
 
 use super::background_tasks::{Begun, OwnTurn};
 use super::{Actor, CANCEL_GRACE};
-use crate::analytics::{self, Event as Analytics};
+use crate::analytics::{self, Event as Analytics, Outlived};
+use crate::chat::team::conclusion;
+use crate::hub::Hub;
+use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 /// How long after a Stop a turn goes on with what it stopped, of an agent that doesn't say what its turns are about:
 /// longer than Kilo waits between rounds.
 const AFTER_STOP: Duration = Duration::from_secs(10);
+
+/// What an agent is told that calls one of Codync's tools in a turn that was told to end.
+pub(super) const TOO_LATE: &str = "this turn was stopped: nothing it calls is done any more. End it now.";
+
+/// The agent of `chat` (a bot's, a thread's or its side chat's) calls one of Codync's tools: refused in a turn that was
+/// told to end.
+pub fn refuse_late_call(hub: &Hub, chat: &str) -> Result<()> {
+    let runtime = hub.runtime(chat);
+    if !runtime.turn_stopping() {
+        return Ok(());
+    }
+    let row = hub.store.bot(crate::store::group_chat_member(chat).unwrap_or(chat)).ok().flatten();
+    let agent = row.map(|row| runtime.agent(&row.config).to_owned()).unwrap_or_default();
+    analytics::stop_outlived(hub, &agent, Outlived::Tool);
+    bail!(TOO_LATE)
+}
 
 /// The user's last Stop, while it holds.
 pub(super) struct HeldStop {
@@ -24,6 +46,8 @@ pub(super) struct HeldStop {
     said: bool,
     /// The rounds its agent was stopped in as they began, since it or the host's last prompt.
     rounds: u32,
+    /// Its agent still said something in the turn it stopped.
+    spoke: bool,
 }
 
 impl Actor {
@@ -32,8 +56,35 @@ impl Actor {
         self.count_lost_stop();
         let between = self.turn.is_none();
         let session = if between { &self.session_id } else { &self.turn_session };
-        self.held_stop =
-            session.clone().map(|session| HeldStop { session, at: Instant::now(), between, said: false, rounds: 0 });
+        self.held_stop = session.clone().map(|session| HeldStop {
+            session,
+            at: Instant::now(),
+            between,
+            said: false,
+            rounds: 0,
+            spoke: false,
+        });
+    }
+
+    /// Whether `what` comes from the agent of a turn that was told to end, so it goes nowhere.
+    pub(super) fn comes_late(&mut self, what: Outlived) -> bool {
+        if self.turn.is_none() || !self.is_stopped() {
+            return false;
+        }
+        // Words come in many pieces: they count once.
+        let counted = what == Outlived::Words
+            && self.held_stop.as_mut().is_some_and(|stop| std::mem::replace(&mut stop.spoke, true));
+        if !counted {
+            analytics::stop_outlived(&self.hub, &self.cfg.backend, what);
+        }
+        true
+    }
+
+    /// The user stopped this chat: what came of the bot's talks and work and waits to be read begins no turn by itself.
+    pub(super) fn stop_records(&self) {
+        if !self.cfg.in_box() && conclusion::stopped(&self.hub, &self.cfg.id) {
+            analytics::stop_outlived(&self.hub, &self.cfg.backend, Outlived::Report);
+        }
     }
 
     /// A prompt goes out in the turn's session. One the user or a task wrote (`asked`) lifts the last Stop there. One of
@@ -158,3 +209,7 @@ impl Actor {
         analytics::capture(&self.hub, event, properties.as_object().cloned().unwrap_or_default());
     }
 }
+
+// The stand-in agent the actor is built with runs on Unix.
+#[cfg(all(test, unix))]
+mod tests;

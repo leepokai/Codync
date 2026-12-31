@@ -62,6 +62,11 @@ fn str_arg<'a>(b: &'a Value, k: &str) -> Result<&'a str> {
 /// Runs one API method for `caller` (permissions per spec §6.6).
 pub async fn dispatch(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -> Result<Value> {
     devices::permit(caller, method)?;
+    if bots::calls_tool(method)
+        && let Some(chat) = b["botId"].as_str()
+    {
+        crate::agent::bot::refuse_late_call(hub, chat)?;
+    }
     // Beside `a bot's agent changed`: which client asked for that change.
     if matches!(method, "updateBot" | "setChatModel")
         && let Some(backend) = b["backend"].as_str()

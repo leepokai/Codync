@@ -635,6 +635,8 @@ pub enum Event {
     /// The user pressed Stop again, in a turn the agent began by itself right after a Stop pressed between two (`agent`,
     /// `goal`): that one was lost.
     StopBetweenRoundsLost,
+    /// What still came after the user's Stop and was held back (`turns::Outlived`).
+    StopOutlived,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `question_taken_back`, `invalid`; `agent`).
@@ -1290,6 +1292,7 @@ impl Event {
             Self::OwnTurnUnshown => "own_turn_unshown",
             Self::OwnTurnAfterStop => "own_turn_after_stop",
             Self::StopBetweenRoundsLost => "stop_between_rounds_lost",
+            Self::StopOutlived => "stop_outlived",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::MessageRouted => "message_routed",

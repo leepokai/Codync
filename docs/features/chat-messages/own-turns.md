@@ -57,7 +57,8 @@ answers something.
 
 ## After a Stop
 
-A Stop ends the turn that runs, and holds for what the agent would go on with (`host/src/agent/bot/after_stop.rs`).
+A Stop ends the turn that runs ([what still comes until then](stopping.md)), and holds for what the agent would go on with
+(`host/src/agent/bot/after_stop.rs`).
 Between two rounds nothing runs that a cancel could end, and the next can begin while a cancel is on its way. So the Stop
 holds in its session until the user, a task, or someone in a group or a [conversation](../conversations.md) writes there
 again:

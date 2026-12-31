@@ -74,6 +74,8 @@ pub struct Runtime {
     pub mode_waits: Option<TurnMode>,
     /// When the turn that ended last began ([`Hub::mark_turn_ended`]).
     pub(crate) ended: Option<i64>,
+    /// When the turn that was last told to end began ([`Hub::mark_turn_stopping`]).
+    pub(crate) stopping: Option<i64>,
 }
 
 /// The mode a turn works in, apart from its bot's.
@@ -90,6 +92,11 @@ impl Runtime {
     /// reads it may look meanwhile.
     pub fn turn_ended(&self) -> bool {
         self.ended.is_some() && self.ended == self.started_at
+    }
+
+    /// Whether the running turn was told to end, and not to go on after that.
+    pub fn turn_stopping(&self) -> bool {
+        self.stopping.is_some() && self.stopping == self.started_at
     }
 
     /// Whether a turn runs: working, or waiting on the user within it. A chat whose turn ended with its card open
@@ -677,6 +684,13 @@ impl Hub {
     pub fn mark_turn_ended(&self, id: &str) {
         if let Some(runtime) = self.runtime.locked().get_mut(id) {
             runtime.ended = runtime.started_at;
+        }
+    }
+
+    /// `id`'s running turn is told to end: what its agent still calls comes to nothing ([`Runtime::turn_stopping`]).
+    pub(crate) fn mark_turn_stopping(&self, id: &str) {
+        if let Some(runtime) = self.runtime.locked().get_mut(id) {
+            runtime.stopping = runtime.started_at;
         }
     }
 

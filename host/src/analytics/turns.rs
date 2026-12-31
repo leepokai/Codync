@@ -955,6 +955,26 @@ pub fn stop_crossed_message(hub: &Hub, agent: &str) {
     capture(hub, Event::StopCrossedMessage, p.as_object().cloned().unwrap_or_default());
 }
 
+/// What still came after the user's Stop (`stop_outlived`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outlived {
+    /// What the agent of the turn it stopped said before that ended, whatever it said.
+    Words,
+    /// An approval that agent asked for.
+    Approval,
+    /// A call of one of Codync's tools.
+    Tool,
+    /// What came of the bot's talks and work, which waited or came until that turn ended.
+    Report,
+}
+
+/// `stop_outlived`: `what` came after a Stop and was held back. Before 2.67.1 it reached the chat, was done, or began a
+/// turn.
+pub fn stop_outlived(hub: &Hub, agent: &str, what: Outlived) {
+    capture(hub, Event::StopOutlived, obj(json!({"agent": agent, "what": what})));
+}
+
 /// What came of the user's Edit on a queued message (`queued_message_recalled`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

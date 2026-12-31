@@ -18,6 +18,7 @@
 
 mod adopt;
 mod after_stop;
+pub use after_stop::refuse_late_call;
 mod answers;
 mod apply_mode;
 mod approval_request;

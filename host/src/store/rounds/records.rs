@@ -88,6 +88,9 @@ pub struct News {
     /// A turn of the home has it, and hasn't ended.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reading: bool,
+    /// The user stopped the home before it was read: it begins no turn there, and goes with the next one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
 }
 
 impl News {
@@ -105,7 +108,13 @@ impl News {
             hops: 0,
             answers: None,
             reading: false,
+            stopped: false,
         }
+    }
+
+    /// Whether it wakes its home.
+    pub const fn wakes(&self) -> bool {
+        self.how.wakes() && !self.stopped
     }
 }
 
@@ -135,7 +144,7 @@ pub enum How {
 }
 
 impl How {
-    /// Whether it wakes its home.
+    /// Whether it is to be read at once.
     pub const fn wakes(self) -> bool {
         !matches!(self, Self::Quiet)
     }
@@ -388,6 +397,19 @@ impl Change<'_> {
                 waits.for_each(|news| news.how = How::Now);
                 self.save_record(&record)?;
             }
+        }
+        Ok(())
+    }
+
+    /// The user stopped `home`: what waits to be read there wakes it no more, nor does what the stopped turn has, which
+    /// a host that stops before that is over leaves unread.
+    pub fn stop_home(&mut self, home: &str) -> Result<()> {
+        let sql = "SELECT data FROM records WHERE home = ?1 AND (unread = 1 OR reading = 1)";
+        for mut record in rows(self.tx, sql, [home])? {
+            for news in record.news.iter_mut().filter(|news| news.wakes()) {
+                news.stopped = true;
+            }
+            self.save_record(&record)?;
         }
         Ok(())
     }

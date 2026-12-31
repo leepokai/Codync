@@ -132,7 +132,7 @@ U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/cod
   ([groups](groups-and-replies.md)); `send_file` and artifact cards post in the room the same way.
 - Between turns, work the agent goes on with in the background (a subagent's result) can still `send_message`
   (`send_between_turns`): a final entry in the bot's main lane, numbered with its latest turn, plus a *done* push;
-  refused when the user stopped the last turn. `send_file` and `publish_artifact` need a running turn, and say to
+  refused after the user's [Stop](chat-messages/stopping.md). `send_file` and `publish_artifact` need a running turn, and say to
   use `send_message` instead. The host can't tell a background call from the running turn's own (the `chat` MCP
   call names no session), so one that lands during a routine turn is refused like that turn's
   and told to send again once it ends.

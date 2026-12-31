@@ -75,6 +75,10 @@ impl Actor {
             // A side's chat for a page works for that page alone: the page's Stop is its Stop, which ends whatever it
             // does (the work a card it raised goes on with too) and marks what waited as cancelled.
             Cmd::CancelGroup => self.stop().await,
+            // The user stopped the running turn: what comes until it has ended takes nothing up again either.
+            Cmd::Records if self.turn.is_some() && self.is_stopped() && self.active_workflow.is_none() => {
+                self.stop_records();
+            }
             Cmd::Records => {
                 if !self.queue.iter().any(|q| matches!(q, Queued::Records)) {
                     self.enqueue(Queued::Records, done_tx).await;
@@ -384,8 +388,6 @@ impl Actor {
                 Queued::WorkflowStep(step) => {
                     self.hub.workflows.finish(&self.hub, &step, None, None, true, None);
                 }
-                // What came of the bot's talks and work is news the user still wants.
-                Queued::Records => self.queue.push_back(queued),
                 Queued::User { entry_id, .. } => {
                     if let Some(message) = self.hub.store.entry(&entry_id) {
                         self.cancel_waiting(message);
@@ -394,6 +396,8 @@ impl Actor {
                 _ => {}
             }
         }
+        // What came of the bot's talks and work is news the user still wants, with the next turn they start.
+        self.stop_records();
         self.cancel_turn().await;
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).
@@ -468,6 +472,9 @@ impl Actor {
         self.silence_over(crate::analytics::SilenceEnd::Stopped);
         self.keep_row().await;
         let deadline = *self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
+        if self.is_stopped() {
+            self.hub.mark_turn_stopping(&self.cfg.id);
+        }
         self.files.cancel();
         let ids: Vec<String> = self.perms.keys().cloned().collect();
         for id in ids {
@@ -1026,7 +1033,7 @@ pub(super) mod turbo_tests {
     }
 
     /// Something of a talk that wakes `actor`'s chat, held to `access`.
-    fn brings(actor: &Actor, access: Access) {
+    pub(in crate::agent::bot) fn brings(actor: &Actor, access: Access) {
         use crate::store::rounds::records::{How, News};
         let news = News { hops: 1, ..News::new(How::Now, "Bo", "It builds.".into(), access) };
         let home = &actor.cfg.id;
@@ -1077,6 +1084,27 @@ pub(super) mod turbo_tests {
             let left = crate::chat::team::conclusion::take(&actor.hub, &actor.cfg.id);
             assert_eq!(left.is_none(), read, "{reason}");
         }
+    }
+
+    /// #1792: a report that comes while the turn the user stopped is still ending takes the chat up no more than one
+    /// that waited, and its next turn reads it.
+    #[tokio::test]
+    async fn a_report_that_comes_while_a_stopped_turn_ends_begins_no_turn() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("late-report");
+        let cfg = turbo_cfg("late-report", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let lane = fixture.actor.lane.clone();
+        fixture.actor.start_turn(lane, &["m1".into()], "work", false, &done_tx).await.expect("the turn starts");
+        fixture.actor.stop().await;
+        brings(&fixture.actor, Access::Allow);
+        fixture.actor.on_cmd(Cmd::Records, &done_tx).await;
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        let actor = &fixture.actor;
+        assert!(actor.turn.is_none() && actor.queue.is_empty(), "the Stop holds");
+        let left = crate::chat::team::conclusion::take(&actor.hub, &actor.cfg.id).expect("its next turn reads it");
+        assert!(left.prompt.contains("It builds.") && !left.wakes, "{}", left.prompt);
     }
 
     /// Records are read once an agent has them, the bot's own or, with that one out of usage, the next in its list: a

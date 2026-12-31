@@ -507,25 +507,6 @@ async fn replies_that_arrive_while_the_sender_works_are_one_turn() {
     f.shutdown().await;
 }
 
-/// What waits for a chat goes with its next turn once the user stopped the one it waited behind: a Stop drops nothing.
-#[tokio::test]
-async fn what_waits_as_the_user_stops_a_chat_goes_with_its_next_turn() {
-    let f = Fixture::new();
-    f.send_to("a", "BLOCK user work").await;
-    f.until(|| f.prompts_of("a").len() == 1).await;
-    let receipt = f.message("work").unwrap();
-    f.until(|| f.ended(&receipt, "answered") && f.unread("a") == 1).await;
-    f.press_stop("a").await;
-    f.until(|| f.idle("a")).await;
-    f.send_to("a", "next").await;
-    f.until(|| f.finals("a").iter().any(|said| said == "reply: next")).await;
-    let read = [f.records_of("a"), f.prompts_of("a")].concat();
-    let read =
-        read.iter().filter(|p| p.contains(record_with("").trim_end_matches('"')) && p.contains("reply: work")).count();
-    assert_eq!(read, 1, "{:?}", f.all_prompts_of("a"));
-    f.shutdown().await;
-}
-
 /// Requests of one conversation are taken up in the order they came, and each conversation answers its own sender;
 /// the user's messages in b's own chat go on beside them.
 #[tokio::test]
@@ -706,6 +687,7 @@ async fn a_usage_pause_leaves_the_user_a_notice() {
     f.shutdown().await;
 }
 
+mod after_stop;
 mod broken_actor;
 #[path = "quota_tests.rs"]
 mod quotas;

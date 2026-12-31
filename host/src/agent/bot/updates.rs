@@ -1,5 +1,6 @@
 //! Agent → client: `session/update`s, permission requests and streamed text mapped onto entries.
 
+use super::after_stop::TOO_LATE;
 use super::fast_mode::Listing;
 use super::own_tool::Spelling;
 use super::tool_entry::{
@@ -10,7 +11,7 @@ use super::turn::tool_open;
 use super::{Actor, Adapter, Allowed, NETWORK, Reacted, Seg, SegKind, approval_request, request_summary, script_call};
 use crate::agent::elicitation::Declined;
 use crate::agent::project_settings;
-use crate::analytics::{Citations, CitedVia};
+use crate::analytics::{Citations, CitedVia, Outlived};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
@@ -200,8 +201,10 @@ impl Actor {
             Event::Thought { text } => {
                 self.flush_pending_limit_notice();
                 self.last_chunk_unrecognized_limit = false;
-                self.append(SegKind::Thought, &text);
-                self.set_activity("Thinking…");
+                if !self.comes_late(Outlived::Words) {
+                    self.append(SegKind::Thought, &text);
+                    self.set_activity("Thinking…");
+                }
             }
             Event::ToolStarted(call) if self.tool_running(&call.id) => self.change_tool(*call),
             Event::ToolStarted(call) => {
@@ -252,6 +255,7 @@ impl Actor {
                     serde_json::Map::new(),
                 );
             }
+            Event::Plan { .. } if self.comes_late(Outlived::Words) => {}
             Event::Plan { entries } => {
                 let data = json!({"entries": entries, "author": self.author()});
                 match &self.plan_entry {
@@ -375,6 +379,11 @@ impl Actor {
     }
 
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
+        // Before anything could allow it: nobody is asked for a turn that was told to end, to go on after it or not.
+        if self.comes_late(Outlived::Approval) || self.cancel_deadline.is_some() {
+            let _ = request.choose(None).await;
+            return;
+        }
         // Before the mode or a ceiling: a request sent again after a host restart waits on the card it had.
         let Some(request) = self.bind_kept_permission(request, &permission).await else { return };
         if self.hub.ceilings.approves_agent_requests(&self.cfg)
@@ -456,6 +465,7 @@ impl Actor {
         // Another computer's request belongs to no turn here: its card waits on its own.
         let loose = crate::actions::is_request(kind);
         anyhow::ensure!(loose || self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
+        anyhow::ensure!(loose || !self.comes_late(Outlived::Tool), TOO_LATE);
         let mut data = approval_card(title, detail);
         if let Some((server, name, icon)) = crate::actions::Kind::parse(kind).map(crate::actions::Kind::tool) {
             // Labeled as the agent's own call is: every app reads the title in its language, with the feature's symbol.
@@ -654,6 +664,7 @@ impl Actor {
     /// group's (where the room reads it as the bot's message); a routine reads the turn's reply.
     /// `quote`: the message it answers.
     pub(super) fn send_to_user(&mut self, text: String, quote: Option<Value>) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.comes_late(Outlived::Tool), TOO_LATE);
         let text = self.cited(text);
         let data = crate::chat::replies::with_quote(json!({"text": text, "final": true}), quote);
         let Some(turn) = self.turn else { return self.send_between_turns(&text, data) };
@@ -719,6 +730,7 @@ impl Actor {
         if self.turn.is_none() {
             anyhow::bail!("no turn is running");
         }
+        anyhow::ensure!(!self.comes_late(Outlived::Tool), TOO_LATE);
         let target = match (&self.active_group, self.turn_entries.last()) {
             (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.side(), to, g.shown)?,
             (None, Some(id)) => id.clone(),
@@ -794,6 +806,9 @@ impl Actor {
         self.agent_spoke();
         if self.agent_text.len() < AGENT_TEXT_KEPT {
             self.agent_text.push_str(text);
+        }
+        if self.comes_late(Outlived::Words) {
+            return;
         }
         // What an agent says of a compaction no one asked it for answers no one: the compaction's line tells of it. A
         // turn of its own that joined speaks to the chat.

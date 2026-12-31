@@ -65,6 +65,8 @@ JWTs for an hour. Ruled out opaque tokens: every service would have to call back
   for the next, and so does a host that dies, unless the turn goes on.
 - A chat that is woken takes a turn. A thread at work gets it at its next step. A thread whose task ended keeps it until
   it works again: a conclusion never takes up ended work.
+- What waits as the user stops a chat, or comes until its turn has ended, no longer wakes it (`News::stopped`): it goes
+  with the next turn ([after a Stop](../chat-messages/stopping.md#what-waited)).
 
 ## Where it shows
 

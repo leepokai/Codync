@@ -253,7 +253,18 @@ pub(in crate::chat) fn before_words(hub: &Arc<Hub>, thread: &str) {
 
 /// Whether something that `home` should read at once waits for it.
 pub(in crate::chat) fn brings(hub: &Hub, home: &str) -> bool {
-    unread(hub, home).iter().flat_map(|record| &record.news).any(|news| !news.reading && news.how.wakes())
+    unread(hub, home).iter().flat_map(|record| &record.news).any(|news| !news.reading && news.wakes())
+}
+
+/// The user pressed Stop in `home`, a bot's chat: what waits for it begins no turn by itself any more, also after a
+/// restart, and goes with the chat's next one. Whether anything waited to.
+pub fn stopped(hub: &Hub, home: &str) -> bool {
+    let waited = brings(hub, home);
+    if let Err(error) = hub.change_rounds(|c| c.stop_home(home)) {
+        crate::analytics::errors::host_error!(hub, "couldn't hold a stopped chat's records back", error: &error, home);
+        return false;
+    }
+    waited
 }
 
 fn unread(hub: &Hub, home: &str) -> Vec<Record> {
@@ -362,8 +373,8 @@ pub fn take(hub: &Hub, home: &str) -> Option<Taken> {
     (!news.is_empty()).then(|| Taken {
         prompt: prompt(&news, searches()),
         ids,
-        wakes: news.iter().any(|news| news.how.wakes()),
-        work: news.iter().any(|news| news.work && news.how.wakes()),
+        wakes: news.iter().any(|news| news.wakes()),
+        work: news.iter().any(|news| news.work && news.wakes()),
         hops: news.iter().map(|news| news.hops).max().unwrap_or(0),
     })
 }

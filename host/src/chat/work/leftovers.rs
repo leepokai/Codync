@@ -190,6 +190,18 @@ pub(super) async fn stop(hub: Option<&crate::hub::Hub>, dir: &Path, when: When) 
     }
 }
 
+/// The first of `dirs` (their real paths) an agent works in; an error when that can't be told.
+pub(super) async fn agents_folder(dirs: &[PathBuf]) -> anyhow::Result<Option<&PathBuf>> {
+    if dirs.is_empty() {
+        return Ok(None);
+    }
+    let procs = list().await?;
+    // This process has a working folder too: none known means that listing them failed.
+    let known = procs.is_empty() || procs.iter().any(|p| p.cwd.is_some());
+    anyhow::ensure!(known, "couldn't tell where programs work");
+    Ok(dirs.iter().find(|dir| procs.iter().any(|p| p.is_agent() && p.in_folder(dir))))
+}
+
 #[cfg(unix)]
 fn signal(pid: u32, sig: libc::c_int) {
     let Ok(pid) = libc::pid_t::try_from(pid) else { return };

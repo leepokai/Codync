@@ -70,13 +70,12 @@ jobs:
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      # Restored from the cache rust-cache.yml saves on dev (its key names the OS); pull requests only read it, so they
-      # don't crowd the repository's 10 GB of caches with a copy each.
+      # tools/ci-desktop-host.sh builds Linux's with `cargo build`, the others' as Codync Dev's.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
-          shared-key: desktop-e2e-host
-          save-if: ${{ github.event_name != 'pull_request' }}
+          shared-key: ${{ runner.os == 'Linux' && 'host-test' || 'dev-app' }}
+          save-if: false
       # Built before the sandbox starts, so its 30-second start wait never includes the compile.
       - name: Build the host
         run: tools/ci-desktop-host.sh
@@ -126,8 +125,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: ${{ env.CHECKOUT }}/apps/desktop/package-lock.json
+          package-manager-cache: false
       # Once more when the registry times out (EIDLETIMEOUT took a shard down); the second run reads the npm cache.
       - run: npm ci || npm ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -140,11 +138,13 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then bin="$bin.exe"; fi
           chmod +x "$bin"
           echo "CODYNC_HOST_BIN=$bin" >> "$GITHUB_ENV"
-      # A Linux runner has no screen, and Ubuntu keeps Chromium's sandbox from the namespaces it needs.
+      # A Linux runner has no screen, and Ubuntu keeps Chromium's sandbox from the namespaces it needs, unless a profile
+      # names the app: the one a Linux computer installs too (docs/guides/test-stack/desktop.md#on-a-linux-computer).
       - name: A display (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo install -m 644 tools/codync-dev-app.apparmor /etc/apparmor.d/codync-dev-app
+          sudo apparmor_parser -r /etc/apparmor.d/codync-dev-app
           Xvfb :99 -screen 0 1920x1080x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           echo DISPLAY=:99 >> "$GITHUB_ENV"
       # The checkout is a main checkout, so --sandbox. With the key it signs into its test account on the dev cloud.
@@ -231,8 +231,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
+          package-manager-cache: false
       - run: npm ci || npm ci
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

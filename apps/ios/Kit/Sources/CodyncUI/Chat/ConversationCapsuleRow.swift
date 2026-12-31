@@ -188,7 +188,7 @@ struct PartyMark: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        if let bot = model.bot(bot) { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
+        if let bot = model.side(bot) { CharacterAvatar(bot: bot, size: 18, animated: false).accessibilityHidden(true) }
     }
 }
 

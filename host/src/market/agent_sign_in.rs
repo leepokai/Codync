@@ -334,6 +334,8 @@ pub async fn check_login_profile(hub: &Hub, id: &str) -> Result<Value> {
 /// [`check_login_profile`] does.
 pub async fn set_keys(hub: &Hub, id: &str, typed: &serde_json::Map<String, Value>, import: &[String]) -> Result<Value> {
     let profile = login_profiles::keys::set(&hub.store, id, typed, import).await?;
+    // First, so a message that goes out again below finds the new ones.
+    crate::agent::auth::keys_changed(hub, &profile.account.agent, Some(id));
     crate::agent::fallback::given_keys(hub, &profile.account.agent, Some(id));
     settled(hub, &profile)
 }

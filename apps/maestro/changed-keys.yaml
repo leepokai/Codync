@@ -1,0 +1,60 @@
+# A key changed on the phone reaches a bot whose agent already runs on the old one (#1690): the bot's next message is
+# answered with the new key, and its chat asks for no sign-in (docs/features/login-profiles.md). The bot runs on the
+# stand-in Devin, which answers with the key it was started with. The phone must already be signed in and paired with the
+# host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState
+# undoes that; the flow makes its own bot there:
+#   node tools/maestro-run.mjs --flows changed-keys.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - agents
+onFlowComplete:
+  - runScript:
+      file: changed-keys.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: changed-keys.js
+- runFlow:
+    when:
+      true: ${output.bot != null}
+    commands:
+      - runFlow: subflows/bot-list.yaml
+      - tapOn: ${output.bot.name}
+      - extendedWaitUntil:
+          visible: ".*, key old"
+          timeout: 60000
+      # Extensions > Login profiles, which the link opens from the bot list.
+      - runFlow: subflows/bot-list.yaml
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            FROM: ".*Filter conversations.*"
+            LINK: codync-dev://plugins
+            EXPECT: "Credentials"
+      - tapOn: "Login profiles"
+      - scrollUntilVisible:
+          element: ${output.bot.login}
+          centerElement: true
+          timeout: 60000
+      - tapOn:
+          text: "Edit keys"
+          rightOf: ${output.bot.login}
+      - tapOn: "Saved \\(type to replace\\)"
+      - inputText: "new"
+      - runFlow: subflows/keyboard-back.yaml
+      - tapOn: "Save"
+      # Saved, the form gives way to the login profiles again.
+      - extendedWaitUntil:
+          notVisible: "Import from login shell"
+          timeout: 20000
+      - runFlow: subflows/bot-list.yaml
+      - tapOn: ${output.bot.name}
+      - tapOn: "Ask ${output.bot.name}"
+      - inputText: "And now?"
+      - runFlow: subflows/keyboard-back.yaml
+      - tapOn: "Send"
+      - extendedWaitUntil:
+          visible: ".*, key new"
+          timeout: 60000
+      - assertNotVisible: "Needs you to sign in.*"
+      - takeScreenshot: changed-keys

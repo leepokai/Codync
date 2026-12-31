@@ -1,7 +1,7 @@
 ---
 description: Read before you work on what is left of unified conversations, or ask what was decided when talks between bots, threads and groups became one kind.
 status: building
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Unified conversations
@@ -86,7 +86,7 @@ None.
 ## Not doing
 
 - Members of a group on several computers: not part of this plan;
-  [remote computers and groups](remote-computers-and-groups.md) has it.
+  [groups across computers](../features/groups-across-computers.md) are built on their own.
 - Merging two tasks into one: `update_task` on one and `stop` on the other do it, and what the stopped one had half
   done isn't moved. Why: not recorded.
 - A hard limit where a model doesn't follow the guidance. Why: agents are guided, not fenced.

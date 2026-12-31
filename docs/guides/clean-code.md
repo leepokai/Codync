@@ -64,7 +64,7 @@ A code change of our own follows [after-code-change](after-code-change.md) from 
 
 ### Into `dev` through a pull request
 
-Never a local merge or a push to `dev`: a pull request, merged with a merge commit once the gate (`tools/pr-gate.py`) passes on its head. That takes green CI with the final run, every finding of Greptile, Codex and Claude answered with evidence and its thread resolved, and Greptile at 4/5, or 5/5 on a sensitive path. A real P0 or P1 is always fixed, never argued away. Fixes go up in one push a round; when `dev` conflicts, merge it in, with no rebase or force push once the pull request is open. [The steps, what the gate wants and what follows the merge](clean-code/pull-requests.md#into-dev-through-a-pull-request).
+Never a local merge or a push to `dev`: a pull request, merged with a merge commit once the gate (`tools/pr-gate.py`) passes on its head. That takes green CI with the final run, for a change made on Linux or Windows [a Mac's walk](test-stack/who-tests-what.md#a-mac-walks-what-only-it-builds) of what only it builds, every finding of Greptile, Codex and Claude answered with evidence and its thread resolved, and Greptile at 4/5, or 5/5 on a sensitive path. A real P0 or P1 is always fixed, never argued away. Fixes go up in one push a round; when `dev` conflicts, merge it in, with no rebase or force push once the pull request is open. [The steps, what the gate wants and what follows the merge](clean-code/pull-requests.md#into-dev-through-a-pull-request).
 
 #### When Greptile is out of credits
 

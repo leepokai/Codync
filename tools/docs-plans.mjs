@@ -22,8 +22,6 @@ const COLUMNS = ['Part', 'State', 'Pull request']
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** An audit or a log of one day in the archive: no plan, so it has no status. */
 const DATED_RECORD = /-\d{4}-\d{2}-\d{2}\.md$/
-/** The plans still in their old shape: the pull requests that convert them empty this, and the last one deletes it. */
-const NOT_CONVERTED = new Set(['bot-browser', 'remote-computers-and-groups'])
 const [INDEX_START, INDEX_END] = ['<!-- plans: written by node tools/docs-plans.mjs --index -->', '<!-- /plans -->']
 
 const field = (text, name) => text.match(/^---\n([\s\S]*?)\n---\n/)?.[1].match(new RegExp(`^${name}:[ \\t]*(.*)$`, 'm'))?.[1].trim().replace(/^(["'])(.*)\1$/, '$2')
@@ -166,7 +164,7 @@ export const docsPlans = (src) => {
       continue
     }
     if (!isPage(file, folder)) continue
-    if (!field(text, 'status') && (folder === ARCHIVE ? DATED_RECORD.test(file) : NOT_CONVERTED.has(posix.basename(file, '.md')))) continue
+    if (!field(text, 'status') && folder === ARCHIVE && DATED_RECORD.test(file)) continue
     findings.push(...planProblems(file, text).map((problem) => `${file}: ${problem}`))
     if (isStale(src, file, text)) findings.push(`${file}: it says something else now, so set \`updated\` to today`)
   }

@@ -13,24 +13,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: command-chip.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-# A bot made a moment ago can take a while to reach the phone's list.
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - tapOn: "Ask .*"
 - inputText: "/"

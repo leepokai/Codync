@@ -4,12 +4,14 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { fill } from '@shared/fill'
 
-/** Where an agent comes from on the computer (`agentInstall`): its CLI, and the ACP registry build Codync runs it through. */
+/** Where an agent comes from on the computer (`agentInstall`): its CLI, and the ACP registry build Codync runs. */
 export interface AgentInstall {
   cli: { path: string; version: string | null; addedBy: 'codync' | 'computer' } | null
   build: { id: string; version: string | null; launch: 'download' | 'npx' | 'uvx' | null; downloaded: boolean | null } | null
   /** What Codync starts: the CLI's own ACP mode, the registry build, or nothing yet. */
   runs: 'cli' | 'build' | null
+  /** The build runs in place of a CLI too old for Codync (other builds use the CLI). Absent on a host before 2.67.1. */
+  replacesCli?: boolean
 }
 
 /**
@@ -38,6 +40,7 @@ export function AgentSource({ backendId, installed }: { backendId: string; insta
   const host = store.hostName
   const { cli, build } = info
   const footer = info.runs === 'cli' ? tr("Codync runs the CLI's own ACP mode.")
+    : info.replacesCli ? tr('Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.')
     : info.runs === 'build' && cli ? tr('Codync runs the ACP build, which uses this CLI.')
     : null
   return (

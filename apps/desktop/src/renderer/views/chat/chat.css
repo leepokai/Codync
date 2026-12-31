@@ -160,6 +160,7 @@
   background: var(--border);
 }
 .chat-notice-error {
+  overflow-wrap: anywhere;
   padding: var(--space-12);
   border-radius: var(--radius-m);
   background: var(--danger-tint);

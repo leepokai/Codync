@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "Определяется при запуске",
+  "Return": "Возврат",
+  "Phase": "Этап",
+  "On error": "При ошибке",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code пропускает подключения аккаунта. Встроенные инструменты могут остаться.",
   "Codex disables entire plugins, including their other features.": "Codex отключает плагины со всеми их функциями.",
   "Copilot plugins can still load MCP servers.": "Плагины Copilot по-прежнему могут загружать серверы MCP.",
@@ -975,6 +979,7 @@
   "Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.": "Установите Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), затем войдите из Codync через «Log in with Google».",
   "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.": "Этот вход выполнен через сборку Antigravity из реестра, и `agy` не может его прочитать. Войдите заново.",
   "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the model {model}.": "Провайдер {provider} отклонил запрос. Его ключ в OpenCode отсутствует, неверен или не даёт доступа к модели {model}.",
+  "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot.": "Запрос к провайдеру {provider} не удался. Его настройки в OpenCode читают {variables}, но у агентов, которых запускает Codync, этого значения нет, даже если оно есть в вашем терминале. В «Расширениях», в разделе «Профили входа», выберите «Добавить API-ключ» для OpenCode, импортируйте значение из оболочки входа, а затем выберите этот профиль входа для этого бота.",
   "Claude Code refused {request}: {error}": "Claude Code отклонил {request}: {error}",
   "The Claude Code session has ended.": "Сеанс Claude Code завершён.",
   "The Claude Code session has ended: {reason}": "Сеанс Claude Code завершён: {reason}",
@@ -1017,6 +1022,7 @@
   "Couldn't select model {model}: {error}": "Не удалось выбрать модель {model}: {error}",
   "Couldn't select model {model} with {option}={value}: {error}": "Не удалось выбрать модель {model} с параметром {option}={value}: {error}",
   "{agent} no longer offers {model}, the model set here, so this works on {agent}'s default model now. Pick another under Model.": "{agent} больше не предлагает {model} — модель, выбранную здесь, поэтому теперь используется модель {agent} по умолчанию. Выберите другую в пункте «Модель».",
+  "{agent} doesn't have {model} in this chat: the project {project} sets it up in its own agent settings, which the chat doesn't use. Turn on “Use the project's agent settings in the chat” in this bot's settings, then set the model again. Until then this works on the agent's default model.": "В этом чате у {agent} нет модели {model}: проект {project} задаёт её в собственных настройках агента, а чат их не использует. Включите «Использовать настройки агента из проекта в чате» в настройках этого бота, а затем снова выберите модель. До тех пор используется модель агента по умолчанию.",
   "{agent} can't run Turbo here, the mode this bot works in; it runs this bot as {mode} instead.": "Этот бот работает в режиме Turbo, но здесь {agent} не может его использовать, поэтому бот запущен в режиме {mode}.",
   "{agent} doesn't have {wanted}, the mode this bot works in; it runs this bot as {mode} instead.": "У {agent} нет режима {wanted}, в котором работает этот бот, поэтому бот запущен в режиме {mode}.",
   "{agent} doesn't have {wanted}, the mode this bot works in, so this turn didn't start. Pick another under Permissions (Auto carries over to every agent that has one).": "У {agent} нет режима {wanted}, в котором работает этот бот, поэтому ход не начался. Выберите другой в пункте «Разрешения» («Авто» переносится на каждого агента, у которого есть такой режим).",
@@ -2553,7 +2559,6 @@
   "Codync reads ~/.ssh/config on {name} to list its hosts. Nothing is sent anywhere, and nothing connects until you add one.": "Codync читает ~/.ssh/config на {name}, чтобы показать его хосты. Ничего никуда не отправляется, и ничего не подключается, пока вы не добавите хост.",
   "In your SSH config": "В вашем конфиге SSH",
   "Allow": "Разрешить",
-  "Extensions moved to each computer": "Расширения перенесены на каждый компьютер",
   "Each computer has its own. Open them with the button on the computer's heading.": "У каждого компьютера свои. Откройте их кнопкой в заголовке компьютера.",
   "Nothing was said on this call.": "В этом звонке ничего не сказано.",
   "Open the call": "Открыть звонок",
@@ -3749,6 +3754,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "Из реестра ACP. Codync загрузит её при первом запуске.",
   "Codync runs the CLI's own ACP mode.": "Codync запускает собственный режим ACP этого CLI.",
   "Codync runs the ACP build, which uses this CLI.": "Codync запускает сборку ACP, которая использует этот CLI.",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "Codync запускает сборку ACP вместо этого CLI, пока вы его не обновите. Плагины для этого CLI могут в ней не работать.",
   "Brought in by default": "Добавлено по умолчанию",
   "Build this workflow by talking": "Создайте этот процесс в диалоге",
   "What should this workflow do?": "Что должен делать этот процесс?",
@@ -4534,5 +4540,8 @@
   "Taken over": "Управление передано",
   "The browser isn't open.": "Браузер не открыт.",
   "Only http and https addresses can be opened": "Можно открыть только адреса http и https",
-  "Next field": "Следующее поле"
+  "Next field": "Следующее поле",
+  "{count} open": "Открыто: {count}",
+  "{online} of {count} online": "В сети: {online} из {count}",
+  "No network yet": "Сети пока нет"
 }

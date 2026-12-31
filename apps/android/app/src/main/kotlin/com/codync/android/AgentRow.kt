@@ -12,7 +12,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -66,9 +65,7 @@ internal data class AgentStepShown(
     open: () -> Unit) {
     val summary = (listOf(agent.seat.name, agent.running) + listOfNotNull(tr("Fast").takeIf { agent.fast })).joinToString(" · ")
     val standing = if (inUse) tr("In use") else agent.restLine
-    val focus = LocalFocusManager.current
-    // The form's keyboard goes, as iOS puts it away under a sheet: it would cover half the panel.
-    Row(Modifier.fillMaxWidth().plainButton { focus.clearFocus(); open() }.clearAndSetSemantics {
+    Row(Modifier.fillMaxWidth().plainButton(action = open).clearAndSetSemantics {
         contentDescription = summary
         if (standing != null) stateDescription = standing
         if (actions.isNotEmpty()) customActions = actions

@@ -247,7 +247,7 @@ pub struct Rest {
     pub login_profile: Option<String>,
     pub until: i64,
     pub reason: Reason,
-    /// A model family ("fable", "opus") resting on that login only; none: the whole login rests.
+    /// The one model resting on that login (`rest::model_key`: "fable", "opus", else its id); none: the whole login rests.
     #[serde(default)]
     pub model: Option<String>,
 }
@@ -552,12 +552,13 @@ impl Bot {
         u8::from(!self.pinned)
     }
 
-    /// The rest of agent `agent` on `login_profile`, while it lasts at `now`; a rest of one of its models only isn't
-    /// the login's.
-    pub fn rests(&self, agent: &str, login_profile: Option<&str>, now: i64) -> Option<&Rest> {
-        self.resting.iter().find(|r| {
-            r.agent == agent && r.login_profile.as_deref() == login_profile && r.model.is_none() && r.until > now
-        })
+    /// The rest of a step of its chain, agent `agent` on `login_profile` and `model`, while it lasts at `now` (the host's
+    /// `step_rest`): the whole login's, else that model's there. Another model's leaves the step free.
+    pub fn rests(&self, agent: &str, login_profile: Option<&str>, model: Option<&str>, now: i64) -> Option<&Rest> {
+        let on_login = |r: &&Rest| r.agent == agent && r.login_profile.as_deref() == login_profile && r.until > now;
+        let model = crate::agent::fallback::rest::model_key(agent, model);
+        let mut rests = self.resting.iter().filter(on_login);
+        rests.clone().find(|r| r.model.is_none()).or_else(|| rests.find(|r| r.model.as_ref() == Some(&model)))
     }
 
     /// It runs on a fallback step now (`agentStep`): `b` switches back to its own login.

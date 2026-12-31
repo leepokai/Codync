@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, hostStore, openDetails, openPage, rosterRow, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, hostBinary, hostStore, openDetails, openPage, rosterRow, withPrefs, workBot } from './sandbox.ts'
 import { markCloud, secondHost } from './second-host.ts'
 
 // docs/features/remote-computers/cloud-computers.md: before a cloud computer's bot gets files, shell or the screen of
@@ -31,7 +31,7 @@ async function inOneNetwork(cloud: 'sandbox' | 'second', run: (page: Page, other
   let network: string | undefined
   try {
     restorePrefs = await withPrefs(page, { appLanguage: 'en' })
-    other = await secondHost()
+    other = await secondHost(hostBinary())
     await expect.poll(other.answers, { timeout: 30_000 }).toBe(true)
     // Before the network starts: each computer says what it is in its first hello.
     if (cloud === 'sandbox') hostStore((db) => markCloud(db, true))

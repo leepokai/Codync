@@ -88,32 +88,8 @@ Files go both ways: users attach them, and bots share what they made.
 
 ## The camera card
 
-+ → Camera puts the live camera in a large rounded card where the message box was (the chat stays above it), grown out
-of the + (`Motion.layout`). iPhone: `CameraCard` + `CameraCapture` (AVFoundation) in `CodyncUI/Chat/Camera/`, the
-state and photo handoff in CodyncKit's `ComposerCamera.swift`; Android: `CameraCard.kt` (CameraX `Preview` +
-`ImageCapture`) and `ComposerCamera.kt`. Both are in the bot's box and a thread's box where it takes files.
-
-- Controls along the bottom, over the picture: Back, or Android's own (no photo), the shutter, and "…" (the system menu
-  on iPhone, `DropdownMenu` on Android) with Front camera / Back camera where the device has both, and Flash (Auto, On,
-  Off) where the lens has one.
-- The shutter takes one photo and closes the card with it among the box's files, named `camera-<seconds>.jpg`: upright
-  for how the phone was held (the EXIF turn applied), at most 4096 pixels on its long side, JPEG at 0.85 quality, as a
-  Photos pick or a converted HEIC. The front camera's preview is a mirror; its photo is not, so text in it reads the
-  right way (the system Camera app's default). A shot that fails says so on the card, which stays open. One shot at a
-  time: the shutter waits until the last one is in the box, and Back while it is still being converted drops it.
-- Permission: choosing Camera asks the first time (iPhone `NSCameraUsageDescription`, Android `CAMERA` at runtime).
-  Refused, the card says camera access is off and its **Camera settings** opens the app's settings; allowed there,
-  Android starts the camera on return. A device with no camera says so.
-- Video isn't recorded.
-- Desktop and terminal: none. The desktop's + opens the file panel in one click, and a webcam photo there would add a
-  menu step to the common path and a camera entitlement and usage description to the packaged app; a terminal can't
-  show a camera.
-- Tests: the Simulator and the CI emulator have no camera, so debug builds take `-cameraStandIn photo|denied|unavailable`
-  (iPhone launch argument) or the `cameraStandIn` launch extra (Android) in the camera's place
-  (`apps/maestro/composer-camera.yaml`). The live preview, the prompt, lens, flash, rotation and mirroring are checked
-  on a real phone.
-- Analytics: `composer_camera_opened`, and `composer_camera_closed` with `outcome`, `lens` and a failure's `error`
-  ([analytics events](../reference/analytics-events.md)).
++ → Camera on iPhone and Android: the live camera in the message box's place. Its controls, the photo, what it says
+without access and when it closes: [the camera card](file-attachments/camera-card.md).
 
 ## Files from a bot
 
@@ -145,7 +121,7 @@ directory, not the bot's working directory, and separate from input uploads
 The authenticated `readFile {entryId, fileId, offset}` API requires a nonnegative
 integer offset within the saved size and a file belonging to that final agent entry
 in an undeleted bot's own chat, or in a group it posted there ([across
-computers](../plans/remote-computers-and-groups/group-files.md) too). Existing caller permissions apply: paired
+computers](group-files.md) too). Existing caller permissions apply: paired
 clients need Control access. It returns `{data: <base64>, size}` in chunks of at most
 384 KiB over loopback, SSH, direct encrypted and relay transports.
 
@@ -174,8 +150,9 @@ read leaves the placeholder. While a sound loads its button shows a spinner; onc
 its caption reads elapsed / total time over a progress bar. Tapping or dragging the bar
 (clicking on desktop) moves the sound there, playing or paused; its touch area runs past the
 4 pt bar without taking layout (on desktop only to the thumb's 12 px height, so a click
-elsewhere on the card or player, including beside the bar, plays or pauses), and VoiceOver/TalkBack adjust or the arrow keys move it five
-seconds. A sound that can't be read or decoded, also one that breaks mid-play, goes back to
+anywhere else on the card or player plays or pauses), and VoiceOver/TalkBack adjust or the arrow keys move it five
+seconds. Known gap: on iPhone a drag past its end goes back to 0:00 (`AVAudioPlayer`'s answer to a second move there).
+A sound that can't be read or decoded, also one that breaks mid-play, goes back to
 play and its caption reads "Couldn't play. Tap to retry." (click on desktop), in the app's
 language, with no dialog; the next tap reads it again. On the phones, starting a sound pauses the one playing.
 Screen readers get one element per card, with play, view and download as its actions; a
@@ -188,8 +165,10 @@ On iPhone, a note preserves an active call or dictation session. Once recording 
 the next play resets the audio session to playback and releases it on pause, stop or
 completion; a saved recording category alone does not mean the microphone is active.
 
-On Android, removing a card while its audio is loading or preparing prevents playback;
-any player returned after the card is released is released without starting.
+On the phones a sound stops as its page is left, also when another tab covers it (`onDisappear` on iPhone, `OnLeave` on
+Android): back at its start, its length kept. One still loading then never plays; on Android a player that comes later
+is released unstarted. On the desktop a sound plays on behind another page of the window, where the chat stays as it was
+(read in the code, not tried).
 
 ### A voice note inside its message
 

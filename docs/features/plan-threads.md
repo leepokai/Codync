@@ -47,7 +47,8 @@ asks what it needs.
 
 The thread page as it is, with:
 
-- **The plan** in the header: a `doc.text` button with the version (`v3`). It opens the latest plan as rendered
+- **The plan** in the header, once one is saved: a `doc.text` button with the version (`v3`), on the desktop at the end of
+  the thread's status. It opens the latest plan as rendered
   Markdown (iPhone `.codyncSheet`, Android sheet, a tab of the desktop's side panel, an overlay on the terminal's
   `P`), with the earlier versions in a version menu. Each save also leaves one compact row in the thread,
   `Plan saved · v3 · <title>`, which opens that version.
@@ -137,7 +138,7 @@ Every client gets the same pieces; layout follows each platform.
 | --- | --- | --- | --- | --- |
 | Open from the chat | `/plan` slash row; **Plan** in the composer's + menu | slash row; + menu | slash list | `/plan` |
 | Where plans list | in their group of the thread list, under a small **Plans** label above its other threads | same | same, in the sidebar thread list | no Threads list: live and open plans (`Planning`) with their bot's threads on the `E` page, which lists a bot whose only work is an open plan |
-| The plan | header button → sheet with a version menu | header action → sheet | side panel tab | `P` overlay |
+| The plan | header button → sheet with a version menu | same | button in the thread's status → side panel tab | `P` overlay |
 | Start card | the decision card, in the thread | same | same | the thread's card keys |
 | Links, read-only line | under the title, tap opens / explains | same | same | in the heading |
 

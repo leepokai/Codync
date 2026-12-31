@@ -1,4 +1,4 @@
-# The account's cloud assistant apps on a computer's Network sheet on the phones (docs/features/cloud-assistants.md):
+# The account's cloud assistant apps on a computer's Network page on the phones (docs/features/cloud-assistants.md):
 # each with its name, address and domain, and how many letters wait for it; one renamed and another forgotten from its
 # ⋯ menu. cloud-assistants-setup.mjs stands in for the Codync cloud that holds them (ChatGPT and Claude, a bot's letter
 # waiting for ChatGPT), on a host whose cloud is its address: CI's, or a sandbox started as the script says.
@@ -20,49 +20,11 @@ tags:
     commands:
       - runScript: cloud-assistants.js
 - assertTrue: ${output.seeded}
+- runFlow: subflows/start-app.yaml
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-# `when` doesn't wait: first let the spinner give way to first-run setup or the tabs.
-- extendedWaitUntil:
-    visible: "(Connect a computer|Settings)"
-    timeout: 20000
-- runFlow:
-    when:
-      visible: "Skip"
-    commands:
-      - tapOn: "Skip"
-# The bot list's filter button (Computers, or how many are connected) opens a menu that leads there.
-- runFlow:
-    when:
-      visible: ".*Filter conversations.*"
-    commands:
-      - tapOn: ".*Filter conversations.*"
-- runFlow:
-    when:
-      notVisible: "Manage computers"
-    commands:
-      - tapOn: "(Computers|\\d+ connected)"
-- runFlow:
-    when:
-      visible: "Manage computers"
-    commands:
-      - tapOn: "Manage computers"
-- scrollUntilVisible:
-    element: "Network"
-    centerElement: true
-- tapOn: "Network"
+    file: subflows/extension.yaml
+    env:
+      CARD: "Network"
 - extendedWaitUntil:
     visible: "Cloud assistants"
     timeout: 20000

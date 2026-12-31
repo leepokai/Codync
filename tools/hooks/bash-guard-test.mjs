@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { androidOnMac, holdsTooLong, pollsCi, selfMatching, skipsHooks, skipsPackageChecks, strayXcodeBuild } from './bash-guard.mjs'
+import { androidHere, bootsSimulator, holdsTooLong, pollsCi, selfMatching, skipsHooks, skipsPackageChecks, strayXcodeBuild } from './bash-guard.mjs'
 
 // An absolute build/dd counts only inside a checkout (a folder with .git).
 const checkout = mkdtempSync(join(tmpdir(), 'bash-guard-'))
@@ -240,8 +240,7 @@ for (const [ok, given] of [
   [`python3 -I /repo/tools/run-long.py --wait /tmp/codync-run-x`, 300_000],
 ]) check(!holdsTooLong(ok, { timeout: given }), `allows at ${given}: ${ok}: ${holdsTooLong(ok, { timeout: given })}`)
 check(!holdsTooLong('python3 tools/pr-gate.py 12 --watch --budget 6600', { background: true, timeout: 7_200_000 }), 'a top-level session waits longer in the background')
-// Android is the cloud's on a Mac, with a reason given it isn't; on Linux, Windows and CI it is never asked.
-const mac = { os: 'darwin', env: {} }
+// Android is the cloud's; with a reason given it isn't, and CI is never asked.
 for (const bad of [
   './gradlew :app:testDebugUnitTest',
   'cd apps/android && JAVA_HOME=/jdk ./gradlew :app:assembleDebug | tail -5',
@@ -250,8 +249,8 @@ for (const bad of [
   'emulator @codync-x',
   "CODYNC_ANDROID_HERE= ./gradlew :app:test",
 ]) {
-  check(androidOnMac(bad, mac)?.includes('android-cloud.mjs" --tags'), `refuses on a Mac: ${bad}`)
-  check(!androidOnMac(bad, { os: 'linux', env: {} }) && !androidOnMac(bad, { os: 'darwin', env: { CI: 'true' } }), `passes on Linux and in CI: ${bad}`)
+  check(androidHere(bad, { env: {} })?.includes('cloud-tests.mjs" --tags'), `refuses: ${bad}`)
+  check(!androidHere(bad, { env: { CI: 'true' } }), `passes in CI: ${bad}`)
 }
 for (const ok of [
   "CODYNC_ANDROID_HERE='the maintainer asked for it' ./gradlew :app:assembleDebug",
@@ -260,9 +259,29 @@ for (const ok of [
   './gradlew --version',
   'emulator -list-avds',
   'grep -rn gradlew docs',
-  'node tools/android-cloud.mjs --gradle all',
+  'node tools/cloud-tests.mjs --gradle all',
   'adb devices',
-]) check(!androidOnMac(ok, mac), `passes on a Mac: ${ok}`)
+]) check(!androidHere(ok, { env: {} }), `passes: ${ok}`)
+
+for (const bad of [
+  'xcrun simctl boot 0A8A572C-9786-4DB3-BE6E-C09C02FCB82D',
+  'cd /x && /usr/bin/xcrun simctl boot "iPhone 17" --arch=arm64',
+  'SIM=$(cat udid); xcrun simctl bootstatus "$SIM" -b',
+  'xcrun simctl bootstatus "Codync a" -cdb | tail -1',
+  `${RUN} -- 'xcrun simctl boot "Codync a"'`,
+]) {
+  check(bootsSimulator(bad, { env: {} }), `refuses: ${bad}`)
+  check(!bootsSimulator(bad, { env: { CI: 'true' } }), `passes in CI: ${bad}`)
+}
+for (const ok of [
+  'node tools/ios-simulator.mjs start --window',
+  'xcrun simctl bootstatus "Codync a"',
+  'xcrun simctl bootstatus "Codync a" -d',
+  'xcrun simctl shutdown "Codync b"',
+  'xcrun simctl help boot',
+  'xcrun simctl spawn "Codync a" launchctl bootstrap -b',
+  'git grep -n "simctl boot"',
+]) check(!bootsSimulator(ok, { env: {} }), `passes: ${ok}`)
 
 // One number, three files: a script that waits longer than the guard allows would be refused, or cut off.
 for (const [file, line] of [['pr-gate.py', /^BUDGET = 240$/m], ['run-long.py', /^WAIT = 240$/m], ['hooks/bash-guard.mjs', /^const LONGEST_WAIT = 240$/m]]) {
@@ -280,7 +299,7 @@ check(strayXcodeBuild(`${RUN} -- 'xcodebuild -scheme iOS build'`), 'no stray App
 
 // As Claude Code runs it: JSON on stdin, exit 2 and a message naming the fix.
 const hook = fileURLToPath(new URL('./bash-guard.mjs', import.meta.url))
-const call = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' })
+const call = (command, env = process.env) => spawnSync(process.execPath, [hook], { env, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' })
 for (const command of ['pkill -x "Codync Dev"', 'killall Codync', 'sudo /usr/bin/killall -9 Codync\\ Dev', 'kill $(pgrep -x Codync)', 'pgrep -x "Codync Dev" | xargs kill']) {
   const result = call(command)
   check(result.status === 2 && result.stderr.includes('stop-desktop.sh'), `names the desktop fix: ${command}`)
@@ -301,6 +320,11 @@ let r = call('pkill -f "serve --port 19398"')
 check(r.status === 2 && r.stderr.includes('stop-port.mjs'), `hook blocks with the fix: ${r.status} ${r.stderr}`)
 r = call('git commit --no-verify -m x')
 check(r.status === 2 && r.stderr.includes('pre-commit'), `hook blocks --no-verify: ${r.status} ${r.stderr}`)
+// A session or a runner that has the switch or CI set counts as well as a command that names it.
+for (const [set, status] of [[{}, 2], [{ CODYNC_ANDROID_HERE: 'the maintainer asked for it' }, 0], [{ CI: 'true' }, 0]]) {
+  r = call('./gradlew :app:test', { ...process.env, CI: '', CODYNC_ANDROID_HERE: '', ...set })
+  check(r.status === status, `Gradle, with ${JSON.stringify(set)} in the hook's environment: ${r.status} ${r.stderr}`)
+}
 r = call('gh pr checks 12 --watch')
 check(r.status === 2 && r.stderr.includes('pr-gate.py" <pr> --watch'), `hook blocks CI polling with the fix: ${r.status} ${r.stderr}`)
 r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'sleep 60', run_in_background: true } }), encoding: 'utf8' })

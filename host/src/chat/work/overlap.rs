@@ -470,7 +470,7 @@ mod tests {
                     run(&main, &["worktree", "add", "-q", "-b", id, &path.to_string_lossy()]);
                     let path = path.to_string_lossy().into_owned();
                     task["worktree"] = json!({"branch": id, "path": path, "cwd": path, "base": base});
-                    "/tmp".to_owned()
+                    "/nowhere".to_owned()
                 };
                 let thread = BotConfig { thread_of: Some("b1".into()), ..bot(&thread_id, "Mika", &cwd) };
                 hub.store.save_bot(&thread).expect("saved");

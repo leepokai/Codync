@@ -1,0 +1,82 @@
+# A bot on OpenCode whose model only its project's own opencode.jsonc sets up (#1690): the chat says which project has the
+# model and which switch brings it in; the bot's settings turn that switch on and list the file as Linked; and the model,
+# picked again by its ID (the panel lists none of a project's own), answers. The bots (one for each phone) and their
+# project come from `project-provider-setup.mjs`, which tools/maestro-run.mjs starts on the computer before each try and
+# stops after it, so that a retry finds the switch off again. The desktop's half is in
+# apps/desktop/e2e/project-settings.spec.ts. The phone must already be signed in or paired with the host (a worktree's
+# sandbox run with `--cdp`, docs/guides/dev-app.md#worktree-sandboxes), with the app in English:
+#   node tools/maestro-run.mjs --flows project-provider.yaml
+# maestro-run: setup project-provider-setup.mjs
+appId: com.pokai.Codync.ios.dev
+tags:
+  - project-settings
+---
+- evalScript: "${output.bot = { name: 'Project provider ' + maestro.platform }}"
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- tapOn: "Ask .*"
+- inputText: "Hello"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: ".*OpenCode doesn't have company/coder in this chat: the project company-app sets it up in its own agent settings, which the chat doesn't use. Turn on “Use the project's agent settings in the chat” in this bot's settings, then set the model again.*"
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "on current-a"
+    timeout: 90000
+# The settings open over the chat's keyboard and put it away: left up, it covered `1 linked`. After a message the iPhone's
+# is still up and Android's only now and then, so there a tap on the box brings it back. "Space" is a key of it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Ask .*"
+      - assertVisible: "Space"
+- takeScreenshot: project-provider-off
+- tapOn: "${output.bot.name}, view details"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible: "Space"
+- tapOn: "Settings"
+# The switch, its lines one element on the iPhone, with the project's files under it.
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "(?s)Use the project's agent settings in the chat.*"
+      LAST: ".*1 linked"
+- tapOn: "(?s)Use the project's agent settings in the chat.*"
+- tapOn: ".*1 linked"
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "opencode.jsonc"
+      LAST: "Linked"
+- assertVisible: "opencode.jsonc"
+- assertVisible: "Linked"
+- takeScreenshot: project-provider-linked
+- tapOn: "Close details"
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Search models"
+- inputText: "company/coder"
+# Case-sensitive (Maestro matches text ignoring case): the field's own label, "Search or enter a model ID", would match.
+- tapOn: "(?-i).*Model ID"
+- runFlow: subflows/model-panel-close.yaml
+- assertVisible: "company/coder"
+- tapOn: "Ask .*"
+- inputText: "And now"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "on company/coder"
+    timeout: 60000
+- takeScreenshot: project-provider-on

@@ -1,4 +1,4 @@
-# cargo-nextest, as CI runs it (`cargo nextest run --workspace --profile ci`, split in two below).
+# cargo-nextest, as CI runs it (`cargo nextest run --workspace --profile ci`, shared by four machines).
 # Each test runs in its own process, so fixture hosts no longer share process-global locks and
 # can run side by side on every OS.
 

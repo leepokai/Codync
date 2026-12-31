@@ -1,4 +1,4 @@
-//! A bot of this computer in a group another of the user's computers owns (docs/plans/remote-computers-and-groups/groups.md):
+//! A bot of this computer in a group another of the user's computers owns (docs/features/groups-across-computers.md):
 //! a real host, the desk, with a scripted agent, called over a real connection by the test's own nodes. One of them, the
 //! laptop, is in the desk's account and owns the group.
 

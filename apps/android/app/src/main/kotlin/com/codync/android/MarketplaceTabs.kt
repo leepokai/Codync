@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 
 // Extensions' sections (iOS `MarketplaceTabs`): the section rail, and the end of a list the registry continues.
 
-internal enum class ExtensionSection(val title: String, val icon: String, val source: String) {
+internal enum class MarketplaceSection(val title: String, val icon: String, val source: String) {
     Agents("Agents", "terminal", "Agents come from the ACP registry and install on {name}."),
     Logins("Login profiles", "person.2", "Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key."),
     Connectors("Connectors", "point.3.connected.trianglepath.dotted", "Connectors come from the official MCP Registry and install on {name}."),
@@ -33,9 +33,9 @@ internal enum class ExtensionSection(val title: String, val icon: String, val so
 }
 
 /** Agents, Login profiles, Connectors, Skills: the chosen row is filled, like a side tab. */
-@Composable internal fun ExtensionRail(selection: ExtensionSection, select: (ExtensionSection) -> Unit) {
+@Composable internal fun SectionRail(selection: MarketplaceSection, select: (MarketplaceSection) -> Unit) {
     Column(Modifier.width(168.dp), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-        for (section in ExtensionSection.entries) {
+        for (section in MarketplaceSection.entries) {
             val on = section == selection
             Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m))
                 .background(if (on) Palette.bubbleAgent else Color.Transparent)

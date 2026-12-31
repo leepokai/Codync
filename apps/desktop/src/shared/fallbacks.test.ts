@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, dreamLogin, familyName, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, dreamLogin, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
 import type { AgentModels } from './agent-models.ts'
@@ -287,6 +287,19 @@ test('the status row says in short why the head rests, with its model when the s
   assert.equal(fallbackShort({ ...models, head: { backend: 'claude', model: 'default' } }, now, 'Standard').model, 'Standard')
 })
 
+test("a step rests while its own model does, and goes on while another model of its login rests", () => {
+  const second = { backend: 'opencode', loginProfile: 'a1' }
+  const rest = (agent: string, model: string, loginProfile?: string) => ({ agent, model, loginProfile, until: at3, reason: 'usageLimit' })
+  const bot = normalizeBot({ id: 'b', resting: [rest('opencode', 'gateway/glm', 'a1'), rest('kimi', 'default'), rest('claude', 'opus')] })
+  assert.equal(restOf(bot, { ...second, model: 'gateway/glm' }, now)?.until, at3)
+  assert.equal(restOf(bot, { ...second, model: 'gateway/glm' }, at3 + 1), null, 'over')
+  assert.equal(restOf(bot, { ...second, model: 'gateway/glm-5' }, now), null, 'another model whose id starts the same')
+  assert.equal(restOf(bot, { backend: 'opencode', model: 'gateway/glm' }, now), null, "another login's")
+  assert.equal(restOf(bot, { backend: 'kimi' }, now)?.until, at3, "the agent's default model")
+  assert.equal(restOf(bot, { backend: 'claude', model: 'claude-opus-5-6' }, now)?.until, at3, "Claude Code's go by family")
+  assert.equal(restOf(bot, { backend: 'claude', model: 'sonnet' }, now), null)
+})
+
 test("a model's own rest leaves its login free, and the seat says when that model resets", () => {
   const login = { backend: 'claude' }
   const fable = { agent: 'claude', until: at3, reason: 'usageLimit', model: 'fable' }
@@ -296,10 +309,22 @@ test("a model's own rest leaves its login free, and the seat says when that mode
   assert.deepEqual(said, { key: 'Resets {time}', values: { time: time(at3) }, model: 'Fable' })
   const whole = { agent: 'claude', until: at3 + 60_000, reason: 'usageLimit' }
   assert.deepEqual(seatRest([fable, whole], login, now), { key: 'Resets {time}', values: { time: time(at3 + 60_000) } }, "the whole login's rest says more")
-  assert.equal(seatRest([{ ...whole, reason: 'signedOut' }], login, now)?.key, 'Resting until {time}')
   assert.equal(seatRest([fable], { backend: 'claude', loginProfile: 'w' }, now), null, "another login's")
   assert.equal(seatRest([fable], login, at3 + 1), null, 'once it reset')
-  assert.equal(familyName('opus'), 'Opus')
+})
+
+test("a seat says why its login or model can't answer, and a time only when a usage limit resets", () => {
+  const says = (reason: string, model?: string) => seatRest([{ agent: 'opencode', until: at3, reason, model }], { backend: 'opencode' }, now)
+  assert.deepEqual(says('signedOut'), { key: 'Signed out', values: {} })
+  assert.deepEqual(says('outOfCredits', 'gateway/glm'), { key: 'Out of credits', values: {}, model: 'gateway/glm' })
+  assert.deepEqual(says('providerAuth', 'gateway/glm'), { key: 'Provider refused', values: {}, model: 'gateway/glm' })
+  assert.deepEqual(says('usageLimit', 'gateway/glm'), { key: 'Resets {time}', values: { time: time(at3) }, model: 'gateway/glm' })
+})
+
+test("a seat names a resting model by Claude Code's family, or by any other agent's id as it is written", () => {
+  const said = (agent: string, model: string) => seatRest([{ agent, until: at3, reason: 'usageLimit', model }], { backend: agent }, now)?.model
+  assert.equal(said('claude', 'opus'), 'Opus')
+  assert.equal(said('opencode', 'gateway/glm'), 'gateway/glm')
 })
 
 test('a resend notice says when it goes out, then that it went or was cancelled; a model fallback names both models', () => {

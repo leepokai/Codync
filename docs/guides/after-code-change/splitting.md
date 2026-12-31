@@ -64,7 +64,7 @@ When you go on writing before a part is merged, the next part starts from that p
 | --- | --- | --- |
 | Diff that reviewers and `pr-size` read | Its own lines | Its own lines, the part before being in `dev` |
 | CI's fast checks | Run | Run again, against `dev` |
-| Claude, Greptile, `Prove`, the screenshots | Don't run (they run into `dev`) | Run |
+| Claude, Greptile, `Prove` | Don't run (they run into `dev`) | Run |
 | The slow jobs (the final run) | Deferred | Run, at [the final gate](../pr-loops.md#the-outer-loop-final-gate) |
 | `tools/pr-gate.py` | Never passes (`base_problem`) | The whole gate, nothing left out |
 

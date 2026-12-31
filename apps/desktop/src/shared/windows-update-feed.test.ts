@@ -11,7 +11,7 @@ import { parse, stringify } from 'yaml'
 
 const require = createRequire(import.meta.url)
 const { mergeWindowsUpdateFeeds, withInstallerHash } = require('../../tools/windows-update-feed.mjs')
-const { findFile } = require('electron-updater/out/providers/Provider.js')
+const { findFile, parseUpdateInfo } = require('electron-updater/out/providers/Provider.js')
 
 const feed = (arch: string, version = '2.33.0') => ({
   version,
@@ -46,7 +46,7 @@ test('rejects different versions and missing, swapped or unhashed installers', (
   assert.throws(() => mergeWindowsUpdateFeeds(feed('x64'), unhashed), /SHA-512/)
 })
 
-test('the workflow command merges YAML feeds on disk', (context) => {
+test('electron-updater reads the feed the workflow command merges on disk', (context) => {
   const dir = mkdtempSync(join(tmpdir(), 'windows-update-feed-'))
   context.after(() => rmSync(dir, { recursive: true, force: true }))
   const x64 = join(dir, 'x64.yml')
@@ -56,8 +56,11 @@ test('the workflow command merges YAML feeds on disk', (context) => {
   writeFileSync(arm64, stringify(feed('arm64')))
   const script = fileURLToPath(new URL('../../tools/windows-update-feed.mjs', import.meta.url))
   execFileSync(process.execPath, [script, x64, arm64, output])
-  const merged = parse(readFileSync(output, 'utf8'))
-  assert.deepEqual(merged, mergeWindowsUpdateFeeds(feed('x64'), feed('arm64')))
+  // The app reads its feed with js-yaml, through electron-updater: an upgrade of either that can't is caught here.
+  // js-yaml takes the unquoted timestamp as a Date.
+  const read = parseUpdateInfo(readFileSync(output, 'utf8'), 'latest.yml', output)
+  const merged = mergeWindowsUpdateFeeds(feed('x64'), feed('arm64'))
+  assert.deepEqual(read, { ...merged, releaseDate: new Date(merged.releaseDate) })
 })
 
 test('a signed installer replaces the feed SHA-512 and size, top-level legacy hash included', () => {

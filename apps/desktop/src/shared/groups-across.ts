@@ -1,7 +1,7 @@
 import { fill } from './fill.ts'
 import type { Entry } from './models.ts'
 
-// Groups with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md). One computer
+// Groups with bots of several of the user's computers (docs/features/groups-across-computers.md). One computer
 // has the group; the ones whose bots take part show it as a row of their own, read from that one.
 
 /** Whether the computer that has the group can be read from the one this row is on. */

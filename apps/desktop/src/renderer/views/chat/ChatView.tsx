@@ -324,8 +324,8 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
   // Another computer's group shows only while that one can be read.
   const away = bot?.ownedBy ? unreadable(bot.ownedBy, tr) : null
   const all = useMemo(() => (away ? [] : chatOf(entries)), [chatOf, entries, away])
-  const behind = store.needsRead(botId)
-  useEffect(() => { if (behind) void store.readGroup(botId) }, [behind, botId])
+  const reach = store.reachToRead(botId)
+  useEffect(() => { if (reach) void store.readGroup(botId) }, [reach, botId])
   const jump = store.conversationJump
   // `reveal`: a task's card loads older pages until the chat has it.
   const [revealed, setRevealed] = useState<{ entryId: string } | null>(null)

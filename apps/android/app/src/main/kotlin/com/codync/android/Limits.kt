@@ -142,7 +142,7 @@ private fun CardRows.threadsRow(state: AppState, draft: BotDraft, change: (BotDr
 @Composable internal fun GroupLimits(limits: Map<String, Limit>?, change: (Map<String, Limit>) -> Unit) {
     val shown = GROUP_LIMITS.filter { it.key in limits.orEmpty() }
     if (shown.isEmpty()) return
-    CardSection("Limits") {
+    CardSection("Limits", fold = "group.limits") {
         for (spec in shown) limitRow(spec, limits.orEmpty().getValue(spec.key)) { change(limits.orEmpty() + (spec.key to it)) }
     }
 }

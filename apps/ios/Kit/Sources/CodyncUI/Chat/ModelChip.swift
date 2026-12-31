@@ -3,12 +3,13 @@ import SwiftUI
 
 /// What a bot's chat runs on, in its message box (the desktop's `BotRunOptions`): the agent actually running (a
 /// fallback's while it's on one, with ↪, and a dot once the bot's own login recovered), its login and model. It opens
-/// the agent and model picker, whose rows are the installed agents' logins (a resting one says when it resets). A pick
-/// of an agent, login or model goes to the host a moment after it's made (`setChatModel`, `hello.chatModel`): it
-/// becomes the bot's own, the agent it ran on first among its fallbacks. An older host saves the bot instead, as its
-/// Settings would. Its permissions (the mode), Fast mode and summarizing are the bot's own, so a fallback's panel shows them as they are. The chip,
-/// not its sheet, keeps the draft and the save, so closing the sheet right after a pick still saves it (a typed model
-/// ID isn't saved per keystroke: each save starts a new agent session).
+/// the agent and model picker, whose rows are the installed agents' logins (a resting one says when it resets, or why
+/// it can't answer). A pick of an agent, login or model goes to the host a moment after it's made (`setChatModel`,
+/// `hello.chatModel`): it becomes the bot's own, the agent it ran on first among its fallbacks. An older host saves the
+/// bot instead, as its Settings would. Its permissions (the mode), Fast mode and summarizing are the bot's own, so a
+/// fallback's panel shows them as they are. The chip, not its sheet, keeps the draft and the save, so closing the sheet
+/// right after a pick still saves it (a typed model ID isn't saved per keystroke: each save starts a new agent
+/// session).
 struct ModelChip: View {
     let bot: Bot
     @Environment(BotStore.self) private var model

@@ -83,9 +83,9 @@ Bots and threads talk to each other only through Codync, where you can read ever
 
 Your computers can join private networks, codync-network, so a bot on your desktop can ask a bot on your laptop or server. Computers connect to each other directly; when they can't, traffic goes through a relay that sees only encrypted data. Networks stay off until you set them up on each computer, in the Codync app or the terminal UI there. Phones only show them: who is in a network is decided at a computer. A chain of requests that reaches another computer has no limit of its own either: that computer's bot stops it at its own **Limit conversation rounds** when you turned it on there.
 
-- **Desktop:** the **Network** page. The menu bar or tray menu's **Network** lists each network's computers, whether each one answers and how many bots it offers; any row opens the Network page.
+- **Desktop:** the **Network** page, in the bar of icons at the left of the window (under **More** in a low window). The menu bar or tray menu's **Network** lists each network's computers, whether each one answers and how many bots it offers; any row opens the Network page.
 - **Terminal UI:** `N` (or **Network** in the `^k` palette).
-- **iPhone and Android:** **Network** on the computer's card in **Manage computers** lists each network's computers, whether each one answers, the bots it offers and the network's rules.
+- **iPhone and Android:** **Network** on the **Extensions** tab (with several computers, pick one at the top right) lists each network's computers, whether each one answers, the bots it offers and the network's rules.
 
 On the first computer, choose **Create network** and give the network a name (for example `home`). That computer becomes its owner. Codync then shows a **recovery code**, once: keep it in a password manager. It makes another computer the owner if this one is lost (**Recover ownership** on that computer), and it's kept on no computer, so it can't be shown again.
 
@@ -104,6 +104,8 @@ While a computer is in several networks, addresses name the network: `reviewer@d
 Prefer the command line? `codync-host network` does the same: `create [name] --network home`, `invite`, `join '<invite>' [name]`, `peers`, `promote <computer>`, `remove <computer> [--cascade]`, `recover` (it asks for the code) and `leave`, each with `--network <name>` when the computer is in several. On a Mac where you installed the app from the disk image rather than with Homebrew, `codync-host` is inside the app: `/Applications/Codync.app/Contents/Resources/codync-host`.
 
 Once your computers are in the network, nothing else changes for your bots. A bot lists the bots on your other computers along with its own, as `name@computer` (for example `reviewer@desk`), and asks them the same way. The bot answers in its conversation with the sender on its own computer, with that computer's approvals, and the answer comes back to the sender. Each computer keeps its own copy of the conversation, and the row in the chat names the bot and its computer. What you write in it only the bot on this computer reads.
+
+Bots of several computers can also sit in one room with you: see [groups](/docs/groups#bots-on-your-other-computers).
 
 A bot can also work on another of your computers itself, in folders and on a screen that computer allows: see [other computers](/docs/other-computers). Before a cloud computer's bot gets that, Codync reminds you that its provider [could use it too](/docs/other-computers#when-the-bot-lives-on-a-cloud-computer).
 

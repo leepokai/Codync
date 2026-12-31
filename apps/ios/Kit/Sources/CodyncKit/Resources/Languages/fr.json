@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "Déterminé à l’exécution",
+  "Return": "Retour",
+  "Phase": "Phase",
+  "On error": "En cas d’erreur",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code ignore les connecteurs du compte. Des outils intégrés peuvent rester disponibles.",
   "Codex disables entire plugins, including their other features.": "Codex désactive les extensions avec toutes leurs fonctionnalités.",
   "Copilot plugins can still load MCP servers.": "Les extensions Copilot peuvent encore charger des serveurs MCP.",
@@ -975,6 +979,7 @@
   "Install the Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), then sign in from Codync with Log in with Google.": "Installez Antigravity CLI (curl -fsSL https://antigravity.google/cli/install.sh | bash), puis connectez-vous depuis Codync avec « Log in with Google ».",
   "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.": "Cette connexion a été établie avec la version d’Antigravity issue du registre, `agy` ne peut donc pas la lire. Reconnectez-vous.",
   "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the model {model}.": "Le fournisseur {provider} a refusé la requête. Sa clé dans OpenCode est absente ou incorrecte, ou n’autorise pas le modèle {model}.",
+  "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot.": "La requête au fournisseur {provider} a échoué. Ses réglages dans OpenCode lisent {variables}, que les agents lancés par Codync n’ont pas, même si votre terminal l’a. Sous « Profils de connexion » dans Extensions, choisissez « Ajouter une clé API » pour OpenCode, importez la valeur depuis votre shell de connexion, puis choisissez ce profil de connexion pour ce bot.",
   "Claude Code refused {request}: {error}": "Claude Code a refusé {request} : {error}",
   "The Claude Code session has ended.": "La session Claude Code est terminée.",
   "The Claude Code session has ended: {reason}": "La session Claude Code est terminée : {reason}",
@@ -1017,6 +1022,7 @@
   "Couldn't select model {model}: {error}": "Impossible de sélectionner le modèle {model} : {error}",
   "Couldn't select model {model} with {option}={value}: {error}": "Impossible de sélectionner le modèle {model} avec {option}={value} : {error}",
   "{agent} no longer offers {model}, the model set here, so this works on {agent}'s default model now. Pick another under Model.": "{agent} ne propose plus {model}, le modèle défini ici ; le modèle par défaut de {agent} est donc utilisé désormais. Choisissez-en un autre dans « Modèle ».",
+  "{agent} doesn't have {model} in this chat: the project {project} sets it up in its own agent settings, which the chat doesn't use. Turn on “Use the project's agent settings in the chat” in this bot's settings, then set the model again. Until then this works on the agent's default model.": "{agent} n’a pas {model} dans cette discussion : le projet {project} le configure dans ses propres réglages d’agent, que la discussion n’utilise pas. Activez « Utiliser les réglages d'agent du projet dans le chat » dans les réglages de ce bot, puis choisissez de nouveau le modèle. En attendant, le modèle par défaut de l’agent est utilisé.",
   "{agent} can't run Turbo here, the mode this bot works in; it runs this bot as {mode} instead.": "{agent} ne peut pas utiliser ici Turbo, le mode de ce bot ; le bot fonctionne donc en mode {mode}.",
   "{agent} doesn't have {wanted}, the mode this bot works in; it runs this bot as {mode} instead.": "{agent} ne propose pas {wanted}, le mode de ce bot ; le bot fonctionne donc en mode {mode}.",
   "{agent} doesn't have {wanted}, the mode this bot works in, so this turn didn't start. Pick another under Permissions (Auto carries over to every agent that has one).": "{agent} ne propose pas {wanted}, le mode de ce bot ; ce tour n’a donc pas démarré. Choisissez-en un autre dans « Autorisations » (« Auto » s’applique à tout agent qui a ce mode).",
@@ -2553,7 +2559,6 @@
   "Codync reads ~/.ssh/config on {name} to list its hosts. Nothing is sent anywhere, and nothing connects until you add one.": "Codync lit ~/.ssh/config sur {name} pour lister ses hôtes. Rien n'est envoyé nulle part, et rien ne se connecte avant que vous en ajoutiez un.",
   "In your SSH config": "Dans votre configuration SSH",
   "Allow": "Autoriser",
-  "Extensions moved to each computer": "Les extensions sont maintenant sur chaque ordinateur",
   "Each computer has its own. Open them with the button on the computer's heading.": "Chaque ordinateur a les siennes. Ouvrez-les avec le bouton sur l’en-tête de l’ordinateur.",
   "Nothing was said on this call.": "Rien n'a été dit pendant cet appel.",
   "Open the call": "Ouvrir l'appel",
@@ -3749,6 +3754,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "Du registre ACP. Codync le télécharge au premier lancement.",
   "Codync runs the CLI's own ACP mode.": "Codync lance le mode ACP propre au CLI.",
   "Codync runs the ACP build, which uses this CLI.": "Codync lance le build ACP, qui utilise ce CLI.",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "Codync lance le build ACP à la place de ce CLI jusqu’à ce que vous mettiez le CLI à jour. Les plugins conçus pour ce CLI peuvent ne pas y fonctionner.",
   "Brought in by default": "Apporté par défaut",
   "Build this workflow by talking": "Créez ce workflow en discutant",
   "What should this workflow do?": "Que doit faire ce workflow ?",
@@ -4534,5 +4540,8 @@
   "Taken over": "Contrôle pris",
   "The browser isn't open.": "Le navigateur n'est pas ouvert.",
   "Only http and https addresses can be opened": "Seules les adresses http et https peuvent être ouvertes",
-  "Next field": "Champ suivant"
+  "Next field": "Champ suivant",
+  "{count} open": "Ouverts : {count}",
+  "{online} of {count} online": "{online} sur {count} en ligne",
+  "No network yet": "Aucun réseau pour l’instant"
 }

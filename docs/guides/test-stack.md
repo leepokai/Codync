@@ -9,7 +9,7 @@ Playwright drives the desktop app, Maestro the iPhone and Android apps, and Comp
 
 After every change, walk the changed flow on the real apps with the new build (the old one stopped first), and report any check that could not run and why.
 
-- **Minimal e2e** (the default): the phone and the desktop app [of this computer's OS](test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os), with only the specs and Maestro tags of the change's [tier](after-code-change/tiers-and-tests.md#tiers). CI covers the rest.
+- **Minimal e2e** (the default): this computer's own app, on a Mac the iPhone's too, with only the specs and Maestro tags of the change's [tier](after-code-change/tiers-and-tests.md#tiers); Android's picked tests and the host's Rust tests in the cloud. [Who tests what](test-stack/who-tests-what.md) has every app at every stage.
 - **Full e2e** (platform code, packaging, the desktop main process; or when asked): [what it adds](test-stack/e2e-checks.md).
 
 ### Headless by default
@@ -36,14 +36,16 @@ Test runners get an empty home folder, so no test reads or writes `~/.codync`, `
 
 | When you | Read |
 |---|---|
+| Ask which computer, or the cloud, tests what and when | [Who tests what](test-stack/who-tests-what.md) |
 | Ask what a change runs end to end and why, or need a native step (tray, banners, widgets) | [E2e checks](test-stack/e2e-checks.md) |
 | Run, write or fix a Playwright spec, here or in CI | [Desktop](test-stack/desktop.md) |
 | Run, write or fix a Maestro flow | [Maestro](test-stack/maestro.md) |
-| Build, test or look at Android from a Mac, or run its flows before a pull request | [Android in the cloud](test-stack/android-in-the-cloud.md) |
+| Build, test or look at Android, or run host tests in the cloud, before a pull request | [In the cloud](test-stack/in-the-cloud.md) |
 | See a phone job fail in CI | [Phones in CI](test-stack/phones-in-ci.md) |
 | See a test fail now and then, or add a wait | [Flaky tests](test-stack/flaky.md) |
 | Write or run a host test, or a test of `tools/` | [Host tests](test-stack/host-tests.md) |
 | <a id="stand-in-agents"></a>Need a screen that wants a known agent | [Stand-in agents](test-stack/stand-ins.md) |
 | Reproduce an agent's bug, or use a real one | [Real agents](test-stack/real-agents.md) |
 | See `agent-upstream` fail, or change it | [Upstream agents](test-stack/upstream-agents.md) |
-| See *Prove*, *burn-in* or a nightly run fail, think a red check is a download's fault, or miss a macOS job | [CI jobs](test-stack/ci-jobs.md) |
+| Cache something in CI, or see a job build its dependencies from nothing | [CI caches](test-stack/ci-caches.md) |
+| See *Prove*, *burn-in* or a nightly run fail, think a red check is a download's fault or `dev`'s own, or miss a macOS job | [CI jobs](test-stack/ci-jobs.md) |

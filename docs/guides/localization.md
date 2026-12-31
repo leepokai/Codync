@@ -161,6 +161,9 @@ Settings, the terminal from its palette (`^k`, *App language…*).
 - **A package has only one of some texts**: the deb's description and the picture in the Mac's disk image stay in English.
 - **The iPhone's round Lock Screen widget** gives a long word a second line or smaller letters (`RoundWidgetCount`), since iOS cuts the
   widget to a circle. It hasn't been looked at on a real Lock Screen.
+- **Six messages call the [Extensions](../features/marketplace.md) page by another word than its title**: `Open {name} in Extensions to sign in.`
+  and `Set up Composio in Extensions first.` in Traditional Chinese and Korean, and in Korean also the two empty lists of a bot's
+  settings (`No connectors yet. …`, `No skills yet. …`). The catalog test doesn't see it: it compares only a name the English phrase quotes.
 
 ## Filling in
 

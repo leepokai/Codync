@@ -203,7 +203,7 @@ impl Session {
             commands: commands(&init),
             ended: AtomicBool::new(false),
         });
-        let reader = Reader::after(super::prompt::compactions(id, &cwd).await);
+        let reader = super::prompt::resume_reader(id, &cwd).await;
         tokio::spawn(session.clone().pump(reader, rx));
         Ok(session)
     }

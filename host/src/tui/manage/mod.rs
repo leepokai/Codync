@@ -217,7 +217,7 @@ pub enum WorkflowReply {
     Saved(String),
     Started,
     Run(String),
-    Activity(String),
+    Activity(String, std::time::Instant),
     Deleted,
     Versions(String),
 }

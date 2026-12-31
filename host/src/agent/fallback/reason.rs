@@ -201,8 +201,8 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
     }
     let usage_text = USAGE_LIMIT_TEXT.iter().any(|t| r.message.contains(t));
     // Claude's adapter sends Claude Code's error category (`rate_limit`…); Codex's its turn's `codexErrorInfo`
-    // (`usage_limit_exceeded`…), and the crate reads Vibe's exhausted allowance as the same; CodeBuddy its
-    // `category` (`auth`…).
+    // (`usage_limit_exceeded`…), and the crate reads Vibe's exhausted allowance as the same, and `OpenCode`'s name for
+    // what failed as either's; CodeBuddy its `category` (`auth`…).
     Some(match r.kind.as_deref() {
         Some("usage_limit_exceeded") => Reason::UsageLimit,
         Some("rate_limit" | "billing_error" | "account_on_hold") if usage_text => Reason::UsageLimit,
@@ -213,10 +213,11 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
             | "server_error"
             | "server_overloaded"
             | "internal_server_error"
-            | "response_too_many_failed_attempts",
+            | "response_too_many_failed_attempts"
+            | "network",
         ) => Reason::Overloaded,
         Some("model_not_found") => Reason::ModelMissing,
-        Some(provider_auth::KIND) => Reason::ProviderAuth,
+        Some(provider_auth::KIND | provider_auth::VARIABLE_UNSET) => Reason::ProviderAuth,
         _ if usage_text => Reason::UsageLimit,
         _ => return None,
     })
@@ -274,6 +275,7 @@ mod tests {
         assert_eq!(of(&rpc(-32603, "Internal error: 429", Some("rate_limit"))), Some(Reason::RateLimited));
         assert_eq!(of(&rpc(-32603, "Internal error", Some("overloaded"))), Some(Reason::Overloaded));
         assert_eq!(of(&rpc(-32603, "Internal error", Some("server_overloaded"))), Some(Reason::Overloaded));
+        assert_eq!(of(&rpc(-32603, "Can't reach gateway.example", Some("network"))), Some(Reason::Overloaded));
         assert_eq!(of(&rpc(AUTH_REQUIRED, "Authentication required", None)), Some(Reason::SignedOut));
         assert_eq!(of(&rpc(-32603, "Internal error", Some("model_not_found"))), Some(Reason::ModelMissing));
         let gone = Failure::error(FailureKind::Exited, "agent process exited");
@@ -319,13 +321,12 @@ mod tests {
 
     #[test]
     fn a_refused_provider_key_is_not_the_agent_signed_out() {
-        let refused = provider_auth::prompt_error(
-            rpc(AUTH_REQUIRED, "provider authentication required", None),
-            "opencode",
-            Some("gateway/glm"),
-        );
-        assert_eq!(of(&refused), Some(Reason::ProviderAuth));
-        assert!(needs_setup(&refused), "trying again doesn't change the key");
+        for unset in [vec![], vec!["GATEWAY_KEY".to_owned()]] {
+            let asks = rpc(AUTH_REQUIRED, "provider authentication required", None);
+            let refused = provider_auth::prompt_error(asks, "opencode", Some("gateway/glm"), |_| unset);
+            assert_eq!(of(&refused), Some(Reason::ProviderAuth), "{refused}");
+            assert!(needs_setup(&refused), "trying again doesn't change the key: {refused}");
+        }
     }
 
     #[test]

@@ -402,6 +402,14 @@ async fn asked(host: &Host, token: &str, thread: &Value, text: &str) -> Value {
     host.call("agentCall", call(token, "send_message", to(thread, text, json!({})))).await["requestId"].clone()
 }
 
+/// The app with `token` asks `thread` `question`, and its side session answers.
+async fn answered(host: &Host, token: &str, thread: &Value, question: &str) {
+    let request = asked(host, token, thread, question).await;
+    let answer = reply(host, token, &request).await;
+    assert_eq!(answer["status"], "completed", "{answer}");
+    assert!(answer["reply"].as_str().is_some_and(|b| b.contains(question)), "{answer}");
+}
+
 /// Waits until a session of `bot`'s agent heard `words`: which one.
 async fn heard(host: &Host, bot: &str, words: &str) -> Value {
     let mut session = Value::Null;
@@ -441,10 +449,7 @@ async fn an_apps_own_thread_answers_it_after_it_ended_and_its_work_stays_as_it_w
         }
         // Asked again once it answered: what its side session handed on is read when it works again, never sooner.
         for question in [question, "anything else?"] {
-            let request = asked(&host, &token, &thread, question).await;
-            let answer = reply(&host, &token, &request).await;
-            assert_eq!(answer["status"], "completed", "{answer}");
-            assert!(answer["reply"].as_str().is_some_and(|b| b.contains(question)), "{answer}");
+            answered(&host, &token, &thread, question).await;
         }
         let side = session_modes(&host, &bot, question);
         assert_eq!(side.last().map(String::as_str), Some("default"), "{work}: held to the app's Ask: {side:?}");
@@ -508,10 +513,7 @@ async fn an_apps_own_thread_answers_it_after_its_worktree_was_removed() {
         common::eventually("its worktree is removed", FLOW, async || !worktree.exists()).await;
     }
     for question in ["which files?", "and why?"] {
-        let request = asked(&host, &token, &thread, question).await;
-        let answer = reply(&host, &token, &request).await;
-        assert_eq!(answer["status"], "completed", "{answer}");
-        assert!(answer["reply"].as_str().is_some_and(|b| b.contains(question)), "{answer}");
+        answered(&host, &token, &thread, question).await;
         let there = common::json_lines(&project.join("prompts.jsonl"));
         let there = there.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains(question)));
         assert!(there || cfg!(windows), "its side session works in the project's folder");

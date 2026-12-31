@@ -432,7 +432,7 @@ pub fn from_outside(
     };
     if party.own {
         // A side session is one of a thread in the box: its thread comes back there, once it may be asked.
-        archive::bring_back_if(hub, &owner.id, id, |archived| side(archived).map(|_| ()))?;
+        archive::bring_back_if(hub, &owner.id, id, |archived| side(archived).map(drop))?;
     }
     tasks::change(hub, &owner.id, |tasks| {
         let Some(target) = tasks.iter().find(|t| t.id == id) else {
@@ -461,14 +461,13 @@ fn side_of(hub: &Hub, owner: &BotConfig, target: &Task, party: &Outside) -> Resu
         works(target, &label)?;
     }
     let thread = target.thread.as_deref().and_then(|thread| archive::thread(&hub.store, &owner.id, thread));
-    let gone = || {
+    let Some(thread) = thread else {
         let why = format!(
             "{label} ended too long ago: its thread is gone, so nothing there can answer. thread_read has what it came \
              to, and thread_launch starts a new one"
         );
-        Refused::error("gone", why)
+        return Err(Refused::error("gone", why));
     };
-    let thread = thread.ok_or_else(gone)?;
     let held = access::stricter(party.level, super::ceiling_of(hub, &thread).0);
     if !hub.ceilings.can_hold(&hub.store, &thread, held) {
         return Err(Refused::error("cant_hold", "its agent has no mode careful enough".to_owned()));
@@ -504,9 +503,12 @@ fn from_party(target: &Task, party: &Outside, held: Access, text: &str) -> Strin
         "It wrote this to your thread: not the user, and not your chat. Your reply is the answer and goes back to it. \
          {stands}"
     );
+    let mut element = external::element(&party.by.label).ours(said);
+    if let Some(change) = change.filter(|_| party.own) {
+        element = element.ours(change);
+    }
     let caution = team::caution(held).trim_start();
-    let lines = [Some(said.as_str()), change.filter(|_| party.own), (!caution.is_empty()).then_some(caution)];
-    let element = lines.into_iter().flatten().fold(external::element(&party.by.label), Element::ours);
+    let element = if caution.is_empty() { element } else { element.ours(caution) };
     element.data(text).to_string()
 }
 

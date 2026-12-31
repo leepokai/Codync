@@ -529,9 +529,8 @@ fn count(hub: &Hub, question: &Question) {
 
 /// Whether whoever has a thread work asked it `question`, and that work is over by now.
 pub(super) fn of_ended_work(hub: &Hub, question: &Question) -> bool {
-    let over = |thread: BotConfig| !work::thread_works(&hub.store, thread.owner(), &thread.id);
     question.via == Via::OwnThread
-        && hub.store.bot(&question.recipient).ok().flatten().is_some_and(|thread| over(thread.config))
+        && hub.store.bot(&question.recipient).ok().flatten().is_some_and(|row| !work::works_on(&hub.store, &row.config))
 }
 
 /// Nobody has a turn left to take for `question`, which still waits: for work, or an answer that waits for work. A fork

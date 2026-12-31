@@ -16,7 +16,7 @@ tags:
 - runFlow: subflows/start-app.yaml
 # `when` doesn't wait: first let the spinner give way to one page or the other.
 - extendedWaitUntil:
-    visible: "(Connect a computer|Extensions)"
+    visible: "(Connect a computer|Threads(, .*)?)"
     timeout: 20000
 - runFlow:
     when:

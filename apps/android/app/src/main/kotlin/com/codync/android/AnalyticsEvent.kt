@@ -481,9 +481,9 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ThreadGone(val from: AwaitedThread) : AnalyticsEvent("thread_gone") {
         override val properties get() = mapOf("from" to from.json)
     }
-    /** A search on the Extensions tab ended (iOS `extensionsSearched`): a result was opened from it, or it was closed with
+    /** A search on the More tab ended (iOS `moreSearched`): a result was opened from it, or it was closed with
      *  words in it and nothing opened. Never the words. */
-    data class ExtensionsSearched(val outcome: ExtensionSearch) : AnalyticsEvent("extensions_searched") {
+    data class MoreSearched(val outcome: MoreSearch) : AnalyticsEvent("more_searched") {
         override val properties get() = mapOf("outcome" to outcome.json)
     }
     /** The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not
@@ -516,9 +516,9 @@ internal enum class NewThreadPlace(override val wire: String) : CatalogValue { B
 /** Where the thread that is gone came from (`thread_gone`'s `from`): the one shown last, or a tapped notification's. */
 internal enum class AwaitedThread(override val wire: String) : CatalogValue { Launch("launch"), Notification("notification") }
 
-/** How a search on the Extensions tab ended (`extensions_searched`'s `outcome`): the kind of result opened, or closed over
+/** How a search on the More tab ended (`more_searched`'s `outcome`): the kind of result opened, or closed over
  *  results or over none. */
-internal enum class ExtensionSearch(override val wire: String) : CatalogValue {
+internal enum class MoreSearch(override val wire: String) : CatalogValue {
     Workflow("workflow"), Agent("agent"), Skill("skill"), Connector("connector"), Left("left"), Nothing("nothing")
 }
 
@@ -866,5 +866,5 @@ internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"), OwnBrowser("own_browser"), BrowserSessions("browser_sessions"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), NewThread("new_thread"), AllWork("all_work"), ThreadUsage("thread_usage"),
-    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), Extensions("extensions"),
+    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), More("more"),
 }

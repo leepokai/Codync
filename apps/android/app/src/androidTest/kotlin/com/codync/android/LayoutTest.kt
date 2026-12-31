@@ -103,7 +103,7 @@ class LayoutTest {
         compose.onNode(chatTitle and hasText("Bot 1")).assertIsDisplayed()
         val unread = hasContentDescription("Unread")
         compose.onNode(tab("Bots") and unread).assertDoesNotExist()
-        compose.onNode(tab("Extensions")).performClick()
+        compose.onNode(tab("More")).performClick()
         compose.onNode(tab("Bots") and unread).assertIsDisplayed()
         compose.openBotList()
         compose.onNodeWithText("Bot 3").performClick()
@@ -144,7 +144,7 @@ class LayoutTest {
         threads.assertIsDisplayed()
         lastRow.assertDoesNotExist()
         menu.assertDoesNotExist()
-        compose.onNode(tab("Extensions")).performClick()
+        compose.onNode(tab("More")).performClick()
         lastRow.assertIsDisplayed()
         threads.assertDoesNotExist()
         menu.assertDoesNotExist()
@@ -171,10 +171,10 @@ class LayoutTest {
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 3, navigationPage = LinkPage.Computers) }
         compose.onNodeWithText("Computer management").assertIsDisplayed()
         compose.onNode(tab("Threads")).assertIsSelected()
-        // A computer's agents, connectors and skills are a page of the Extensions tab, over its cards.
+        // A computer's agents, connectors and skills are a page of the More tab, over its cards.
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 4, navigationPage = LinkPage.Marketplace) }
         compose.onNodeWithText("Computer management").assertDoesNotExist()
-        compose.onNode(tab("Extensions")).assertIsSelected()
+        compose.onNode(tab("More")).assertIsSelected()
         compose.onNodeWithText("Credentials").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Credentials").assertDoesNotExist()
@@ -193,14 +193,14 @@ class LayoutTest {
         compose.onNodeWithText("Answer 40").assertDoesNotExist()
         compose.onNode(tab("Bots")).performClick()
         compose.onNodeWithText("Answer 40").assertIsDisplayed()
-        // The Extensions tab starts with its cards: a page open over them closes.
+        // The More tab starts with its cards: a page open over them closes.
         compose.openMarketplace()
-        compose.onNode(tab("Extensions")).performClick()
+        compose.onNode(tab("More")).performClick()
         compose.onNodeWithText("Credentials").assertDoesNotExist()
         compose.onNodeWithText("Workflows").assertIsDisplayed()
     }
 
-    @Test fun theExtensionsSearchKeepsItsKeyboardAndBackClosesItBeforeTheTab() = compose.withPreviewAccounts(computer) { accounts ->
+    @Test fun theMoreTabsSearchKeepsItsKeyboardAndBackClosesItBeforeTheTab() = compose.withPreviewAccounts(computer) { accounts ->
         val store = requireNotNull(accounts.store(computer.id))
         compose.setContent {
             // The workflow that is open is the store's.
@@ -212,7 +212,7 @@ class LayoutTest {
             compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
             compose.mainClock.advanceTimeBy(1_000)
         }
-        compose.onNode(tab("Extensions")).performClick()
+        compose.onNode(tab("More")).performClick()
         compose.onNodeWithTag("card-extensions").assertIsDisplayed()
         val box = compose.onNode(hasSetTextAction())
         val result = compose.onNodeWithText("Weekly release")

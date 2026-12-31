@@ -15,7 +15,7 @@ import {
   PencilSimple,
   Plus,
   Robot,
-  SquaresFour,
+  CirclesFour,
   Stop,
   User,
   Waveform,
@@ -190,7 +190,7 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
         {[
           { I: Robot, size: 26, on: true },
           { I: ListChecks, size: 22, on: false },
-          { I: SquaresFour, size: 23, on: false },
+          { I: CirclesFour, size: 23, on: false },
         ].map(({ I, size, on }, i) => (
           <span
             key={i}

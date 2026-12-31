@@ -62,7 +62,10 @@ pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
         );
     }
     match result {
-        Ok(Some(id)) => hub.emit_workflow(json!({"type":"workflow","change":"native","runId":id})),
+        Ok(Some(id)) => {
+            let key = format!("claude:{id}");
+            hub.emit_workflow(json!({"type":"workflow","change":"run","workflowId":key,"runId":key}));
+        }
         Ok(None) => {}
         Err(e) => tracing::warn!(error = format!("{e:#}"), "failed to record native workflow state"),
     }
@@ -154,6 +157,62 @@ pub(crate) fn detail(store: &Store, id: &str) -> Result<Value> {
     })
 }
 
+/// A separate namespace lets the list open an observation directly, without
+/// turning it into a workflow that could be saved, started or scheduled.
+pub(crate) fn include(store: &Store, page: &mut Value) -> Result<()> {
+    let native = list(store, None)?;
+    let rows = page["workflows"].as_array_mut().context("missing workflow list")?;
+    for run in native["runs"].as_array().context("missing observations")? {
+        let id = run["id"].as_str().context("missing observation id")?;
+        rows.push(json!({
+            "id":format!("claude:{id}"),"title":format!("Claude Code · {}",run["title"].as_str().unwrap_or_default()),
+            "enabled":false,"revision":0,"updatedAt":run["endedAt"].as_i64().unwrap_or_else(||run["startedAt"].as_i64().unwrap_or_default()),
+            "running":run["endedAt"].is_null().then_some("running"),
+            "lastRun":{"number":run["sequence"],"status":run["status"],"endedAt":run["endedAt"]}
+        }));
+    }
+    Ok(())
+}
+
+pub(crate) fn view(store: &Store, id: &str) -> Result<Value> {
+    let mut data = detail(store, id)?;
+    let run = &mut data["run"];
+    let key = format!("claude:{id}");
+    run["id"] = json!(key);
+    run["workflowId"] = json!(key);
+    run["number"] = run["sequence"].clone();
+    run["graph"] = json!({"nodes":[],"edges":[],"strokes":[]});
+    let updates = run["updates"].take();
+    let updates = updates.as_array().context("missing observations")?;
+    let phases: BTreeMap<_, _> = updates
+        .iter()
+        .filter(|r| r["type"] == "workflow_phase")
+        .filter_map(|r| Some((r["index"].as_u64()?, r["title"].as_str()?)))
+        .collect();
+    let mut steps = Vec::new();
+    for row in updates.iter().filter(|r| r["type"] == "workflow_agent") {
+        let index = row["index"].as_u64().context("missing observed step index")?;
+        let step = format!("{key}:{index}");
+        let phase = row["phaseTitle"].as_str().or_else(|| phases.get(&row["phaseIndex"].as_u64()?).copied());
+        let status = match row["state"].as_str() {
+            Some("done") => "done",
+            Some("failed" | "error") => "failed",
+            Some("stopped" | "cancelled") => "stopped",
+            Some("start" | "running") if run["endedAt"].is_null() => "running",
+            _ => "lost",
+        };
+        let name = row["model"].as_str().map_or_else(|| "Claude Code".into(), |m| format!("Claude Code · {m}"));
+        steps.push(json!({
+            "id":step,"nodeId":step,"requestId":step,"attempt":row["attempt"].as_i64().unwrap_or(1),
+            "kind":"agent","status":status,"input":"","passes":1,"truncated":false,"phase":phase,
+            "title":row["label"].as_str().unwrap_or("Agent"),"agents":[name],
+            "startedAt":row["startedAt"],"endedAt":row["endedAt"]
+        }));
+    }
+    run["steps"] = json!(steps);
+    Ok(data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +250,12 @@ mod tests {
         assert_eq!(row["run"]["updates"][0]["state"], "done");
         assert_eq!(detail(&db, &other).unwrap()["run"]["status"], "lost");
         assert!(super::super::store::load(&db, &id).unwrap().is_none());
+        let mut page = json!({"workflows":[]});
+        include(&db, &mut page).unwrap();
+        let observed = view(&db, &id).unwrap();
+        assert_eq!(page["workflows"][1]["id"], observed["run"]["id"]);
+        assert_eq!(observed["run"]["steps"][0]["status"], "done");
+        assert_eq!(observed["run"]["readOnly"], true);
         db.delete_bot("a").unwrap();
         assert!(detail(&db, &id).is_err());
         assert_eq!(list(&db, None).unwrap()["runs"][0]["id"], other);

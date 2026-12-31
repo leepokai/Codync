@@ -153,11 +153,11 @@ struct RootView: View {
             TabView(selection: Bindable(app).tab) {
                 Tab(value: AppTab.bots) { BotsTab(others: others).toolbar(.hidden, for: .tabBar) }
                 Tab(value: AppTab.threads) { ThreadsTab(roster: threads).toolbar(.hidden, for: .tabBar) }
-                Tab(value: AppTab.extensions) { ExtensionsTab(others: others).toolbar(.hidden, for: .tabBar) }
+                Tab(value: AppTab.more) { ExtensionsTab(others: others).toolbar(.hidden, for: .tabBar) }
             }
             .withTabRow(away: tabRowGivesWay, dots: dots(bots: bots, threads: threads), choose: choose)
         }
-        .tracked(app.tab == .extensions ? .screenViewed(.extensions) : nil)
+        .tracked(app.tab == .more ? .screenViewed(.more) : nil)
         .createsBots()
         // Never the other list while one is on the screen.
         .onChange(of: app.drawer.isShown ? nil : app.tab, initial: true) { _, tab in
@@ -180,19 +180,19 @@ struct RootView: View {
         Set(ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown)
     }
 
-    /// The tabs' dots, no counts: what waits on a tab behind the one in front. On the Extensions tab the button that opens
+    /// The tabs' dots, no counts: what waits on a tab behind the one in front. On the More tab the button that opens
     /// the bot list speaks for the bots it lists, and the Bots tab for the one it shows.
     private func dots(bots: [RosterItem], threads: [RosterItem]) -> [AppTab: NotificationDot] {
         var dots: [AppTab: NotificationDot] = [:]
         switch app.tab {
         case .bots: break
         case .threads: dots[.bots] = bots.highestDot(\.bot.dot)
-        case .extensions: dots[.bots] = bots.first { $0.ref == accounts.selection }?.bot.dot
+        case .more: dots[.bots] = bots.first { $0.ref == accounts.selection }?.bot.dot
         }
         if app.tab != .threads { dots[.threads] = ThreadSections.dot(in: threads) { $0.bot } }
         // A workflow's run waits for an approval, on any computer.
-        if app.tab != .extensions, accounts.computers.contains(where: { accounts.store(for: $0.id)?.runWaits == true }) {
-            dots[.extensions] = .needsYou
+        if app.tab != .more, accounts.computers.contains(where: { accounts.store(for: $0.id)?.runWaits == true }) {
+            dots[.more] = .needsYou
         }
         return dots
     }
@@ -202,7 +202,7 @@ struct RootView: View {
         switch app.tab {
         case .bots: app.chatCovered
         case .threads: app.threadCovered
-        case .extensions: false
+        case .more: false
         }
     }
 

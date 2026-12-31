@@ -35,13 +35,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * What the Extensions tab's search finds on one computer (iOS `ExtensionResults`): its workflows, then the agents,
+ * What the More tab's search finds on one computer (iOS `MoreResults`): its workflows, then the agents,
  * skills and connectors to add. The connectors stand last, since the registry only answers once typing pauses. A row opens what
  * its own list would.
  * [found] hears whether anything matches, [opened] what kind of thing a tap opened; [openWorkflow] opens a workflow's page.
  */
-@Composable internal fun ExtensionResults(query: String, state: AppState, store: AppStore, room: PaddingValues, found: (Boolean) -> Unit,
-    opened: (ExtensionSearch) -> Unit, openWorkflow: (WorkflowSummary) -> Unit) {
+@Composable internal fun MoreResults(query: String, state: AppState, store: AppStore, room: PaddingValues, found: (Boolean) -> Unit,
+    opened: (MoreSearch) -> Unit, openWorkflow: (WorkflowSummary) -> Unit) {
     val catalog = remember(store) { store.connectorCatalog() }
     // The words the registry answered for.
     var answered by remember { mutableStateOf<String?>(null) }
@@ -73,18 +73,18 @@ import kotlinx.coroutines.delay
     ReturnsToStart { list.animateScrollToItem(0) }
     LazyColumn(Modifier.fillMaxSize(), list, room) {
         section("Workflows", workflows) {
-            WorkflowSummaryLine(it, Modifier.plainButton { opened(ExtensionSearch.Workflow); openWorkflow(it) }.padding(vertical = Space.s8))
+            WorkflowSummaryLine(it, Modifier.plainButton { opened(MoreSearch.Workflow); openWorkflow(it) }.padding(vertical = Space.s8))
         }
         section("Agents", agents) {
-            ResultRow(it.name, tr(it.marketStatus(state.agentSetups.latest("install", it.id))), { opened(ExtensionSearch.Agent); agent = it }, own = true) {
+            ResultRow(it.name, tr(it.marketStatus(state.agentSetups.latest("install", it.id))), { opened(MoreSearch.Agent); agent = it }, own = true) {
                 AgentIcon(it.registry ?: it.id, 18.dp)
             }
         }
         section("Skills", foundSkills) {
-            ResultRow(it.name, it.description, { opened(ExtensionSearch.Skill); skill = SkillRef(it) }) { Symbol("book.pages", size = 16.dp, tint = Palette.text) }
+            ResultRow(it.name, it.description, { opened(MoreSearch.Skill); skill = SkillRef(it) }) { Symbol("book.pages", size = 16.dp, tint = Palette.text) }
         }
         section("Connectors", connectors) {
-            ResultRow(it.title, it.description ?: it.name, { opened(ExtensionSearch.Connector); connector = it }) { ServiceLogo(it.website, it.title, it.name, 32.dp) }
+            ResultRow(it.title, it.description ?: it.name, { opened(MoreSearch.Connector); connector = it }) { ServiceLogo(it.website, it.title, it.name, 32.dp) }
         }
         item {
             val problem = error ?: catalog.error

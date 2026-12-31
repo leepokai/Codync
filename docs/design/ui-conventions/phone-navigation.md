@@ -78,4 +78,4 @@ On iPhone the chat is a page on the Bots tab's `NavigationStack`, and iOS never 
 Known limits, both on iPhone:
 
 - **The Bots list starts over** with its stack: it is at its top, and its search is closed. After Back both are as they were, and on Android after a link too (read in the code).
-- **The tab bar can stay under a chat** that opens about 0.2 s after Extensions' link, from the second time on that a link led away: 7 of 7 times on a simulator, none of 18 at 0.3 s or more. The next chat opened had none under it (looked at once). A flow can be that quick, a person can't. Whether it did so before #1954 wasn't tried.
+- **An iPad's bar of tabs may stay over a chat** that opens about 0.2 s after Extensions' link: the system's bar did on iPhones, while they had it, from the second time on that a link led away. Not tried on an iPad; the app's own row doesn't stay (3 of 3 on a simulator). A flow can be that quick, a person can't.

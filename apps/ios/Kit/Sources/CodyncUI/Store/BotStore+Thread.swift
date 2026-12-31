@@ -70,6 +70,10 @@ extension BotStore {
     /// Whether a thread may start here without a bot; false before hello or on older hosts.
     public var startsThreadsWithoutBot: Bool { startsThreads && hello?.threadsWithoutBot == true }
 
+    /// The folder a thread without a bot works in when none is picked: nil, one of its own that this computer makes; on an
+    /// older host its home folder.
+    var plainThreadFolder: String? { hello?.threadFolders == true ? nil : hello?.home }
+
     /// A thread the user starts, opened by `text`: with `botId` on its settings, or with none on `setup`. The bot it went to and its task's id. Not replayed: a retry could start two.
     public func startThread(botId: String?, text: String, setup: ThreadSetup? = nil) async throws -> (botId: String, taskId: String) {
         try await withLink {

@@ -1,0 +1,50 @@
+---
+description: Read when changing the page a thread starts from on iPhone or Android (how it looks, the three choices over its box, what it opens with and what it sends).
+---
+
+# A new thread on the phones
+
+**New thread** (`+` on the Threads tab) pushes a full page over the list: the tab bar hidden, a thread page's header
+with its back only. It is a chat nothing was said in yet.
+
+- **In the middle** who it is with: the bot's avatar (72 points; without a bot the agent's logo, 56) and **New thread
+  with &lt;bot or agent&gt;** (title2, semibold).
+- **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands), always
+  [one row](../../guides/composer.md#the-box) that grows with the words.
+- **Over the composer** three pills, of the kind an open thread has there (`BoxPillRow`). They scroll sideways where
+  they don't fit.
+
+Code: `NewThreadView` and `NewThreadPills` on iPhone, `NewThread.kt` and `NewThreadPills.kt` on Android; the rules both
+follow are in `NewThreadChoice` (CodyncKit, Android's `core`).
+
+## The three choices
+
+| Pill | What its menu has |
+| --- | --- |
+| **Choose a bot**: who it is with | The bots that can start one, under their computer's name once they are on several. Then **No bot**, where a computer has `threadsWithoutBot`. |
+| **Workspace**: where it works. The computer's symbol, the folder, and a branch when it gets a worktree | Without a bot, first the computer, where several can start one. The folders: with a bot its projects, its default first, and its own; without one **Own folder**, a folder of its own (on an older host the home folder). **Browse other folders**: the `FolderPicker`, with the computer's recent folders and, with a bot, its other computers. In a git project of the bot, or in a folder on another computer, **Here** or **New worktree** (`hello.threadPlace`), with **Side by side** first where that is the bot's worktree mode. |
+| **Model**: what it runs on | The model panel. Without a bot, every agent ready on that computer, and the mode. With one, the models of the agent and login its threads start on (with Thread settings on, its threads' agent); the bot's own setup stays. |
+
+With a bot the permissions are picked on the desktop only.
+
+## What it opens with
+
+**As the last thread started on this phone was**, so one can be sent without choosing: the bot, the folder, the place and
+the model picked. It is kept for each account once the computer took the thread (`lastNewThread`).
+
+- Where that can't start any more (the bot is gone, its computer is off): **No bot** on the first shown computer that is
+  online and has an agent ready, else the lead bot, else the first (the desktop's `ThreadDetail`).
+- **What is as the bot has it is the bot's to say.** Picking the bot's default folder, its worktree mode's place or its
+  threads' model keeps nothing, so a change of the bot's reaches the next thread. A model picked holds only while the
+  bot's threads start on the agent and login it was picked on.
+- Without a bot the agent, login, model and mode are the computer's to remember: `lastPlainThread`
+  ([the last choice](../../features/work.md#threads-without-a-bot)).
+- **With words in the box it stays with whom it showed** as they were typed, also when that computer goes away. Picking a
+  bot on another computer takes the words along; what was written for that computer waits on this one.
+
+## What it sends
+
+`startThread`: with a bot only what was picked (`{cwd?, remote?, place?, model?}`), without one its whole `setup` (agent,
+login, folder, model with its settings, and mode). The send button is a spinner meanwhile. Once the thread is there the
+page becomes its chat, so Back returns to the list; with none within 10 seconds it is the list, then the bot's Details
+(a thread without a bot: the list). A failure shows under the box in danger ink and keeps the text.

@@ -84,7 +84,7 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | Where | What |
 | --- | --- |
 | Desktop | `views/browser/`: `BrowserCapsule` over the message box, `BrowserView` in a sheet, with the mouse and keyboard over the picture |
-| iPhone | `CodyncUI/Browser/`: `BrowserCapsuleSlot` around the composer, `BrowserView`. `BrowserCanvas` lays the page's picture under the remote screen's touches and keyboard (`ScreenCanvas`, direct touch), and `BrowserInput` turns those into the page's |
+| iPhone | `CodyncUI/Browser/`: `BrowserCapsuleSlot` around a chat's composer (a thread's browser is one of its `ThreadPills`), `BrowserView`. `BrowserCanvas` lays the page's picture under the remote screen's touches and keyboard (`ScreenCanvas`, direct touch), and `BrowserInput` turns those into the page's |
 | Android | `BrowserCapsule.kt`, `BrowserView.kt`, `BrowserSession.kt`, `core/BrowserInput.kt`: the same, on `ScreenControl` |
 | Terminal UI | `view/browser.rs`: the line over the message box; the bot's Computer page hands back (`h`) and closes (`c`) |
 

@@ -80,6 +80,9 @@ internal fun AppStore.openCard(botId: String, task: WorkTask) {
     mutableState.update { it.copy(cardRequest = botId to task) }
 }
 
+/** Opens [bot]'s chat, at the card its [task] waits on when it needs the user. */
+internal fun AppStore.openChat(bot: Bot, task: WorkTask) = if (task.asksInChat) openCard(bot.id, task) else openBot(bot.id)
+
 /** Once, counting whether the chat [found] the card. */
 internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
     if (state.value.cardRequest?.first != botId) return false

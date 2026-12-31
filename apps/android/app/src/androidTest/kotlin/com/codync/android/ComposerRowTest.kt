@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -21,7 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
-/** The row under a message box's text: the microphone, its engine menu, and the one button that stops, calls and sends. */
+/** A message box's words and its row: the microphone, its engine menu, and the one button that stops, calls and sends. */
 class ComposerRowTest {
     @get:Rule val compose = createComposeRule()
     private var bot by mutableStateOf(Bot("row", "Scout", status = "working"))
@@ -29,10 +32,47 @@ class ComposerRowTest {
     private var onCall by mutableStateOf<(() -> Unit)?>({})
     private var onInterrupt by mutableStateOf<(() -> Unit)?>(null)
     private var about by mutableStateOf<ArtifactBox?>(null)
+    private lateinit var focus: FocusManager
+
+    @Test fun theWordsShareTheButtonsRowUntilTheBoxIsWrittenIn() {
+        bot = bot.copy(status = "idle")
+        open()
+        val call = bounds("Call")
+        assertTrue("between the + and the microphone", words().left >= bounds("Add files").right && words().right <= bounds("Dictate").left)
+        assertEquals("in their row", call.center.y, words().center.y, 1f)
+        compose.onNodeWithContentDescription("Dictation engine").assertIsNotDisplayed()
+
+        write()
+        assertTrue("tapped, over the row", words().bottom <= bounds("Dictate").top)
+        assertEquals("which hasn't moved", call, bounds("Call"))
+        bounds("Dictation engine")
+
+        leave()
+        assertEquals("left with nothing in it", call.center.y, words().center.y, 1f)
+        write()
+        field().performTextInput("And the tests")
+        leave()
+        assertTrue("words are in it", words().bottom <= bounds("Dictate").top)
+    }
+
+    /** Its choices stand over it, so only Send is beside the words. */
+    @Test fun aNewThreadsBoxStaysOneRow() {
+        compose.mainClock.autoAdvance = false
+        val store = previewStore()
+        compose.setContent { Hosted { ThreadComposer(state, store, "new", takesFiles = false) { _, _ -> } } }
+        compose.mainClock.advanceTimeBy(1_000)
+        val rest = words()
+        write()
+        field().performTextInput("And the tests")
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(rest, words())
+        assertTrue("beside Send", words().right <= bounds("Send").left)
+    }
 
     /** A finger on its way to the menu lands on the button beside it if that grows as the reply ends, and starts a call. */
     @Test fun theDictationKeysStayWhicheverButtonEndsTheRow() {
         open()
+        write()
         val microphone = bounds("Dictate")
         val menu = bounds("Dictation engine")
         bounds("Stop")
@@ -47,10 +87,9 @@ class ComposerRowTest {
         }
         bot = bot.copy(status = "idle")
         stayWhileItBecomes("Call")
-        val field = compose.onNode(hasSetTextAction())
-        field.performTextInput("And the tests")
+        field().performTextInput("And the tests")
         stayWhileItBecomes("Send")
-        field.performTextClearance()
+        field().performTextClearance()
         stayWhileItBecomes("Call")
         // While a call is on none can start, and the button cuts the bot off as it speaks.
         onCall = null
@@ -66,6 +105,7 @@ class ComposerRowTest {
     @Test fun aTapAtTheCapsulesEndOpensTheMenu() {
         bot = bot.copy(status = "idle")
         open()
+        write()
         val call = bounds("Call")
         compose.onRoot().performTouchInput { click(Offset(call.left - (Space.s8 + 2.dp).toPx(), call.center.y)) }
         compose.mainClock.advanceTimeBy(1_000)
@@ -76,6 +116,7 @@ class ComposerRowTest {
     @Test fun aBoxThatNeverCallsKeepsNoRoomForTheCallButton() {
         bot = bot.copy(status = "idle")
         open()
+        write()
         val beside = bounds("Call").left - bounds("Dictation engine").right
         onCall = null
         about = ArtifactBox("Weekly report", null, { 1f }) {}
@@ -88,13 +129,33 @@ class ComposerRowTest {
         val store = previewStore()
         compose.setContent {
             Hosted {
+                focus = LocalFocusManager.current
                 // A chat's messages go on under its box and take each tap it doesn't.
                 Box(Modifier.fillMaxSize().clickable {})
-                MessageComposer(bot, state, store, onCall, onInterrupt, about = about)
+                // At the screen's end, as in a chat: it grows upward.
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    MessageComposer(bot, state, store, onCall, onInterrupt, about = about)
+                }
             }
         }
         compose.mainClock.advanceTimeBy(1_000)
     }
+
+    /** A tap in the box: it has the keyboard, and settles. */
+    private fun write() {
+        field().performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+    }
+
+    /** The keyboard goes, as when the conversation is tapped. */
+    private fun leave() {
+        compose.runOnIdle { focus.clearFocus() }
+        compose.mainClock.advanceTimeBy(1_000)
+    }
+
+    private fun field() = compose.onNode(hasSetTextAction())
+
+    private fun words(): Rect = field().fetchSemanticsNode().boundsInRoot
 
     private fun bounds(label: String): Rect = compose.onNodeWithContentDescription(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 }

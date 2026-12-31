@@ -42,6 +42,7 @@ import androidx.annotation.DrawableRes
     "book.pages" -> R.drawable.sf_book_pages
     "books.vertical" -> R.drawable.sf_books_vertical
     "brain" -> R.drawable.sf_brain
+    "bubble.left" -> R.drawable.sf_bubble_left
     "bubble.left.and.bubble.right" -> R.drawable.sf_bubble_left_and_bubble_right
     "bubble.left.and.bubble.right.fill" -> R.drawable.sf_bubble_left_and_bubble_right_fill
     "calendar" -> R.drawable.sf_calendar
@@ -194,6 +195,7 @@ import androidx.annotation.DrawableRes
     "square.grid.2x2.fill" -> R.drawable.sf_square_grid_2x2_fill
     "square.grid.3x3" -> R.drawable.sf_square_grid_3x3
     "square.on.square" -> R.drawable.sf_square_on_square
+    "square.split.2x1" -> R.drawable.sf_square_split_2x1
     "star" -> R.drawable.sf_star
     "star.fill" -> R.drawable.sf_star_fill
     "star.slash" -> R.drawable.sf_star_slash

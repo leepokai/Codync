@@ -1,11 +1,15 @@
-# New thread picks the folder and model a thread starts with, and a thread's chat switches its model
-# (docs/features/work.md#a-threads-model): the folder chip lists the bot's projects and its own folder, the model chip
-# opens the model panel; the thread's composer has a model chip of its own, and a pick there moves that thread alone;
-# its footer changes the thread's permissions, as the chat's does.
+# Over a new thread's box stand who it is with, where it works and what it runs on (docs/features/work.md#a-threads-model):
+# the folder's menu lists the bot's projects and its own folder, the model opens the model panel. The next new thread
+# opens with the same three, and in a git project of the bot it can get a worktree of its own. A thread's chat switches
+# its model: its composer has a model chip of its own, and a pick there moves that thread alone; its footer changes the
+# thread's permissions, as the chat's does.
 # The phone must already be signed in and paired with the host (a worktree's sandbox,
-# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there, with PROJECT_DIR, a git repository with a
+# commit, as its project:
+#   export PROJECT_DIR=$(mktemp -d) && git -C "$PROJECT_DIR" init -q
+#   git -C "$PROJECT_DIR" -c user.name=e2e -c user.email=e2e@localhost commit -q --allow-empty -m "Start"
 #   node tools/maestro-run.mjs --flows thread-folder-model.yaml
-# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" -e PROJECT_DIR="$PROJECT_DIR"
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-folder-model
@@ -23,23 +27,19 @@ onFlowComplete:
 - waitForAnimationToEnd
 - tapOn: "Choose a bot"
 - tapOn: ${output.bot.name}
-# Its project (the home folder) is the default; its own folder is the other choice, then Browse other folders.
+# Its project is the default; its own folder is the other choice, then Browse other folders.
 - tapOn:
     id: "thread-folder"
 - assertVisible: "Browse other folders"
 - tapOn: "Own folder"
 - waitForAnimationToEnd
-# A model ID the agent doesn't list, typed in the panel's search and picked from the row offered for it. On the
-# iPhone the bot's name and the folder fill the row, which scrolls sideways to the model.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - swipe:
-          from:
-            id: "thread-folder"
-          direction: LEFT
-      - waitForAnimationToEnd
+# A model ID the agent doesn't list, typed in the panel's search and picked from the row offered for it. The three
+# scroll sideways where they don't fit.
+- swipe:
+    from:
+      id: "thread-folder"
+    direction: LEFT
+- waitForAnimationToEnd
 - tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
 - runFlow:
@@ -68,6 +68,7 @@ onFlowComplete:
       STEP: started
       MODEL: e2e-thread
 # In the thread, its own model chip: a pick moves this thread, not its bot.
+- runFlow: subflows/open-box.yaml
 - tapOn:
     id: "thread-model"
 - runFlow: subflows/model-panel-shown.yaml
@@ -93,4 +94,32 @@ onFlowComplete:
       STEP: switched
       MODEL: e2e-switched
 - takeScreenshot: thread-folder-model
+- runFlow: subflows/thread-back.yaml
+# The next one opens as the last was started: with its bot, in the bot's own folder, on the model typed. In the bot's
+# project it can get a worktree.
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- tapOn:
+    id: "thread-folder"
+- assertNotVisible: "New worktree"
+- tapOn: ${output.bot.project}
+- waitForAnimationToEnd
+- tapOn:
+    id: "thread-folder"
+- tapOn: "New worktree"
+- waitForAnimationToEnd
+- takeScreenshot: new-thread-choices
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.held}
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: thread-folder-model.js
+    env:
+      STEP: worktree
+      MODEL: e2e-thread
 - runFlow: subflows/thread-back.yaml

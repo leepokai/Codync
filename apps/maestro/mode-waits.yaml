@@ -20,6 +20,9 @@ onFlowComplete:
     text: ${output.bot.name}
     waitToSettleTimeoutMs: 300
 - tapOn:
+    text: "Ask .*"
+    waitToSettleTimeoutMs: 300
+- tapOn:
     text: "Model"
     waitToSettleTimeoutMs: 300
 - extendedWaitUntil:

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
+import com.codync.android.core.BotOn
 import com.codync.android.core.MERGED
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
@@ -71,7 +72,9 @@ import com.codync.android.design.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** A bot in the Threads list, with its computer's state. */
-internal class WorkingBot(val state: AppState, val bot: Bot)
+internal class WorkingBot(val state: AppState, val bot: Bot) {
+    val on: BotOn get() = BotOn(state.computer.id, bot.id)
+}
 
 /**
  * The bots of the computers the roster shows ([shown], in its order), each computer's in the order its roster shows them
@@ -120,7 +123,7 @@ internal data object NewThreadRoute : ThreadsRoute
     bottomInset: Dp, open: ThreadsRoute?, openThread: (ThreadsRoute?) -> Unit) {
     val bots = threadBots(roster)
     val shown = ComputerSelection(filter.states.map { it.computer.id }, filter.hidden).shown.mapNotNull { id -> filter.states.firstOrNull { it.computer.id == id } }
-    val plain = plainComputer(shown)
+    val plains = plainComputers(shown)
     // A thread that starts once its page was left opens nowhere.
     val current by rememberUpdatedState(open)
     // The threads a thread's plan links opened over it (iOS pushes them the same way): Back returns to the one before.
@@ -138,8 +141,8 @@ internal data object NewThreadRoute : ThreadsRoute
                 val stack = listOfNotNull(open as? ThreadRef) + linked
                 linked = openPlanLink(bot, task, stack, page.copy(taskId = task)).drop(1)
             }, back = back)
-            NewThreadRoute -> NewThreadPage(bots, plain, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
-            else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plain != null, openThread)
+            NewThreadRoute -> NewThreadPage(bots, plains, filter.states, app.lastNewThread, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
+            else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plains.isNotEmpty(), openThread)
         }
     }
 }
@@ -160,7 +163,7 @@ private data object ThreadsPage
     LaunchedEffect(onScreen) { if (!onScreen) viewing = null }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
-        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back)
+        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back, openChat = { store.openChat(of.bot, it) })
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }
@@ -413,12 +416,11 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
             else -> store.openDetails(bot.id)
         }
     }
-    val openChat = { if (task.asksInChat) store.openCard(bot.id, task) else store.openBot(bot.id) }
     val switchBack = task.fallback?.let { fallback ->
         StatusAction(fill(tr("Switch back to {agent}"), "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
-        threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = openChat,
+        threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = { store.openChat(bot, task) },
             rename = { name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { of.state.renamesThreads },
             routineRunsTalk = of.state.routineRunsTalk,
             openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) { store.openDetails(bot.id, DetailsTab.Settings) } },

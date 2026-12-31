@@ -95,10 +95,12 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
             val last = withContext(Dispatchers.IO) { local.lastComputer() }
             val lastBot = withContext(Dispatchers.IO) { local.lastBot() }
             val lead = withContext(Dispatchers.IO) { local.shortcutLead() }
-            // Only a convenience: a damaged list starts over rather than keep the account from opening.
+            // Only conveniences: a damaged one starts over rather than keep the account from opening.
             val shared = withContext(Dispatchers.IO) { runCatching { local.shareRecipients() }.getOrDefault(emptyList()) }
+            val lastNewThread = withContext(Dispatchers.IO) { runCatching { local.lastNewThread() }.getOrNull() }
             mutableState.update { AccountContext(contextId = local.referenceId, generation = it.generation + 1, account = it.account,
-                computers = computers, chats = listOfNotNull(lastBot), lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, tasks = PushPreferences.tasks(getApplication()),
+                computers = computers, chats = listOfNotNull(lastBot), lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, lastNewThread = lastNewThread,
+                tasks = PushPreferences.tasks(getApplication()),
                 setupComplete = complete || computers.isNotEmpty() || Analytics.onboarded,
                 withoutAccount = userId == null && withoutAccountChosen,
                 error = if (rescan) SCAN_AGAIN else null) }
@@ -247,6 +249,13 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
         if (state.value.lastComputerId == id) return
         mutableState.update { it.copy(lastComputerId = id) }
         contextScope.launch(Dispatchers.IO) { local.saveLastComputer(id) }
+    }
+
+    /** A thread was started as [choice] has it: the next one starts from there. */
+    internal fun noteNewThread(choice: NewThreadChoice) {
+        if (state.value.lastNewThread == choice) return
+        mutableState.update { it.copy(lastNewThread = choice) }
+        contextScope.launch(Dispatchers.IO) { local.saveLastNewThread(choice) }
     }
 
     /** [botId]'s chat of [store] opens on the Bots tab, [over] the one there or in its place ([AppStore.openBot]). */

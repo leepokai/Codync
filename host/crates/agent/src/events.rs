@@ -15,6 +15,7 @@ mod devin;
 mod subagent;
 mod task;
 pub use subagent::{Subagent, SubagentEnd};
+pub(crate) use task::workflow_steps;
 pub use task::{Task, TaskChange, TaskEnd, TaskKind};
 
 /// One `session/update`: the session it is about and what it says.

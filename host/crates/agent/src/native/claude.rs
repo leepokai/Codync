@@ -217,6 +217,15 @@ impl Reader {
                 Some(end) => self.ended(&id, end)?,
                 None => self.progress(&id, text(&line["patch"]["description"]))?,
             },
+            "system/task_progress"
+                if line["workflow_progress"].is_array()
+                    && matches!(self.running.get(&id), Some(Running::Background)) =>
+            {
+                TaskChange::Workflow {
+                    activity: text(&line["description"]),
+                    steps: crate::events::workflow_steps(&line["workflow_progress"]),
+                }
+            }
             _ => self.progress(&id, text(&line["description"]))?,
         };
         Some(Task { id, change, error: None })

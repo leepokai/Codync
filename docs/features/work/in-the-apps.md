@@ -104,9 +104,6 @@ How each client opens one and what its header holds: [conversation details](../.
   conversation the task was handed out in.
 - **What the thread put in the bot's chat** (`data.thread.id` is the thread's) joins its transcript in time order, the
   thread's own first at the same moment, but the card it waits on is always last (`threadEntries`).
-- **The title on the phones** keeps eight ems beside the bar's buttons: where they leave less, the bot's face before it
-  goes (`FacedTitle`), then the time after its status. The bar's words keep one size at every text size, as in a chat's
-  bar; a tap on the title opens it whole over what the thread was told.
 - **⋯ on the phones** leaves out what would only lead back: in the bot's details both **Open chat** and **Details**,
   and in a thread opened over its bot's chat **Open chat** (iPhone; Android opens that thread in the bot's details, so
   it has neither).

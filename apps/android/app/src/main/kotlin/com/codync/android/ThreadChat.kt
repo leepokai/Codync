@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -53,7 +52,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.codync.android.core.Bot
@@ -87,7 +85,6 @@ import com.codync.android.core.whereLine
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -374,17 +371,16 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
  * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
  * (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the ring of its
  * plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
- * As in the chat's bar, its words keep one size.
  */
 @Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit,
     actions: ThreadMenuActions, showUsage: () -> Unit, showWords: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
     Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(horizontal = Space.s16).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         GlassBackButton(back)
-        FixedTextSize { Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            FacedTitle(Modifier.testTag("thread-title").plainButton(action = showWords), face = {
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Row(Modifier.testTag("thread-title").plainButton(action = showWords), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 if (bot.plain) AgentIcon(agentRegistry(state, task.agentOf(bot) ?: bot.backend), 18.dp) else BotAvatar(bot, state.bots, 22.dp, animated = false)
-            }) {
                 Text(task.title, Modifier.semantics { heading() }, style = Type.footnote.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s12, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -399,51 +395,27 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 if (showsWhere) whereLine(task, state.home)?.let { WherePath(it, Modifier.weight(1f, fill = false)) }
             }
             PlanLines(task.kind == TaskKind.Plan, task.planHoldExplanation, planLinks(task, bot.work), openThread)
-        } }
+        }
         pr?.let { PullChip(it) }
         ThreadBarActions(bot, task, actions, showUsage, showPlan)
     }
 }
 
-/**
- * The bot's face before its thread's title. The title says which thread this is: where a narrow phone's buttons leave it
- * less than [LEAST_TITLE] ems beside the face, the face gives it its place (iOS `FacedTitle`).
- */
-@Composable internal fun FacedTitle(modifier: Modifier, face: @Composable () -> Unit, title: @Composable () -> Unit) =
-    Layout(listOf(face, title), modifier) { (faces, titles), constraints ->
-        val mark = faces.single().measure(Constraints())
-        val words = titles.single()
-        val beside = constraints.maxWidth - mark.width - Space.s8.roundToPx()
-        val least = (Type.footnote.fontSize.toPx() * LEAST_TITLE).roundToInt()
-        val faced = beside >= minOf(least, words.maxIntrinsicWidth(Constraints.Infinity))
-        val start = if (faced) mark.width + Space.s8.roundToPx() else 0
-        val said = words.measure(Constraints(maxWidth = constraints.maxWidth - start))
-        val height = maxOf(mark.height, said.height)
-        layout(start + said.width, height) {
-            if (faced) mark.placeRelative(0, (height - mark.height) / 2)
-            said.placeRelative(start, (height - said.height) / 2)
-        }
-    }
-
-private const val LEAST_TITLE = 8
-
 /** The header's capsule: a plan thread's plan, Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
 @Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit, showPlan: () -> Unit) {
     Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = Space.s4), verticalAlignment = Alignment.CenterVertically) {
-        FixedTextSize {
-            // A plan thread's plan, once it saved one.
-            task.planDoc?.let { PlanButton(it, showPlan) }
-            quickAction(task, bot.work, bot.maxThreads)?.let { quick ->
-                val label = tr(quick.title)
-                Box(Modifier.size(40.dp).testTag("thread-quick-action").clickable(enabled = actions.enabled, role = Role.Button) { actions.run(quick) }
-                    .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-                    Symbol(quick.symbol, size = 20.dp, tint = Palette.text)
-                }
+        // A plan thread's plan, once it saved one.
+        task.planDoc?.let { PlanButton(it, showPlan) }
+        quickAction(task, bot.work, bot.maxThreads)?.let { quick ->
+            val label = tr(quick.title)
+            Box(Modifier.size(40.dp).testTag("thread-quick-action").clickable(enabled = actions.enabled, role = Role.Button) { actions.run(quick) }
+                .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                Symbol(quick.symbol, size = 20.dp, tint = Palette.text)
             }
-            task.plan?.let { plan ->
-                Box(Modifier.size(40.dp).testTag("thread-usage").clickable(role = Role.Button, onClick = showUsage), contentAlignment = Alignment.Center) {
-                    UsageRing(plan)
-                }
+        }
+        task.plan?.let { plan ->
+            Box(Modifier.size(40.dp).testTag("thread-usage").clickable(role = Role.Button, onClick = showUsage), contentAlignment = Alignment.Center) {
+                UsageRing(plan)
             }
         }
         DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = "More") {

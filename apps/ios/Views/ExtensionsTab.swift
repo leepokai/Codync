@@ -22,12 +22,12 @@ struct ExtensionsTab: View {
     var body: some View {
         NavigationStack(path: Bindable(app).extensions) {
             onComputer("Extensions", named: accounts.computers.count > 1) { store in
-                ExtensionCards(store: store) { app.extensions = [$0] }
+                ExtensionCards(store: store) { app.extensions = [$0] }.overTabRow()
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to another run of the page shown is another page.
-                destination(page).id(page)
+                destination(page).overTabRow().id(page)
             }
         }
     }

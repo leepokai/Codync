@@ -60,15 +60,13 @@ private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
 }
 
 public extension View {
-    /// Pushes `thread` over this view in the chat's form (`ThreadChatView`), inside its navigation stack, with the tab
-    /// bar hidden; `store` is its computer's. Put it outside what the stack swaps (a list and its empty states), so it
-    /// pushes whichever shows.
+    /// Pushes `thread` over this view in the chat's form (`ThreadChatView`), inside its navigation stack; `store` is its
+    /// computer's. Put it outside what the stack swaps (a list and its empty states), so it pushes whichever shows.
     func threadChat(_ thread: Binding<ThreadTarget?>, store: @escaping (RosterItem) -> BotStore?) -> some View {
         navigationDestination(isPresented: Binding(get: { thread.wrappedValue != nil }, set: { if !$0 { thread.wrappedValue = nil } })) {
             if let target = thread.wrappedValue, let store = store(target.of) {
                 ThreadChatView(botId: target.of.bot.id, task: target.task)
                     .environment(store)
-                    .toolbar(.hidden, for: .tabBar)
             }
         }
     }
@@ -175,11 +173,10 @@ struct ThreadChatView: View {
             .codyncSheet(isPresented: $showingWords) { TaskWordsSheet(botId: botId, task: task) }
             .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
             // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
-            // `threadChat` gives it), and the tab bar stays hidden.
+            // `threadChat` gives it).
             .navigationDestination(item: $linked) {
                 ThreadChatView(botId: botId, task: $0, showsDetails: showsDetails)
                     .environment(model)
-                    .toolbar(.hidden, for: .tabBar)
             }
             .threadRename($renaming)
             .imageViewer($viewingImage)

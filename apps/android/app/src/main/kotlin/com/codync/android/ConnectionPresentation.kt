@@ -12,7 +12,7 @@ import com.codync.android.core.WebHost
 import com.codync.android.core.isTerminal
 import java.io.IOException
 
-// What the roster header, Computer management and the chat header say about the computer's link
+// What the roster header, Computers and the chat header say about the computer's link
 // (iOS `ComputerStatus`, `ConnectionSummary`, `BotStore.connectionLabel`).
 
 /** Turned away by the computer: access revoked, or its identity changed. */
@@ -87,7 +87,7 @@ internal fun statusText(state: AppState, day: (Long) -> String): String = if (st
 internal fun AppState.outOfReach(day: (Long) -> String): String? =
     if (connection is LinkState.Ready && mismatch == null) null else statusText(this, day)
 
-/** The status line in Computer management: one that's offline while its new identity is around says so. */
+/** The status line in Computers: one that's offline while its new identity is around says so. */
 internal fun computerStatusText(state: AppState, stale: Boolean, day: (Long) -> String): String =
     if (stale && !state.connection.unauthorized) "Older copy of this computer · ${statusText(state, day)}" else statusText(state, day)
 
@@ -120,7 +120,7 @@ internal fun relayHost(cloud: String?): String? {
     return host.port?.let { "$shown:$it" } ?: shown
 }
 
-/** The route after a bot count in Computer management (iOS `RelayCopy.detailSuffix`). */
+/** The route after a bot count in Computers (iOS `RelayCopy.detailSuffix`). */
 internal fun routeLabel(route: HostRoute, cloud: String?): String =
     if (route == HostRoute.Direct) "Wi-Fi/Tailscale" else relayHost(cloud)?.let { "Private relay ($it)" } ?: "Cloudflare"
 

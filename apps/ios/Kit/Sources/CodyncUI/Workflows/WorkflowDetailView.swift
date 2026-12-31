@@ -61,7 +61,6 @@ public struct WorkflowDetailView: View {
         .navigationTitle(detail?.title ?? "")
         .navigationSubtitle(detail.map(stepCaption) ?? "")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

@@ -124,9 +124,11 @@ class ComputerRosterTest {
         // The account's own state, as the app shows it: Back clears it there.
         compose.setContent {
             val live by accounts.state.collectAsState()
-            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}, status = {}, usage = {}) {} }
+            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) {} }
         }
         compose.onNodeWithText("This computer was removed").assertIsDisplayed()
+        // The row of tabs gives way to it, as to any chat.
+        compose.onNode(tab("Bots")).assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(5_000) { !accounts.state.value.removedChat }
     }

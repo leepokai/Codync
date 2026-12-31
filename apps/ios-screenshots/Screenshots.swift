@@ -24,7 +24,7 @@ final class Screenshots: XCTestCase {
         .page("computer-voice", "Computers, *", "Manage computers", "Voice chat", shows: "Reading speed"),
         .page("computer-mcp", "Computers, *", "Manage computers", "MCP access*", shows: "Revoke access"),
         .page("pair", "Computers, *", "Manage computers", "Pair a computer", shows: "Step 1 of 2"),
-        .page("account", "Switch account", shows: "Continue with GitHub"),
+        .page("account", "Account", shows: "Continue with GitHub"),
         .page("welcome", .newPhone, shows: "Continue without an account*"),
         .page("welcome-pair", .then, "Continue without an account*", shows: "Step 1 of 2"),
 
@@ -117,11 +117,11 @@ final class Screenshots: XCTestCase {
         .page("skill", "Extensions", "Marketplace, *", "G, P, *", "release, *", shows: "Bots read these before using the skill."),
         .page("credentials", "Extensions", "Marketplace, *", "Credentials", shows: "Save sign-in"),
 
-        .page("settings", "Settings", shows: "settings-usage"),
+        .page("settings", "Account", "Settings", shows: "settings-usage"),
         .screen("start-over", .then, "Start over", shows: "Start over?"),
-        .page("usage", "Settings", "settings-usage", shows: "*38% used"),
+        .page("usage", "Account", "Settings", "settings-usage", shows: "*38% used"),
         .page("usage-arrange", .then, "Choose and arrange", shows: "Reorder Claude"),
-        .page("status", "Settings", "Show status", shows: "Choose your widget"),
+        .page("status", "Account", "Settings", "Show status", shows: "Choose your widget"),
         .screen("status-live-activity", .then, "Live Activity", shows: "Lock Screen preview"),
         .screen("status-dynamic-island", .then, "Dynamic Island", shows: "Compact preview"),
     ]

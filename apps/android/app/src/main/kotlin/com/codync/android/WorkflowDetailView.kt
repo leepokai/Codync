@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Graph
 import com.codync.android.core.field
@@ -40,7 +41,7 @@ import com.codync.android.core.stepTitle
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 
-@Composable internal fun WorkflowDetailView(state: AppState, store: AppStore, id: String, back: () -> Unit, showRuns: () -> Unit) {
+@Composable internal fun WorkflowDetailView(state: AppState, store: AppStore, id: String, bottomInset: Dp, back: () -> Unit, showRuns: () -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Workflow))
     var detail by remember(id) { mutableStateOf<WorkflowDetail?>(null) }
     var error by remember(id) { mutableStateOf<String?>(null) }
@@ -71,7 +72,8 @@ import kotlinx.coroutines.CancellationException
     }) {
         if (shown == null) {
             BoxFill(error)
-        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s24)) {
+        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Space.s20, top = Space.s20, end = Space.s20, bottom = bottomInset),
+            verticalArrangement = Arrangement.spacedBy(Space.s24)) {
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             shown.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary) }

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -72,10 +71,10 @@ import kotlinx.coroutines.CancellationException
     NavStack(pages, key = { it.key }, pop = { back.value() }, Modifier.fillMaxSize()) { page ->
         when (page) {
             WorkflowPage.List -> WorkflowListView(state, store, search, bottomInset, leave, picker)
-            is WorkflowPage.Detail -> WorkflowDetailView(state, store, page.id, { back.value() }) { runsOn = true }
-            is WorkflowPage.Runs -> WorkflowRunsView(state, store, page.id, { back.value() }) { store.showWorkflow(page.id, it) }
-            is WorkflowPage.Run -> WorkflowRunView(state, store, page.id, page.runId) { back.value() }
-            is WorkflowPage.Step -> WorkflowStepView(state, store, page.stepId) { back.value() }
+            is WorkflowPage.Detail -> WorkflowDetailView(state, store, page.id, bottomInset, { back.value() }) { runsOn = true }
+            is WorkflowPage.Runs -> WorkflowRunsView(state, store, page.id, bottomInset, { back.value() }) { store.showWorkflow(page.id, it) }
+            is WorkflowPage.Run -> WorkflowRunView(state, store, page.id, page.runId, bottomInset) { back.value() }
+            is WorkflowPage.Step -> WorkflowStepView(state, store, page.stepId, bottomInset) { back.value() }
         }
     }
 }
@@ -179,7 +178,7 @@ private sealed class WorkflowPage {
 
 @Composable internal fun WorkflowScreen(title: String, back: () -> Unit, trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
         PageHeader(title, pop = back, trailing = trailing)
         content()
     }
@@ -188,7 +187,7 @@ private sealed class WorkflowPage {
 /** A name the user typed, shown as they typed it. */
 @Composable internal fun WorkflowTitle(title: String, back: () -> Unit, id: String = "", trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
         ScreenHeader({ BackButton(back) }, {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 Text(title.ifBlank { tr("Workflow") }, Modifier.weight(1f, fill = false), style = Type.body.semibold, color = Palette.text, maxLines = 1)

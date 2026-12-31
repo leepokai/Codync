@@ -245,6 +245,7 @@ struct BotListView: View {
         let movingSection = lines.first { $0.id == lifted }?.sectionComputer
         List {
             Group {
+                ListStart()
                 // A newer app release (dismissible; everything still works). Computers update
                 // themselves, so a newer host gets no reminder here.
                 AppUpdateReminder()
@@ -306,6 +307,7 @@ struct BotListView: View {
             .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
+        .returnsToStart(app.toStart)
         // A plain List's top edge is the hard one (an opaque bar over a hairline): soft, like the chat's.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .scrollContentBackground(.hidden)

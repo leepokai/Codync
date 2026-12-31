@@ -7,4 +7,4 @@ appId: com.pokai.Codync.ios.dev
     timeout: 60000
 - tapOn: "Extensions.*"
 - tapOn:
-    id: "${'card-' + CARD.toLowerCase()}"
+    id: "card-${CARD.toLowerCase()}"

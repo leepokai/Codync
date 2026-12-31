@@ -76,6 +76,7 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 |---|---|---|
 | `seed-worktree.py` | A new worktree compiled everything from nothing | git, when a worktree is made ([build cache](../build-cache.md)) |
 | `cleanup-dev-leftovers.py` | Merged worktrees, their sandboxes and test phones filled the disk | The last command after a merge; by hand, or daily as a routine ([cleaning up](../dev-app/cleaning-up.md)) |
+| `open-simulators.mjs` | A worktree's iPhone simulator stayed open for hours after its last test and held 6 to 9 GB of memory. It shuts one down after ten minutes without use | Every script that opens or uses one, such as `ios-simulator.mjs` and `maestro-run.mjs` ([how](../dev-app/idle-simulators.md)) |
 | `stop-port.mjs` | `pkill -f` stopped the wrong process, the agent's own shell among them | An agent, to stop a server by its port ([stopping processes](../after-code-change.md#stopping-processes)) |
 
 ## What a gate says

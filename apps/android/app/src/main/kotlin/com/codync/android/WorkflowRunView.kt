@@ -94,7 +94,8 @@ import kotlinx.coroutines.launch
         catch (failure: Exception) { error = failure.message }
     }
     val shown = run
-    WorkflowScreen(tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString()), back) {
+    val title = if (shown?.source == "claude") "Claude Code" else tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString())
+    WorkflowScreen(title, back) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary)
@@ -113,7 +114,9 @@ import kotlinx.coroutines.launch
                     }
                 }
                 RunOverview(shown)
-                if (shown.status == "running" || shown.status == "approval") {
+                if (shown.source == "claude") {
+                    Text(tr("Read only"), style = Type.caption, color = Palette.secondary)
+                } else if (shown.status == "running" || shown.status == "approval") {
                     SecondaryButton("Stop", enabled = !busy) { control() }
                 }
                 shown.error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
@@ -131,7 +134,7 @@ import kotlinx.coroutines.launch
                     }, onDecide = { approved ->
                         scope.decideStep(store, step.id, approved, { busy = it }, { error = it })
                     })
-                    if (shown.status in setOf("failed", "stopped") && step.status == "failed" &&
+                    if (shown.source != "claude" && shown.status in setOf("failed", "stopped") && step.status == "failed" &&
                         '#' !in step.nodeId && shown.steps.lastOrNull { it.nodeId == step.nodeId }?.id == step.id) {
                         PrimaryButton("Retry", enabled = !busy) { control(step.id) }
                     }

@@ -131,7 +131,7 @@ One scale of corners, the same on every client (the phones' `Radius.s`):
 | `radius-m` | 12 | A field on the page, a bordered list box, a list's selected row |
 | `radius-l` | 16 | A card that asks nothing: a settled one, a file, a notice; on the desktop bubbles, sheets, dialogs and menu rows |
 | `radius-xl` | 22 | Cards that ask, the message box; on the desktop menus |
-| `radius-pill` | half its height | Chips and buttons |
+| `radius-pill` | half its height | Chips and buttons, a phone's message box at rest |
 
 - The phones' chat bubble is 18, a corner of its own (`Radius.bubble`). An icon's or a logo's tile has 28 % of its size,
   as an app icon has (desktop `tileRadius`, the phones' `Radius.tile`).

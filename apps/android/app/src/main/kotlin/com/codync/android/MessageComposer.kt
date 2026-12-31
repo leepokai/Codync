@@ -288,7 +288,11 @@ import kotlinx.coroutines.launch
         typed()
     }
     val capsuleCommands = bot?.let { SlashCommands.all(it, state, inThread = true) }.orEmpty()
-    CommandEdits(text, draftKey, capsuleCommands) { store.editDraft(draftKey, it) }
+    // What the box last wrote in its draft. A draft that goes without it takes its words along: those of a new thread, maybe sent from a
+    // page before this one (iOS: the box follows its draft).
+    var written by remember(draftKey) { mutableStateOf("") }
+    CommandEdits(text, draftKey, capsuleCommands) { written = it; store.editDraft(draftKey, it) }
+    LaunchedEffect(store, draftKey) { store.whenDraftGoes(draftKey) { if (text.text.contentEquals(written)) text.clearText() } }
     val slash = if (bot != null) text.slashTrigger() else null
     val commands = if (bot != null && slash != null) {
         SlashCommands.list(bot, slash.query, state.plugins?.skills.orEmpty(), place = slash.place, inThread = true)

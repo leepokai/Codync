@@ -5,6 +5,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import android.graphics.Bitmap
@@ -235,6 +237,47 @@ class LayoutTest {
         compose.onNode(tab("Bots")).performClick()
         compose.onNode(tab("Threads")).performClick()
         thread.assertIsDisplayed()
+    }
+
+    @Test fun aNewThreadsBoxIsEmptyOnceItsWordsWentWithTheThreadTheyStarted() = compose.withPreviewAccounts(computer) { accounts ->
+        val store = requireNotNull(accounts.store(computer.id))
+        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+        val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
+        val box = compose.onNodeWithContentDescription("What should it work on?")
+        fun holds(words: String) = box.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(words)))
+        fun type(words: String) {
+            box.performTextInput(words)
+            compose.runOnIdle { assertEquals(words, store.state.value.drafts[NEW_THREAD_DRAFT]?.text) }
+        }
+        fun leaveForTheThread() {
+            compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+            compose.waitForIdle()
+            box.assertDoesNotExist()
+        }
+        fun startAnother() = compose.onNodeWithContentDescription("New thread").performClick()
+        // The computer has them ([beginThread]).
+        fun wordsWent() = compose.runOnUiThread { store.editDraft(NEW_THREAD_DRAFT, "") }
+        compose.setContent {
+            val live by accounts.state.collectAsState()
+            val kept by store.state.collectAsState()
+            Hosted { CodyncApp(app.copy(threads = live.threads), mapOf(computer.id to busy.copy(drafts = kept.drafts)), accounts) }
+        }
+        compose.onNode(tab("Threads")).performClick()
+        leaveForTheThread()
+        startAnother()
+        type("Add a test")
+        // Come back to while they are still on their way, sent from the page before.
+        leaveForTheThread()
+        startAnother()
+        holds("Add a test")
+        wordsWent()
+        holds("")
+        // They went while another thread was in the tab.
+        type("And the docs")
+        leaveForTheThread()
+        wordsWent()
+        startAnother()
+        holds("")
     }
 
     @Test fun aConversationGoesBackToTheThreadItWasOpenedFrom() = compose.withPreviewAccounts(computer) { accounts ->

@@ -20,6 +20,10 @@ fun AppStore.editDraft(botId: String, text: String) {
     catch (error: Exception) { showError(error) }
 }
 
+/** Runs [heard] each time draft [key] goes, whoever emptied it. */
+internal suspend fun AppStore.whenDraftGoes(key: String, heard: () -> Unit) =
+    state.map { key in it.drafts }.distinctUntilChanged().drop(1).collect { if (key !in state.value.drafts) heard() }
+
 fun AppStore.addDraftFiles(botId: String, files: List<OutgoingFile>) {
     check(!state.value.loading) { "Wait for the account to finish opening before adding files." }
     val current = state.value.drafts[botId] ?: ComposerDraft(botId)

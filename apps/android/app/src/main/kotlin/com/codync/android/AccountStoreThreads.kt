@@ -104,18 +104,15 @@ internal suspend fun MutableStateFlow<AccountContext>.findThread(computers: () -
 }
 
 /**
- * Starts a thread on [text] with [botId] (none: with [setup]'s agent) on [store]; the Threads tab shows it once it runs. [taken]: the computer
- * has it, so its words leave the box, unless others stand there by then. A failure goes to [failed], where it was written.
+ * Starts a thread on [text] with [botId] (none: with [setup]'s agent) on [store]; the Threads tab shows it once it runs. Its words leave the
+ * box once the computer has them, unless others stand there by then. A failure goes to [failed], where it was written.
  */
-internal fun AccountStore.beginThread(store: AppStore, botId: String?, text: String, setup: JsonObject?, failed: (String) -> Unit, taken: () -> Unit) =
+internal fun AccountStore.beginThread(store: AppStore, botId: String?, text: String, setup: JsonObject?, failed: (String) -> Unit) =
     store.action(startThreadKey(botId)) {
         val began = try { store.startThread(botId, text, setup) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { return@action failed(failure.message ?: "Couldn't complete the action.") }
-        if (store.state.value.drafts[NEW_THREAD_DRAFT]?.text == text) {
-            store.editDraft(NEW_THREAD_DRAFT, "")
-            taken()
-        }
+        if (store.state.value.drafts[NEW_THREAD_DRAFT]?.text == text) store.editDraft(NEW_THREAD_DRAFT, "")
         mutableState.showOnceItRuns(began, store.state, THREAD_START_MILLIS)
     }
 

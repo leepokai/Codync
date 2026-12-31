@@ -161,12 +161,12 @@ private class Pick(val bot: Pair<String, String>?)
                                 else if (bot != null && botAgent != null && shownBotModel != null)
                                     ModelChipLabel(agentRegistry(bot.state, botAgent.backend), modelChipName(shown, shownStore, botAgent.login, shownBotModel)) { choosingModel = true }
                             }
-                        }) { message, clear ->
+                        }) { message, _ ->
                         val starting = store ?: return@ThreadComposer
                         failure = null
                         val setup = if (partner == null && plain != null) ThreadSetup.plain(login, folder ?: fallback, model, options, approval).body()
                             else ThreadSetup.withBot(cwd = folder, model = botModel?.takeUnless { it == botDefault }, remote = remote)?.body()
-                        accounts.beginThread(starting, bot?.bot?.id, message, setup, failed = { failure = it }, taken = clear)
+                        accounts.beginThread(starting, bot?.bot?.id, message, setup) { failure = it }
                     }
                 }
                 failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s16), style = Type.caption, color = Palette.danger) }

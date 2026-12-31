@@ -50,6 +50,7 @@ jobs:
           workspaces: host
           shared-key: ${{ inputs.cache }}
           lookup-only: true
+      # The name rust-cache gives it, up to the hash: `replace` finds the older copies by it.
       - name: Name the cache
         id: name
         env:
@@ -81,11 +82,11 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           NAME: ${{ needs.save.outputs.name }}
         run: |
-          caches="repos/$GITHUB_REPOSITORY/actions/caches"
-          gh api "$caches?ref=$GITHUB_REF&key=$NAME&sort=created_at&direction=desc" --jq '.actions_caches[1:][] | "\(.id) \(.key)"' |
+          gh cache list --ref "$GITHUB_REF" --key "$NAME" --sort created_at --order desc --json id,key --jq '.[1:][] | "\(.id) \(.key)"' |
             while read -r id key; do
               echo "deleting $key"
-              gh api --method DELETE "$caches/$id"
+              gh cache delete "$id"
             done

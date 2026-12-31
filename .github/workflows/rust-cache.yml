@@ -50,7 +50,7 @@ jobs:
       cache: ${{ matrix.cache }}
       os: ${{ matrix.os }}
 
-  # Only release pull requests run macOS, and theirs is the one length its five machines set.
+  # For release pull requests, which can't read dev's, and only macOS: its five machines set how long those take.
   main:
     if: github.ref == 'refs/heads/main'
     strategy:

@@ -459,7 +459,8 @@ try {
     [uses('actions/cache/restore', 'path: x'), false],
   ]) {
     write('.github/workflows/c.yml', `jobs:\n  a:\n    steps:\n${steps}      - run: x\n`)
-    check((lint(repo, { only: 'cache-read-only' }).length > 0) === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(steps)}`)
+    const found = lint(repo, { only: 'cache-read-only' }).flatMap(([, lines]) => lines)
+    check(flagged ? found.length === 1 && found[0].startsWith('.github/workflows/c.yml:4:') : !found.length, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(steps)}: ${found}`)
   }
   rmSync(join(repo, '.github/workflows/c.yml'))
   write('.github/workflows/rust-cache-save.yml', `jobs:\n  a:\n    steps:\n${uses('Swatinem/rust-cache', 'shared-key: a')}`)

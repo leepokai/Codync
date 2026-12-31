@@ -14,7 +14,7 @@ if (typeof CLEANUP !== 'undefined') {
   if (output.run) api('deleteBot', { botId: output.run.botId })
 } else {
   // Each phone's shard makes its own bot on the one host, and finds its run by the tag every name of it holds.
-  const tag = `rr${Math.random().toString(36).slice(2, 6)}`
+  const tag = `rr${String(Math.random()).slice(2, 6)}`
   const { bot } = api('createBot', {
     name: `Digest bot ${tag}`, backend: 'custom', command: `python3 -X utf8 -u '${TASK_AGENT}'`, connectors: [], skills: [], notify: false,
   })

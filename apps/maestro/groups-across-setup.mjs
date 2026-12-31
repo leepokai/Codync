@@ -21,7 +21,7 @@ import { api, home, leavingNothing, port } from './setup-host.mjs'
 
 const agent = resolve(import.meta.dirname, '../../host/tests/fixtures/team_agent.py')
 const d1 = (sql) => localD1(resolve(import.meta.dirname, '../../cloud'), home, sql)
-const run = Math.random().toString(36).slice(2, 6)
+const run = String(Math.random()).slice(2, 6)
 const notHere = (why) => {
   console.log(`not here: ${why}`)
   process.exit(0)

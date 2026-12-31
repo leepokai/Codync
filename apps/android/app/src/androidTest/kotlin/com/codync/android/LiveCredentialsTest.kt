@@ -90,8 +90,8 @@ class LiveCredentialsTest {
 
     @Test fun aLoginCardSavesWithoutPuttingThePasswordInChat() {
         val args = InstrumentationRegistry.getArguments()
-        val botId = args.getString("credentialBot")
-        assumeTrue(botId != null && args.getString("liveCredentials") == "true")
+        val botId = args.getString("credentialBot").orEmpty()
+        assumeTrue(botId.isNotEmpty() && args.getString("liveCredentials") == "true")
         val savedRequest = requireNotNull(args.getString("loginRequest"))
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assertNull(PushPreferences.activeUser(context))

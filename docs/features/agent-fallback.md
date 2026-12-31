@@ -42,14 +42,15 @@ What their issues taught, and the answer here:
   text is checked before rate limits.
 - **Shared cooldowns.** Sessions each retried one dead provider: 2,610 errors in seven weeks (#55075). → Rests are the
   computer's, not the bot's.
-- **Bound everything.** v1 retried forever (#41848); a malformed entry looped (#34043). → Each agent is tried at most
-  once per turn (each model of a login once), so a list of any length ends; entries checked when saved.
+- **Bound everything.** v1 retried forever (#41848); a malformed entry looped (#34043). → Each agent is tried
+  once per turn (each model of a login once), and once more [if it came back](agent-fallback/agent-that-came-back.md), so
+  a list of any length ends; entries checked when saved.
 - **Say who answered.** A plugin moved users to expensive models silently (#46894). → A chat line on every switch and
   on going back, the agent in use in the bot's Settings, a cost note.
 - **A full context isn't a reason to switch.** All of them compact instead.
 - **Let the agent finish its own recovery.** → Codync acts only on the error the agent returns. The agents retry first
-  (Claude Code up to 10 times; Codex 4 requests and 5 streams, not 429s), so Codync never asks the same agent again
-  in that turn. Offline is the exception ([the network](#the-network)): the turn goes to the same agent again once the
+  (Claude Code up to 10 times; Codex 4 requests and 5 streams, not 429s), so Codync doesn't ask an agent again while
+  it rests. Offline is the exception ([the network](#the-network)): the turn goes to the same agent again once the
   network is back.
 - **Carry the work, not just the prompt.** oh-my-openagent resent only the last message's text. → The next agent hears
   what the turn already did.
@@ -158,7 +159,8 @@ one exception: going **back** to a login whose rest has ended (`rest::returning`
 still used up rests until its reset instead. Going back is noted (`kv` `back.<login>`): failing again within 10 minutes
 of it rests twice as long as the rest before (at most 7 days, `rest.flapped`, `fallback_flapped`), so a conversation
 doesn't swing between two agents. A minute's tick tells the apps when a rest ended (`fallback::watch_rests`), which marks
-a conversation on a fallback whose head is back (`headBack`): it doesn't move until its next turn.
+a conversation on a fallback whose head is back (`headBack`): it moves when its next turn starts or its running one
+fails.
 
 ### A model's own limit
 
@@ -183,10 +185,10 @@ on the same account). Which failure moves to the next model on that login, and w
 
 | Failure | Scope |
 |---|---|
-| `signedOut`, `outOfCredits`, `notStarting`, `silent`, `modeMissing` | The login: every step on it is passed over, and the login rests |
+| `signedOut`, `outOfCredits`, `notStarting`, `silent`, `modeMissing` | The login: every step on it is passed over, and the login rests (but for `modeMissing`) |
 | `modelMissing`, `optionRefused` | That step alone, skipped without a rest |
 | `providerAuth` | The model: the login stays signed in, and bots on its other providers go on |
-| `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits`, `silent` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that isn't resting or tried this turn, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
+| `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits`, `silent` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that this turn can take, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
 
 A model's rest is kept as `rest_model.<login>.<model>` (`rest::record_model`, the same waits as a login's: until the
 reset, a backoff for a rate limit; `rest::model_key`: Claude Code's family, else the model's id), and a step rests
@@ -206,8 +208,8 @@ and the head is back once neither its login nor its own model rests (`fallback::
 ## Carrying the turn over
 
 When a turn fails with a reason, the actor (`Actor::fall_back`) records the rest and, if an agent is left, starts the
-same turn again on the first step, in order, that this turn hasn't tried and that isn't resting. The
-turn keeps its number, messages, routine run, room turn or bot request; permission cards still open expire.
+same turn again on the first step, in order, that isn't resting and that this turn hasn't tried, or that came back
+since. The turn keeps its number, messages, routine run, room turn or bot request; permission cards still open expire.
 
 - **Across a host restart.** The running turn is kept (`kv` `fallback.tried.<bot>`: its messages, their words and the
   agents it failed on) until it ends, so a turn the next host takes over, or resumes after a crash, moves on as before.
@@ -280,8 +282,8 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   rewind withdraws the messages it takes back (`resend::withdraw`): the resend is let go when none of its messages (or,
   for a wait for a time, none of its notices) remain, and goes out without the removed ones otherwise. No push.
   A sign-in may send it [before its time](agent-fallback/resend-sign-in.md).
-  Only otherwise do the turn's messages wait on the sign-in card of the first agent it left signed out (the last one's
-  when none), going out again once that agent is signed in: credits or an agent that won't start need the user too.
+  Only otherwise do the turn's messages wait on the sign-in card of the first agent it left signed out that still is
+  (the last one's when none), going out again once that agent is signed in: credits or an agent that won't start need the user too.
   The same goes for a turn that moved down the chain and stopped on an agent that needs a sign-in with no category to
   move on for (an agent that won't start signed out): when an agent above it rests for a limit, the card holds nothing
   (`back_to_top`, `go_back_to_top_when_ready`) and the turn waits for that agent instead, so a fallback the user never signed
@@ -290,17 +292,17 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   `addFallback` on the notice. A turn that starts with every agent resting starts on the one that recovers first, not
   the bot's own. The agents a turn failed on are kept with the running turn (`kv` `fallback.tried.<bot>`, see
   *Across a host restart* above) only while it runs, so the same messages sent again after a host restart cut the turn
-  off don't try them again; any end of the turn lets them go, so a
+  off pass over them as before; any end of the turn lets them go, so a
   resend or a sign-in that sends them again starts from the top of the chain.
 - **Going back.** Each turn starts from the top of the conversation's chain on the first step that isn't resting, so it
-  goes back to its head on its first turn after the reset (its usage read again first), never mid-turn and never while
-  idle (the apps only mark the head as back); after signing in to a signed-out agent, on its next message. **Switch
+  goes back to its head on its first turn after the reset (its usage read again first), never while another agent works
+  and never while idle (the apps only mark the head as back); after signing in to a signed-out agent, on its next message. **Switch
   back** (`switchBack {botId}`, or `{botId, taskId}` for a thread) ends the head's rest (its model's too) and moves an
   idle conversation now. A **pick** in the message box heads the chain: in a thread, `setThreadModel` (that thread
   only); in the bot's chat, `setChatModel`, which makes it the bot's own agent, login and model with the agent it ran on
   first among its fallbacks (nothing the user set up is dropped). A picked agent that the chain runs on a command of the
   user's runs on that command, in either place, not on the computer's own CLI of it. Either way a picked login or model stops resting and
-  an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return at a turn's start is `auto`).
+  an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return by itself is `auto`).
 
 ## The handover ledger
 
@@ -470,6 +472,6 @@ All additive (no `minApp` change):
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `mode` after a switch of permission mode on Cline, `chat` when it can't fork)
-  or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
+  or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` each time an agent had the turn.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

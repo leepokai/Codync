@@ -94,3 +94,9 @@ onFlowComplete:
       MODEL: e2e-switched
 - takeScreenshot: thread-folder-model
 - runFlow: subflows/thread-back.yaml
+# The next one opens with an empty box, not with the words just sent from it.
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "What should it work on\\?"
+    timeout: 10000
+- runFlow: subflows/thread-back.yaml

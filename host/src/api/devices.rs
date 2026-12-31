@@ -69,6 +69,8 @@ const LOCAL_ONLY: &[&str] = &[
     "workflowModelNames",
     "setWorkflowModelNames",
     "previewWorkflowExecution",
+    "previewWorkflowRun",
+    "startReviewedWorkflowRun",
     "setWorkflowStarter",
     "setWorkflowStepsAtOnce",
     "moveWorkflowFile",

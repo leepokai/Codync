@@ -36,7 +36,7 @@ The card is a [choice card](approval-cards.md) that only a press answers. The bo
 
 - **Keep waiting** leaves the agent to it.
 - **Restart** stops the turn as Stop does (an agent that ignores it is ended after 15 seconds) and starts a new process, while the turn stays open in the chat (`go_on.rs`, shared with [*Stop and apply now*](../mode-switch.md#stop-and-apply-now)). An agent that had done nothing yet gets the message again. One that had is told to go on where it was, in its session; when it can't open that again, a new session gets the message with what was done.
-- **Go on with** the next agent is there only when the chain has one that can take the turn. It moves on as after any failure, with what the first one did (reason `silent`), whose login rests for 5 minutes. When the computer turns out to be offline, the turn waits for [the network](../agent-fallback/network.md) instead.
+- **Go on with** the next agent is there only when the chain has one that can take the turn. It moves on as after any failure, with what the first one did (reason `silent`), whose login rests for 5 minutes. This turn [doesn't go back to it](../agent-fallback/agent-that-came-back.md). When the computer turns out to be offline, the turn waits for [the network](../agent-fallback/network.md) instead.
 
 A message the user queued meanwhile follows once the turn is over. Stop, or an end of the turn, takes the card down. A host that restarts resumes the turn, and its silence counts anew.
 

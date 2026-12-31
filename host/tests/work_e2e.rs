@@ -2659,6 +2659,31 @@ async fn a_thread_moves_past_a_signed_out_agent_asks_in_the_chat_and_its_next_ag
     assert!(told < prompt.find("<task_brief ").unwrap(), "the chat is its background, the task comes after: {prompt}");
 }
 
+/// The user signs in while the thread's next agent works, when no message waits for that yet: once this agent stops
+/// too, the task goes on with the one they signed in to.
+#[tokio::test]
+async fn a_task_goes_back_to_the_agent_signed_in_while_its_next_one_worked() {
+    let host = Host::start().await;
+    let bot = kimi_bot(&host, "Mika", json!([{"backend": "codex", "command": relay_agent("standin")}])).await;
+    host.reply(&bot, "hello").await;
+    let signed_out = flag(&host, &bot, "thread-signedout");
+    flag(&host, &bot, "standin.limit");
+    let held = flag(&host, &bot, "standin.held");
+    host.reply(&bot, "ADD Login|anything").await;
+    let works = async || host.log(&bot, "standin.jsonl").into_iter().find(|r| r["method"] == "session/prompt");
+    wait("the next agent to work on it", works).await;
+
+    // A turn of the agent that ends well says it's signed in: here another bot's.
+    std::fs::remove_file(signed_out).expect("remove the test file");
+    let other = kimi_bot(&host, "Other", json!([])).await;
+    host.reply(&other, "hello").await;
+    std::fs::remove_file(held).expect("remove the test file");
+    let done = task(&host, &bot, "Login", "done").await;
+    let kept = transcript(&host, &bot, &done).await;
+    assert!(kept.iter().any(|e| e["data"]["text"] == "Back on Kimi Code."), "{kept:?}");
+    assert!(!kept.iter().any(|e| e["data"]["resend"].is_object()), "nothing waits for a limit: {kept:?}");
+}
+
 #[tokio::test]
 async fn a_threads_offer_to_add_a_fallback_is_in_the_chat_and_new_fallbacks_reach_a_running_thread() {
     let host = Host::start().await;

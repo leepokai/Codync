@@ -80,7 +80,7 @@ On a minimal Linux system or container the host needs the system's certificates:
 ## A bot seems stuck
 
 - Look under the last message: it says what the bot is doing and for how long. An approval card or a choice card waits for your answer. An agent can ask before it even starts on your message, as Hermes does [before it changes a long conversation's model](/docs/conversations#when-an-agent-asks-before-it-starts).
-- **Stop** ends the running turn, also while it still reads **Starting…** or **Resuming session…**. See [Stopping a turn](/docs/conversations#stopping-a-turn).
+- **Stop** ends the running turn, also while it still reads **Starting…**, **Starting agent…** or **Resuming session…**. See [Stopping a turn](/docs/conversations#stopping-a-turn).
 - An agent that doesn't answer for three minutes while it opens the conversation is stopped, and your message goes to the bot's next [fallback agent](/docs/agent-fallbacks) if it has one.
 - An agent that says nothing for 15 minutes while it works gets a card in the chat: keep waiting, start it again, or go on with the bot's next agent. See [When an agent goes silent](/docs/conversations#when-an-agent-goes-silent). Earlier versions read **Working** for as long as the agent hung, and only **Stop** helped: update Codync on that computer to fix it.
 - If the conversation has gone wrong, take it back with [Rewinding the chat](/docs/conversations#rewinding-the-chat), or start a [fresh conversation](/docs/conversations#fresh-conversations).

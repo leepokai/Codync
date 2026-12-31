@@ -158,12 +158,6 @@ impl Overrides {
     }
 }
 
-/// The script editor can only run named agents without a local starter picker.
-pub(crate) fn check_editor_script(script: &str) -> Result<()> {
-    ensure!(super::script::requests(script)?.iter().all(|r| r.bot.is_some()), "Name your own bot in agent()");
-    Ok(())
-}
-
 pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<&Value>) -> Result<Value> {
     let _gate = hub.workflows.enter();
     let (summary, _) = super::store::load(&hub.store, id)?.context("This workflow was deleted")?;

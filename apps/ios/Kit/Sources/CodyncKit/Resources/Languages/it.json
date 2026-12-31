@@ -2833,6 +2833,8 @@
   "Allow the microphone for Codync in Settings to talk to your bots.": "Consenti il microfono a Codync in Impostazioni per parlare con i tuoi bot.",
   "Siri and Dictation are off on this Mac. Turn on Dictation in System Settings → Keyboard, or pick OpenAI or Gemini for voice.": "Siri e Dettatura sono disattivati su questo Mac. Attiva Dettatura in Impostazioni di Sistema → Tastiera, oppure scegli OpenAI o Gemini per la voce.",
   "Allowed once": "Consentito una volta",
+  "Steps at once": "Passaggi simultanei",
+  "Always allow this version": "Consenti sempre questa versione",
   "Always allow": "Consenti sempre",
   "Always allowed": "Consentito sempre",
   "Answered": "Risposto",

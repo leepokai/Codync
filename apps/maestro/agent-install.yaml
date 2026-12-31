@@ -28,7 +28,7 @@ tags:
     env:
       FROM: ".*Filter conversations.*"
       LINK: codync-dev://plugins
-      EXPECT: "Extensions"
+      EXPECT: "Marketplace"
 - scrollUntilVisible:
     element: "Kilo"
     centerElement: true

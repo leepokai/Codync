@@ -108,7 +108,7 @@ private class RosterBlock(private val context: Context, val key: String, private
  * computer shows a flat list; more get a heading each, which folds its bots and drags to reorder the computers.
  */
 @Composable internal fun BotListView(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
-    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit, bottomInset: Dp,
+    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, marketplace: (String) -> Unit, bottomInset: Dp,
     hidden: String, setHidden: (String) -> Unit, sectionOrders: MutableMap<String, List<String>>, byComputer: Boolean,
     setByComputer: (Boolean) -> Unit, mergedOrder: List<String>, setMergedOrder: (List<String>) -> Unit) {
     var confirmDelete by remember { mutableStateOf<Pair<String, Bot>?>(null) }
@@ -255,7 +255,7 @@ private class RosterBlock(private val context: Context, val key: String, private
                 if (grouped && search.isEmpty()) item("computer:$id") {
                     ComputerHeading(state, store, computerReorder, folded = movingComputer || id in collapsed, stale = app.isStale(state, states),
                         toggle = { collapsed = if (id in collapsed) collapsed - id else collapsed + id; RosterComputers.setFolded(context, collapsed) },
-                        extensions = { extensions(id) })
+                        marketplace = { marketplace(id) })
                 }
                 if (grouped && search.isEmpty() && (movingComputer || id in collapsed)) continue
                 if (state.offersWorkflows && search.isEmpty()) {
@@ -306,13 +306,13 @@ private class RosterBlock(private val context: Context, val key: String, private
 
 /** A computer's heading (and, while it needs one, its update notice) that drags to reorder the computers. */
 @Composable private fun LazyItemScope.ComputerHeading(state: AppState, store: AppStore, reorder: ListReorder, folded: Boolean, stale: Boolean,
-    toggle: () -> Unit, extensions: () -> Unit) {
+    toggle: () -> Unit, marketplace: () -> Unit) {
     val id = state.computer.id
     Column(reorderable(reorder, id)) {
         // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
         ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty() && hiddenBots(state.bots).isEmpty(), folded = folded, stale = stale,
             toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) },
-            extensions = { headingTapped(ComputerHeadingTarget.Extensions, extensions) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
+            marketplace = { headingTapped(ComputerHeadingTarget.Extensions, marketplace) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
             drag = reorder.handle(id), dot = roster(state.bots).highestDot { it.dot },
             reconnect = { headingTapped(ComputerHeadingTarget.Reconnect) { store.reconnect() } }.takeIf { state.canReconnect })
         state.mismatch?.let { UpdateNeededCard(state, it, store::requestHostUpdate, Modifier.padding(vertical = Space.s8)) }

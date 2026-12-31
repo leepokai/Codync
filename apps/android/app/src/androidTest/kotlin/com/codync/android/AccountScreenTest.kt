@@ -121,14 +121,14 @@ class AccountScreenTest {
         // In an account, so it has a relay and a route to choose; a computer in none is reached on Wi-Fi or Tailscale only.
         val online = paired(LinkState.Ready(HostRoute.Direct), listOf(Bot("hidden", "Hidden scout", hidden = true)))
             .copy(computer = computer.copy(cloud = "https://api.codync.dev"))
-        var paired = 0; var extensions = 0
-        compose.setContent { Hosted { ComputersView(state, listOf(online), accounts, { paired++ }, {}, { extensions++ }, {}) } }
+        var paired = 0; var marketplace = 0
+        compose.setContent { Hosted { ComputersView(state, listOf(online), accounts, { paired++ }, {}, { marketplace++ }, {}) } }
         compose.onNodeWithText("Computer management").assertIsDisplayed()
         compose.onNode(hasText(computer.name) and hasClickAction()).assertIsDisplayed()
         compose.onNodeWithText("1 bot · Wi-Fi/Tailscale").assertIsDisplayed()
         snapshot("computer-card")
-        compose.onNodeWithText("Extensions").performClick()
-        assertEquals(1, extensions)
+        compose.onNodeWithText("Marketplace").performClick()
+        assertEquals(1, marketplace)
         compose.onNodeWithText("Voice chat").assertIsDisplayed()
         if (BuildConfig.PUSH_CONFIGURED) compose.onNode(hasText("Push notifications") and isToggleable()).assertIsDisplayed()
         // Hidden bots are in the Bots list's Hidden section, not here.

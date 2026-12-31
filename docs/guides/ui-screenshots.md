@@ -80,7 +80,7 @@ Every screen above, and every page and sheet of the terminal, is also drawn wher
 - is cut anywhere but in an "…", or is a text of the app's own (one in the [catalogs](localization.md), with any number in it) that ends in one,
 - runs down a column a few letters wide,
 
-and also where its neighbours press an icon flat (on Android a switch or a whole text too), on the desktop where an icon or a button sticks out of its box, a list scrolls through a slit a line or two high, or a text lies where no scrolling reaches it: out of the window, or above the start of its list, and in the terminal where the row that is picked, or the field typed in, is out of sight.
+and also where its neighbours press an icon flat (on Android a switch or a whole text too), on the desktop where an icon or a button sticks out of its box, a list scrolls through a slit a line or two high, or a text lies where no scrolling reaches it: out of the window, or above the start of its list, and in the terminal where the row that is picked, or the field typed in, is out of sight. A text past the end of a row that scrolls sideways is no finding: it is a scroll away, on the iPhone also where the row doesn't clip it (`.scrollClipDisabled()`).
 
 The apps' texts are measured [by hand](#running-it), and each finding leaves a picture. The terminal's are among the host's tests, which run with every change of it: `cargo nextest run -E 'test(/^tui::story/)'` in `host/`.
 
@@ -88,14 +88,14 @@ The apps' texts are measured [by hand](#running-it), and each finding leaves a p
 |---|---|
 | Desktop | Windows 688, 985, 1180 and 1440 wide, at their lowest and as tall as what they scroll, the default and the largest text, English, German and Russian; the pairing window and the island at their own size (`e2e/screenshots/text-fit.spec.ts`; `npm run text-fit` with its options). `ruler.spec.ts` holds a page for each mistake the ruler must name |
 | Android | Phones 412, 360 and 320 wide, text up to twice as large, English, German and Russian (`TextFit.kt`) |
-| iPhone | Phones 402, 375 and 320 wide, text up to the largest accessibility size, in English (`TextRuler.swift`) |
+| iPhone | Phones 402, 375 and 320 wide, text up to the largest accessibility size, in English (`TextRuler.swift`). `TextRulerTests.swift`, a [Kit test](development.md#component-checks), holds what it must and must not call cut |
 | Terminal | Windows from 40 × 12 to 130 × 44, English, German, Russian and Japanese; of a long list the first eight rows picked in each, every other row in one of them (`host/src/tui/story.rs`, `view/fit.rs`) |
 
 Each app is measured on the story's own names and on longer ones: what `docs/reference/fixtures/long-words.json` adds to each name, title and path.
 
 **What to do about a finding**: use the shared piece for that kind of text ([text that fits](../design/visual-language/text-that-fits.md)); a neighbour squeezed out of its box is often a text beside it that doesn't give way. An icon that outgrows its tile as the text grows gets one size for every text size (desktop: [text size](desktop-styles.md#tokens-stylesthemecss)). The iPhone's ruler knows a text by what VoiceOver says where it stands: one that says more than it shows ("38%", read as "38% used") counts as cut, so read its row as one (`.accessibilityElement(children: .combine)`). A window or a name never gets easier to pass the check.
 
-**What it can't see**: words that only the user's data makes long in a way the story lacks; what the desktop suite leaves out (above); the iPhone in other languages (its larger text stands in for longer words), what is typed in its fields, and a text of the app's own cut in a row VoiceOver reads as one; the phones' widgets and web pages. Look at those yourself.
+**What it can't see**: words that only the user's data makes long in a way the story lacks; what the desktop suite leaves out (above); the iPhone in other languages (its larger text stands in for longer words), what is typed in its fields, and a text of the app's own cut in a row VoiceOver reads as one; on the phones, widgets and web pages, and a text that lies over something it doesn't scroll with. Look at those yourself.
 
 ## Keeping the pictures steady
 

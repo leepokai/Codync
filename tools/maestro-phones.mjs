@@ -89,6 +89,19 @@ async function adbReachesAll(signal) {
 }
 
 /**
+ * The TCP ports in use inside an emulator, sockets still in TIME_WAIT included. None once adb has lost it since it was
+ * listed (another emulator boots or shuts down): Maestro doesn't find it then either, and is started again.
+ */
+async function portsInside(id, signal) {
+  const { stdout } = await run(adbPath(), ['-s', id, 'shell', 'netstat', '-ant'], { signal }).catch((error) => {
+    signal.throwIfAborted()
+    console.error(`Maestro's port is only checked on this computer, not inside ${id}: ${error.message.trim()}`)
+    return { stdout: '' }
+  })
+  return new Set([...stdout.matchAll(/^tcp6?\s+\d+\s+\d+\s+\S+:(\d+)\s/gm)].map(([, port]) => Number(port)))
+}
+
+/**
  * What points Maestro at this phone alone: the options beside its `--device`. `lane` is a number no other run's
  * phone has.
  *
@@ -102,15 +115,13 @@ async function adbReachesAll(signal) {
  */
 export async function reach({ kind, id }, lane, signal) {
   const options = []
-  const occupied = new Set()
+  let occupied = new Set()
   if (kind === 'android') {
     await adbReachesAll(signal)
     options.push('--host', 'localhost')
     if (!id.startsWith('emulator-')) return options
     // Maestro 2.14 picks a free port on the computer but binds that same number inside Android.
-    // Check the emulator's local TCP endpoints too, including sockets still in TIME_WAIT.
-    const { stdout } = await run(adbPath(), ['-s', id, 'shell', 'netstat', '-ant'], { signal })
-    for (const row of stdout.matchAll(/^tcp6?\s+\d+\s+\d+\s+\S+:(\d+)\s/gm)) occupied.add(Number(row[1]))
+    occupied = await portsInside(id, signal)
   }
   let port = DRIVER_PORT + lane
   while (occupied.has(port) || await inUse(port)) port += 100

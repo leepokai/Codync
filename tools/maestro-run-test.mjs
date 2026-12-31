@@ -560,6 +560,17 @@ else console.log('up')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'never up', 'start', 'end'])
   })
 
+  test('an emulator adb loses before its ports are read is looked for again too', async () => {
+    const mac = lab(['a'])
+    writeFileSync(join(mac.home, 'down'), '1')
+    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'android'], { FAIL: 'netstat' }).ended
+    assert.equal(status, 0, stderr)
+    assert.match(stderr, /device 'emulator-5554' not found/)
+    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'end'])
+    // Still a port of its own: one free on this computer.
+    for (const { port } of mac.runs()) assert.ok(port >= DRIVER_PORT && port % 100 === 0, `unexpected driver port ${port}`)
+  })
+
   test('a driver that never came up is started again, which is no try of the flows', async () => {
     const mac = lab(['a'])
     const results = join(mac.home, 'results.jsonl')

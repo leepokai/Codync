@@ -94,6 +94,7 @@ if (args[0] === 'devices') {
   if (process.env.FAIL === 'poll' && stopped) fail('adb devices broke')
   console.log(['List of devices attached', ...devices.filter((d) => d.on).map((d) => d.serial + '\\t' + (d.state ?? 'device'))].join('\\n'))
 } else if (command === 'shell netstat -ant') {
+  if (process.env.FAIL === 'netstat') fail("error: device '" + args[1] + "' not found")
   for (const row of device.sockets ?? []) console.log(row)
 } else if (command === 'emu avd name') {
   const swapped = process.env.SWAP && device.name === 'codync-a' && existsSync(asked)

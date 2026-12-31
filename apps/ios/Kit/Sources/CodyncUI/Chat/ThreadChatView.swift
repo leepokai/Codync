@@ -26,9 +26,10 @@ struct PushedThread: Hashable {
 
 extension View {
     /// A pushed thread page's bar, the chat's: the system navigation bar's glass, its own back (and the swipe back),
-    /// `title` in the middle, `trailing` on the right; the content scrolls under it, softly.
-    func threadBar(@ViewBuilder title: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
-        modifier(ThreadBar(title: title(), trailing: trailing()))
+    /// `title` in the middle, and on the right the thread's pull request (`pr`), then `trailing` sharing one capsule
+    /// (Claude's header: the usage ring and ⋯); the content scrolls under it, softly.
+    func threadBar(pr: PullRequest? = nil, @ViewBuilder title: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
+        modifier(ThreadBar(title: title(), trailing: trailing(), pr: pr))
             .scrollEdgeEffectStyle(.soft, for: .top)
     }
 
@@ -41,6 +42,7 @@ extension View {
 private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
     let title: Title
     let trailing: Trailing
+    let pr: PullRequest?
 
     func body(content: Content) -> some View {
         content
@@ -48,6 +50,10 @@ private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
             .toolbar(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) { title }
+                if let pr {
+                    ToolbarItem(placement: .topBarTrailing) { PullChip(pr: pr) }
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
                 ToolbarItemGroup(placement: .topBarTrailing) { trailing }
             }
     }
@@ -76,13 +82,13 @@ private let pullRefreshEvery: Duration = .seconds(120)
 /// the chat's bubbles, what it put in the bot's chat (a card to answer, a file, an artifact) as the chat's own rows,
 /// what it was told folded on top, and while it works the chat's working line with its steps and, over the composer,
 /// what its agent runs in the background. On top: Back, the bot (a thread without a bot: its agent) and the title over how
-/// it stands (a tap opens its brief and what was added to it, `TaskWordsSheet`), and ⋯ (Rename, Details, Usage, Stop, Try
-/// again, copy, Drop). Under it: what it has open (`ThreadPills`: its browser, its pull request, its plan) over the chat's
-/// composer writing to the thread, with the agent it runs on and where it works; for a routine's run or another bot's
-/// request, why it is read only, and Stop while it runs. A plan thread (`WorkTask.isPlan`) says `Planning · read only`
-/// under its title, has the chat's last messages it opened with folded over its topic, and its start card in its own
-/// transcript; under the bar a plan lists the threads started from it, and a thread started from a plan names it, each a
-/// tap away.
+/// it stands (a tap opens its brief and what was added to it, `TaskWordsSheet`), its pull request (a tap opens it), and one
+/// capsule with Try again after a failure, the ring of its plan's usage (a tap opens Usage), and ⋯ (Rename, Open chat,
+/// Details, Stop, copy, Drop). Under it: the chat's composer writing to the thread, with the agent it runs on and where it
+/// works; for a routine's run or another bot's request, why it is read only, and Stop while it runs. A plan thread
+/// (`WorkTask.isPlan`) says `Planning · read only` under its title, has its plan in the capsule (`v3`, the sheet
+/// `PlanSheet`), the chat's last messages it opened with folded over its topic, and its start card in its own transcript;
+/// under the bar a plan lists the threads started from it, and a thread started from a plan names it, each a tap away.
 struct ThreadChatView: View {
     let botId: String
     /// The task as its row had it; the bot's own copy is shown while it carries one.
@@ -144,7 +150,7 @@ struct ThreadChatView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
-            .threadBar { header(task) } trailing: { more(task) }
+            .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
             .takesGrabberTaps()
             .task(id: Load(attempt: attempt, thread: task.thread, live: live, online: model.connection == .online)) { await load(task.thread) }
             // Its pull request is looked up again as it shows, and every two minutes while it does.
@@ -211,8 +217,22 @@ struct ThreadChatView: View {
         model.bot(botId)?.work.first { $0.id == task.id } ?? model.olderThreads.task(task.id, of: botId) ?? task
     }
 
-    /// The bar's right side: ⋯, with everything that can be done to it.
-    private func more(_ task: WorkTask) -> some View {
+    /// The bar's right side, in one capsule: Try again once it failed or was stopped, the ring of how much of its plan
+    /// its account has used (when the computer reads that plan; a tap opens every window and its context), and ⋯ with
+    /// the rest of what can be done to it.
+    @ViewBuilder private func barActions(_ task: WorkTask) -> some View {
+        if let bot, let quick = WorkSections(bot.work).quickAction(for: task, maxThreads: bot.maxThreads) {
+            Button(L10n.tr(quick.title), systemImage: quick.symbol) { act(quick, on: task) }
+                .disabled(model.isOffline)
+                .accessibilityIdentifier("thread-quick-action")
+        }
+        if task.isPlan, let doc = task.planDoc {
+            PlanButton(doc: doc) { plan = PlanTarget(taskId: task.id) }
+        }
+        if let plan = task.plan {
+            Button { showingUsage = true } label: { UsageRing(plan: plan) }
+                .accessibilityIdentifier("thread-usage")
+        }
         DropdownMenu(items: { menu(task) }) {
             Label(L10n.tr("More"), systemImage: "ellipsis")
         }
@@ -227,7 +247,6 @@ struct ThreadChatView: View {
             routineRunsTalk: model.routineRunsTalk,
             openChat: openChat.map { open in { open(task) } },
             details: showsDetails ? { details = DetailsRequest() } : nil,
-            usage: { showingUsage = true },
             rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
             act: { act($0, on: task) },
@@ -245,36 +264,43 @@ struct ThreadChatView: View {
 
     /// The bot (a thread without a bot: its agent) and the title over how it stands, between Back and the actions.
     private func header(_ task: WorkTask) -> some View {
-        HStack(spacing: Space.s8) {
-            if let bot {
-                if bot.plain {
-                    AgentIcon(registry: model.agentRegistry(task.agent(of: bot) ?? bot.backend), size: 18)
-                } else {
-                    CharacterAvatar(bot: bot, size: 22, animated: false)
-                }
-            }
-            VStack(alignment: .leading, spacing: Space.s2) {
-                Button { showingWords = true } label: {
-                    Text(task.title)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(1)
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityHint(L10n.tr("Details"))
-                .accessibilityIdentifier("thread-title")
-                if task.isPlan {
-                    PlanReadOnlyLine(task: task)
-                } else {
-                    // Where it works sits in the composer's row; a thread without one says it here.
-                    ThreadStatusLine(task: task, showsWhere: !takesMessages(task))
-                }
-            }
-        }
+        FacedTitle { face(task) } words: { words(task) }
+        // As the chat's bar: its height is the system's, so its words keep one size.
+        .fixedTextSize()
         // The title is the button; the rest of the bar's middle opens it too.
         .contentShape(Rectangle())
         .onTapGesture { showingWords = true }
+    }
+
+    @ViewBuilder private func face(_ task: WorkTask) -> some View {
+        if let bot {
+            if bot.plain {
+                AgentIcon(registry: model.agentRegistry(task.agent(of: bot) ?? bot.backend), size: 18)
+            } else {
+                CharacterAvatar(bot: bot, size: 22, animated: false)
+            }
+        }
+    }
+
+    private func words(_ task: WorkTask) -> some View {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            Button { showingWords = true } label: {
+                Text(task.title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Palette.text)
+                    .lineLimit(1)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHint(L10n.tr("Details"))
+            .accessibilityIdentifier("thread-title")
+            if task.isPlan {
+                PlanReadOnlyLine(task: task)
+            } else {
+                // Where it works sits in the composer's row; a thread without one says it here.
+                ThreadStatusLine(task: task, showsWhere: !takesMessages(task))
+            }
+        }
     }
 
     private func takesMessages(_ task: WorkTask) -> Bool { task.talk && task.thread != nil }
@@ -387,18 +413,16 @@ struct ThreadChatView: View {
         }
     }
 
-    /// Over the composer, what its agent runs in the background and what it has open (`ThreadPills`); then the composer
-    /// for a task that takes messages (its Stop stops the thread, asking first); for a routine's run or another bot's
-    /// request, why it doesn't, with Stop while it runs.
+    /// Over the composer, what its agent runs in the background; then the composer for a task that takes messages
+    /// (its Stop stops the thread, asking first); for a routine's run or another bot's request, why it doesn't, with
+    /// Stop while it runs.
     @ViewBuilder private func footer(_ task: WorkTask, queued: [Entry]) -> some View {
         VStack(spacing: Space.s6) {
             if let label = task.backgroundLabel() {
                 BackgroundCapsule(label: label)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            ThreadPills(task: task, name: bot?.name ?? "", pr: pull(of: task), openPlan: { plan = PlanTarget(taskId: task.id) }) {
-                composer(task, queued: queued)
-            }
+            BrowserCapsuleSlot(id: task.thread ?? "", name: model.bot(botId)?.name ?? "") { composer(task, queued: queued) }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: task.background.isEmpty)
     }
@@ -436,7 +460,8 @@ struct ThreadChatView: View {
     }
 }
 
-/// Under the title: the status and how long, then (`showsWhere`) where the thread works.
+/// Under the title: the status and how long, then (`showsWhere`) where the thread works. On a narrow phone the time goes
+/// first, then the word: its mark says it too.
 private struct ThreadStatusLine: View {
     let task: WorkTask
     let showsWhere: Bool
@@ -445,13 +470,15 @@ private struct ThreadStatusLine: View {
 
     var body: some View {
         HStack(spacing: Space.s12) {
-            HStack(spacing: Space.s6) {
-                WorkMark(status: task.status)
-                Text(L10n.tr(task.status.word)).font(.footnote).foregroundStyle(Palette.secondary)
-                WorkElapsed(task: task)
+            ViewThatFits(in: .horizontal) {
+                status {
+                    word
+                    WorkElapsed(task: task)
+                }
+                status { word }
+                status { EmptyView() }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("thread-status")
+            .layoutPriority(1)
             if let started = task.startedByLine() {
                 Text(started).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
@@ -460,6 +487,20 @@ private struct ThreadStatusLine: View {
             }
             if showsWhere { WhereCopy(task: task) }
         }
+    }
+
+    private var word: some View {
+        Text(L10n.tr(task.status.word)).font(.footnote).foregroundStyle(Palette.secondary)
+    }
+
+    private func status(@ViewBuilder _ words: () -> some View) -> some View {
+        HStack(spacing: Space.s6) {
+            WorkMark(status: task.status)
+            words()
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("thread-status")
     }
 }
 

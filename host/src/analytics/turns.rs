@@ -256,6 +256,32 @@ pub fn stop_forced(
     );
 }
 
+/// How a turn's start that waited on its agent went on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StalledStart {
+    /// The agent did what was asked of it, after the user allowed it.
+    Allowed,
+    /// The user turned it down.
+    TurnedDown,
+    /// The agent gave it up by itself.
+    Failed,
+    /// It never answered.
+    Timeout,
+    /// The user (or what else ends a turn) stopped the start.
+    Stopped,
+}
+
+/// `session_start_stalled`: before `agent` heard a turn's prompt, it kept `request` (an ACP session method, without
+/// `session/`) waiting: `asked`, a card asked the user something first, or it didn't answer.
+pub fn session_start_stalled(hub: &Hub, agent: &str, request: &str, outcome: StalledStart, seconds: u64, asked: bool) {
+    capture(
+        hub,
+        Event::SessionStartStalled,
+        obj(json!({"agent": agent, "request": request, "outcome": outcome, "seconds": seconds, "asked": asked})),
+    );
+}
+
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
 /// `login_profile`: the step it left or the one taking over runs on a login profile (never which). `step`: whether
 /// the next step is another model on the same login or another login. `done_bytes`: the size of what the agent taking
@@ -280,11 +306,19 @@ pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
     NotResent,
+    Unread,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
 pub fn fallback_missed(hub: &Hub, agent: &str, cause: Missed) {
     capture(hub, Event::FallbackMissed, obj(json!({"agent": agent, "cause": cause})));
+}
+
+/// `fallback_missed` for an `error` that nothing the host reads explains (`acp::failure_words`), so the bot stayed.
+/// `agent_reason`: what a looser look at its words finds, which says what the list there lacks.
+pub fn fallback_unread(hub: &Hub, agent: &str, error: &codync_agent::acp::RpcError) {
+    let p = json!({"agent": agent, "cause": Missed::Unread, "agent_reason": reason_of(&error.message)});
+    capture(hub, Event::FallbackMissed, obj(p));
 }
 
 /// `fallback_reason_missing`: the chat's line of a move down the chain couldn't say why the bot left `agent`.
@@ -511,6 +545,8 @@ pub enum Retired {
     /// The user changed the keys it was started with: its next turn starts a new process with them, where before 2.67.1
     /// it went on with the old ones until it stopped. Sent as they change.
     KeysChanged,
+    /// It had said nothing for long, and the user had it started again.
+    WentSilent,
 }
 
 /// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).
@@ -995,6 +1031,10 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     }
     if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
         return (f.kind.category(), None);
+    }
+    // The user moved the turn on (`turn_went_silent`).
+    if e.is::<crate::agent::bot::WentSilent>() {
+        return ("went_silent", None);
     }
     // A background job (dreaming, naming) or side question that got no answer, and a dreaming run's unreadable one.
     if let Some(ended) = e.downcast_ref::<crate::chat::oneshot::JobEnded>() {

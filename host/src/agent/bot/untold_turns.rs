@@ -168,7 +168,8 @@ impl Actor {
         }
     }
 
-    fn calls_run(&self) -> bool {
+    /// Whether a call of the running turn is still open.
+    pub(super) fn calls_run(&self) -> bool {
         self.tools.values().any(|id| self.hub.store.entry(id).is_some_and(|entry| tool_open(&entry.data)))
     }
 }

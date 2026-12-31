@@ -1,11 +1,11 @@
 //! Which failures move a bot on to its next agent, read from what the agent answered over ACP: the JSON-RPC code,
-//! the adapter's category (`errorKind`), and the host's own `Failure`. The agents
-//! retry what is worth retrying before they answer with an error, so Codync never asks the same agent again in that
-//! turn. The one exception is a failure while the computer is offline, which no category tells apart (Claude's adapter
-//! calls a refused connection `server_error`): the actor checks the network first (`network`), and then the turn
-//! waits for it on the same chain instead (`agent::bot::fallback::went_offline`).
+//! the adapter's category (`errorKind`) or, without one, the provider's own words (`failure_words`), and the host's own
+//! `Failure`. The agents retry what is worth retrying before they answer with an error, so Codync never asks the same
+//! agent again in that turn. The one exception is a failure while the computer is offline, which no category tells
+//! apart (Claude's adapter calls a refused connection `server_error`): the actor checks the network first (`network`),
+//! and then the turn waits for it on the same chain instead (`agent::bot::fallback::went_offline`).
 
-use codync_agent::acp::{Failure, FailureKind, RpcError, provider_auth, signed_out};
+use codync_agent::acp::{Failure, FailureKind, RpcError, failure_words, provider_auth, signed_out};
 use serde::{Deserialize, Serialize};
 
 /// Why an agent couldn't answer, and how long it rests for it (see `rest`).
@@ -25,6 +25,8 @@ pub enum Reason {
     ProviderAuth,
     /// The agent couldn't be installed, didn't start, stopped answering, or exited.
     NotStarting,
+    /// It said nothing for so long that the user moved the turn on (`Actor::tend_silence`).
+    Silent,
     /// The agent doesn't have the step's model.
     ModelMissing,
     /// The step's model is known but the agent refused its configuration.
@@ -43,6 +45,7 @@ impl Reason {
             | Self::SignedOut
             | Self::ProviderAuth
             | Self::NotStarting
+            | Self::Silent
             | Self::ModelMissing
             | Self::OptionRefused
             | Self::ModeMissing => false,
@@ -53,7 +56,7 @@ impl Reason {
     /// sign-in server, signed out); the others only the agent's account explains (`went_offline`).
     pub fn may_be_network(self) -> bool {
         match self {
-            Self::Overloaded | Self::SignedOut | Self::NotStarting => true,
+            Self::Overloaded | Self::SignedOut | Self::NotStarting | Self::Silent => true,
             Self::UsageLimit
             | Self::OutOfCredits
             | Self::RateLimited
@@ -74,6 +77,7 @@ impl Reason {
             | Self::SignedOut
             | Self::ProviderAuth
             | Self::NotStarting
+            | Self::Silent
             | Self::ModelMissing
             | Self::OptionRefused
             | Self::ModeMissing => false,
@@ -90,6 +94,7 @@ impl Reason {
             Self::SignedOut => "Signed out",
             Self::ProviderAuth => "Provider refused",
             Self::NotStarting => "Couldn't start",
+            Self::Silent => "Can't answer",
             Self::OptionRefused => "Model option unavailable",
             Self::ModelMissing => "Model unavailable",
             Self::ModeMissing => "Mode unavailable",
@@ -106,6 +111,7 @@ impl Reason {
             Self::SignedOut => "is signed out",
             Self::ProviderAuth => "was refused by its model's provider",
             Self::NotStarting => "couldn't start",
+            Self::Silent => "said nothing for a long time",
             Self::OptionRefused => "refused a model option",
             Self::ModelMissing => "doesn't have this bot's model",
             Self::ModeMissing => "doesn't have this bot's mode",
@@ -163,6 +169,9 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
         return Some(Reason::NotStarting);
     }
     for cause in error.chain() {
+        if cause.is::<crate::agent::bot::WentSilent>() {
+            return Some(Reason::Silent);
+        }
         if let Some(f) = cause.downcast_ref::<crate::agent::bot::StartFailure>() {
             return (f.kind == crate::agent::bot::StartKind::OptionRefused).then_some(Reason::OptionRefused);
         }
@@ -194,6 +203,13 @@ pub fn needs_setup(error: &anyhow::Error) -> bool {
     codync_agent::acp::needs_sign_in(error) || matches!(of(error), Some(Reason::SignedOut | Reason::ProviderAuth))
 }
 
+/// An error the agent answered with that nothing explains: neither a category nor words the host reads.
+pub fn unread(error: &anyhow::Error) -> Option<&RpcError> {
+    let answered = error.chain().find_map(|cause| cause.downcast_ref::<RpcError>())?;
+    (failure_words::is_unread(answered) && of(error).is_none() && !codync_agent::trust::refused(error))
+        .then_some(answered)
+}
+
 /// Why an agent's error answer moves the bot on (see [`of`]).
 pub fn of_rpc(r: &RpcError) -> Option<Reason> {
     if signed_out(r) {
@@ -202,8 +218,8 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
     let usage_text = USAGE_LIMIT_TEXT.iter().any(|t| r.message.contains(t));
     // Claude's adapter sends Claude Code's error category (`rate_limit`…); Codex's its turn's `codexErrorInfo`
     // (`usage_limit_exceeded`…), and the crate reads Vibe's exhausted allowance as the same, and `OpenCode`'s name for
-    // what failed as either's; CodeBuddy its `category` (`auth`…).
-    Some(match r.kind.as_deref() {
+    // what failed as either's; CodeBuddy its `category` (`auth`…); Copilot its own (`connection`).
+    Some(match failure_words::category(r) {
         Some("usage_limit_exceeded") => Reason::UsageLimit,
         Some("rate_limit" | "billing_error" | "account_on_hold") if usage_text => Reason::UsageLimit,
         Some("billing_error" | "account_on_hold") => Reason::OutOfCredits,
@@ -214,6 +230,10 @@ pub fn of_rpc(r: &RpcError) -> Option<Reason> {
             | "server_overloaded"
             | "internal_server_error"
             | "response_too_many_failed_attempts"
+            | "response_stream_connection_failed"
+            | "response_stream_disconnected"
+            | "http_connection_failed"
+            | "connection"
             | "network",
         ) => Reason::Overloaded,
         Some("model_not_found") => Reason::ModelMissing,
@@ -327,6 +347,33 @@ mod tests {
             assert_eq!(of(&refused), Some(Reason::ProviderAuth), "{refused}");
             assert!(needs_setup(&refused), "trying again doesn't change the key: {refused}");
         }
+    }
+
+    #[test]
+    fn a_providers_words_move_the_bot_on_where_the_adapter_names_no_category() {
+        for (words, reason) in [
+            ("Internal error (You exceeded your current quota, please check your plan)", Reason::UsageLimit),
+            ("Weekly/Monthly Limit Exhausted. Your limit will reset at 2027-01-05", Reason::UsageLimit),
+            ("Insufficient Balance", Reason::OutOfCredits),
+            ("Rate limit reached for requests", Reason::RateLimited),
+            ("The model is overloaded. Please try again later.", Reason::Overloaded),
+            ("Cannot connect to API: connect ECONNREFUSED 127.0.0.1:11434", Reason::Overloaded),
+            ("Model not found: gateway/glm-9", Reason::ModelMissing),
+        ] {
+            assert_eq!(of(&rpc(-32603, words, None)), Some(reason), "{words}");
+            assert_eq!(of(&rpc(-32603, words, Some("unknown"))), Some(reason), "a category that says nothing: {words}");
+            assert_eq!(of(&rpc(-32603, words, Some("invalid_request"))), None, "one that does is believed: {words}");
+        }
+        for category in ["connection", "http_connection_failed", "response_stream_disconnected"] {
+            assert_eq!(of(&rpc(-32603, "Internal error", Some(category))), Some(Reason::Overloaded), "{category}");
+        }
+    }
+
+    #[test]
+    fn words_about_a_sign_in_get_its_card_whatever_else_they_name() {
+        let refused = rpc(-32603, "Authentication failed: the provider is temporarily unavailable", None);
+        assert_eq!(of(&refused), None, "moved on, the turn would never ask for the sign-in");
+        assert!(codync_agent::acp::needs_sign_in(&refused));
     }
 
     #[test]

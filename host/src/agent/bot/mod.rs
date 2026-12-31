@@ -36,20 +36,24 @@ mod fast_mode;
 mod files;
 mod folder_trust;
 mod fork;
+mod go_on;
 mod handover;
 mod held;
 mod in_place;
+mod inbox;
 mod inflight;
 mod kept_cards;
 mod launch;
 mod lifecycle;
 mod model_refused;
-pub(crate) use model_refused::select_or_default;
+pub(crate) use model_refused::{Picked, select_or_default};
 mod modes;
 mod network_cards;
 pub(crate) use network_cards::NETWORK;
 mod opencode_logins;
 mod opened_servers;
+mod opening;
+pub(crate) use opening::TurnedDown;
 mod own_tool;
 mod queue;
 mod rebase;
@@ -63,6 +67,8 @@ mod session;
 mod side_turn;
 pub(crate) use side_turn::SideTurn;
 mod sign_in;
+mod silence;
+pub use silence::WentSilent;
 mod start_failure;
 mod steer;
 mod subagents;
@@ -73,7 +79,7 @@ mod tools_change;
 mod turn;
 mod untold_turns;
 mod updates;
-pub(crate) use updates::approval_card as action_card;
+pub(crate) use updates::{allows, approval_card as action_card};
 
 pub(crate) use approval_request::card as approval_card;
 pub(crate) use cache_ttl::{KnownCache, known_cache};
@@ -94,7 +100,9 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 #[cfg(test)]
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
-pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
+pub(crate) use launch::{
+    Asks, Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt,
+};
 pub(crate) use modes::{
     Pick, add_turbo_flag, antigravity_cli_usable, configured_mode, mode_request, mode_waits, pick, running_mode,
     turbo_launched,
@@ -113,6 +121,7 @@ use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Acp, Capabilities, Incoming, Request};
 use codync_agent::config::FastModeSupport;
+use codync_agent::events::Update;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -159,6 +168,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     versions.ready(&hub, &base);
     let actor = Actor {
         hub,
+        inbox: Arc::new(inbox::Inbox::new(rx)),
         base,
         cfg,
         conn: None,
@@ -240,10 +250,11 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
-        stopped_for_mode: false,
+        stopped_to: None,
         goes_on: None,
         cancel_deadline: None,
         heard: Instant::now(),
+        silence: silence::Silence::new(),
         exit_tail: None,
         agent_error: None,
         tools_missing: None,
@@ -269,8 +280,9 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_sent: None,
         turn_turbo: false,
         rewinding: None,
+        start_cut: false,
     };
-    let task = tokio::spawn(actor.run(rx, interrupted, kept));
+    let task = tokio::spawn(actor.run(interrupted, kept));
     BotHandle { tx, task }
 }
 
@@ -318,6 +330,9 @@ pub(crate) struct Conn {
     pub(crate) acp: Arc<Acp>,
     #[handoff(live = "what the agent says: the shim keeps the lines the host hasn't handled and sends them again")]
     pub(crate) rx: mpsc::UnboundedReceiver<Incoming>,
+    /// What it said while a turn's start waited on one of its answers; heard before the prompt goes out.
+    #[handoff(live = "a turn that starts ties the agent to the host (`Tie::Opening`)")]
+    early: VecDeque<Update>,
     /// Its `initialize` answer, and the command it runs as: what a later host needs to take it over (`adopt`).
     #[handoff(durable)]
     init: Value,
@@ -352,10 +367,13 @@ pub(crate) struct Conn {
     stopped_last: bool,
     #[handoff(derived = "the kept session's last turn")]
     started: Instant,
-    /// A `session/new` or `session/load` is waiting for its answer. Still set when a time limit cut it short:
-    /// the agent may then open that session, tools and all, under an id the host never learns (`drop_unanswered`).
+    /// It opens a session that isn't the turn's yet. Still set when the start was cut short: the agent may then hold
+    /// that session, tools and all, without the host knowing (`drop_unanswered`).
     #[handoff(live = "a session it opens ties the agent to the host (`Tie::Opening`)")]
     opening: bool,
+    /// The request of a turn's start it hasn't answered. Still there when the start was cut short.
+    #[handoff(live = "a turn that starts ties the agent to the host (`Tie::Opening`)")]
+    unanswered: Option<opening::Unanswered>,
     /// Each live session's Fast mode option, as the agent last listed it.
     #[handoff(durable)]
     fast_options: HashMap<String, Value>,
@@ -501,6 +519,9 @@ struct Allowed {
 struct Actor {
     #[handoff(derived = "this process's")]
     hub: Arc<Hub>,
+    /// What clients, the host and the agent's tools ask of it.
+    #[handoff(derived = "this process's")]
+    inbox: Arc<inbox::Inbox>,
     /// The bot as the user set it up.
     #[handoff(derived = "the bot's row")]
     base: BotConfig,
@@ -578,7 +599,7 @@ struct Actor {
     #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
     raw_prompt: bool,
     /// What the next prompt carries from the conversation it starts over from.
-    #[handoff(derived = "set and read as one turn starts, before its prompt goes out (`Tie::Opening`)")]
+    #[handoff(derived = "kept with the turn that starts with it (`fallback.tried`) until its prompt goes out")]
     handoff: Option<String>,
     /// The chat line of the last compaction, which a late summary fills in.
     #[handoff(
@@ -762,18 +783,21 @@ struct Actor {
     /// line drawn under it.
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
     stopped_for_message: bool,
-    /// *Stop and apply now* stopped the turn: it goes on in the mode the user picked once it ends (`apply_mode`).
+    /// The turn goes on after the stop that is under way, as this says (`go_on`).
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
-    stopped_for_mode: bool,
-    /// The next `start_turn` carries on in this turn, which stopped for a mode (`apply_mode`).
+    stopped_to: Option<go_on::StoppedTo>,
+    /// The next `start_turn` carries on in this turn, which stopped for this (`go_on`).
     #[handoff(derived = "set and read as one turn goes on, before a hand-over can come")]
-    goes_on: Option<i64>,
+    goes_on: Option<(i64, crate::agent::fallback::carry::Cut)>,
     /// A cancelled turn still running past this stops its agent process.
     #[handoff(live = "a stop the agent hasn't answered ties it to the host (`Tie::Cancel`)")]
     cancel_deadline: Option<Instant>,
     /// When the agent last sent an update, or the turn began.
     #[handoff(derived = "the take-over, as the turn's quiet time starts again")]
     heard: Instant,
+    /// How long the running turn's agent has said nothing, and the card that says so (`silence`).
+    #[handoff(derived = "the take-over, as the turn's quiet time starts again; its card expires with the host")]
+    silence: silence::Silence,
     /// Last stderr lines of an agent process that just exited.
     #[handoff(derived = "read as an agent exits, which ends what a host could hand over")]
     exit_tail: Option<String>,
@@ -858,6 +882,9 @@ struct Actor {
     /// A rewind waiting for the running turn to end (`rewind`).
     #[handoff(live = "a rewind stops the turn, which ties the agent to the host (`Tie::Cancel`)")]
     rewinding: Option<rewind::Pending>,
+    /// The running turn's start was cut short by a command that still waits in the inbox (`opening`).
+    #[handoff(live = "a turn that starts ties the agent to the host (`Tie::Opening`)")]
+    start_cut: bool,
 }
 
 type Done = Result<Value>;
@@ -911,9 +938,7 @@ impl Actor {
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done =
             crate::agent::auth::prompt_result(&self.hub, &self.cfg, &self.cfg.cwd, done, self.session_model()).await;
-        if std::mem::take(&mut self.stopped_for_mode) && self.go_on_in_mode(&done, &text, done_tx).await {
-            return;
-        }
+        let Some(done) = self.ends_as(done, &text, done_tx).await else { return };
         if let Err(error) = &done
             && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
@@ -950,7 +975,7 @@ impl Actor {
 
     /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first. `kept`: it left
     /// that turn running in the agent's shim, to take over instead.
-    async fn run(mut self, mut rx: mpsc::UnboundedReceiver<Cmd>, interrupted: Option<Lane>, kept: Option<Kept>) {
+    async fn run(mut self, interrupted: Option<Lane>, kept: Option<Kept>) {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
@@ -967,8 +992,9 @@ impl Actor {
             self.drop_kept(kept, Unkept::NotResumed).await;
         }
         loop {
+            self.end_cut_start(&done_tx).await;
             tokio::select! {
-                cmd = rx.recv() => {
+                cmd = self.inbox.recv() => {
                     let Some(cmd) = cmd else { break };
                     let shape = self.row_shape();
                     if !self.on_cmd(cmd, &done_tx).await { break }
@@ -1013,6 +1039,7 @@ impl Actor {
                     self.tend_own_turn().await;
                     self.tend_detached().await;
                     self.tend_wake(&done_tx).await;
+                    self.tend_silence();
                     self.release_idle().await;
                     // The idle check may have queued a rebase; a compaction in place that ended without its answer
                     // leaves what waited for it.
@@ -1164,7 +1191,8 @@ async fn recv_incoming(conn: &mut Option<Conn>) -> Option<Incoming> {
 
 #[cfg(all(test, unix))]
 pub(crate) mod test_support {
-    use super::{Actor, Conn, Lane, Seg};
+    use super::inbox::Inbox;
+    use super::{Actor, Cmd, Conn, Lane, Seg};
     use crate::hub::Hub;
     use crate::store::BotConfig;
     use codync_agent::backends::TestSearchPath;
@@ -1179,6 +1207,8 @@ pub(crate) mod test_support {
     /// every session id, so a restricted prompt reaching an unrestricted process is visible in `calls.jsonl`.
     pub(crate) struct TurboFixture {
         pub(in crate::agent::bot) actor: Actor,
+        /// Where the actor's commands come from.
+        pub(in crate::agent::bot) commands: mpsc::UnboundedSender<Cmd>,
         pub log: PathBuf,
         search_path: Option<TestSearchPath>,
         _running: Option<crate::agent::login_profiles::Running>,
@@ -1316,8 +1346,10 @@ for line in sys.stdin:
         hub.ceilings.set(&cfg.id, access);
         cfg.connectors.clear();
         let lane = Lane::main(&cfg.id);
+        let (commands, rx) = mpsc::unbounded_channel();
         let actor = Actor {
             hub: hub.clone(),
+            inbox: Arc::new(Inbox::new(rx)),
             base: cfg.clone(),
             cfg,
             conn,
@@ -1399,10 +1431,11 @@ for line in sys.stdin:
             asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
-            stopped_for_mode: false,
+            stopped_to: None,
             goes_on: None,
             cancel_deadline: None,
             heard: std::time::Instant::now(),
+            silence: super::silence::Silence::new(),
             exit_tail: None,
             agent_error: None,
             tools_missing: None,
@@ -1428,7 +1461,8 @@ for line in sys.stdin:
             prompt_sent: None,
             turn_turbo: false,
             rewinding: None,
+            start_cut: false,
         };
-        TurboFixture { actor, log, search_path: Some(search_path), _running: running }
+        TurboFixture { actor, commands, log, search_path: Some(search_path), _running: running }
     }
 }

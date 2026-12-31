@@ -231,7 +231,7 @@ impl Actor {
     /// (with what it runs in the background), when nothing tying it to this process is lost. Whether it did; if not,
     /// the agent is stopped as before, and why is logged and reported (`turn_kept` `failed`).
     pub(super) async fn leave_running(&mut self) -> bool {
-        let stopped = (self.stop_requested || self.cancel_deadline.is_some()) && !self.stopped_for_mode;
+        let stopped = (self.stop_requested || self.cancel_deadline.is_some()) && self.stopped_to.is_none();
         if self.turn.is_some() && stopped {
             // What the user stopped (or a rewind did) ends with this host, whether its agent runs in a shim or not:
             // the next one doesn't resume it.
@@ -298,7 +298,7 @@ impl Actor {
         } else if self.restart_after_turn {
             // A switch waiting for the turn to end leaves this process no longer the bot's.
             Some(Tie::Restart)
-        } else if (self.prompt_id.is_none() && self.agent_turn.is_none()) || self.turn_session.is_none() {
+        } else if self.starts() || self.turn_session.is_none() {
             // Its prompt hasn't gone out yet.
             Some(Tie::Opening)
         } else {

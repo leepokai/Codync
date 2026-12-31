@@ -119,6 +119,24 @@ async fn a_stopped_agent_that_exits_cleanly_does_not_hold_the_host_for_the_grace
     assert!(matches!(rx.recv().await, Some(Incoming::Closed { .. })));
 }
 
+/// #1793: a hung agent reads nothing, so a long prompt fills the pipe. Whoever sent it still hears commands, and the
+/// Stop among them ends the agent.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agent_that_stopped_reading_holds_up_neither_the_prompt_nor_its_stop() {
+    let within = Duration::from_secs(20);
+    let (acp, _rx) = Acp::spawn("sleep 1000", env!("CARGO_MANIFEST_DIR"), &[]).unwrap();
+    let long = json!({"prompt": "x".repeat(1 << 20)});
+    let sent = tokio::time::timeout(within, acp.send("session/prompt", long)).await;
+    let answer = sent.expect("the prompt waited for the agent to read it").unwrap();
+    let cancel = tokio::time::timeout(within, acp.notify("session/cancel", json!({}))).await;
+    cancel.expect("the cancel waited behind the prompt").unwrap();
+    tokio::time::timeout(within, acp.kill()).await.expect("the stop waited for the agent to read");
+    let ended = tokio::time::timeout(within, answer.response()).await.expect("nothing ended the turn");
+    let error = ended.unwrap_err();
+    assert_eq!(error.downcast_ref::<Failure>().map(|f| f.kind), Some(FailureKind::Exited), "{error:#}");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_first_session_turn_passes_on_once_the_session_request_is_answered() {

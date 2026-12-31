@@ -187,6 +187,32 @@ async fn a_limit_of_opencodes_own_plan_rests_the_login() {
     assert_eq!((&resting[0]["reason"], &resting[0]["model"]), (&json!("usageLimit"), &Value::Null), "{resting:?}");
 }
 
+/// `OpenCode` 1.x and its fork Kilo call every provider's error `APIError` (#1793): only the provider's words say what
+/// failed. Where they blame nobody, the bot stays and its chat shows them.
+#[tokio::test]
+async fn a_providers_words_alone_move_the_bot_on() {
+    let host = opencode_host().await;
+    let unnamed = |words: &str| json!({"code": -32603, "message": words, "data": {"service": "session", "errorName": "APIError"}});
+    for (words, reason) in [
+        ("You exceeded your current quota, please check your plan and billing details.", "usageLimit"),
+        ("Insufficient Balance", "outOfCredits"),
+        ("The service may be temporarily overloaded, please try again later", "overloaded"),
+    ] {
+        let model = format!("gateway/{reason}");
+        let bot = create(&host, &model, standin()).await;
+        fails_with(&host, &bot, "own", &unnamed(words));
+        assert_eq!(answer(&host, &bot, "Hello").await, "standin answered", "{words}");
+        let resting = resting(&host, &bot).await;
+        let own = resting.iter().find(|r| r["model"] == model.as_str()).expect("the bot's model rests");
+        assert_eq!(own["reason"], reason, "{words}");
+    }
+    let bot = create(&host, "gateway/glm", standin()).await;
+    fails_with(&host, &bot, "own", &unnamed("The answer couldn't be read"));
+    let said = failure(&host, &bot, "Hello").await;
+    assert!(said.contains("The answer couldn't be read"), "{said}");
+    assert_eq!(resting(&host, &bot).await.iter().filter(|r| r["model"] == "gateway/glm").count(), 0);
+}
+
 /// `OpenCode` can't reach the provider while the computer is online: the next login may have another address.
 #[tokio::test]
 async fn an_unreachable_provider_moves_the_bot_on() {

@@ -1,0 +1,62 @@
+# A turn whose agent holds it up before it takes the message (docs/features/chat-messages/turn-start.md): Stop frees a bot
+# whose agent never answers, and what an agent asks first is a card. Turned down, the chat says which model the
+# conversation stays on and the message is answered on it; allowed, on the other. The desktop's is
+# apps/desktop/e2e/turn-start.spec.ts. Both phones, already paired to the isolated dev host, in English.
+#   node tools/maestro-run.mjs --flows turn-start.yaml
+# maestro-run: -e SWITCH_AGENT="$PWD/host/tests/fixtures/switch_asking_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - permission
+onFlowComplete:
+  - runScript:
+      file: turn-start.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: turn-start.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "${output.bot.name}.*"
+- runScript:
+    file: turn-start.js
+    env:
+      SEND: "to a silent agent"
+- extendedWaitUntil:
+    visible: "Starting agent….*"
+    timeout: 60000
+- tapOn: "Stop"
+# The agent had three minutes to answer.
+- extendedWaitUntil:
+    visible: "Stopped."
+    timeout: 20000
+- assertNotVisible: "Stop"
+- runScript:
+    file: turn-start.js
+    env:
+      HOW: asks
+      SEND: "to one that asks"
+- extendedWaitUntil:
+    visible: "Large context switch: big"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: turn-start-card
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "You turned down the switch to big, so this conversation stays on small. To stop being asked, pick that one under Model."
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "on small, 1 heard"
+    timeout: 40000
+- takeScreenshot: turn-start-turned-down
+- runScript:
+    file: turn-start.js
+    env:
+      NEW_SESSION: "true"
+      SEND: "once more"
+- extendedWaitUntil:
+    visible: "Switch anyway"
+    timeout: 60000
+- waitForAnimationToEnd
+- tapOn: "Switch anyway"
+- extendedWaitUntil:
+    visible: "on big, 1 heard"
+    timeout: 20000

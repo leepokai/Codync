@@ -35,16 +35,18 @@ private suspend fun AppStore.inspectBrowser(id: String): BrowserDetails =
 
 private data class BrowserPlace(val computer: String, val conversation: String)
 
-/** Every computer's open browsers (iOS `BrowserManager`): a card for each computer under a header that opens with [leading],
- *  and over them one browser's own page. */
-@Composable internal fun BrowserManager(states: List<AppState>, accounts: AccountStore, bottomInset: Dp, leading: @Composable () -> Unit) {
+/**
+ * Every computer's open browsers, a page of the Extensions tab (iOS `BrowserManager`): a card for each computer, and over
+ * them one browser's own page. [leave] goes back to the tab's cards.
+ */
+@Composable internal fun BrowserManager(states: List<AppState>, accounts: AccountStore, bottomInset: Dp, leave: () -> Unit) {
     var place by remember { mutableStateOf<BrowserPlace?>(null) }
     val back = { place = null }
     NavStack(listOfNotNull<Any>("list", place), key = { it.toString() }, pop = back) { page ->
         if (page is BrowserPlace) BrowserPage(page, states, accounts, bottomInset, back)
         else HeaderStage(bottomInset, {
             val summary = connectionSummary(states)
-            ListHeader(leading, tr("Browser"), TitleLine.Words(summary.filled(tr(summary.template))))
+            ListHeader({ GlassBackButton(leave) }, tr("Browser"), TitleLine.Words(summary.filled(tr(summary.template))))
         }) { room ->
             if (states.isEmpty()) EmptyState("globe", "No computer yet", Modifier.fillMaxSize())
             else CardForm(padding = room) {

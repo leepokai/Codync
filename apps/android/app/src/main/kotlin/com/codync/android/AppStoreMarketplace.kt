@@ -66,9 +66,10 @@ internal fun AppStore.setupTerminal(owner: String, backend: String, step: String
 internal fun AppStore.closeSetupTerminal(owner: String) { setupTerminals.remove(owner)?.close(); refreshBackends() }
 /** Leaving an install's sheet: this phone stops watching it, and it runs on. */
 internal fun AppStore.leaveSetupTerminal(owner: String) { setupTerminals.remove(owner)?.close() }
-fun AppStore.refreshPlugins() {
+/** Reads again what is installed. [quiet]: nobody asked for it, so a failure shows no error. */
+fun AppStore.refreshPlugins(quiet: Boolean = false) {
     if ("plugins" in state.value.busy) { pluginsRefreshAgain = true; return }
-    action("plugins") {
+    action("plugins", quiet) {
         do {
             pluginsRefreshAgain = false
             val connectors = hostQuery("connectors", JsonObject(emptyMap()))
@@ -190,7 +191,8 @@ suspend fun AppStore.finishConnectionRequest(entryId: String, connectorId: Strin
     }
     try { request.await() } finally { request.cancel() }
 }
-fun AppStore.refreshBackends() = action("backends") {
+/** Asks the computer again which agents it has. [quiet]: as in [refreshPlugins]. */
+fun AppStore.refreshBackends(quiet: Boolean = false) = action("backends", quiet) {
     showBackends(hostQuery("refreshBackends", JsonObject(emptyMap()), 60_000))
 }
 /** The agent list a reply carries (`backends`) replaces the one on screen. */

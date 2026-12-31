@@ -4,7 +4,7 @@ import SwiftUI
 /// A centered icon, title and optional line: what a screen shows when it has nothing yet.
 public struct EmptyState: View {
     let title: String
-    /// A symbol, or a resizable asset (the Workflows mark), shown 40 points high.
+    /// A symbol, or a resizable asset (the network mark), shown 40 points high.
     let image: Image
     let message: String?
 

@@ -471,10 +471,6 @@ struct BotListView: View {
             // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
             ComputerSection(store: store, empty: store.mismatch == nil && bots.isEmpty && store.hiddenBots.isEmpty,
                             collapsed: folded || collapsedIDs.contains(id), dot: bots.highestDot(\.bot.dot), toggle: fold, move: move,
-                            marketplace: store.connection == .online && store.mismatch == nil
-                                ? { headingTapped(.extensions) { app.marketplace = id } } : nil,
-                            workflows: store.connection == .online && store.hello?.workflows == true
-                                ? { headingTapped(.workflows) { app.showWorkflows(on: id) } } : nil,
                             reconnect: store.canReconnect ? { headingTapped(.reconnect) { store.restartStream() } } : nil)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: fold)

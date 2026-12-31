@@ -49,6 +49,7 @@ test('a step run on its own shows its result, and an approval on the canvas move
     await node('t').locator('button.workflow-run').dispatchEvent('click')
     const approve = node('p').getByRole('button', { name: 'Approve', exact: true })
     await expect(approve).toBeVisible({ timeout: 20_000 })
+    await expect(node('a').getByText('Custom command', { exact: true })).toBeVisible()
     await approve.dispatchEvent('click')
     let runId = ''
     await expect.poll(async () => {

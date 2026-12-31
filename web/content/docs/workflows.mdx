@@ -10,7 +10,13 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
-Claude Code controls runs started with its own Workflow tool. The Workflows screen doesn’t list those runs yet.
+## Runs started by Claude Code
+
+Claude Code controls runs it starts with its own Workflow tool. Codync can record the steps and models
+Claude Code reports while connected. Open **Workflows** and select a **Claude Code** entry to see the phases, models and statuses it reported. The list includes up to 50 recent Claude Code runs. These records are read-only. A missing update doesn’t mean a step failed.
+If Codync reconnects to the same agent after a restart, its running workflows keep their history. Stopping a thread that’s waiting for a workflow marks the run as stopped.
+If Codync loses contact before it sees the result, the final status is unknown.
+
 The host keeps the reported task title, steps, models and statuses locally with the bot. It leaves prompt and
 output previews out of these records. Deleting the bot also deletes its records.
 

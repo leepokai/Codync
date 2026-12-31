@@ -31,7 +31,9 @@ stops a running turn, is described at the end.
 1. `Cmd::Rewind` checks the message. A running turn is stopped (`cancel_turn`), as is a compaction
    [beside the chat's work](context-and-memory/compact-beside-work.md); the rewind waits in `rewinding` and
    runs from `next_in_queue` once that has ended, so nothing it writes as it ends is left behind. A second
-   rewind before that replaces the first (which fails with `superseded`).
+   rewind before that replaces the first (which fails with `superseded`). With no turn running, `cancel_turn` ends
+   what the agent would go on with towards a goal in the session left
+   ([after a Stop](chat-messages/own-turns.md#after-a-stop)).
 2. `Store::rewind_entries` marks every entry of the chat from that `seq` on, except those of an earlier `turn` (a
    message queued while the turn before ran is stored before that turn's later steps and reply, which stay; the host's
    turn-0 messages after a sign-in go), `removed: true, rewound: true` in one

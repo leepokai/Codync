@@ -325,6 +325,7 @@ impl Actor {
         let (hub, cfg) = (self.hub.clone(), self.cfg.as_owner());
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
         let rebuilt = self.settle_session().await?;
+        self.prompted(!entry_ids.is_empty() || self.active_group.is_some());
         if !hidden {
             self.tell_moved();
         }
@@ -742,8 +743,8 @@ impl Actor {
                 && self.stopped_for_message
                 && self.queue.iter().any(|q| matches!(q, Queued::User { .. })) => {}
             // A stopped turn says so even when its agent still ended it normally: its reply is withheld above.
-            (_, "cancelled") | (Err(_), _) => self.stop_notice("Stopped.", "cancelled"),
-            (Ok(_), _) if self.stop_requested => self.stop_notice("Stopped.", "cancelled"),
+            (_, "cancelled") | (Err(_), _) => self.say_stopped(),
+            (Ok(_), _) if self.stop_requested => self.say_stopped(),
             (_, reason) if cut_short(reason).is_some() => {
                 self.stop_notice(cut_short(reason).unwrap_or_default(), reason);
             }
@@ -945,7 +946,7 @@ impl Actor {
     }
 
     /// Says why the running turn ended early; `stopReason` tells scripts (`codync-host send`) without the words.
-    fn stop_notice(&self, text: &str, reason: &str) {
+    pub(super) fn stop_notice(&self, text: &str, reason: &str) {
         self.notice_data(json!({"text": text, "style": NoticeStyle::Info, "stopReason": reason}));
     }
 

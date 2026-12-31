@@ -193,6 +193,11 @@ export const CHECKS = [
     message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
   },
   {
+    name: 'skill-copies',
+    run: (src) => skillCopies(src),
+    message: 'The ChatGPT app copies each skill of `.claude/skills` into `.agents/skills` of every checkout it knows, where an untracked copy keeps a finished worktree from being cleaned up. A skill for Claude Code alone gets a line `/.agents/skills/<name>/` in `.gitignore`; a skill of ours in `.agents/skills`, once added to git, has none, or git would leave its files out without a word (docs/guides/dev-app/cleaning-up.md#copies-other-apps-make).',
+  },
+  {
     name: 'agent-brands',
     run: (src) => drift(src, BRAND_TABLES),
     message: "Keep the agents' brand tables the same (ids, colors, gradient stops and directions) in desktop `components/agent-brands.ts`, CodyncKit `Design/AgentBrand.swift` and Android `AgentIcon.kt`, each row written like the table's others (docs/design/visual-language.md#agent-logos).",
@@ -468,7 +473,7 @@ const suppressWithoutReason = (src) => {
 
 /** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
 const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-*.mjs', 'tools/android-emulator.mjs',
-  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/phone-stand-ins.mjs', 'tools/test-phone.mjs', 'tools/until.mjs',
+  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/phone-stand-ins.mjs', 'tools/open-simulators*.mjs', 'tools/test-phone.mjs', 'tools/until.mjs',
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
@@ -664,6 +669,21 @@ const agentFileSizes = (src) =>
     return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
   })
 
+const skillCopies = (src) => {
+  const files = src.list(['.claude/skills/*/**', '.agents/skills/*/**'])
+  if (!files.length) return []
+  // The names of the skills that are folders in `root`; a link to the other agent's folder is a file to git.
+  const skillsIn = (root) => [...new Set(files.filter((file) => file.startsWith(root)).map((file) => file.split('/')[2]))]
+  const lines = src.exists('.gitignore') ? src.read('.gitignore').split(/\r?\n/) : []
+  const ignored = (name) => lines.includes(`/.agents/skills/${name}/`)
+  return [
+    // A skill of ours is one git tracks: on the disk the app's copy of a new skill is there as well.
+    ...skillsIn('.claude/skills/').filter((name) => !ignored(name) && !src.tracked(`.agents/skills/${name}/SKILL.md`))
+      .map((name) => `.gitignore: /.agents/skills/${name}/ is missing`),
+    ...skillsIn('.agents/skills/').filter(ignored).map((name) => `.gitignore: /.agents/skills/${name}/ is a skill of ours`),
+  ]
+}
+
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. `base` is
  * the commit the change starts from, for the checks that compare with it, `description` its pull request's and `branch` the
  * branch that comes from. */
@@ -688,6 +708,7 @@ const source = (cwd, staged, base, description, branch) => {
       return false
     }
   }
+  const tracked = (file) => git(['ls-files', '--', file]).trim() !== ''
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -753,7 +774,9 @@ const source = (cwd, staged, base, description, branch) => {
       return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, syntax, pattern, '--', ...files], options))
     },
     /** Whether `file` is in the working tree, or in the index when staged. */
-    exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),
+    exists: (file) => (staged ? tracked(file) : existsSync(join(cwd, file))),
+    /** Whether `file` is in the index, whatever is on the disk. */
+    tracked,
     /** A file's text, from the index when staged. */
     read(file) {
       // Several rules read the same flow, and each read of the index starts a git.

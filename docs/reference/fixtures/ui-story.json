@@ -8848,7 +8848,9 @@
      "body": {
       "threadId": "thread-chart"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -8879,7 +8881,9 @@
      "body": {
       "threadId": "thread-nightly"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -8923,7 +8927,9 @@
      "body": {
       "threadId": "thread-plan-sync"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -8968,7 +8974,9 @@
      "body": {
       "threadId": "thread-notes"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -9013,7 +9021,9 @@
      "body": {
       "threadId": "thread-readme"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -9044,7 +9054,15 @@
      "body": {
       "threadId": "thread-flaky"
      },
-     "result": {}
+     "result": {
+      "pr": {
+       "number": 128,
+       "url": "https://example.com/pace/pull/128",
+       "state": "open",
+       "checks": "pending",
+       "review": "reviewRequired"
+      }
+     }
     },
     {
      "method": "threadEntries",
@@ -9075,7 +9093,9 @@
      "body": {
       "threadId": "thread-deploy"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -9106,7 +9126,9 @@
      "body": {
       "threadId": "thread-watch"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "taskWords",

@@ -139,6 +139,39 @@ for (const tells of ['codync', 'qwen', 'opencode', 'kilo']) {
   })
 }
 
+// The app has no Stop while the bot is idle: one pressed as a round ends reaches the host between two, where nothing runs.
+test('one Stop between two rounds ends what an agent goes on with by itself, until the next message', async () => {
+  await inGoalChat('between', { command: fixtureCommand(agent) }, async ({ page, bot }) => {
+    const replies = page.locator('.transcript .message.agent')
+    const stop = page.locator('.composer').getByRole('button', { name: 'Stop', exact: true })
+    const said = page.locator('.transcript').getByText('Stopped.', { exact: true })
+    await typeMessage(page, 'go')
+    await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(1)
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+    await api(page, 'stop', { botId: bot.id })
+    wake(bot, 'goal')
+    // The round that begins all the same is stopped, and the chat says so.
+    await expect(said).toHaveCount(1)
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+    await expect(stop).toHaveCount(0)
+    const stopped = begun(bot)
+    await test.info().attach('stopped as it goes on', { body: await page.screenshot(), contentType: 'image/png' })
+
+    await typeMessage(page, 'still there?')
+    await expect(replies.filter({ hasText: 'Started.' })).toHaveCount(2)
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+    expect(begun(bot)).toBe(stopped)
+
+    // The message ended that Stop: what the agent goes on with after it runs until the next one.
+    wake(bot, 'goal')
+    await expect.poll(() => begun(bot)).toBeGreaterThan(stopped + 3)
+    await stop.click()
+    await expect(said).toHaveCount(2)
+    await expect.poll(() => status(page, bot.id)).toBe('idle')
+    await expect(stop).toHaveCount(0)
+  })
+})
+
 // An agent that only says it took a goal on thinks in silence before its next round.
 test('an agent that thinks before it goes on reads as working, and Stop ends it', async () => {
   await inGoalChat('silent', { command: `${fixtureCommand(agent)} dsh` }, async ({ page, bot }) => {

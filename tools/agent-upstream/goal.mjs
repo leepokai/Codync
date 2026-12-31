@@ -11,14 +11,18 @@ const notMet = () => JSON.stringify({ verdict: "continue", reason: `step ${++rev
 const STEPS = 3;
 
 /** A bot told to stop as the answer of its goal's first round is in: no turn runs then, and its agent is about to begin
- * the next. None on Copilot, whose rounds are all in the message's own turn. */
+ * the next. Qwen Code begins it in that same moment, so its bot never reads as idle: there the Stop is pressed as the model
+ * is asked for that answer, and crosses the round's end. None on Copilot, whose rounds are all in the message's own turn. */
 async function stoppedBetweenRounds(t, mark) {
   if (t.backend === "copilot") return [];
   const bot = await t.bot();
   const cards = t.answerCards(bot.id, "allow_once");
   try {
-    completed(await t.send(bot.id, `/goal ${mark}: run steps for ever`, 60).done);
+    const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
+    if (t.backend === "qwen") await t.until(() => t.requests(mark).length >= 2, "the first round's answer", 20);
+    else completed(await sent.done);
     await t.api("stop", { botId: bot.id });
+    await sent.done;
   } finally {
     cards.stop();
   }

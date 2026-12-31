@@ -229,6 +229,9 @@ bot's own computer). It works only while that computer reports `computerUse` (it
 - **A client that doesn't know the sandbox switch turns it back on**: `setRemoteGrants` and a request without `sandbox`
   read as on (the safe side), so an older app or home host that changes another toggle there also stops the jobs
   started without the sandbox. Only computers that answer `sandboxSupport` get the switch.
+- **A worktree there doesn't wait for a side session**: it is looked over as its task ends, also while a side
+  session of the thread still answers from here, so an unchanged one may go before that answer is done. One on this
+  computer [waits](work.md#worktrees).
 - **An answer over 1 MiB fails**, so does a copy from there whose file list is longer.
 - **A folder holding a file the bot's sandbox hides** (another agent's sign-in) fails the copy there: only
   `files::get` asks the sandbox, not `files::list`.

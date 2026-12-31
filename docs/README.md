@@ -36,6 +36,7 @@ A subject too big for one page is an overview (`guides/test-stack.md`) that link
 |---|---|
 | Brief another agent, answer its design question or propose a design | The pages of that area; name them in the brief as its source of truth |
 | Make, review, test and land a code change | [After code change](guides/after-code-change.md), [test stack](guides/test-stack.md) |
+| Ask how one maintainer merges up to 70 pull requests a day | [Merging many pull requests](guides/merging-many-prs.md) |
 | Look for a module, or for where a file belongs | [File structure](architecture/file-structure.md) |
 | Want to know how host, clients and cloud fit | [Architecture](architecture/overview.md) |
 | Change a screen or a button | [UI conventions](design/ui-conventions.md) |

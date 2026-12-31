@@ -28,7 +28,8 @@ extension BotStore {
     }
 }
 
-/// Every computer's open browsers, a card for each computer; `open` pushes one's own page (`BrowserSessionView`).
+/// Every computer's open browsers, a card for each computer, on a page of the Extensions tab; `open` pushes one's own page
+/// (`BrowserSessionView`).
 public struct BrowserManager: View {
     @Environment(AccountStore.self) private var accounts
     private let open: (BotReference) -> Void
@@ -36,16 +37,19 @@ public struct BrowserManager: View {
     public init(open: @escaping (BotReference) -> Void) { self.open = open }
 
     public var body: some View {
-        if accounts.computers.isEmpty {
-            EmptyState(title: "No computer yet", systemImage: "globe").background(Palette.background)
-        } else {
-            CardForm {
-                ForEach(accounts.computers) { computer in
-                    if let store = accounts.store(for: computer.id) { section(store) }
+        Group {
+            if accounts.computers.isEmpty {
+                EmptyState(title: "No computer yet", systemImage: "globe").background(Palette.background)
+            } else {
+                CardForm {
+                    ForEach(accounts.computers) { computer in
+                        if let store = accounts.store(for: computer.id) { section(store) }
+                    }
                 }
+                .scrollEdgeEffectStyle(.soft, for: .top)
             }
-            .scrollEdgeEffectStyle(.soft, for: .top)
         }
+        .tracked(.screenViewed(.browserSessions))
     }
 
     private func section(_ store: BotStore) -> some View {

@@ -102,19 +102,13 @@ pub(crate) struct OwnTurn {
     towards_goal: bool,
 }
 
-/// What became of a turn the agent began by itself.
-pub(super) enum Begun {
-    /// It is the chat's turn, or goes on in the one that runs.
-    Shown,
-    /// No chat shows it, and it runs on.
-    Unshown,
-    /// Nothing new: it ran already, or can't any more.
-    Nothing,
-}
-
 impl OwnTurn {
     pub(super) fn of(id: &str, session: Option<&str>) -> Self {
         Self { id: id.to_owned(), session: session.map(str::to_owned), towards_goal: false }
+    }
+
+    pub(super) fn goal(id: &str, session: Option<&str>) -> Self {
+        Self { towards_goal: true, ..Self::of(id, session) }
     }
 
     pub(super) fn id(&self) -> &str {
@@ -129,10 +123,16 @@ impl OwnTurn {
     pub(super) fn is_round_in(&self, session: &str) -> bool {
         self.towards_goal && self.session() == Some(session)
     }
+}
 
-    pub(super) fn goal(id: &str, session: Option<&str>) -> Self {
-        Self { towards_goal: true, ..Self::of(id, session) }
-    }
+/// What became of a turn the agent began by itself.
+pub(super) enum Begun {
+    /// It is the chat's turn, or goes on in the one that runs.
+    Shown,
+    /// No chat shows it, and it runs on.
+    Unshown,
+    /// Nothing new: it ran already, or can't any more.
+    Nothing,
 }
 
 impl Actor {
@@ -872,11 +872,17 @@ mod tests {
         hears(&mut fixture.actor, update).await;
     }
 
-    /// The agent's own turn `id` ends in `state`, and the chat's turn with it.
+    /// The agent tells that its own turn `id` was stopped.
     #[cfg(unix)]
-    async fn ends(fixture: &mut TurboFixture, ends: &mut Ends, id: &str, state: &str) {
-        let update = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": state});
+    async fn tells_stopped(fixture: &mut TurboFixture, id: &str) {
+        let update = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": "stopped"});
         hears(&mut fixture.actor, update).await;
+    }
+
+    /// The agent's own turn `id` was stopped, and the chat's turn ends with it.
+    #[cfg(unix)]
+    async fn ends(fixture: &mut TurboFixture, ends: &mut Ends, id: &str) {
+        tells_stopped(fixture, id).await;
         finish(fixture, &ends.0, &mut ends.1).await;
     }
 
@@ -913,7 +919,7 @@ mod tests {
             let id = format!("r{round}");
             begins(&mut fixture, &id, "goal").await;
             wait_for_calls(&fixture.log, "session/cancel", round, "the round is stopped").await;
-            ends(&mut fixture, &mut done, &id, "stopped").await;
+            ends(&mut fixture, &mut done, &id).await;
             assert!(fixture.actor.turn.is_none(), "the bot is idle again");
             assert_eq!(stopped_lines(&fixture.actor), 1, "one Stop, one line");
         }
@@ -922,7 +928,7 @@ mod tests {
         finish(&mut fixture, &done.0, &mut done.1).await;
         begins(&mut fixture, "r3", "goal").await;
         assert!(fixture.actor.stop_requested, "news of the host's own doesn't take the goal up again");
-        ends(&mut fixture, &mut done, "r3", "stopped").await;
+        ends(&mut fixture, &mut done, "r3").await;
 
         let lane = fixture.actor.lane.clone();
         fixture.actor.start_turn(lane, &["m1".into()], "go on", false, &done.0).await.expect("the message goes out");
@@ -941,7 +947,7 @@ mod tests {
         fixture.actor.session_id = Some(SID.into());
         begins(&mut fixture, "r1", "goal").await;
         assert!(!fixture.actor.stop_requested, "another session's goal");
-        ends(&mut fixture, &mut done, "r1", "stopped").await;
+        ends(&mut fixture, &mut done, "r1").await;
 
         fixture.actor.stop().await;
         begins(&mut fixture, "t1", "turn").await;
@@ -957,15 +963,14 @@ mod tests {
         begins(&mut fixture, "r1", "goal").await;
         fixture.actor.stop().await;
         wait_for_calls(&fixture.log, "session/cancel", 1, "the round is stopped").await;
-        let ended = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "r1", "state": "stopped"});
-        hears(&mut fixture.actor, ended).await;
+        tells_stopped(&mut fixture, "r1").await;
         begins(&mut fixture, "r2", "goal").await;
         finish(&mut fixture, &done.0, &mut done.1).await;
         for told in 2..=3 {
             fixture.actor.tend_own_turn().await;
             wait_for_calls(&fixture.log, "session/cancel", told, "so is the next").await;
         }
-        ends(&mut fixture, &mut done, "r2", "stopped").await;
+        ends(&mut fixture, &mut done, "r2").await;
         assert!(fixture.actor.turn.is_none());
         assert_eq!(stopped_lines(&fixture.actor), 1);
     }
@@ -977,10 +982,9 @@ mod tests {
         let (mut fixture, mut done) = at_rest("goal-overlap", "codync-codex").await;
         begins(&mut fixture, "r1", "goal").await;
         begins(&mut fixture, "r2", "goal").await;
-        let ended = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "r1", "state": "stopped"});
-        hears(&mut fixture.actor, ended).await;
+        tells_stopped(&mut fixture, "r1").await;
         assert!(fixture.actor.agent_turn.is_some(), "the second runs");
-        ends(&mut fixture, &mut done, "r2", "stopped").await;
+        ends(&mut fixture, &mut done, "r2").await;
         assert!(fixture.actor.turn.is_none(), "the bot is idle");
     }
 
@@ -1030,7 +1034,7 @@ mod tests {
         finish(&mut fixture, &done.0, &mut done.1).await;
         fixture.actor.tend_own_turn().await;
         wait_for_calls(&fixture.log, "session/cancel", 1, "the round is stopped").await;
-        ends(&mut fixture, &mut done, "r1", "stopped").await;
+        ends(&mut fixture, &mut done, "r1").await;
         assert!(fixture.actor.turn.is_none());
         assert_eq!(stopped_lines(&fixture.actor), 0, "the news was told: nobody stopped that");
     }

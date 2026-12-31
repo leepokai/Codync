@@ -39,13 +39,17 @@ impl Actor {
     /// A prompt goes out in the turn's session. One the user or a task wrote (`asked`) lifts the last Stop there. One of
     /// the host's own doesn't, though its agent may take the goal up again with it.
     pub(super) fn prompted(&mut self, asked: bool) {
-        let stopped = |stop: &&mut HeldStop| self.turn_session.as_ref() == Some(&stop.session);
-        let Some(stop) = self.held_stop.as_mut().filter(stopped) else { return };
+        let Some(stop) = self.turns_held_stop() else { return };
         if asked {
             self.held_stop = None;
         } else {
             stop.rounds = 0;
         }
+    }
+
+    /// The user's last Stop, when it holds in the turn's session.
+    fn turns_held_stop(&mut self) -> Option<&mut HeldStop> {
+        self.held_stop.as_mut().filter(|stop| self.turn_session.as_ref() == Some(&stop.session))
     }
 
     /// Whether the user's last Stop holds for `own`: a round towards a goal of the session it stopped.
@@ -93,6 +97,7 @@ impl Actor {
     pub(super) async fn cancel_running(&self) {
         let (Some(conn), Some(session)) = (&self.conn, &self.turn_session) else { return };
         let session = conn.acp.session(session);
+        // Only an agent that exited can't be told, and its turn ends with it.
         let _ = match self.own_turn_alone() {
             Some(own) => session.cancel_own(own.id()).await,
             None => session.cancel().await,
@@ -101,8 +106,7 @@ impl Actor {
 
     /// A round began in a session the chat has left since (a new session, a rewind), whose goal the user stopped.
     async fn stop_unshown(&mut self, own: &OwnTurn) {
-        let Some(session) = own.session() else { return };
-        let Some(conn) = &self.conn else { return };
+        let (Some(conn), Some(session)) = (&self.conn, own.session()) else { return };
         if conn.sessions.stop_own_turn_by_closing() {
             self.closes_by(session, Instant::now() + CANCEL_GRACE).await;
         } else if let Err(error) = conn.acp.session(session).cancel_own(own.id()).await {
@@ -119,8 +123,8 @@ impl Actor {
 
     /// The turn the user stopped is over. The chat says so once for each Stop, however many rounds that ends.
     pub(super) fn say_stopped(&mut self) {
-        let stops = |stop: &&mut HeldStop| self.stop_requested && self.turn_session.as_ref() == Some(&stop.session);
-        let said = self.held_stop.as_mut().filter(stops).is_some_and(|stop| std::mem::replace(&mut stop.said, true));
+        let said =
+            self.stop_requested && self.turns_held_stop().is_some_and(|stop| std::mem::replace(&mut stop.said, true));
         if !said {
             self.stop_notice("Stopped.", "cancelled");
         }

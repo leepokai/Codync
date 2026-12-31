@@ -163,6 +163,7 @@ impl Actor {
         }
         self.untold.stopped = Some(Instant::now());
         if let (Some(conn), Some(session)) = (&self.conn, &self.session_id) {
+            // Only an agent that exited can't be told, and it goes on with nothing.
             let _ = conn.acp.session(session).cancel().await;
         }
     }

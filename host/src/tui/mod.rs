@@ -157,6 +157,9 @@ pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Resul
                 }
             }
             _ = tick.tick() => {
+                if !in_shell {
+                    app.refresh_workflow_activity(std::time::Instant::now());
+                }
                 if !app.animating() {
                     continue;
                 }

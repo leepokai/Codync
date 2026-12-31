@@ -264,43 +264,36 @@ struct ThreadChatView: View {
 
     /// The bot (a thread without a bot: its agent) and the title over how it stands, between Back and the actions.
     private func header(_ task: WorkTask) -> some View {
-        FacedTitle { face(task) } words: { words(task) }
-        // As the chat's bar: its height is the system's, so its words keep one size.
-        .fixedTextSize()
+        HStack(spacing: Space.s8) {
+            if let bot {
+                if bot.plain {
+                    AgentIcon(registry: model.agentRegistry(task.agent(of: bot) ?? bot.backend), size: 18)
+                } else {
+                    CharacterAvatar(bot: bot, size: 22, animated: false)
+                }
+            }
+            VStack(alignment: .leading, spacing: Space.s2) {
+                Button { showingWords = true } label: {
+                    Text(task.title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Palette.text)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHint(L10n.tr("Details"))
+                .accessibilityIdentifier("thread-title")
+                if task.isPlan {
+                    PlanReadOnlyLine(task: task)
+                } else {
+                    // Where it works sits in the composer's row; a thread without one says it here.
+                    ThreadStatusLine(task: task, showsWhere: !takesMessages(task))
+                }
+            }
+        }
         // The title is the button; the rest of the bar's middle opens it too.
         .contentShape(Rectangle())
         .onTapGesture { showingWords = true }
-    }
-
-    @ViewBuilder private func face(_ task: WorkTask) -> some View {
-        if let bot {
-            if bot.plain {
-                AgentIcon(registry: model.agentRegistry(task.agent(of: bot) ?? bot.backend), size: 18)
-            } else {
-                CharacterAvatar(bot: bot, size: 22, animated: false)
-            }
-        }
-    }
-
-    private func words(_ task: WorkTask) -> some View {
-        VStack(alignment: .leading, spacing: Space.s2) {
-            Button { showingWords = true } label: {
-                Text(task.title)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.text)
-                    .lineLimit(1)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityHint(L10n.tr("Details"))
-            .accessibilityIdentifier("thread-title")
-            if task.isPlan {
-                PlanReadOnlyLine(task: task)
-            } else {
-                // Where it works sits in the composer's row; a thread without one says it here.
-                ThreadStatusLine(task: task, showsWhere: !takesMessages(task))
-            }
-        }
     }
 
     private func takesMessages(_ task: WorkTask) -> Bool { task.talk && task.thread != nil }
@@ -460,8 +453,7 @@ struct ThreadChatView: View {
     }
 }
 
-/// Under the title: the status and how long, then (`showsWhere`) where the thread works. On a narrow phone the time goes
-/// first, then the word: its mark says it too.
+/// Under the title: the status and how long, then (`showsWhere`) where the thread works.
 private struct ThreadStatusLine: View {
     let task: WorkTask
     let showsWhere: Bool
@@ -470,15 +462,13 @@ private struct ThreadStatusLine: View {
 
     var body: some View {
         HStack(spacing: Space.s12) {
-            ViewThatFits(in: .horizontal) {
-                status {
-                    word
-                    WorkElapsed(task: task)
-                }
-                status { word }
-                status { EmptyView() }
+            HStack(spacing: Space.s6) {
+                WorkMark(status: task.status)
+                Text(L10n.tr(task.status.word)).font(.footnote).foregroundStyle(Palette.secondary)
+                WorkElapsed(task: task)
             }
-            .layoutPriority(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("thread-status")
             if let started = task.startedByLine() {
                 Text(started).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
             }
@@ -487,20 +477,6 @@ private struct ThreadStatusLine: View {
             }
             if showsWhere { WhereCopy(task: task) }
         }
-    }
-
-    private var word: some View {
-        Text(L10n.tr(task.status.word)).font(.footnote).foregroundStyle(Palette.secondary)
-    }
-
-    private func status(@ViewBuilder _ words: () -> some View) -> some View {
-        HStack(spacing: Space.s6) {
-            WorkMark(status: task.status)
-            words()
-        }
-        .lineLimit(1)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("thread-status")
     }
 }
 

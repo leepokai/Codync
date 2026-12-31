@@ -905,7 +905,7 @@ mod tests {
 
     #[test]
     fn only_a_plan_thread_is_sandboxed_and_only_where_the_sandbox_works() {
-        let mut cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let mut cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
         assert_eq!(Profile::of(&cfg), Profile::Off);
         cfg.plan = true;
         cfg.cwd = dirs::home_dir().unwrap().to_string_lossy().into_owned();

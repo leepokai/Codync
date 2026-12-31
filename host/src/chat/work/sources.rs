@@ -446,7 +446,7 @@ mod tests {
     #[tokio::test]
     async fn a_runs_result_notes_what_the_user_wrote_to_it_while_it_ran() {
         let hub = crate::chat::calls::context::tests::hub();
-        hub.store.save_bot(&crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere")).expect("saved");
         let routine = json!({"id": "r", "botId": "b1", "name": "Digest", "instruction": "x", "triggers": [],
             "enabled": true, "createdAt": 0, "updatedAt": 0, "nextRuns": [], "webhookKey": "k", "deleted": false});
         let run = json!({"id": "run", "routineId": "r", "botId": "b1", "status": "running", "createdAt": 0,
@@ -473,7 +473,7 @@ mod tests {
     #[test]
     fn a_bots_own_work_is_its_source_outside_a_thread() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
-        let plain = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let plain = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
         assert_eq!(source_of(&store, &plain), Source::Bot);
     }
 }

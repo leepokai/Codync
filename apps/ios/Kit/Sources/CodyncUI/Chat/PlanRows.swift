@@ -72,16 +72,10 @@ struct PlanReadOnlyLine: View {
         .accessibilityIdentifier("plan-read-only")
     }
 
-    /// Its own words are never cut: a narrow phone's bar says the shorter ones, then the mark alone.
     private var line: some View {
         HStack(spacing: Space.s6) {
             WorkMark(status: task.status)
-            ViewThatFits(in: .horizontal) {
-                Text(L10n.tr(WorkTask.planReadOnlyLine))
-                Text(L10n.tr("Read only"))
-                Color.clear.frame(width: 0, height: 0)
-            }
-            .font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1)
+            Text(L10n.tr(WorkTask.planReadOnlyLine)).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1)
         }
     }
 }

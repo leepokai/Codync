@@ -1387,7 +1387,7 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 
 The phones' thread page takes its top right from Claude's app: after the [pull request](#pull-requests), one glass
 capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatView`, Android `ThreadChat`), a plan thread's
-`v3` too ([the title beside it](work/in-the-apps.md#a-threads-page)).
+`v3` too.
 
 - **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
   action nothing else on the page offers. Stop stays the composer's (or the read-only line's), the model its chip,

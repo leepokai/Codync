@@ -18,11 +18,6 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-stop`() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test"); tap("Stop") }
     @Test fun `thread-approval`() = screen { page(LinkPage.Threads); tap("Deploy the staging build") }
     @Test fun `thread-failed`() = screen { page(LinkPage.Threads); tap("Today 4:41\u202fAM") }
-    /** A thread's bar with all it can hold, which still says which thread this is. */
-    @Test fun `thread-crowded`() = screen(twist = {
-        tell("task-thread-chart", CROWDED)
-        answer("refreshThreadPr", """{"pr": $PULL}""", """{"threadId": "thread-chart"}""")
-    }) { page(LinkPage.Threads); tap(LONG) }
     @Test fun `thread-told`() = screen { page(LinkPage.Threads); tap(CHART); tap("What it was told") }
     @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Model") }
     @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Usage, Weekly · 47% used") }
@@ -73,7 +68,6 @@ class WorkScreensTest : Screens() {
     private companion object {
         const val FILTER = "Computers, 2 connected. Filter conversations"
         const val CHART = "Add a weekly pace chart"
-        const val LONG = "Rework the sync engine so edits made offline on two devices merge"
         const val RELEASE = "flow-release"
         const val FOLDERS = """{"path": "/Users/demo/code", "parent": "/Users/demo", "ancestors": [{"name": "Users", "path": "/Users"},
             {"name": "demo", "path": "/Users/demo"}, {"name": "code", "path": "/Users/demo/code"}], "dirs": [{"name": "pace", "path": "/Users/demo/code/pace", "isGit": true},
@@ -95,9 +89,7 @@ class WorkScreensTest : Screens() {
             {"id": "run-10", "number": 10, "source": "schedule", "status": "failed", "startedAt": 1780484220000, "endedAt": 1780484280000}]}"""
         const val STEP = """{"step": {"id": "step-alone", "nodeId": "notes", "kind": "agent", "title": "Relay", "status": "done", "botId": "relay", "passes": 1,
             "input": "Write the notes.", "output": "Weekly totals first, then the New Year week fix.", "startedAt": 1781686800000, "endedAt": 1781686980000}}"""
-        const val PLAN = """{"id": "seven_day", "label": "Weekly", "percent": 47, "level": "low", "resetsAt": 1782031260000}"""
-        const val RUNS_ON = """{"model": {"model": "gpt-5", "options": {}}, "plan": $PLAN, "context": {"used": 84000, "size": 200000}}"""
-        const val PULL = """{"number": 128, "url": "https://example.com/pace/pull/128", "state": "open", "checks": "pending", "review": "reviewRequired"}"""
-        const val CROWDED = """{"title": "$LONG", "status": "failed", "pr": $PULL, "plan": $PLAN}"""
+        const val RUNS_ON = """{"model": {"model": "gpt-5", "options": {}}, "plan": {"id": "seven_day", "label": "Weekly", "percent": 47, "level": "low", "resetsAt": 1782031260000},
+            "context": {"used": 84000, "size": 200000}}"""
     }
 }

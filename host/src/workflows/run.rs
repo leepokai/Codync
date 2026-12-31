@@ -833,6 +833,7 @@ fn step_json(step: &StepRow, graph: &Graph) -> Value {
         "attempt": step.attempt,
         "requestId": step.request_id,
         "kind": step.kind,
+        "supportsActivity": step.kind == "agent",
         "botId": step.bot,
         "status": step.status.as_str(),
         "input": clip(&step.input),
@@ -1579,7 +1580,7 @@ mod tests {
 
     /// Creates a workflow whose steps can call the bot `a`, and gives its id.
     fn created(hub: &Hub, graph: Graph, script: Option<&str>) -> String {
-        let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/tmp"});
+        let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/nowhere"});
         hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
         let made = hub.workflows.create(hub, "secret", Some(graph), script, None, None).unwrap();
         made["workflow"]["id"].as_str().unwrap().to_owned()

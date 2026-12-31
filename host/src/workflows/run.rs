@@ -795,7 +795,7 @@ fn next_attempt(store: &Store, run: &str, node: &str) -> Result<i64> {
 
 // An optional failure already returned null to the script, and earlier
 // attempts are history. Keep those rows readable without offering a retry.
-fn retry_actions(store: &Store, run: &RunRow, steps: &mut [Value]) -> Result<()> {
+fn mark_retryable(store: &Store, run: &RunRow, steps: &[StepRow], shown: &mut [Value]) -> Result<()> {
     if !matches!(run.status.as_str(), "failed" | "stopped") {
         return Ok(());
     }
@@ -815,15 +815,14 @@ fn retry_actions(store: &Store, run: &RunRow, steps: &mut [Value]) -> Result<()>
         (false, HashSet::new())
     };
     let mut seen = HashSet::new();
-    for step in steps.iter_mut().rev() {
-        let Some(node) = step["nodeId"].as_str() else { continue };
-        if seen.insert(node.to_owned())
-            && step["status"] == "failed"
-            && !(spent && step["kind"] == "agent")
-            && !(script && node.contains('#'))
-            && !step["id"].as_str().is_some_and(|id| optional.contains(id))
+    for (step, value) in steps.iter().zip(shown).rev() {
+        if seen.insert(step.node_id.as_str())
+            && step.status == StepStatus::Failed
+            && !(spent && step.kind == "agent")
+            && !(script && step.node_id.contains('#'))
+            && !optional.contains(&step.id)
         {
-            step["canRetry"] = json!(true);
+            value["canRetry"] = json!(true);
         }
     }
     Ok(())
@@ -834,9 +833,9 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
     let steps = load_steps(&hub.store, run_id)?;
     let graph: Graph =
         serde_json::from_str(&run.graph).unwrap_or(Graph { nodes: vec![], edges: vec![], strokes: vec![] });
-    let mut rows: Vec<_> = steps.iter().map(|s| step_json(s, &graph)).collect();
-    retry_actions(&hub.store, &run, &mut rows)?;
-    let worktrees = super::isolation::list(&hub.store, run_id, &mut rows)?;
+    let mut shown: Vec<_> = steps.iter().map(|s| step_json(s, &graph)).collect();
+    mark_retryable(&hub.store, &run, &steps, &mut shown)?;
+    let worktrees = super::isolation::list(&hub.store, run_id, &mut shown)?;
     Ok(json!({
         "run": {
             "id": run.id,
@@ -851,7 +850,7 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
             "endedAt": run.ended,
             "error": run.error,
             "graph": graph,
-            "steps": rows,
+            "steps": shown,
         }
     }))
 }

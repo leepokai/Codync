@@ -42,7 +42,7 @@ The app remembers the last bot and the last thread for each account.
 | Settings tab | First row of the account's sheet, a page of it |
 | Manage computers in the filter menu | Still there, and Computers in the account's sheet |
 | Back at the top left of a chat or thread | The menu button, with a dot |
-| Workflows, Extensions on a computer's heading | The third tab |
+| Workflows, Extensions on a computer's heading | More |
 | Browser tab; Network inside Manage computers | A card each |
 | A thread's bar: pull request, Try again, plan, usage, ⋯ | ＋ and ⋯. Pull request, plan and browser stand over the box; usage, Try again and Open chat are in ⋯ |
 | A new thread's choices inside the box | A row over the box; computer and worktree with the folder |
@@ -94,7 +94,7 @@ Two columns of cards, no color: symbol, name and one line on what would make som
 | A bot: notification, widget, Live Activity, Shortcut, share, `codync://bot/…` | Bots, that chat |
 | A thread's notification | Threads, that thread |
 | A workflow's notification, `codync://workflows[/id]` | More, Workflows, that workflow |
-| `codync://plugins` | The third tab, Extensions |
+| `codync://plugins` | More, Extensions |
 | `codync://usage` | Usage, over the tab in front |
 | `codync://computers` | Computers, over the tab in front |
 

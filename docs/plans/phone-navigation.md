@@ -18,7 +18,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: The bot list and the thread list move into one drawer at the left, under the header they have today. Why: a list is a way to a conversation, and the conversation is what people open the app for.
 - 2026-12-31: Bots opens the last bot's chat and Threads the last thread, each a tab's first page with the tabs under it. ＋, or a second tap on Threads, gives a new thread, and so does a phone without any. Why: both tabs then work by one rule.
 - 2026-12-31: The third tab is a page of four cards in two columns: Workflows, Browser, Network, Extensions. Why: four things used now and then don't each need a tab, and Network was three taps deep.
-- 2026-12-31: That tab is called More and has four circles. Why: Extensions, with its four squares, is one of its cards, and two things can't share a name and a mark.
+- 2026-12-31: That tab is called More and has four circles. Why: Extensions, with its four squares, is one of its cards, and two things can't share a name and a mark. The code's own names for its page (`ExtensionsTab`, `ExtensionsPage`) follow in the last part, so that the parts between keep to one name.
 - 2026-12-31: The page that adds agents, connectors and skills is called Extensions, with four squares, on every client. The name Marketplace and its puzzle piece (#1887) are taken back before any release had them. Why: people know the page by its own name and icon. Code and analytics keep `marketplace` for the page and `extensions` for where an event came from, as before.
 - 2026-12-31: Settings and Computers are the first two rows of the account's sheet, which the avatar opens. Why: a phone's settings are opened once a month, and the avatar is where people look for them.
 - 2026-12-31: What moves keeps its name and icon: Computers opens Computer management, with its gear, as before. Why: people find a page by them, so a new name or icon is a change of its own, asked for on its own.
@@ -34,7 +34,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 | Part | State | Pull request |
 |---|---|---|
-| The page that adds agents, connectors and skills keeps its name, Extensions, and its four squares, on every client and in the manual | building | |
+| The page that adds agents, connectors and skills keeps its name, Extensions, and its four squares, on every client and in the manual | built | #1930 |
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
 | A page of cards takes the place of the Workflows and Browser tabs, with one choice of computer for them; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | building | |

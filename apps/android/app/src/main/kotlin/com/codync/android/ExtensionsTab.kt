@@ -82,7 +82,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
     var found by remember { mutableStateOf(false) }
     var opened by remember(app.contextId, app.generation) { mutableStateOf(false) }
     val closeSearch = {
-        if (query.isNotBlank() && !opened) Analytics.capture(AnalyticsEvent.ExtensionsSearched(if (found) ExtensionSearch.Left else ExtensionSearch.Nothing))
+        if (query.isNotBlank() && !opened) Analytics.capture(AnalyticsEvent.MoreSearched(if (found) MoreSearch.Left else MoreSearch.Nothing))
         query = ""
         opened = false
     }
@@ -107,10 +107,10 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
                         if (words.isEmpty()) ExtensionCards(state, store, states, room) {
                             if (it == ExtensionsPage.Workflows) store.showWorkflow(null)
                             go(place.copy(page = it))
-                        } else ExtensionResults(words, state, store, room, { found = it }, { kind ->
+                        } else MoreResults(words, state, store, room, { found = it }, { kind ->
                             opened = true
                             focus.clearFocus()
-                            Analytics.capture(AnalyticsEvent.ExtensionsSearched(kind))
+                            Analytics.capture(AnalyticsEvent.MoreSearched(kind))
                         }) { workflow ->
                             store.showWorkflow(workflow.id)
                             go(place.copy(page = ExtensionsPage.Workflow))
@@ -163,7 +163,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 
 @Composable private fun ExtensionCard(page: ExtensionsPage, line: ExtensionLine, modifier: Modifier, open: () -> Unit) {
     val (source, pressed) = rememberPress()
-    // The tab and a page say Extensions too, so flows find a card by its id.
+    // A card's page has the card's name, so flows find a card by its id.
     Column(modifier.semantics { testTagsAsResourceId = true }.testTag("card-${page.title.lowercase()}").heightIn(min = 132.dp)
         .pressScale(pressed).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent)
         .clickable(source, null, role = Role.Button, onClick = open).padding(Space.s16), verticalArrangement = Arrangement.SpaceBetween) {

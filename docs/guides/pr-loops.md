@@ -83,7 +83,7 @@ Once the inner loop is done, on that one head:
 
 ## Which jobs run when
 
-On a pull request into `dev`, each only when the pull request touches its paths. The times are medians of our own, 2026-12-29 and 30, for the host tests of the first 12 to 20 runs in their new shape:
+On a pull request into `dev`, each only when the pull request touches its paths. The times are medians of our own, 2026-12-29 to 31, for the host tests of the first 12 to 20 runs in their new shape:
 
 | Job | Each round of the inner loop | The final gate | About |
 |---|---|---|---|
@@ -130,7 +130,7 @@ Each step is decided by a script or a CI job reading the head's state, never by 
 |---|---|
 | A push waits until every check and reviewer is in | `tools/push-guard.py` (the `pre-push` hook), from `pr-gate.py`'s `busy()` on the pull request's head |
 | A Mac's push that changes Rust only macOS runs had that code's tests pass there | `tools/host-tests.py` (finds the code in the diff, records the commit that passed), checked by `tools/push-guard.py`; `CODYNC_PUSH_UNTESTED` lets one through that can't run them |
-| The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, it opens into `dev` and did when its checks started (`base_problem`), every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request, no conflict, a valid title |
+| The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, it opens into `dev` and did when its checks started (`base_problem`), every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request and `iOS lint` on one with iPhone Swift, no conflict, a valid title |
 | Which host tests a push runs, and on how many machines | `tools/host-tests.py --since`, asked by each of `host.yml`'s four `changed` jobs: the first runs all of what the change picks, or the four share the whole suite, and one with nothing to run ends within seconds |
 | A Mac still has to walk the change | `tools/pr-gate.py` with `tools/mac-walk.py`: on any computer but a Mac, from the diff and the commit status `walk on a Mac`; on a Mac, only once that status is there |
 | The label `ready-to-merge` goes on | `tools/pr-gate.py --final`, only on that `final_due` verdict. The after-code-change workflow passes `--final` once its loop has walked again and written the docs; the Codex skill runs it on exit 6 |

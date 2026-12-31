@@ -1,5 +1,5 @@
 ---
-description: Read before you write or run a Rust host test or a test of `tools/`, when one reads the real home folder or repository or times out, or when you ask which host tests run on a push.
+description: Read before you write or run a Rust host test or a test of `tools/`, when one reads the real home folder or repository or times out, when `lint for Windows` fails, or when you ask which host tests run on a push.
 ---
 
 # Host tests
@@ -64,7 +64,7 @@ The machines that share a run each build for themselves from the `host-test` cac
 - **The sandbox under bubblewrap, and the real browser**, also when the change is in `crates/sandbox/` or `crates/browser/`: a push tests the sandbox under Landlock only, and the tests that need the real browser pass without running.
 - **A file outside `host/` that host tests read** (the ones `paths:` in `host.yml` names: shared fixtures, the interface catalogs, `apps/project.yml`): the pick looks only under `host/`, so it starts no test.
 
-**By hand, on a pushed branch**: `node tools/cloud-tests.mjs --rust` ([in the cloud](in-the-cloud.md)) runs the pick for what the branch changed since it left `dev`, and waits for the result. `gh workflow run host.yml --ref <branch>` runs the whole suite, or with `-f since=<full sha>` the pick for what came after that commit. Neither publishes anything, and a newer run on the branch takes the older one's place.
+**By hand, on a pushed branch**: `node tools/cloud-tests.mjs --rust` ([in the cloud](in-the-cloud.md)) runs the pick for what the branch changed since it left `dev`, and waits for the result. `gh workflow run host.yml --ref <branch>` runs the whole suite, or with `-f since=<full sha>` the pick for what came after that commit. Neither publishes anything, nor runs clippy (only a pull request starts it), and a newer run on the branch takes the older one's place.
 
 **Decision (2026-12-30, the maintainer): the cloud runs the host's tests, before the pull request and on each push those of what changed, at the final gate the whole suite, split over four machines.** It replaces the decision of 2026-12-20, by which a round's tests ran only on the writer's computer.
 
@@ -81,11 +81,12 @@ The job `codync-host / lint for Windows` holds the whole host against clippy a s
 **Decision (2026-12-31): Windows' clippy runs on Linux, on each push, in a job of its own, and no longer on Windows at the final gate.**
 
 - **Why**: from 16 to 31 December 2026 it stopped 12 commits whose clippy on Linux had passed. The last four came after Windows was left to the final run (2026-12-20), and each cost one more pass of the outer loop. On Linux all 12 are refused too, and the commits that fixed them pass (run 52930233277).
-- **What it costs**: four minutes of one Linux machine a push (3.6 to 4.5 in its first three runs). Clippy alone took 2.6 (the median of 36 checks), and up to 3.9 on the older machines GitHub gives; leaving out incremental files or debug info saved at most 20 seconds.
+- **What it costs**: four minutes of one Linux machine a push (3.6 to 4.5 in its first three runs). Clippy alone took 2.7 (the median of 36 checks), and up to 3.9 on the older machines GitHub gives; leaving out incremental files or debug info saved at most 20 seconds.
 - **Why a job of its own**: as a step of `lint` it would have been the last thing the push waited for in 13 of 52 pushes, by more than a minute in 8.
 - **Why without a cache**: one would save 75 seconds and take 145 MB of the repository's 10 GB, which are full.
 - **Why not on Windows as well**: it would hold the same code against the same rules. The tests at the final gate still compile and link all of it there. Code for `target_env = "msvc"` alone would go unread here; the host has none.
 - **Why not on the writer's computer**: a push would wait for it there, on a Mac that already does other work, and each computer would need Windows' compiler.
+- **What gets past it**: a head whose label `ready-to-merge` was put on by hand while the push's run was still going. The label's run cancels that one and starts neither `lint` nor `lint for Windows`, and once it has passed, the gate no longer counts the two cancelled checks (read in `host.yml` and the gate's `superseded()`, not tried). Its tests still compile the code on both systems, so only what clippy alone refuses gets through. Leave the label to the gate, which waits for both checks before it puts it on.
 
 ## Tests never see the real home
 

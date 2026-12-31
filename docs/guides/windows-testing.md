@@ -289,7 +289,7 @@ only once a bot answers, leave `--cdp` out, which opens the app's window and sen
 - `.github/workflows/host.yml` tests the host on Windows at a pull request's
   [final run](pr-loops.md#which-jobs-run-when), on every push of a release pull request, and on
   [a run by hand](test-stack/host-tests.md#what-runs-and-when) of the whole suite: not on the pushes before the final
-  run, nor on a direct push to `dev`. What doesn't compile or lint there shows on every push
+  run, nor on a direct push to `dev`. What doesn't compile or lint there shows on every push of a pull request
   ([`lint for Windows`](test-stack/host-tests.md#windows-errors-on-every-push)). To know sooner, clippy the whole host for
   Windows on the Mac with the cross-build variables above and
   `"$T/cargo" clippy --locked --workspace --target x86_64-pc-windows-gnu --all-targets -- -D warnings`.

@@ -4,19 +4,19 @@ name: UI screenshots
 # platform draws both sides on one runner, on made-up data, and compares them; the comment job lists what changed on
 # the pull request, with a link to the page that shows both sides. A difference fails nothing, a screen that can no
 # longer be drawn does. Beside each, a job measures the texts on the same screens, and one that doesn't fit its box fails.
-# The iPhone needs one of the account's few macOS runners, so only a release pull request pictures
-# it here, and dev's nightly run: into dev, the comment asks whoever runs the pull request for it. Defenses:
+# Defenses:
 # - the branch's code runs with a token that only reads and with no secret, so a fork's pull request runs it too;
 # - the job that may write checks out its script alone, runs nothing else of the branch's and reads the reports as data;
 #   a fork's pull request has no such job, and its report is on the run's page.
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev]
     paths:
       - apps/android/**
       - apps/desktop/**
-      - apps/ios/**
-      - apps/ios-screenshots/**
+      # Desktop and Android both read these shared strings.
+      - apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**
+      - apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**
       - docs/reference/fixtures/ui-story.json
       - docs/reference/fixtures/long-words.json
       - web/public/demo/desktop/symbols/**
@@ -39,21 +39,20 @@ jobs:
       contents: read
     outputs:
       platforms: ${{ steps.changed.outputs.platforms }}
-      ios: ${{ steps.changed.outputs.ios }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2 # The merge commit's parents: the base it is compared with, and the pull request's head.
+          fetch-depth: 2 # Compare the merge commit with its first parent.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - id: changed
-        run: node tools/ui-screenshots/changed.mjs --base HEAD^1 --head HEAD^2
+        run: node tools/ui-screenshots/changed.mjs --base HEAD^1
 
   desktop:
     needs: plan
-    if: github.base_ref == 'dev' && contains(fromJSON(needs.plan.outputs.platforms), 'desktop')
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'desktop')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -95,7 +94,7 @@ jobs:
   # Of the change alone: long names, narrow windows, large text. Its own job, so a text that doesn't fit holds back no picture.
   desktop-text:
     needs: plan
-    if: github.base_ref == 'dev' && contains(fromJSON(needs.plan.outputs.platforms), 'desktop')
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'desktop')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -120,7 +119,7 @@ jobs:
 
   android:
     needs: plan
-    if: github.base_ref == 'dev' && contains(fromJSON(needs.plan.outputs.platforms), 'android')
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'android')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -171,7 +170,7 @@ jobs:
 
   android-text:
     needs: plan
-    if: github.base_ref == 'dev' && contains(fromJSON(needs.plan.outputs.platforms), 'android')
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'android')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -205,20 +204,12 @@ jobs:
           path: tools/ui-screenshots/out/android-text
           retention-days: 14
 
-  ios:
-    needs: plan
-    if: github.base_ref == 'main' && contains(fromJSON(needs.plan.outputs.platforms), 'ios')
-    permissions:
-      contents: read
-    uses: ./.github/workflows/ui-screenshots-ios.yml
-
   comment:
-    needs: [plan, desktop, android, ios]
-    # A platform with nothing to draw is skipped; one that failed to draw leaves the comment as it was. The iPhone's job
-    # also fails over a text that doesn't fit, with its pictures drawn.
+    needs: [plan, desktop, android]
+    # A skipped platform has nothing to draw. Preserve the previous comment if drawing failed.
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' && needs.desktop.result != 'failure' && needs.android.result != 'failure'
-      && (needs.ios.result != 'failure' || needs.ios.outputs.report) && github.event.pull_request.head.repo.full_name == github.repository }}
+      && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -240,7 +231,4 @@ jobs:
           DESKTOP_PAGE: ${{ needs.desktop.outputs.page }}
           ANDROID_REPORT: ${{ needs.android.outputs.report }}
           ANDROID_PAGE: ${{ needs.android.outputs.page }}
-          IOS_REPORT: ${{ needs.ios.outputs.report }}
-          IOS_PAGE: ${{ needs.ios.outputs.page }}
-          IOS_ASKED: ${{ github.base_ref == 'dev' && needs.plan.outputs.ios || '' }}
         run: node tools/ui-screenshots/comment.mjs

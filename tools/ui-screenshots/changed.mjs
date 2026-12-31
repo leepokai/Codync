@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // Which platforms' pictures a change can alter, by the files it touches: run.mjs draws nothing for the others, and CI
 // (.github/workflows/ui-screenshots.yml) starts no job for them. Prints them and, in GitHub Actions, sets the output
-// `platforms`, a JSON list, and with --head an output for each of them: what that commit's pictures are drawn from.
+// `platforms`, a JSON list of the apps checked in CI.
 //
-//   node tools/ui-screenshots/changed.mjs --base <commit> [--head <commit>]
+//   node tools/ui-screenshots/changed.mjs --base <commit>
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, realpathSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { platforms } from './report.mjs'
+import { ciPlatforms } from './report.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 /** Git's own empty tree. */
@@ -27,12 +27,11 @@ export const touched = (platform, base) => Boolean(git('diff', '--name-only', ba
 export const drawnFrom = (platform, commit) => createHash('sha256').update(git('diff-tree', '-r', NOTHING, commit, ...files(platform))).digest('hex').slice(0, 12)
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { base, head } = parseArgs({ options: { base: { type: 'string' }, head: { type: 'string' } } }).values
+  const { base } = parseArgs({ options: { base: { type: 'string' } } }).values
   if (!base) throw new Error('changed.mjs needs --base <commit>')
-  const all = await Promise.all(Object.keys(platforms).map(async (name) => ({ name, platform: await import(`./${name}.mjs`) })))
+  const all = await Promise.all(Object.keys(ciPlatforms).map(async (name) => ({ name, platform: await import(`./${name}.mjs`) })))
   const found = all.filter(({ platform }) => touched(platform, base))
   const list = JSON.stringify(found.map(({ name }) => name))
   console.log(list)
-  const outputs = [`platforms=${list}`, ...(head ? found.map(({ name, platform }) => `${name}=${drawnFrom(platform, head)}`) : [])]
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${outputs.join('\n')}\n`)
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `platforms=${list}\n`)
 }

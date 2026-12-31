@@ -188,7 +188,7 @@ mod tests {
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "h".into(), identity, "t".into(), 0);
         let bot = format!("b{}", uuid::Uuid::new_v4().simple());
-        let cfg: BotConfig = serde_json::from_value(json!({"id": bot, "name": "B", "cwd": "/tmp"})).unwrap();
+        let cfg: BotConfig = serde_json::from_value(json!({"id": bot, "name": "B", "cwd": "/nowhere"})).unwrap();
         hub.store.save_bot(&cfg).unwrap();
         let root = crate::chat::uploads::root(&cfg);
         let [old, resent, recent, again] = std::array::from_fn(|_| uuid::Uuid::new_v4().to_string());

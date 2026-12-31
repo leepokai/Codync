@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn search_only_adds_a_public_information_exception_when_enabled() {
         let hub = super::super::tests::hub();
-        let bot = super::super::tests::bot("b", "Mika", "/tmp");
+        let bot = super::super::tests::bot("b", "Mika", "/nowhere");
         let off = rules(&hub, &bot, false);
         assert!(!off.contains("Google Search"));
         let on = rules(&hub, &bot, true);

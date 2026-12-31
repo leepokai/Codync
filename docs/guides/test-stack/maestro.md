@@ -57,8 +57,6 @@ A run that is stopped takes Maestro's driver off the phone, puts the simulator's
 
 To split a suite over two sandboxes, start two runs, `--name a --shard 1/2` and `--name b --shard 2/2`.
 
-What two Maestro processes would share: [kept apart](#what-the-runner-keeps-apart).
-
 ## What the runner keeps apart
 
 Each phone gets a Maestro process of its own, and the runner keeps apart what two of them would share (read in the source of Maestro 2.14.0), so never start a `maestro` beside it:
@@ -72,13 +70,11 @@ Each phone gets a Maestro process of its own, and the runner keeps apart what tw
 
 ## Failures that aren't the app's
 
-Six things that look like failures but aren't the app's:
-
 - Every flow fails on "Connect a computer": the sandbox isn't in the phone's account. An earlier "Not now" on the desktop's *Add to account* (a spec's `attach()`) keeps it out: click *Add to account* in the sandbox app, then on each phone *Ask for access* and approve its code with `CODYNC_HOME=~/.codync-dev-<sandbox name> apps/desktop/build/native/codync-host access --port <sandbox port> approve <code>`.
 - Flows fail before they open anything and the phone reads "No access": `optional-sign-in.spec.ts` ran before them on a sandbox signed in with `--cloud`. It takes the computer out of its account and back, and a host that leaves its account drops every phone paired with it. Pair each phone again with the command `npm run dev` prints.
 
 - A tag no flow carries yet makes Maestro stop with "Include / Exclude tags did not match any Flows" and exit 1. Leave out area tags that have no flows.
-- Right after a cold boot the emulator can cover the app with "Pixel Launcher isn't responding", and the flow fails on its first assertion. Maestro's folder, which the runner prints after a failure, has the screen at that moment: when a system dialog covers the app, clear it with `adb -s <serial> shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS` and run again. It happened twice in a row on 2026-11-03 until the dialog was cleared.
+- Right after a cold boot the emulator can cover the app with "Pixel Launcher isn't responding", and the flow fails on its first assertion. Maestro's folder, which the runner prints after a failure, has the screen at that moment: when a system dialog covers the app, clear it with `adb -s <serial> shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS` and run again.
 - On iOS, `inputText` types as a hardware keyboard and hides the simulator's keyboard until the next touch brings it back, which lifts the composer: a `tapOn: "Send"` right after the typing can land on the keyboard and send nothing (`reply-part.yaml` failed this way about half the time). Touch the field first and `waitForAnimationToEnd`, as `reply-part.yaml` does, or wait for a keyboard key, as `compaction.yaml` does.
 - "App crashed" on the iPhone simulator when the crashed thread's queue in the flow's `logs/crash-report.txt` is `AXBinaryMonitorQueue`: Apple's accessibility code, which UI automation switches on, crashed while it went through the loaded libraries (`-[AXBinaryMonitor _loadedImagePathsMatchingName:]`). No frame on it is ours, and Apple's own PosterBoard crashed in that method on iOS 27.2 (2026-12-26). It hit `elicitation.yaml` on `dev` (run 51697704619) and `tasks.yaml` on a release (run 52050208635), December 2026. A crash on any other queue is the app's until its report says otherwise.
 
@@ -94,5 +90,6 @@ Six things that look like failures but aren't the app's:
 - A test that types on Android waits until a typed key arrives (`awaitTyping` in `TerminalSurfaceTest`), not for the focus: just after WebView takes it, the keyboard service still changes its input connection and the page drops keys until it is first painted, and neither says when it is done.
 - A swipe that must move a list on Android carries its own `duration` (`queue.yaml`: 3000). Every redraw takes CI's software GPU about a second on a chat screen, and a working bot's timer (1 a second) and the box's cursor (2 a second) redraw it even with animations off, so Maestro's 400 ms swipe ends before the list has seen the finger move. They are the likely reason a tap there can take minutes as well.
 - Maestro's `retry` runs its commands again after a tap, wait or assertion that failed, not after a script that throws (since Maestro 2.5.0). What a script finds out goes into `output`, and the flow asserts it: `usage-chooser.yaml` drags a handle again because of its `assertTrue: ${output.moved}`. While its script threw instead, one drag the busy simulator missed failed the flow (iPhone e2e, 2026-12-22).
+- Android's keyboard can correct random letters, so the random part of a name a flow types is digits (`maestro-typed-letters`). A Rename dialog has it capitalize each word: Maestro ignores case, a script must too.
 - A flow that types into a box whose draft the app keeps empties it first, since a run stopped between typing and Send leaves its text there and the retry then finds no placeholder. The new thread page has one draft for the whole computer, so a new bot doesn't help: `tasks.yaml` and `thread-folder-model.yaml` run `subflows/new-thread-empty.yaml`.
 - Every run, here and in CI, uses the Maestro that `tools/maestro.json` names, which `tools/maestro-install.mjs` downloads when it is missing and prints the path of; the `maestro` on your PATH is another one. [Upgrading it](../dependency-updates/tools.md#command-line-tools-we-download) takes the flows on both phones.

@@ -419,7 +419,7 @@ mod tests {
     #[tokio::test]
     async fn an_unrestricted_owner_saves_and_runs_with_notices_but_no_cards() {
         let hub = hub();
-        bot(&hub, json!({"id":"dev","name":"Dev","backend":"codex","cwd":"/tmp","mode":"agent-full-access"}));
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"codex","cwd":"/nowhere","mode":"agent-full-access"}));
         let script = "export const meta = {name:'News'}\nreturn args.input;";
         let save = json!({"title":"News","script":script});
         let made = call(&hub.workflows, &hub, "dev", "save_workflow", &save).await.unwrap();
@@ -440,7 +440,7 @@ mod tests {
             notices,
             ["Approved\nSave workflow: News", "Approved\nSave workflow", "Approved\nRun workflow: News"]
         );
-        bot(&hub, json!({"id":"other","name":"Other","backend":"claude","cwd":"/tmp","mode":"bypassPermissions"}));
+        bot(&hub, json!({"id":"other","name":"Other","backend":"claude","cwd":"/nowhere","mode":"bypassPermissions"}));
         let receipt = call(&hub.workflows, &hub, "other", "run_workflow", &run).await.unwrap();
         assert!(receipt["run"]["id"].is_string());
         assert!(receipt["run"].get("graph").is_none());
@@ -452,7 +452,7 @@ mod tests {
         for (mode, access) in
             [("bypassPermissions", codync_network::Access::Ask), ("auto", codync_network::Access::Allow)]
         {
-            bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/tmp","mode":mode}));
+            bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/nowhere","mode":mode}));
             hub.ceilings.set("dev", access);
             let (_, payload) = asked(&hub, "dev", json!({"script":news()})).await;
             assert_eq!(payload["owner"], "dev");
@@ -462,7 +462,7 @@ mod tests {
     #[tokio::test]
     async fn a_chat_launch_is_bound_to_its_revision_and_returns_once_to_its_caller() {
         let hub = hub();
-        bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/tmp"}));
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/nowhere"}));
         let script = r#"export const meta = {name:"News"}
 return args.input;"#;
         let made = hub.workflows.create(&hub, "News", None, Some(script), None, Some("dev")).unwrap();
@@ -492,10 +492,10 @@ return args.input;"#;
     #[tokio::test]
     async fn an_inactive_thread_cannot_claim_local_access_by_naming_a_bot_or_task() {
         let hub = hub();
-        bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/tmp"}));
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/nowhere"}));
         bot(
             &hub,
-            json!({"id":"thread-1","threadOf":"dev","name":"Idle","backend":"claude","cwd":"/tmp",
+            json!({"id":"thread-1","threadOf":"dev","name":"Idle","backend":"claude","cwd":"/nowhere",
                          "mode":"bypassPermissions"}),
         );
         let made = hub.workflows.create(&hub, "Local", None, None, None, None).unwrap();
@@ -509,14 +509,14 @@ return args.input;"#;
     #[tokio::test]
     async fn a_thread_building_a_workflow_reaches_that_one_only() {
         let hub = hub();
-        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));
+        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/nowhere"}));
         let made = hub.workflows.create(&hub, "Mine", None, None, None, None).expect("created");
         let id = made["workflow"]["id"].as_str().expect("an id").to_owned();
         let other = hub.workflows.create(&hub, "Other", None, None, None, None).expect("created");
         let other = other["workflow"]["id"].as_str().expect("an id").to_owned();
         bot(
             &hub,
-            json!({"id": "thread-1", "name": "t", "backend": "claude", "cwd": "/tmp", "threadOf": "dev", "workflow": id}),
+            json!({"id": "thread-1", "name": "t", "backend": "claude", "cwd": "/nowhere", "threadOf": "dev", "workflow": id}),
         );
 
         let read = call(&hub.workflows, &hub, "thread-1", "read_workflow", &json!({})).await.expect("read");
@@ -567,7 +567,7 @@ return args.input;"#;
     #[tokio::test]
     async fn a_new_workflow_starts_the_way_the_bot_gave_and_its_card_says() {
         let hub = hub();
-        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));
+        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/nowhere"}));
         let hook = trigger("t2", &json!({"trigger": "webhook"}));
         for (triggers, kinds, said) in [
             (
@@ -590,7 +590,7 @@ return args.input;"#;
     #[tokio::test]
     async fn automatic_saves_show_only_the_supplied_triggers_in_chat() {
         let hub = hub();
-        bot(&hub, json!({"id":"dev","name":"Dev","backend":"codex","cwd":"/tmp","mode":"agent-full-access"}));
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"codex","cwd":"/nowhere","mode":"agent-full-access"}));
         let script = format!("{}\n// Triggers: private script", news());
         let save = json!({"title":"News","script":script,"triggers":[daily()]});
         let made = call(&hub.workflows, &hub, "dev", "save_workflow", &save).await.unwrap();
@@ -612,10 +612,10 @@ return args.input;"#;
     #[tokio::test]
     async fn a_save_that_gives_triggers_says_them_on_its_card() {
         let hub = hub();
-        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));
+        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/nowhere"}));
         let made = hub.workflows.create(&hub, "News", None, Some(&news()), None, Some("dev")).expect("created");
         let id = &made["workflow"]["id"];
-        let thread = json!({"id": "thread-1", "name": "t", "backend": "claude", "cwd": "/tmp", "threadOf": "dev",
+        let thread = json!({"id": "thread-1", "name": "t", "backend": "claude", "cwd": "/nowhere", "threadOf": "dev",
             "workflow": id, "mode":"bypassPermissions"});
         bot(&hub, thread);
         for caller in ["dev", "thread-1"] {
@@ -631,7 +631,7 @@ return args.input;"#;
     #[tokio::test]
     async fn a_schedule_without_its_time_is_refused_before_the_user_is_asked() {
         let hub = hub();
-        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));
+        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/nowhere"}));
         let unset = trigger("t1", &json!({"trigger": "schedule", "timezone": "UTC"}));
         let args = json!({"title": "secret", "script": news(), "triggers": [unset]});
         let _actor = hub.attach_bot_for_test("dev");
@@ -647,7 +647,7 @@ return args.input;"#;
     #[test]
     fn a_step_names_a_bot_on_this_computer() {
         let hub = hub();
-        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));
+        bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/nowhere"}));
         let script = |bot: &str| {
             let graph: Graph = serde_json::from_value(json!({
                 "nodes": [

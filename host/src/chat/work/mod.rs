@@ -1723,7 +1723,7 @@ mod tests {
         let db = dir.join("t.db");
         let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("an identity");
         let hub = Hub::new(Store::open(&db).expect("a store"), "cause-test".into(), identity, "test".into(), 0);
-        let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
         hub.store.save_bot(&thread).expect("saved");
@@ -1746,8 +1746,8 @@ mod tests {
     async fn a_tasks_end_leaves_what_the_task_that_followed_it_was_told() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = |id: &str| BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+        let thread = |id: &str| BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/nowhere") };
         let told = thread("thread-1");
         hub.store.save_bot(&told).expect("saved");
         let side = |other: &str| {
@@ -1795,14 +1795,12 @@ mod tests {
     /// The task `a` of `b1` that `thread-1` worked, which ended `status`, and the page of that thread with outside app
     /// `app`.
     fn ended_with_apps(status: &str) -> (Arc<Hub>, impl Fn(&str) -> String) {
-        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::calls::context::tests::{bot, folder, hub};
         let hub = hub();
         // Nothing takes up what is put on a page.
         hub.rounds.hold();
-        // A folder that exists on every OS.
-        let folder = std::env::temp_dir().to_string_lossy().into_owned();
-        hub.store.save_bot(&bot("b1", "Mika", &folder)).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", &folder) };
+        hub.store.save_bot(&bot("b1", "Mika", &folder())).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", &folder()) };
         hub.store.save_bot(&thread).expect("saved");
         let task = json!([{"id": "a", "title": "a", "brief": "x", "status": status, "order": 1, "createdAt": 0,
             "startedAt": 1, "endedAt": 100, "thread": "thread-1", "source": {"kind": "user"}}]);
@@ -1917,8 +1915,8 @@ mod tests {
     async fn at_host_start_every_report_nobody_has_read_goes_out_and_is_on_its_page_once() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/tmp") };
-        for cfg in [&bot("b1", "Mika", "/tmp"), &thread] {
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/nowhere") };
+        for cfg in [&bot("b1", "Mika", "/nowhere"), &thread] {
             hub.store.save_bot(cfg).expect("saved");
         }
         let mut done = working("a", "t1");
@@ -1948,7 +1946,7 @@ mod tests {
     async fn at_host_start_work_that_was_to_go_on_goes_on_as_the_same_run() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let mut thread = BotConfig { id: "t1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
@@ -1974,7 +1972,7 @@ mod tests {
     fn at_host_start_a_task_ended_over_a_week_ago_leaves_the_box_for_the_archive() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
         let (now, day) = (now_ms(), 24 * 60 * 60 * 1000);
         let ended = |id: &str, ago: i64| {
@@ -1999,7 +1997,7 @@ mod tests {
     fn at_host_start_a_card_of_a_thread_whose_task_ended_expires() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), plan: true, ..cfg };
         hub.store.save_bot(&thread).expect("saved");
@@ -2021,7 +2019,7 @@ mod tests {
     fn a_threads_worktree_counts_as_the_project_it_was_made_of() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = BotConfig { projects: vec!["/code/other".into()], ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { projects: vec!["/code/other".into()], ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let worktree = crate::service::data_dir().join("worktrees/b1/a").to_string_lossy().into_owned();
         let thread =
@@ -2046,7 +2044,7 @@ mod tests {
     fn a_threads_approvals_follow_its_bots_when_they_change_and_at_host_start() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
@@ -2082,7 +2080,7 @@ mod tests {
     fn a_thread_put_right_at_one_host_start_is_not_put_right_again_at_the_next() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig {
             id: "thread-1".into(),
@@ -2107,7 +2105,7 @@ mod tests {
     fn a_thread_left_on_its_bots_old_fallbacks_is_put_right_once_at_host_start() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = BotConfig { login_profile: Some("new".into()), ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { login_profile: Some("new".into()), ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let old = crate::store::Fallback {
             backend: cfg.backend.clone(),
@@ -2142,7 +2140,7 @@ mod tests {
     fn a_thread_on_a_fallback_its_chain_lost_hands_off_to_its_head_at_host_start() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = BotConfig { login_profile: Some("new".into()), ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { login_profile: Some("new".into()), ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let old = crate::store::Fallback {
             backend: cfg.backend.clone(),
@@ -2181,7 +2179,7 @@ mod tests {
             mode: Some("bypassPermissions".into()),
             thread_agent: Some(Fallback { backend: "claude".into(), ..Fallback::default() }),
             thread_mode: Some("plan".into()),
-            ..bot("b1", "Mika", "/tmp")
+            ..bot("b1", "Mika", "/nowhere")
         };
         hub.store.save_bot(&member).expect("saved");
         let id = chats::id("g1", "b1");
@@ -2198,7 +2196,7 @@ mod tests {
     fn a_threads_memory_switches_follow_its_bots() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = BotConfig { harness_memory: true, ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { harness_memory: true, ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
@@ -2214,7 +2212,7 @@ mod tests {
     fn a_threads_agent_messaging_follows_its_bots() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
@@ -2232,7 +2230,7 @@ mod tests {
     fn a_thread_that_missed_its_bots_browser_switch_takes_it_at_host_start() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = BotConfig { browser: true, ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { browser: true, ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), browser: false, ..cfg };
         hub.store.save_bot(&thread).expect("saved");
@@ -2245,7 +2243,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
         use codync_mem::compaction::Threshold;
         let hub = hub();
-        let cfg = BotConfig { compaction: Threshold::Tokens(300_000), ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { compaction: Threshold::Tokens(300_000), ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
@@ -2265,7 +2263,7 @@ mod tests {
     fn a_threads_idle_compaction_and_cache_warming_follow_its_bots() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let cfg = BotConfig { cache_warming: true, idle_compaction: true, ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { cache_warming: true, idle_compaction: true, ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
@@ -2330,8 +2328,8 @@ mod tests {
         for (came, hops) in [(None, 2), (Some(5), 5), (Some(0), 1)] {
             let hub = hub();
             hub.rounds.hold();
-            hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-            let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/tmp") };
+            hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot("t1", "Mika", "/nowhere") };
             hub.store.save_bot(&thread).expect("saved");
             let tasks = json!([working("a", "t1")]).to_string();
             hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks).expect("saved");
@@ -2394,8 +2392,8 @@ mod tests {
     async fn a_turn_with_nothing_to_report_is_asked_for_it_once_then_fails() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         // The bot's own turn runs, so the dispatcher starts nothing here.
         hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
@@ -2430,7 +2428,7 @@ mod tests {
     async fn a_report_asked_for_and_not_given_in_time_fails_its_task() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
         let late = Settling { at: now_ms() - phase::SETTLE_DEADLINE_MS, why: SettleWhy::BackgroundEnded };
         let task = Task { settling: Some(late), ..working("i1", "thread-1") };
@@ -2452,8 +2450,8 @@ mod tests {
     async fn a_thread_asked_for_its_report_is_asked_again_after_a_restart() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         let old = Settling { at: 1, why: SettleWhy::BackgroundEnded };
         let task = Task { settling: Some(old), ..working("i1", "thread-1") };
@@ -2600,7 +2598,7 @@ mod tests {
     #[test]
     fn a_reopened_done_task_that_cannot_start_stays_done_and_reports_the_missing_folder() {
         let hub = crate::chat::calls::context::tests::hub();
-        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
         let mut thread = BotConfig {
             thread_of: Some("b1".into()),
             ..crate::chat::calls::context::tests::bot("t1", "Mika", "/gone/worktree")
@@ -2637,9 +2635,11 @@ mod tests {
     #[test]
     fn a_reopened_task_stopped_before_it_started_does_not_read_done_later() {
         let hub = crate::chat::calls::context::tests::hub();
-        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
-        let mut thread =
-            BotConfig { thread_of: Some("b1".into()), ..crate::chat::calls::context::tests::bot("t1", "Mika", "/tmp") };
+        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
+        let mut thread = BotConfig {
+            thread_of: Some("b1".into()),
+            ..crate::chat::calls::context::tests::bot("t1", "Mika", "/nowhere")
+        };
         let mut tasks = [Task { status: Status::Done, ended_at: Some(42), ..working("Ship", "t1") }];
         thread::reopen(&hub, &owner, &mut tasks[0], &mut thread).expect("reopened");
         // The user stops it while its agent still starts (`steer::stop_by`), then writes again.
@@ -2652,9 +2652,11 @@ mod tests {
     #[test]
     fn a_reopened_done_task_that_starts_and_then_fails_is_failed() {
         let hub = crate::chat::calls::context::tests::hub();
-        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
-        let mut thread =
-            BotConfig { thread_of: Some("b1".into()), ..crate::chat::calls::context::tests::bot("t1", "Mika", "/tmp") };
+        let owner = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
+        let mut thread = BotConfig {
+            thread_of: Some("b1".into()),
+            ..crate::chat::calls::context::tests::bot("t1", "Mika", "/nowhere")
+        };
         hub.store.save_bot(&owner).expect("owner saved");
         hub.store.save_bot(&thread).expect("thread saved");
         let mut tasks = [Task {

@@ -163,8 +163,10 @@ FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILU
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"),
                   ("agent-upstream", "check"), ("agent-upstream", "cursor"))
 # (workflow, job) of a check a pull request into dev needs once it changes a file one of these fnmatch globs names. The
-# workflow's own `paths` hold them all: the gate would wait for good for a check that never starts.
-PATH_CHECKS = {("iOS lint", "swiftlint"): ("apps/ios/*.swift", "apps/ios/.swiftlint.yml")}
+# workflow's own `paths` hold them all: the gate would wait for good for a check that never starts. The host's two run on
+# a push alone, and the label's run, which cancels a push's that still goes, skips them: that passes for ci() (superseded()).
+PATH_CHECKS = {("iOS lint", "swiftlint"): ("apps/ios/*.swift", "apps/ios/.swiftlint.yml"),
+               **{("codync-host", job): ("host/*", ".github/workflows/host.yml") for job in ("lint", "lint for Windows")}}
 SHARD = re.compile(r"^(.+) · \d+ of (\d+)$")
 # A `fix:` title, whose Prove check must pass (prove.yml's own condition).
 FIX = re.compile(r"(?i)^fix(\(|:|!:)")
@@ -890,9 +892,10 @@ def gate_line(s, code, details, rerun):
         if code == 2:
             parts.append(f"waiting={waiting_on(s)}")
             if s["missing"]:
-                # With nothing else at work it never started: the head is older than its workflow.
+                # With nothing else at work it won't come: the head is older than its workflow, or a label put on by hand
+                # cancelled it.
                 idle = s["ci"] == "pass" and not s["running"]
-                hint = " (never started: merge origin/dev in and push)" if idle else ""
+                hint = " (no run of it is coming: merge origin/dev in and push)" if idle else ""
                 parts.append(f"missing={quoted(','.join(s['missing']) + hint)}")
         if s["deferred"]:
             parts.append(f"deferred={quoted(','.join(s['deferred']))}")

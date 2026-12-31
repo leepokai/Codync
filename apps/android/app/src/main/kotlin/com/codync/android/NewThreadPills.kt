@@ -113,7 +113,9 @@ private fun placeRows(bot: Bot, choice: NewThreadChoice, choose: (NewThreadChoic
     val mode = WorktreeMode.SideBySide
     val offered = choice.remote == null && WorktreeMode.of(bot.worktreeMode) == mode
     return listOfNotNull(
-        MenuItem(mode.title, icon = "square.split.2x1", selected = shown == null, divider = true, detail = mode.detail) { pick(null) }.takeIf { offered },
+        // Shorter than the setting's own line, which the iPhone's menu cuts after three.
+        MenuItem(mode.title, icon = "square.split.2x1", selected = shown == null, divider = true, detail = "Its own worktree when another thread works here") { pick(null) }
+            .takeIf { offered },
         MenuItem("Here", icon = "folder", selected = shown == ThreadPlace.Here, divider = !offered) { pick(ThreadPlace.Here) },
         MenuItem("New worktree", icon = "arrow.triangle.branch", selected = shown == ThreadPlace.Worktree) { pick(ThreadPlace.Worktree) },
     )

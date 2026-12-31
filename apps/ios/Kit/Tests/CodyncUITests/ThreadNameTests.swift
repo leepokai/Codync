@@ -93,7 +93,7 @@ private struct Pages: View {
         await remote.setAnswer("threadEntries", #"{"entries":[]}"#)
         store.setActive(true)
         #expect(await until { await self.remote.subscribed })
-        try await call(name)
+        await call(name)
         let task = try #require(store.bot("b1")?.work.first)
         window.rootViewController = UIHostingController(rootView: Pages(way: way, task: task).environment(store))
         window.makeKeyAndVisible()
@@ -107,13 +107,13 @@ private struct Pages: View {
     }
 
     /// The computer gives the thread another set of buttons.
-    func show(_ buttons: BarButtons) async throws {
+    func show(_ buttons: BarButtons) async {
         self.buttons = buttons
-        try await call("A thread")
+        await call("A thread")
     }
 
     /// The computer calls the thread something else.
-    func call(_ name: String) async throws {
+    private func call(_ name: String) async {
         await remote.setAnswer("refreshThreadPr", buttons == .plan ? "{}" : #"{"pr":\#(BarButtons.pullRequest)}"#)
         rev += 1
         await remote.emit(#"{"type":"bot","bot":{"id":"b1","name":"Scout","rev":\#(rev),"work":[\#(buttons.thread(name))]}}"#)
@@ -138,10 +138,10 @@ private struct Pages: View {
 
     /// Where the name stands: all that changes in the picture as the thread is called something else, nil where that
     /// is nothing.
-    func name() async throws -> CGRect? {
+    func name() async -> CGRect? {
         var pictures: [Picture] = []
         for name in Self.names {
-            try await call(name)
+            await call(name)
             pictures.append(await settled())
         }
         return pictures[0].difference(from: pictures[1])
@@ -155,8 +155,7 @@ private struct Pages: View {
         (one.way.thread, other.way.thread) = (true, true)
         await one.arrive()
         await other.arrive()
-        let pictures = (await one.settled(), await other.settled())
-        return (pictures.0.difference(from: pictures.1), one.bar)
+        return (await one.settled().difference(from: other.settled()), one.bar)
     }
 
     private func turn(_ change: (Way) -> Void) async {
@@ -262,20 +261,20 @@ private extension UIViewController {
         let page = try await ThreadPage(.plan, width: 440)
         defer { page.close() }
         await page.open()
-        try await page.show(.planWithPull)
-        #expect(page.bar.contains(try #require(try await page.name())))
+        await page.show(.planWithPull)
+        #expect(page.bar.contains(try #require(await page.name())))
     }
 
     @Test func movesAsAPullRequestTakesItsRoomAndGivesItBack() async throws {
         let page = try await ThreadPage(.plan, width: 402)
         defer { page.close() }
         await page.open()
-        #expect(page.bar.contains(try #require(try await page.name())))
-        try await page.show(.planWithPull)
-        let under = try #require(try await page.name(), "the name is nowhere")
+        #expect(page.bar.contains(try #require(await page.name())))
+        await page.show(.planWithPull)
+        let under = try #require(await page.name(), "the name is nowhere")
         #expect(under.minY >= page.bar.maxY)
-        try await page.show(.plan)
-        #expect(page.bar.contains(try #require(try await page.name())))
+        await page.show(.plan)
+        #expect(page.bar.contains(try #require(await page.name())))
     }
 
     @Test func isInItsPlaceAfterItsRoomChangedUnderAnotherPage() async throws {
@@ -283,13 +282,13 @@ private extension UIViewController {
         defer { page.close() }
         await page.open()
         await page.openAnother()
-        try await page.show(.planWithPull)
+        await page.show(.planWithPull)
         await page.open()
-        let under = try #require(try await page.name(), "the name is nowhere")
+        let under = try #require(await page.name(), "the name is nowhere")
         #expect(under.minY >= page.bar.maxY)
         await page.openAnother()
-        try await page.show(.plan)
+        await page.show(.plan)
         await page.open()
-        #expect(page.bar.contains(try #require(try await page.name())))
+        #expect(page.bar.contains(try #require(await page.name())))
     }
 }

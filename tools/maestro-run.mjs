@@ -206,11 +206,7 @@ function startSetup(script, box, signal, mayLeaveOut) {
   }
   return new Promise((resolve, reject) => {
     let output = ''
-    let why = null
-    const giveUp = (error) => {
-      why ??= error
-      void stop().then(() => reject(why))
-    }
+    const giveUp = (why) => stop().then(() => reject(why))
     const stopped = () => giveUp(signal.reason)
     signal.addEventListener('abort', stopped, { once: true })
     // sleep-ok: the deadline for the ready line, cleared the moment it arrives.
@@ -222,15 +218,16 @@ function startSetup(script, box, signal, mayLeaveOut) {
     child.stdout.on('data', (chunk) => {
       process.stdout.write(chunk)
       output += chunk
-      const missing = setupNotHere(output)
-      if (missing) giveUp(mayLeaveOut ? new NotHere(missing) : new SetupFailed(missing))
+      const why = setupNotHere(output)
+      if (why) giveUp(mayLeaveOut ? new NotHere(why) : new SetupFailed(why))
       if (!setupReady(output)) return
       waited()
       resolve({ env: setupEnv(output), stop })
     })
     exited.then((code) => {
       waited()
-      reject(why ?? new SetupFailed(`${script} ended (${code}) before it was ready.`))
+      // One that giveUp stopped has its reason from there.
+      if (!child.killed) reject(new SetupFailed(`${script} ended (${code}) before it was ready.`))
     })
   })
 }
@@ -279,13 +276,8 @@ async function runWithRetries(run, seats, title, box, options) {
     // One of its own for each attempt: a retry on the setup the first attempt used starts from what that one left there.
     // CI's host is made for every flow CI runs, and a flow that failed once was here: neither is left out.
     const setup = run.setup ? await startSetup(run.setup, box, options.signal, !options.ci && attempt === 1) : null
-    let ended
-    try {
-      if (attempt === 1) console.log(`\n== ${title}`)
-      ended = await attemptOnPhones(run, jobs, envArgs(run, box, setup?.env), { ...options, attempt, left })
-    } finally {
-      await setup?.stop()
-    }
+    if (attempt === 1) console.log(`\n== ${title}`)
+    const ended = await attemptOnPhones(run, jobs, envArgs(run, box, setup?.env), { ...options, attempt, left }).finally(() => setup?.stop())
     // Not before the setup has ended: the app, still open, hears that its bots are gone. One that starts with them on its
     // list has two of each name for a moment, and the flow opens the wrong one.
     await Promise.all(ended.map(({ seat, reboot }) => reboot && bootAgain(seat.phone)))

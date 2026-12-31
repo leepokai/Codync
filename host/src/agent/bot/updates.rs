@@ -44,6 +44,15 @@ pub(super) fn permission_card(permission: &Permission, title: &str, cwd: &str, h
     card
 }
 
+/// Whether `option` (none: dismissed) allows what approval `card` asks.
+pub(crate) fn allows(card: &Entry, option: Option<&str>) -> bool {
+    card.data["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|o| o["optionId"].as_str() == option && o["kind"].as_str().is_some_and(|kind| kind.starts_with("allow")))
+}
+
 impl Actor {
     pub(super) async fn on_incoming(&mut self, inc: Option<Incoming>) {
         if inc.as_ref().is_some_and(|inc| self.begins_untold(inc)) {
@@ -627,11 +636,7 @@ impl Actor {
         let status = if option_id.is_some() { "answered" } else { "cancelled" };
         let _ = request.choose(option_id.as_deref()).await;
         if let Some(mut e) = self.hub.store.entry(entry_id) {
-            let allows = e.data["options"].as_array().into_iter().flatten().any(|o| {
-                o["optionId"].as_str() == option_id.as_deref()
-                    && o["kind"].as_str().is_some_and(|k| k.starts_with("allow"))
-            });
-            if let Some(call) = e.data["toolCallId"].as_str().filter(|_| allows) {
+            if let Some(call) = e.data["toolCallId"].as_str().filter(|_| allows(&e, option_id.as_deref())) {
                 self.allowed.insert(call.to_owned(), Allowed { card: e.id.clone(), end: String::new() });
             }
             e.data["status"] = status.into();

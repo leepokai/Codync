@@ -209,6 +209,9 @@ pub enum Event {
     TurnStopped,
     /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
     StopForced,
+    /// Before it heard a turn's prompt, the agent asked the user something or didn't answer (`agent::bot::opening`):
+    /// such a turn couldn't be answered or stopped until 2.67.1.
+    SessionStartStalled,
     TurnFinished,
     /// A reply said something and then passed too ("Done. (pass)"), so the token was cut from it (`agent::bot::turn`);
     /// it was shown until 2.65.0.
@@ -1099,6 +1102,7 @@ impl Event {
             Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",
             Self::StopForced => "stop_forced",
+            Self::SessionStartStalled => "session_start_stalled",
             Self::TurnFinished => "turn_finished",
             Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",

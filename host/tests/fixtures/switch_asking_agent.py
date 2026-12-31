@@ -1,23 +1,41 @@
 """ACP agent that asks the user before it puts a session on another model, as Hermes does for a large conversation
 (docs/upstream-agents/hermes.md): the switch waits for the answer to its `session/request_permission`, and fails once it is
-declined, the session staying on the model it had. It asks while the file `asks` is in its folder, says nothing at all to
-a switch while `silent` is, and switches at once otherwise. A session keeps its model and the prompts it heard in
-sessions.json, across processes; a prompt answers with the model and how many it heard. It logs every request to
-requests.jsonl."""
+declined, the session staying on the model it had. Files in its folder (the one it is given, else the one it starts in) say
+how it behaves:
+
+- `asks`: it asks before a switch; without it, it switches at once.
+- `silent`: it never answers a switch.
+- `replays`: it asks something of a session's past before it answers `session/load`.
+- `forgets`: it can't load a session again.
+
+A session keeps its model and the prompts it heard in sessions.json, across processes; a prompt answers with the model and
+how many it heard. It logs every request, and the answer to what it asked of the past, to requests.jsonl."""
 
 import json
+import os
 import pathlib
 import sys
 
+if len(sys.argv) > 1:
+    os.chdir(sys.argv[1])
 MODELS = ["small", "big"]
 STORE = pathlib.Path("sessions.json")
 sessions = json.loads(STORE.read_text()) if STORE.exists() else {}
-# The id of each question the user hasn't answered: the switch it holds up, its session and model.
+# What it does with the answer to each question the user hasn't answered.
 asked = {}
+
+
+def does(how):
+    return pathlib.Path(how).exists()
 
 
 def send(value):
     print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
+
+
+def log(method, params):
+    with open("requests.jsonl", "a", encoding="utf-8") as requests:
+        requests.write(json.dumps({"method": method, "params": params}) + "\n")
 
 
 def save():
@@ -36,11 +54,23 @@ def switch(rid, sid, model):
     send({"id": rid, "result": options(sid)})
 
 
-def ask(rid, sid, model):
+def switch_if(allowed, rid, sid, model):
+    if allowed:
+        switch(rid, sid, model)
+    else:
+        send({"id": rid, "error": {"code": -32603, "message": "Internal error", "data": {"details": "model_switch_cancelled"}}})
+
+
+def loaded(allowed, rid, sid):
+    log("replayed", {"allowed": allowed})
+    send({"id": rid, "result": options(sid)})
+
+
+def ask(rid, sid, title, then):
     question = f"confirm-{rid}"
-    asked[question] = (rid, sid, model)
+    asked[question] = then
     why = [{"type": "content", "content": {"type": "text", "text": "The next message re-reads the whole conversation."}}]
-    tool = {"toolCallId": question, "title": f"Large context switch: {model}", "kind": "other", "status": "pending", "content": why}
+    tool = {"toolCallId": question, "title": title, "kind": "other", "status": "pending", "content": why}
     choices = [{"optionId": "allow_once", "name": "Switch anyway", "kind": "allow_once"},
                {"optionId": "deny", "name": "Cancel", "kind": "reject_once"}]
     send({"id": question, "method": "session/request_permission",
@@ -51,32 +81,32 @@ for line in sys.stdin:
     message = json.loads(line)
     method, rid = message.get("method"), message.get("id")
     if method is None and rid in asked:
-        held, sid, model = asked.pop(rid)
-        if message.get("result", {}).get("outcome", {}).get("optionId") == "allow_once":
-            switch(held, sid, model)
-        else:
-            send({"id": held, "error": {"code": -32603, "message": "Internal error", "data": {"details": "model_switch_cancelled"}}})
+        asked.pop(rid)(message.get("result", {}).get("outcome", {}).get("optionId") == "allow_once")
         continue
     if method is None or rid is None:
         continue
     params = message.get("params", {})
-    with open("requests.jsonl", "a", encoding="utf-8") as log:
-        log.write(json.dumps({"method": method, "params": params}) + "\n")
+    log(method, params)
     if method == "initialize":
-        send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
+        send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": not does("forgets")}}})
     elif method == "session/new":
         sid = f"s{len(sessions) + 1}"
         sessions[sid] = {"model": "small", "heard": []}
         save()
         send({"id": rid, "result": {"sessionId": sid, **options(sid)}})
     elif method == "session/load" and params["sessionId"] in sessions:
-        send({"id": rid, "result": options(params["sessionId"])})
+        sid = params["sessionId"]
+        if does("replays"):
+            ask(rid, sid, "Run a command of the past", lambda allowed, rid=rid, sid=sid: loaded(allowed, rid, sid))
+        else:
+            send({"id": rid, "result": options(sid)})
     elif method == "session/set_config_option":
         sid, model = params["sessionId"], params["value"]
-        if pathlib.Path("silent").exists():
+        if does("silent"):
             continue
-        if pathlib.Path("asks").exists() and sessions[sid]["model"] != model:
-            ask(rid, sid, model)
+        if does("asks") and sessions[sid]["model"] != model:
+            then = lambda allowed, rid=rid, sid=sid, model=model: switch_if(allowed, rid, sid, model)
+            ask(rid, sid, f"Large context switch: {model}", then)
         else:
             switch(rid, sid, model)
     elif method == "session/prompt":

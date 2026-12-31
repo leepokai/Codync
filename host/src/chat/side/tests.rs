@@ -309,6 +309,33 @@ async fn a_dismissed_side_card_cancels_the_request() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// An agent may ask before it hears the question too: before it switches to the bot's model (#1844).
+#[tokio::test]
+async fn what_a_side_agent_asks_before_the_question_is_a_card_too() {
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/switch_asking_agent.py");
+    for (option, says) in [
+        ("allow_once", "on big, 1 heard"),
+        ("deny", "You turned down the switch to big, so the question wasn't answered."),
+    ] {
+        let dir = temp();
+        let cwd = dir.join("a");
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::write(cwd.join("asks"), "").unwrap();
+        let command = Some(codync_agent::shell::python(&agent));
+        let cfg = BotConfig { command, model: Some("big".into()), ..bot(&cwd, "a") };
+        let hub = hub(&dir, &cfg);
+        let ask = json!({"botId": "a", "text": "/side what's done?"});
+        crate::api::dispatch(&hub, &Caller::Local, "send", ask).await.unwrap();
+        let card = side_card(&hub).await;
+        assert_eq!(card.data["title"], "Large context switch: big");
+        press(&hub, &card, Some(option)).await.unwrap();
+        let answer = side_notice(&hub, "a").await.data["text"].as_str().unwrap().to_owned();
+        assert!(answer.contains(says), "{option}: {answer}");
+        hub.shutdown().await;
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 /// A card nobody answers expires after `cards::WAIT` and the side question stops, saying so; a late press finds no
 /// question waiting and changes nothing. Codync never picks an option for it.
 #[tokio::test]

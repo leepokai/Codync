@@ -213,7 +213,7 @@ struct RootView: View {
         switch tab {
         case .bots: app.chatReturns += 1
         case .threads: app.startThread(by: .tab)
-        case .extensions: app.extensions = []
+        case .more: app.extensions = []
         }
     }
 

@@ -79,7 +79,7 @@ pub enum Event {
     RemoteScreenPaused,
     ImagePreviewOpened,
     ImagePreviewAction,
-    /// A connector's detail sheet opened (from Marketplace or a chat's connection request); nothing connects yet.
+    /// A connector's detail sheet opened (from Extensions or a chat's connection request); nothing connects yet.
     ConnectorDetailOpened,
     /// Connect tapped on a connector's detail sheet.
     ConnectorConnectTapped,

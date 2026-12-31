@@ -32,8 +32,8 @@ the installer relaunches from the background, so a one-shot `updateRelaunchInFro
 preference asks for it). A check the person starts that finds nothing new opens a
 **You're up to date** dialog in the chat window; scheduled checks stay silent.
 
-While a release is available, an **Update** badge sits right of **Marketplace** in the
-chat window's sidebar (`UpdateBadge`). One click restarts into the release
+While a release is available, an **Update** badge sits at the bottom of the chat window's
+rail, above **Settings** (`UpdateBadge` in `NavRail.tsx`). One click restarts into the release
 (`updates.install()`): straight away when it is staged, otherwise once its download
 finishes, without a second click. Codync stays usable while it downloads; the badge fills a
 ring with the progress, then spins while the app restarts. The badge disappears once Codync

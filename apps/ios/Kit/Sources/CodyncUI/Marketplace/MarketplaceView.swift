@@ -221,7 +221,7 @@ enum MarketplaceSection: String, CaseIterable, Identifiable {
     }
 }
 
-/// The agent sheet Marketplace shows; `opensInstall`: on its install's progress (a notice).
+/// The agent sheet Extensions shows; `opensInstall`: on its install's progress (a notice).
 struct AgentTarget: Identifiable {
     let backend: Backend
     var opensInstall = false

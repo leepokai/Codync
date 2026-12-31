@@ -18,7 +18,7 @@ Codync/
 │   │   ├── agent/             # ACP client, harness discovery, registry, sign-in, setup PTYs, bot actor, new bot defaults (new_bot.rs), MCP servers a chat goes without told in it (server_notice.rs)
 │   │   ├── chat/              # Groups, bot-to-bot requests, prompt snapshots, memory
 │   │   ├── remote/            # Identity, wire crypto, E2E channel, cloud, relay socket, push
-│   │   ├── market/            # Marketplace (registry.rs, install.rs, skills.rs; runtime.rs: is a connector's command here; unavailable.rs: a connector a chat goes without), Composio, MCP OAuth
+│   │   ├── market/            # Extensions (registry.rs, install.rs, skills.rs; runtime.rs: is a connector's command here; unavailable.rs: a connector a chat goes without), Composio, MCP OAuth
 │   │   └── tui/               # Terminal client (app/: state and input, the bot form in forms.rs + approvals.rs, the group form in group_form.rs; view/: drawing; manage/ + sheets.rs: settings; connections.rs: secure connection requests)
 │   └── tests/                 # Host integration tests and scripted ACP agents
 ├── apps/
@@ -127,7 +127,7 @@ Codync/
 | Fast mode (session config option) | `host/crates/agent/src/config.rs`, `agent/bot/fast_mode.rs` |
 | Rewind and double Esc | `host/src/agent/bot/rewind.rs` (`Cmd::Rewind`, the folder through `agent/versions.rs`), `host/src/api/bots.rs` (`rewind`, `rewindPoint`), the recap in `agent/fallback/carry.rs` (`Change::Rewind`); terminal `host/src/tui/app/rewind.rs`, `tui/app/double_esc.rs`; desktop `src/shared/rewind.ts` (gate, draft rule), `src/renderer/views/chat/rewind.ts`, `RewindDialog.tsx`, `double-esc.ts`; iPhone `CodyncKit/Models/Rewound.swift`, `CodyncUI/Chat/RewindDialog.swift`; Android `app/` `Rewind.kt`; [rewind](../features/rewind.md) |
 | Agent modes (Permissions) | `host/crates/agent/src/modes.rs` (the modes, Auto, Codync's `ask` / `approveAll`, `switch`, `asks_nothing`), `agent/bot/modes.rs` (each session's mode), `agent/bot/modes/pick.rs` (which one, for the bot's turns and its side questions alike), `agent/bot/modes/waits.rs` and `agent/bot/apply_mode.rs` ([one picked mid-turn](../features/mode-switch.md)), `agent/auth/models.rs` (`agentModels`, `InFlight`), `store/schema.rs` (`approvals_to_modes`); terminal `host/src/tui/app/permissions.rs`; iPhone `CodyncKit/Models/AgentMode.swift` (`ModeChoice`), `CodyncUI/Chat/ModeMenu.swift`; Android `core/AgentMode.kt` (`ModeChoice`), `ModeMenu.kt`; desktop `src/shared/agent-mode.ts` (`ModeChoice`), `views/bots/mode-menu.ts` |
-| Marketplace, Composio, connector OAuth | `host/src/market/` |
+| Extensions' connectors and skills, Composio, connector OAuth | `host/src/market/` |
 | Skills a bot writes (`save_skill`) | `host/src/chat/skills.rs`, stored by `host/src/market/skills.rs` |
 | Artifacts (`publish_artifact`) and a chat's Library | `host/src/chat/artifacts.rs`, `library.rs`; desktop `apps/desktop/src/renderer/views/library/` (+ `src/main/artifacts.ts`); iPhone `apps/ios/Kit/Sources/CodyncUI/Artifacts/` (+ `Store/ArtifactCache.swift`, `BotStore+Artifacts.swift`), and in `Resources/ArtifactPage/` the script every app's viewer runs in the page; Android `ArtifactCardView.kt`, `ArtifactViewer.kt`, `ArtifactMessage.kt`, `ArtifactWebView.kt`, `LibraryView.kt`, `AppStoreArtifacts.kt` (+ `core/Artifact.kt`, `core/Library.kt`); terminal `host/src/tui/net/artifacts.rs`, `manage/library.rs` |
 | Screen bridge and built-in MCP tools | `host/src/screen/`, `mcp.rs` |
@@ -225,8 +225,8 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | cloud computer | A computer started through Codync Cloud | |
 | call | Talking to a bot by voice | |
 | remote screen / computer use | A person looks at and controls a computer / a bot uses its apps. Computer access is the settings page for both | |
-| connector | An MCP server added to Codync; skills and connectors come from Marketplace | MCP server (outside the paste-a-config screen), plugin |
-| Marketplace | The page of one computer that adds agents, connectors and skills to it, on every client | Extensions, plugins |
+| connector | An MCP server added to Codync; skills and connectors come from Extensions | MCP server (outside the paste-a-config screen), plugin |
+| Extensions | The page of one computer that adds agents, connectors and skills to it, on every client; `marketplace` in code. The phones' tab over it shares the name [for now](../plans/phone-navigation.md#open-decisions) (`ExtensionsTab`) | Marketplace, plugins |
 | routine / run | Work a bot does on a schedule or a webhook / one time it does it. A run is a task in the event box | scheduled task |
 | follow-up | A later turn a bot sets for itself, once | reminder |
 | warm patch | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory, profile, computers, connectors, settings) goes with the next message as a `<warm_patch>` (memory, memory switches, computers and connectors before the message, the profile and the instructions after it), never by rewriting the system prompt or tool list ([warm patch](agent-prompt-and-cache.md#5-warm-patch)) | update note, reminder |

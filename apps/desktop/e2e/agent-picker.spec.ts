@@ -107,8 +107,8 @@ test('in a short window the model panel stays inside it, and its last agent can 
   }
 })
 
-// The other pickers hold to the same list; Marketplace, where a login is added, still has every agent.
-test("an agent without a login is in no fallback menu, chat box or new thread, and Marketplace lists it", async () => {
+// The other pickers hold to the same list; Extensions, where a login is added, still has every agent.
+test("an agent without a login is in no fallback menu, chat box or new thread, and Extensions lists it", async () => {
   const { browser, page } = await attach()
   const name = `Picker places e2e ${Date.now()}`
   let botId: string | undefined
@@ -145,11 +145,11 @@ test("an agent without a login is in no fallback menu, chat box or new thread, a
     none(await labels(seats))
     await page.keyboard.press('Escape')
 
-    await openPage(page, 'Marketplace')
+    await openPage(page, 'Extensions')
     await page.getByRole('tab', { name: 'Agents' }).click()
     // One that can't run here until something else is installed (fast-agent without uv) has no card there either.
     const cards = (await agents(page)).filter((b) => out.includes(b.name) && (b.available || b.installed || b.curated)).map((b) => b.name)
-    expect(cards.length, 'Marketplace has agents without a login').toBeGreaterThan(0)
+    expect(cards.length, 'Extensions has agents without a login').toBeGreaterThan(0)
     for (const agent of cards) await expect(appPage(page).locator(`.agent-card[title="${agent}"]`), agent).toHaveCount(1)
   } finally {
     await openPage(page, 'Bots').catch(() => {})

@@ -31,7 +31,7 @@ import { pageIcon } from '../NavRail'
 import { fill } from '@shared/fill'
 
 /**
- * Marketplace for the bots on one computer (the store in context): Agents, Connectors
+ * Extensions for the bots on one computer (the store in context): Agents, Connectors
  * and Skills, one at a time. Each list scrolls; the connectors load more from the registry as
  * their end comes into view (`ConnectorCatalog`). Installing happens on that computer; each bot
  * turns connectors and skills on in its settings. Each computer has its own: the heading names it, and with
@@ -116,7 +116,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
       {/* Everything here lives on one computer: which, in a capsule beside the title, its menu the others. */}
       <HStack gap={10}>
         <Icon name={pageIcon('marketplace')} size={26} weight="medium" />
-        <Text size="title" weight="semibold" tone="text">{tr(`Marketplace`)}</Text>
+        <Text size="title" weight="semibold" tone="text">{tr(`Extensions`)}</Text>
         {computer ? (
           <ChoicePicker
             selection={computer.selection}

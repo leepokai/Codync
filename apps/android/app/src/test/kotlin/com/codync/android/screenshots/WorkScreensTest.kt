@@ -6,36 +6,38 @@ import org.junit.Test
 
 /** The Threads tab and the Workflows page, and what opens from them. */
 class WorkScreensTest : Screens() {
-    @Test fun threads() = screen { page(LinkPage.Threads) }
-    @Test fun `threads-filter-menu`() = screen { page(LinkPage.Threads); tap(FILTER) }
-    @Test fun `threads-by-status`() = screen { page(LinkPage.Threads); tap(FILTER); tap("Group by status"); back() }
-    @Test fun `threads-search`() = screen { page(LinkPage.Threads); tap("Search"); type("notes") }
-    @Test fun `thread-menu`() = screen { page(LinkPage.Threads); hold(CHART) }
-    @Test fun `thread-rename`() = screen { page(LinkPage.Threads); hold(CHART); tap("Rename") }
-    @Test fun thread() = screen { page(LinkPage.Threads); tap(CHART) }
-    @Test fun `thread-working`() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test") }
-    @Test fun browser() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test"); tap("Browser · ci.pace.example.com") }
-    @Test fun `thread-stop`() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test"); tap("Stop") }
-    @Test fun `thread-approval`() = screen { page(LinkPage.Threads); tap("Deploy the staging build") }
-    @Test fun `thread-failed`() = screen { page(LinkPage.Threads); tap("Today 4:41\u202fAM") }
-    @Test fun `thread-told`() = screen { page(LinkPage.Threads); tap(CHART); tap("What it was told") }
-    @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Model") }
-    @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("More"); tap("Usage") }
-    @Test fun `task-words`() = screen { page(LinkPage.Threads); tap("Draft the 1.4 release notes") ; tap("Draft the 1.4 release notes") }
-    @Test fun `thread-quotes`() = screen(twist = { answer("threadEntries", QUOTES) }) { page(LinkPage.Threads); tap(CHART) }
+    @Test fun threads() = screen { openThreads() }
+    @Test fun `threads-filter-menu`() = screen { openThreads(); tap(FILTER) }
+    @Test fun `threads-by-status`() = screen { openThreads(); tap(FILTER); tap("Group by status"); back() }
+    @Test fun `threads-search`() = screen { openThreads(); tap("Search"); type("notes") }
+    @Test fun `threads-chosen`() = screen { openThread(CHART); tap("Thread list") }
+    @Test fun `thread-menu`() = screen { openThreads(); hold(CHART) }
+    @Test fun `thread-rename`() = screen { openThreads(); hold(CHART); tap("Rename") }
+    @Test fun thread() = screen { openThread(CHART) }
+    @Test fun `thread-working`() = screen { openThread(FLAKY) }
+    @Test fun browser() = screen { openThread(FLAKY); tap("Browser · ci.pace.example.com") }
+    @Test fun `thread-stop`() = screen { openThread(FLAKY); tap("Stop") }
+    @Test fun `thread-approval`() = screen { openThread("Deploy the staging build") }
+    @Test fun `thread-failed`() = screen { openThread("Today 4:41\u202fAM") }
+    @Test fun `thread-told`() = screen { openThread(CHART); tap("What it was told") }
+    @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { openThread(CHART); tap("Model") }
+    @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { openThread(CHART); tap("More"); tap("Usage") }
+    @Test fun `task-words`() = screen { openThread(NOTES); tap(NOTES) }
+    @Test fun `thread-quotes`() = screen(twist = { answer("threadEntries", QUOTES) }) { openThread(CHART) }
     @Test fun `thread-request`() = screen(twist = { tell("task-thread-chart", """{"talk": false, "source": {"kind": "request", "id": "relay"},
-        "worktree": {"path": "/Users/demo/code/pace/.worktrees/chart", "branch": "feat/chart"}}""") }) { page(LinkPage.Threads); tap(CHART) }
-    @Test fun `thread-unread`() = screen(twist = { refuse("threadEntries", "The thread couldn't be read.") }) { page(LinkPage.Threads); tap(CHART) }
-    @Test fun `thread-read-only`() = screen(twist = { tell("task-thread-plan-sync", RUNS_ON) }) { page(LinkPage.Threads); tap("Offline sync"); tap("Model") }
-    @Test fun `threads-empty`() = screen(twist = { forget() }) { page(LinkPage.Threads) }
-    @Test fun `thread-plan`() = screen { page(LinkPage.Threads); tap("Offline sync") }
-    @Test fun plan() = screen { page(LinkPage.Threads); tap("Offline sync"); tap(PLAN) }
-    @Test fun `plan-versions`() = screen(twist = { answer("readPlan", VERSIONS) }) { page(LinkPage.Threads); tap("Offline sync"); tap(PLAN); tap("Versions") }
-    @Test fun `thread-new`() = screen { page(LinkPage.Threads); tap("New thread") }
-    @Test fun `thread-bot`() = screen { page(LinkPage.Threads); tap("New thread"); tap("Choose a bot") }
-    @Test fun `thread-computer`() = screen { page(LinkPage.Threads); tap("New thread"); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders") }
+        "worktree": {"path": "/Users/demo/code/pace/.worktrees/chart", "branch": "feat/chart"}}""") }) { openThread(CHART) }
+    @Test fun `thread-unread`() = screen(twist = { refuse("threadEntries", "The thread couldn't be read.") }) { openThread(CHART) }
+    @Test fun `thread-read-only`() = screen(twist = { tell("task-thread-plan-sync", RUNS_ON) }) { openThread(SYNC); tap("Model") }
+    @Test fun `threads-empty`() = screen(twist = { forget() }) { openThreads() }
+    @Test fun `no-threads`() = screen(twist = { forget(); tell("""{"startThread": false}""") }) { page(LinkPage.Threads) }
+    @Test fun `thread-plan`() = screen { openThread(SYNC) }
+    @Test fun plan() = screen { openThread(SYNC); tap(PLAN) }
+    @Test fun `plan-versions`() = screen(twist = { answer("readPlan", VERSIONS) }) { openThread(SYNC); tap(PLAN); tap("Versions") }
+    @Test fun `thread-new`() = screen { page(LinkPage.Threads) }
+    @Test fun `thread-bot`() = screen { page(LinkPage.Threads); tap("Choose a bot") }
+    @Test fun `thread-computer`() = screen { page(LinkPage.Threads); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders") }
     @Test fun `thread-computer-folder`() = screen(twist = { answer("remoteBrowse", """{"folders": ["/Users/demo/code/pace", "/Users/demo/projects/site"]}""") }) {
-        page(LinkPage.Threads); tap("New thread"); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders"); tap("mac-mini")
+        page(LinkPage.Threads); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders"); tap("mac-mini")
     }
     @Test fun `thread-folder`() = screen(twist = { answer("listDirs", FOLDERS) }) { folders(); tap("/Users/demo/code/pace") }
     @Test fun `thread-folder-first`() = screen { folders() }
@@ -52,10 +54,21 @@ class WorkScreensTest : Screens() {
     @Test fun `workflow-runs`() = screen(twist = { answer("workflowRuns", RUNS) }) { open(RELEASE); reach("Show older runs"); tap("Show older runs") }
     @Test fun `workflow-step`() = screen(twist = { answer("workflowStep", STEP) }) { open(RELEASE, step = "step-alone") }
 
+    /** The thread list, beside the new thread that the tab starts on. */
+    private fun StoryApp.openThreads() {
+        page(LinkPage.Threads)
+        tap("Thread list")
+    }
+
+    /** The thread that the list calls [title], on the tab. */
+    private fun StoryApp.openThread(title: String) {
+        openThreads()
+        tap(title)
+    }
+
     /** Where a new thread may work, on this computer. */
     private fun StoryApp.folders() {
         page(LinkPage.Threads)
-        tap("New thread")
         tap("Workspace")
         tap("Browse other folders")
     }
@@ -68,6 +81,9 @@ class WorkScreensTest : Screens() {
     private companion object {
         const val FILTER = "Computers, 2 connected. Filter conversations"
         const val CHART = "Add a weekly pace chart"
+        const val FLAKY = "Fix the flaky sync test"
+        const val NOTES = "Draft the 1.4 release notes"
+        const val SYNC = "Offline sync"
         const val PLAN = "Plan v1"
         const val RELEASE = "flow-release"
         const val FOLDERS = """{"path": "/Users/demo/code", "parent": "/Users/demo", "ancestors": [{"name": "Users", "path": "/Users"},

@@ -7,6 +7,7 @@ import com.codync.android.core.DeviceIdentity
 import com.codync.android.core.OutgoingFile
 import com.codync.android.core.PendingSend
 import com.codync.android.core.RelayCrypto
+import com.codync.android.core.ThreadReference
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -43,6 +44,22 @@ class LocalStoreTest {
         return Computer(RelayCrypto.computerId(java.util.Base64.getUrlDecoder().decode(key)), name, key)
     }
 
+    private val newThreadOverOne = KeptThreads(ThreadReference("mac", "ada", ThreadReference.Name.Task("t1")), starts = true)
+
+    @Test fun whatTheThreadsTabOpensWithIsSavedPerAccount() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scope = "test-${java.util.UUID.randomUUID()}"
+        val store = LocalStore(context, scope)
+        val other = LocalStore(context, "$scope-other")
+        try {
+            store.saveThreads(newThreadOverOne)
+            assertEquals(newThreadOverOne, LocalStore(context, scope).threads())
+            assertEquals("another account starts with a new thread", KeptThreads(), other.threads())
+            store.erase()
+            assertEquals(KeptThreads(), store.threads())
+        } finally { store.erase(); other.erase() }
+    }
+
     @Test fun aNewAccountTakesTheSignedOutKeysAndComputers() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = "test-${java.util.UUID.randomUUID()}"
@@ -52,10 +69,12 @@ class LocalStoreTest {
             val identity = signedOut.identity()
             signedOut.saveComputers(listOf(computer(1, "Mac mini")))
             signedOut.saveLastComputer("last")
+            signedOut.saveThreads(newThreadOverOne)
             assertEquals(LocalStore.Adoption(1, MovedKeys.Moved), account.adopt(signedOut))
             assertEquals(identity.publicKey, account.identity().publicKey)
             assertEquals(listOf("Mac mini"), account.computers().map { it.name })
             assertEquals("last", account.lastComputer())
+            assertEquals(newThreadOverOne, account.threads())
             assertFalse(signedOut.hasIdentity())
             assertTrue(signedOut.computers().isEmpty())
             assertNull("nothing left to move", account.adopt(signedOut))

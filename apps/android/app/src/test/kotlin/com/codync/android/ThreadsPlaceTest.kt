@@ -10,6 +10,7 @@ import com.codync.android.core.OlderThreads
 import com.codync.android.core.ThreadReference
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The Threads tab, from launch to launch: the thread opened last, or a new one (iOS `ThreadsTabTests`). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ThreadsPlaceTest {
     private val offline = AppState(Computer("mac", "Mac", "mac"), loading = false)
     /** Ada's computer as this phone has it, and the account the tab is in. */
@@ -96,6 +98,16 @@ class ThreadsPlaceTest {
         show(named("old"))
         find { show(named("t1")) }
         assertEquals("t1", page)
+    }
+
+    @Test fun aLinkToTheThreadThatShowsStartsItsPageAnew() {
+        connect(task("t1"), task("t2"))
+        show(named("t1"))
+        fun openings(open: ThreadsPlace.() -> ThreadsPlace) = account.value.threads.let { it.open().opening - it.opening }
+        assertEquals(1, openings { showingByLink(thread(ThreadReference.Name.Thread("th-t1")), task("t1")) })
+        assertEquals("another one is a new page anyway", 0, openings { showingByLink(named("t2"), task("t2")) })
+        assertEquals("picked in the list, it stays as it was", 0, openings { showing(named("t1"), task("t1")) })
+        assertEquals("behind a new thread none shows", 0, openings { starting().showingByLink(named("t1"), task("t1")) })
     }
 
     @Test fun aNewThreadKeepsItsPlaceOnlyWithWordsInIt() {

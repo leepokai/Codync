@@ -116,7 +116,8 @@ class ReactionPick(val emoji: List<String>, val chosen: List<String>, val toggle
     var anchor by remember { mutableStateOf(Rect.Zero) }
     var open by remember { mutableStateOf(false) }
     val said = label?.let { tr(it) }
-    Box(modifier.onGloballyPositioned { anchor = it.boundsInRoot() }
+    // A button that goes out of sight (a message box at rest hides one) leaves its open menu where it is.
+    Box(modifier.onGloballyPositioned { button -> button.boundsInRoot().takeUnless { it.isEmpty }?.let { anchor = it } }
         .clickable(enabled = enabled, role = Role.Button, interactionSource = null, indication = null) { open = true }
         .then(if (said != null) Modifier.semantics { contentDescription = said } else Modifier),
         contentAlignment = Alignment.Center, content = content)

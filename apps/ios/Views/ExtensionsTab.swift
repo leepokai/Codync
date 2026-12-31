@@ -5,8 +5,9 @@ import SwiftUI
 /// A page pushed over the Extensions tab's cards.
 enum ExtensionsPage: Hashable {
     case workflows
-    /// One workflow: at a run, or at a step run on its own, when a link or an alert names one.
-    case workflow(String, runId: String? = nil, stepId: String? = nil)
+    /// One workflow: at a run, or at a step run on its own, when a link or an alert names one. Each of those opened has a
+    /// `link` of its own, so the same one opened again leads there again.
+    case workflow(String, runId: String? = nil, stepId: String? = nil, link: UUID? = nil)
     case browser
     case browserSession(BotReference)
     case network
@@ -26,7 +27,7 @@ struct ExtensionsTab: View {
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
             .navigationDestination(for: ExtensionsPage.self) { page in
-                // A link to another run of the page shown is another page.
+                // A link to the workflow already open is another page, which starts afresh.
                 destination(page).id(page)
             }
         }
@@ -35,7 +36,7 @@ struct ExtensionsTab: View {
     @ViewBuilder private func destination(_ page: ExtensionsPage) -> some View {
         switch page {
         case .workflows: onComputer("Workflows") { WorkflowsView { app.extensions.append(.workflow($0.id)) } }
-        case let .workflow(id, runId, stepId):
+        case let .workflow(id, runId, stepId, _):
             if let store = app.extensionsStore {
                 WorkflowDetailView(workflowId: id, pendingRunId: runId, pendingStepId: stepId).environment(store)
             }

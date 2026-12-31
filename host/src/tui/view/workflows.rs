@@ -392,8 +392,13 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
                 let whole = output.map(Cow::Borrowed).or_else(|| step["error"].as_str().map(tr)).unwrap_or_default();
                 let activity =
                     page.activity.as_ref().filter(|(id, body)| step["id"] == id.as_str() && !body.is_empty());
-                // interface-text-ok: the agent transcript is verbatim and the fallback error is translated above
-                y = put_under(buf, r, y, activity.map_or(whole.trim(), |(_, body)| body.as_str()));
+                if !whole.trim().is_empty() {
+                    y = put_under(buf, r, y, whole.trim());
+                }
+                // interface-text-ok: this is the verbatim agent transcript
+                if let Some((_, body)) = activity {
+                    y = put_under(buf, r, y, body);
+                }
             } else if let Some(first) =
                 output.and_then(|text| text.lines().next()).map(str::trim).filter(|l| !l.is_empty())
             {
@@ -620,6 +625,20 @@ mod tests {
         let mut app = test_app();
         app.overlays.push(Overlay::Workflows(Box::new(WorkflowSheet { page, ..WorkflowSheet::default() })));
         app
+    }
+
+    #[tokio::test]
+    async fn expanded_activity_keeps_the_failure_reason_visible() {
+        let steps = json!([{"id":"s","title":"Check","status":"failed","error":"Timed out"}]);
+        let run = json!({"id":"r","number":1,"status":"failed","steps":steps});
+        let app = on(WorkflowPage::Run(Box::new(WorkflowRun {
+            run: Some(run),
+            output: true,
+            activity: Some(("s".into(), "Checked file".into())),
+            ..WorkflowRun::default()
+        })));
+        let screen = shown(&app);
+        assert!(screen.contains("Timed out") && screen.contains("Checked file"), "{screen}");
     }
 
     #[tokio::test]

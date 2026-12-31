@@ -927,6 +927,7 @@ return await agent("Check the file", {bot:"BOT",required:true});"#
     let started = host.call("startWorkflowRun", json!({"id":id,"requestId":"private"})).await;
     let done = wait_done(&host, started["run"]["id"].as_str().unwrap()).await;
     let agent = done["run"]["steps"].as_array().unwrap().iter().find(|s| s["kind"] == "agent").unwrap();
+    assert_eq!(agent["supportsActivity"], true);
     assert_eq!(agent["output"], "separate answered", "{done}");
     let step = &agent["id"];
     host.restart(|_| {}).await;

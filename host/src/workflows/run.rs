@@ -833,6 +833,7 @@ fn step_json(step: &StepRow, graph: &Graph) -> Value {
         "attempt": step.attempt,
         "requestId": step.request_id,
         "kind": step.kind,
+        "supportsActivity": step.kind == "agent",
         "botId": step.bot,
         "status": step.status.as_str(),
         "input": clip(&step.input),

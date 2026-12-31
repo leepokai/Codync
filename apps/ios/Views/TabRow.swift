@@ -28,6 +28,8 @@ struct TabRow: View {
                 Button { choose(tab) } label: { icon(tab) }
                     .buttonStyle(PressScale())
                     .accessibilityLabel(L10n.tr(tab.title))
+                    // A card and a page can have a tab's name, so flows find a tab by its id.
+                    .accessibilityIdentifier("tab-\(tab)")
                     .accessibilityValue(dots[tab].map { L10n.tr($0.label) } ?? "")
                     .accessibilityAddTraits(tab == app.tab ? .isSelected : [])
                     .accessibilityShowsLargeContentViewer { Label { Text(L10n.tr(tab.title)) } icon: { tab.symbol(chosen: true) } }
@@ -107,7 +109,7 @@ private extension AppTab {
         switch self {
         case .bots: "Bots"
         case .threads: "Threads"
-        case .extensions: "Extensions"
+        case .more: "More"
         }
     }
 
@@ -116,7 +118,7 @@ private extension AppTab {
         switch self {
         case .bots: Image("bot").resizable().frame(width: 26, height: 26)
         case .threads: Image(systemName: "checklist").font(.system(size: 20, weight: chosen ? .semibold : .regular))
-        case .extensions: Image(systemName: chosen ? "square.grid.2x2.fill" : "square.grid.2x2").font(.system(size: 21))
+        case .more: Image(systemName: chosen ? "circle.grid.2x2.fill" : "circle.grid.2x2").font(.system(size: 21))
         }
     }
 }

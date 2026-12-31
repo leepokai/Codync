@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SF Symbols' circle.grid.2x2.fill, as large as `circle_grid_2x2` with its lines; Material Symbols has none. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000"
+        android:pathData="M2.8,7a4.2,4.2 0,1 0,8.4 0a4.2,4.2 0,1 0,-8.4 0z M12.8,7a4.2,4.2 0,1 0,8.4 0a4.2,4.2 0,1 0,-8.4 0z M2.8,17a4.2,4.2 0,1 0,8.4 0a4.2,4.2 0,1 0,-8.4 0z M12.8,17a4.2,4.2 0,1 0,8.4 0a4.2,4.2 0,1 0,-8.4 0z" />
+</vector>

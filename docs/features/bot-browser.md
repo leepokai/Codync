@@ -26,7 +26,7 @@ Desktop preview handoff uses [browser sharing](bot-browser/sharing.md).
 See [Browser session management](bot-browser/lifecycle.md) for inspection, setup and closing tabs.
 
 1. **Browser**, a switch in a bot's settings beside *Use the computer*, off by default. Turning the first one on downloads the browser, with progress; a failure says why and offers to try again. Every agent Codync runs gets the same tools. The bot's sign-ins stay between restarts, are its own, and never touch the user's Chrome. Deleting the bot deletes them.
-2. **In the conversation**, while the bot's browser is open: a strip with the site it is on. It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
+2. **In the conversation**, while the bot's browser is open: a strip with the site it is on (in a phone's thread [a pill](work.md#a-threads-header)). It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
 
 ## What was measured first
 

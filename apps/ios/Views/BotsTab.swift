@@ -30,7 +30,7 @@ struct BotsTab: View {
     }
 }
 
-/// Opens the bot list beside the page of the Bots and the Extensions tab.
+/// Opens the bot list beside the page of the Bots and the More tab.
 struct BotListButton: View {
     let others: NotificationDot?
     @Environment(AppStore.self) private var app

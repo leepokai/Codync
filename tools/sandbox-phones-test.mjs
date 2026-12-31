@@ -140,14 +140,14 @@ test('a computer without simulators says so, and still stops the emulator', { sk
 const CLERK = `data:text/javascript,globalThis.fetch = async (url) => Response.json(url.endsWith('/sign_in_tokens') ? { token: 'ticket-1' } : [{ id: 'user_1' }])`
 
 for (const [kind, data] of Object.entries({ ios: 'tmp', android: 'files' })) {
-  const signIn = (says) => {
-    const mac = computer(running)
+  const signIn = (says, devices = running) => {
+    const mac = computer(devices)
     sandbox(mac.home, 'a', root)
     // What an earlier sign-in left.
     mkdirSync(join(mac.home, data))
     writeFileSync(join(mac.home, data, 'dev-sign-in-outcome'), 'earlier@example.com')
     const result = mac.node(['--import', CLERK, join(root, 'apps/desktop/tools/phone-account.mjs'), `--${kind}`, '--name', 'a'], { CODYNC_CLERK_SECRET_KEY: 'sk_test_x', SAYS: says })
-    return { ...result, log: mac.log(kind) }
+    return { ...result, log: mac.log(kind), on: mac.on(kind) }
   }
 
   test(`${kind}: signing the sandbox's phone in ends once its app is in the account`, { skip }, () => {
@@ -155,6 +155,11 @@ for (const [kind, data] of Object.entries({ ios: 'tmp', android: 'files' })) {
     assert.equal(status, 0, stderr)
     assert.equal(stdout, `Signed the ${phones[kind].kind} ${a[kind].serial} into sandbox-a+clerk_test@example.com (sandbox a).\n`)
     assert.deepEqual(log, ['token ticket-1'])
+  })
+
+  if (kind === 'ios') test('ios: signing in opens a simulator that was shut down', { skip }, () => {
+    const { status, stderr, on } = signIn('sandbox-a+clerk_test@example.com', { ios: [{ ...a.ios, on: false }] })
+    assert.deepEqual([status, on], [0, ['Codync a']], stderr)
   })
 
   test(`${kind}: a phone whose app didn't get into the account fails with what the app says`, { skip }, () => {

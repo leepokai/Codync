@@ -116,11 +116,11 @@ sign-in and another holds the task's message, that one.
   - The failed or stopped mark is the coral `dotFailed` on every thread row, not the saturated danger red.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
-  Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' Extensions tab has the
-  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#extensions),
+  Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' More tab has the
+  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#more),
   or the badge that picks the computer while the run is on another one.
 - **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
-  has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on Extensions too, where the
+  has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on More too, where the
   Bots tab then speaks for that one alone; on Threads it is the highest dot of the threads the tab doesn't show. So each dot
   leads to where its bot or thread is one tap away.
 - **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the

@@ -271,7 +271,7 @@ impl Actor {
     /// `start_turn`, once the turn has its lane and number: picks the agent. Not for hidden turns.
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
         if !std::mem::take(&mut self.relay.retrying) {
-            // The same messages again after a host restart: the agents they already failed on stay passed.
+            // The same messages again after a host restart: what they already failed on still counts (`passed`).
             self.relay.tried = tried::kept(&self.hub.store, &self.cfg.id, entries);
             self.relay.failed.clear();
             self.relay.signed_out.clear();
@@ -378,7 +378,10 @@ impl Actor {
         let login = |s| Login::of(&self.hub.store, &fallback::effective(&self.base, s));
         let skipped: Vec<Login> = (0..target).filter(signed_out).map(login).collect();
         for login in skipped {
-            self.left_signed_out(&login);
+            // Asked once per turn, not at each of its attempts.
+            if !self.relay.signed_out.contains(&login) {
+                self.left_signed_out(&login);
+            }
         }
     }
 
@@ -814,14 +817,17 @@ impl Actor {
         true
     }
 
-    /// The turn moves past agent `agent`, signed out: its sign-in card goes in the chat, holding no message (the next
-    /// agent answers them, unless none can: `fall_back`). Signing in there brings the bot back (`fallback::signed_in`).
-    /// Once per turn.
+    /// The turn moves past the agent on `login`, signed out: its sign-in card goes in the chat, holding no message (the
+    /// next agent answers them, unless none can: `fall_back`). Signing in there brings the bot back
+    /// (`fallback::signed_in`). Also when it refuses the turn again: the card of the first time is done by then.
     fn left_signed_out(&mut self, login: &Login) {
-        if codync_agent::backends::harness(&login.backend).is_some() && !self.relay.signed_out.contains(login) {
-            self.relay.signed_out.push(login.clone());
-            self.sign_in_card(login, &[]);
+        if codync_agent::backends::harness(&login.backend).is_none() {
+            return;
         }
+        if !self.relay.signed_out.contains(login) {
+            self.relay.signed_out.push(login.clone());
+        }
+        self.sign_in_card(login, &[]);
     }
 
     /// The agents this turn left signed out that the user signed in to since hold none of its messages: a card for one

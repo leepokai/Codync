@@ -12,6 +12,8 @@ ends well. When the agent working on the turn then fails too, the turn goes back
   that the turn hasn't tried yet.
 - **Once more, never a third time.** `Relay::tried` holds an agent once for each time the turn failed on it
   (`Actor::passed`), across a host restart too. So a turn ends, however often its agents come back.
+- **Still signed out, it asks again.** Its first sign-in card is done by then, so a new one goes in the chat when it
+  refuses the turn once more, also when another agent then answers (`Actor::left_signed_out`).
 - **It hears what the others did meanwhile**, as after any move
   ([carrying the turn over](../agent-fallback.md#carrying-the-turn-over)), and the chat says
   "Codex → Claude Code (Switched back)".

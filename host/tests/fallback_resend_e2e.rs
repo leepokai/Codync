@@ -318,9 +318,12 @@ fn let_go(host: &Host, bot: &str, name: &str) {
 
 /// A bot whose own agent, Kimi Code, is signed out (one Codync signs in to, so it gets a card), with a message its
 /// fallback `name` works on ([`on_a_held_fallback`]). Once let go, the fallback fails as its flag file `fails` says.
-async fn signed_out_bot(host: &Host, name: &str, fails: &str) -> String {
+/// `others` are its fallbacks after that one.
+async fn signed_out_bot(host: &Host, name: &str, fails: &str, others: &[&str]) -> String {
+    let mut fallbacks = vec![json!({"backend": "codex", "command": agent(name)})];
+    fallbacks.extend(others.iter().map(|other| json!({"backend": "custom", "command": agent(other)})));
     let bot = json!({"name": name, "backend": "kimi", "command": agent("primary"), "connectors": [],
-        "notify": false, "fallbacks": [{"backend": "codex", "command": agent(name)}]});
+        "notify": false, "fallbacks": fallbacks});
     let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned();
     let folder = host.workspace(&bot);
     std::fs::write(folder.join("primary.signedout"), "").expect("write the flag file");
@@ -355,7 +358,7 @@ async fn went_back(host: &Host, bot: &str) {
 async fn an_agent_signed_in_while_its_fallback_worked_takes_the_turn_when_that_fails() {
     let host = Host::start().await;
     for (fallback, fails) in [("unsigned", "signedout"), ("limited", "limit")] {
-        let bot = signed_out_bot(&host, fallback, fails).await;
+        let bot = signed_out_bot(&host, fallback, fails, &[]).await;
 
         std::fs::remove_file(host.workspace(&bot).join("primary.signedout")).expect("it was signed out");
         turn_elsewhere(&host, "kimi", &format!("before-{fallback}")).await;
@@ -374,7 +377,7 @@ async fn an_agent_signed_in_while_its_fallback_worked_takes_the_turn_when_that_f
 #[tokio::test]
 async fn an_agent_that_refuses_a_turn_again_after_the_sign_in_asks_again() {
     let host = Host::start().await;
-    let bot = signed_out_bot(&host, "standin", "signedout").await;
+    let bot = signed_out_bot(&host, "standin", "signedout", &[]).await;
     turn_elsewhere(&host, "kimi", "first").await;
     wait_for(&host, &bot, "the first card done", kimis_card("ready")).await;
     let_go(&host, &bot, "standin");
@@ -388,6 +391,24 @@ async fn an_agent_that_refuses_a_turn_again_after_the_sign_in_asks_again() {
     std::fs::remove_file(host.workspace(&bot).join("primary.signedout")).expect("it was signed out");
     turn_elsewhere(&host, "kimi", "second").await;
     wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
+}
+
+/// As above, with an agent left to answer the message: the sign-in is asked for again all the same, as the first card
+/// says it's done.
+#[tokio::test]
+async fn an_agent_that_refuses_a_turn_again_asks_again_though_another_one_answers() {
+    let host = Host::start().await;
+    let bot = signed_out_bot(&host, "standin", "limit", &["spare"]).await;
+    turn_elsewhere(&host, "kimi", "first").await;
+    wait_for(&host, &bot, "the first card done", kimis_card("ready")).await;
+    let_go(&host, &bot, "standin");
+
+    wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "spare answered").await;
+    let all = entries(&host, &bot).await;
+    let cards = all.iter().map(|e| &e["data"]["connectionRequest"]).filter(|card| card["backend"] == "kimi");
+    let cards: Vec<(&Value, &Value)> = cards.map(|card| (&card["status"], &card["entryIds"])).collect();
+    let (done, asks, none) = (json!("ready"), json!("pending"), json!([]));
+    assert_eq!(cards, [(&done, &none), (&asks, &none)], "it asks again, holding no message, as that is answered");
 }
 
 #[tokio::test]

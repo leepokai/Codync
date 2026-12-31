@@ -328,3 +328,15 @@ test("a command by hand counts as a use of the simulator it names, else of the c
     assert.equal(mac.row(mac.a).closed, null)
   })
 })
+
+test('one that was deleted past the tool is no word on the new one of its name', { skip }, () => {
+  const mac = lab()
+  return on(mac, async () => {
+    inUse({ udid: mac.b.serial, name: mac.b.name })
+    mac.sql('UPDATE simulators SET closed = ?, why = ? WHERE udid = ?', Date.now(), 'after 10 minutes without use', mac.b.serial)
+    mac.setDevices('ios', [mac.a])
+    mac.tool(['start', 'b'], {})
+    for (const command of ['xcrun simctl io "$SIM" screenshot b.png', 'xcrun simctl launch "Codync b" app']) assert.equal(usedByHand(command, mac.b.name), null, command)
+    assert.deepEqual(mac.sql('SELECT udid FROM simulators').map(({ udid }) => udid), ['UDID-NEW'])
+  })
+})

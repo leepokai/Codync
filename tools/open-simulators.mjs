@@ -88,6 +88,15 @@ const beingClosed = (row) => lives(row.closer, row.closer_started)
 /** Whether it stays open however long nobody uses it, so that nothing looks after it. */
 const staysOpen = ({ shown, idle }) => Boolean(shown) || !idle
 
+/**
+ * Takes out the others of this name that were shut down. simctl tells no one when a simulator is deleted, so this one may
+ * have come in the place of one, and who asks by name means the one that is open.
+ */
+function takeOutOthers(db, { udid, name }) {
+  const others = db.prepare('SELECT * FROM simulators WHERE name = ? AND udid <> ? AND closed IS NOT NULL').all(name, udid)
+  for (const other of others) if (!beingClosed(other)) takeOut(db, other.udid)
+}
+
 /** Why a simulator was shut down, and how it comes back, in words. `script`: where ios-simulator.mjs is, for who reads this. */
 const shutDown = ({ name, closed, why }, script = 'tools/ios-simulator.mjs') => ({
   why: `${name} was shut down at ${new Date(closed).toTimeString().slice(0, 5)}, ${why}.`,
@@ -124,6 +133,7 @@ export function inUse({ udid, name, shown }) {
     db.prepare(`INSERT INTO simulators (udid, name, used, shown, idle) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT DO UPDATE SET used = excluded.used, shown = excluded.shown, idle = excluded.idle, watcher = ?, closed = NULL, why = NULL`)
       .run(udid, name, Date.now(), now.shown, now.idle, watcher)
+    takeOutOthers(db, { udid, name })
     return staysOpen(now) || watcher
   })
   if (!lookedAfter) lookAfter(udid, name)

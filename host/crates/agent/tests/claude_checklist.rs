@@ -78,18 +78,19 @@ fn nested_and_failed_task_lists_leave_the_parent_plan_alone() {
 #[test]
 fn a_change_to_an_unseen_task_waits_for_a_complete_list() {
     let mut reader = Reader::new();
-    assert!(
+    assert_eq!(
         invoke(
             &mut reader,
             "a",
             "TaskUpdate",
             &json!({"taskId":"2","status":"completed"}),
             &json!({"success":true,"taskId":"2"})
-        )
-        .is_empty()
+        ),
+        Vec::<Value>::new()
     );
-    assert!(
-        invoke(&mut reader, "b", "TaskCreate", &json!({}), &json!({"task":{"id":"3","subject":"Check"}})).is_empty()
+    assert_eq!(
+        invoke(&mut reader, "b", "TaskCreate", &json!({}), &json!({"task":{"id":"3","subject":"Check"}})),
+        Vec::<Value>::new()
     );
     let plans = invoke(
         &mut reader,

@@ -83,7 +83,7 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 | Approval (a tool, Manage the team, a dev server, a workflow) | Yes | A press only; typing doesn't answer it | Its turn ends, Stop, a host restart; Codync's own also after 270 s unanswered |
 | Plan start | No: the plan thread's turn ended | A press, the option typed, or `/start` | Any other message (the user wants changes), a new plan version, the plan is stopped, a host restart (the agent may ask again) |
 | Open a plan thread? | No | A press only | A host restart |
-| Agent sign-in | The turn failed; the messages wait on the card | Signing in (anywhere), or Cancel | Never by itself, and a restart keeps it |
+| Agent sign-in | The turn failed or a fallback took it over; the messages no agent answered wait on the card | Signing in (anywhere) | Nobody needs the sign-in any more: the bot runs other agents, one above a fallback answered, its task is over ([the rule](../features/marketplace/sign-in-cards.md)); a restart keeps any other |
 | Folder trust ([folder trust](../features/folder-trust.md)) | The turn failed; the messages wait on the card | Trust or Not now (a press on any client, `y`/`n` in the terminal UI) | Never by itself (no 24-hour expiry), and a restart keeps it |
 | Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, its connector or app is removed (`market::requests::connector_removed`), or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
 

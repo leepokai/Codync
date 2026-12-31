@@ -227,16 +227,16 @@ host checks the run's turn (its thread's) for a tool call whose ACP kind isn't `
   (`Run::setup`, `note_routine_setup`) and `complete` gives it no retry: its routine waits for that login
   (`Routine::setup_wait`: agent, login profile, `since`), and its queued scheduled fires are cancelled (only
   scheduled ones: a queued delivery, `mcp` request or test run is still tried). The run's notice says once "Routine
-  paused: <Agent> needs you to sign in. It runs again once <Agent> works." (error style, `NeedsInput` push); a failed
+  paused: <Agent> needs you to sign in. It runs again once you have." (error style, `NeedsInput` push); a failed
   run of a routine already waiting for that login puts up no second sign-in card and tells nothing new: a scheduled
   fire posts nothing, a delivery (which takes the retry off the earlier one) a quiet "Routine could not finish:
   <Agent> needs you to sign in." info notice carrying its own retry button. While it waits, `schedule_due` skips its fires (`setup::lets_fire`, counted in `skipped`) except one
   every 24 hours, which looks again (a sign-in done outside Codync); webhook and `mcp` deliveries still run their own
   events (a failed one keeps its event and retry button). The wait ends (`Via`) when `agent_sign_in::signed_in`
-  reports that login signed in, `agent_sign_in::answered` sees a turn of it go through, the agent is installed
-  (`check_agents`, once a minute, off the async threads), the bot runs neither that agent nor a fallback on it any
-  more on that login profile (its own step, its threads' agent or a fallback of either), or the user runs the routine (`runRoutine`) or switches it back on; an edit (`saveRoutine`, the bot's
-  `save_routine`, the host's own saves) keeps it. The wire has it as the routine's `needsSetup` (`agent`, `name`,
+  reports that login signed in, `agent_sign_in::answered` sees a turn of it or of an agent above it go through, the agent
+  is installed (`check_agents`, once a minute, off the async threads), the bot moves to another agent or no longer runs
+  that login ([the rule its sign-in card goes by](marketplace/sign-in-cards.md#who-needs-the-sign-in)), or the user runs
+  the routine (`runRoutine`) or switches it back on; an edit (`saveRoutine`, the bot's `save_routine`, the host's own saves) keeps it. The wire has it as the routine's `needsSetup` (`agent`, `name`,
   `setup`: `sign_in`, `install`, `since`), with `nextRunAt` null meanwhile; every client's routine row says "Waiting
   for <Agent> sign-in" / "Waiting for <Agent> to be installed" in the danger tone, after an active run's status and
   before *Schedule needs attention*. Analytics: `routine_waiting_for_setup`, `routine_setup_resumed`.

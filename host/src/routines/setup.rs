@@ -2,8 +2,10 @@
 //! the user acts, so its run isn't retried on its own, its scheduled fires are skipped (one goes through a day, to
 //! notice a sign-in done outside Codync), and the user is told once. It runs again as soon as its login works: a
 //! sign-in finished in Codync, any turn on that login that went through, the agent installed, the bot moved to
-//! another agent, or the user running it or switching it back on.
+//! another agent, or the user running it or switching it back on. Also once an agent above that login in the bot's chain
+//! answers, as its runs start there (`market::agent_sign_in::unneeded`, by the rule the login's card goes by).
 use super::{Arc, Hub, LockExt, Routine, Routines, State, Status, cancel_run, now_ms};
+use crate::agent::login_profiles::Login;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -66,18 +68,25 @@ pub struct Wait {
     pub skipped: u32,
 }
 
+impl Wait {
+    /// The login it waits for.
+    fn login(&self) -> Login {
+        Login { backend: self.agent.clone(), profile: self.profile.clone() }
+    }
+}
+
 /// Why a waiting routine runs again (`routine_setup_resumed`'s `via`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Via {
     /// A sign-in finished in Codync.
     SignedIn,
-    /// A turn of its agent went through.
+    /// A turn of its agent went through, or of one above it in the bot's chain.
     Answered,
     /// The user ran it, or switched it back on.
     User,
     /// Its agent is installed now.
     Installed,
-    /// Its bot no longer runs that agent.
+    /// Its bot moved to another agent, or no longer runs that one.
     AgentChanged,
 }
 
@@ -142,15 +151,9 @@ pub(super) fn wait(s: &mut State, failed: usize, need: &Need, now: i64) -> bool 
 /// Whether a step of the bot `cfg` (its own agent, its threads' agent, or a fallback of either) still runs the login
 /// `wait` waits for: that agent, on that profile.
 fn runs_login(store: &crate::store::Store, cfg: &crate::store::BotConfig, wait: &Wait) -> bool {
-    use crate::agent::{fallback, login_profiles::Login};
-    let threads = fallback::threads(cfg);
-    let steps = [cfg, &threads]
-        .into_iter()
-        .flat_map(|c| std::iter::once(c.clone()).chain(c.fallbacks.iter().map(|f| fallback::on(c, f))));
-    steps.into_iter().any(|step| {
-        let login = Login::of(store, &step);
-        login.backend == wait.agent && login.profile == wait.profile
-    })
+    use crate::agent::fallback;
+    let logins = [cfg, &fallback::threads(cfg)].map(|chain| fallback::sign_ins(store, chain));
+    logins.iter().flatten().any(|login| *login == wait.login())
 }
 
 /// A scheduled fire of `routine` came: whether it runs. A waiting routine skips it, except once a day.
@@ -210,6 +213,17 @@ impl Routines {
         self.stop_waiting(store, via, |r| {
             r.setup_wait.as_ref().is_some_and(|w| w.agent == agent && w.profile.as_deref() == profile)
         });
+    }
+
+    /// `bot`'s routines that wait for a login they no longer need (`over`) run again from their next fire.
+    pub fn stop_waiting_for(&self, store: &crate::store::Store, bot: &str, via: Via, over: impl Fn(&Login) -> bool) {
+        self.stop_waiting(store, via, |r| r.bot_id == bot && r.setup_wait.as_ref().is_some_and(|w| over(&w.login())));
+    }
+
+    /// Whether a routine of `bot`'s that is on waits for `login`.
+    pub fn wait_for(&self, bot: &str, login: &Login) -> bool {
+        let waits = |r: &Routine| r.setup_wait.as_ref().is_some_and(|w| w.login() == *login);
+        self.state.locked().routines.iter().any(|r| r.bot_id == bot && r.enabled && !r.deleted && waits(r))
     }
 
     /// Ends the waits of the routines `matches` picks.
@@ -294,6 +308,15 @@ pub(super) fn report_wait(hub: &Hub, need: &Need, probe: bool, attempt: u32) {
     );
 }
 
+/// Leaves `bot` one routine, which waits for the user to sign in to `login`.
+#[cfg(test)]
+pub fn wait_for_test(hub: &Hub, bot: &str, login: &Login) {
+    let Login { backend: agent, profile } = login.clone();
+    let wait = Wait { agent, profile, setup: Setup::SignIn, since: 0, probed_at: None, skipped: 0 };
+    let routine = Routine { bot_id: bot.to_owned(), setup_wait: Some(wait), ..super::tests::routine() };
+    hub.routines.state.locked().routines = vec![routine];
+}
+
 /// Ends the waits of `routines` that `matches` picks.
 pub(super) fn resume(routines: &mut [Routine], via: Via, matches: impl Fn(&Routine) -> bool) -> Vec<Resumed> {
     let mut ended = Vec::new();
@@ -370,6 +393,37 @@ mod tests {
         };
         assert!(runs_login(&store, &bot(Some("p1")), &wait), "the fallback still runs that login");
         assert!(!runs_login(&store, &bot(None), &wait), "the fallback moved to the computer's own login");
+    }
+
+    /// A routine kept waiting for an agent its runs no longer start on: its bot was moved to another (#1861), or one above
+    /// it answered again.
+    #[tokio::test]
+    async fn a_wait_ends_once_its_bot_moves_to_another_agent_or_one_above_it_answers() {
+        use crate::market::agent_sign_in::{agent_changed, answered};
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot = |backend: &str, fallbacks: &[&str]| -> crate::store::BotConfig {
+            let fallbacks: Vec<_> = fallbacks.iter().map(|agent| json!({"backend": agent})).collect();
+            serde_json::from_value(json!({"id": "bot", "name": "B", "backend": backend, "fallbacks": fallbacks}))
+                .expect("bot")
+        };
+        // Agents Codync doesn't know, so an answer changes no sign-in state, which is the process's.
+        let waits_after = |change: &dyn Fn()| {
+            let need = Need { agent: "signed-out".into(), ..need() };
+            let mut s = State { routines: vec![routine()], ..failed_with_queued_fire() };
+            wait(&mut s, 0, &need, 0);
+            *hub.routines.state.locked() = s;
+            change();
+            hub.routines.state.locked().routines[0].setup_wait.is_some()
+        };
+        let moved = |before: &crate::store::BotConfig, after: &crate::store::BotConfig| {
+            hub.store.save_bot(after).expect("saved");
+            waits_after(&|| drop(agent_changed(&hub, before, after)))
+        };
+        let (own, behind) = (bot("signed-out", &["last"]), bot("working", &["signed-out", "last"]));
+        assert!(moved(&own, &bot("signed-out", &[])), "a change that keeps its agent");
+        assert!(!moved(&own, &behind), "moved to another agent, the old one behind it");
+        assert!(waits_after(&|| answered(&hub, &bot("last", &[]))), "an agent below it took the turn");
+        assert!(!waits_after(&|| answered(&hub, &behind)), "the agent above it answers");
     }
 
     #[test]

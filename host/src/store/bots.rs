@@ -369,7 +369,7 @@ mod tests {
     }
 
     /// Issue #1117: one of these read every entry, under the lock all else waits for, and took a host on a busy disk
-    /// down for minutes. The sign-in cards of a bot are read as each of its turns ends.
+    /// down for minutes.
     #[test]
     fn what_waits_on_the_user_is_found_without_reading_the_chats() {
         let s = temp_store();
@@ -389,12 +389,10 @@ mod tests {
         let ids = |found: Result<Vec<Entry>>| found.unwrap().into_iter().map(|e| e.id).collect::<Vec<_>>();
         let work = || {
             assert_eq!(ids(s.pending_sign_ins("claude")), [sign_in.as_str()]);
-            assert_eq!(ids(s.pending_sign_ins_of("b1")), [sign_in.as_str()]);
             assert_eq!(ids(s.requests_waiting_since_before(i64::MAX)), [secret.as_str()]);
             assert_eq!(ids(s.open_cards("b1", "t")), [open.as_str()]);
             [
                 steps(&s, |s| drop(s.pending_sign_ins("claude").unwrap())),
-                steps(&s, |s| drop(s.pending_sign_ins_of("b1").unwrap())),
                 steps(&s, |s| drop(s.requests_waiting_since_before(i64::MAX).unwrap())),
                 steps(&s, |s| drop(s.open_cards("b1", "t").unwrap())),
             ]
@@ -404,7 +402,7 @@ mod tests {
             add(EntryKind::Agent, serde_json::json!({"text": "read", "final": true}));
             add(EntryKind::Notice, serde_json::json!({"text": "done"}));
         }
-        assert_eq!(work(), before, "sign-ins, a bot's sign-ins, requests, a thread's cards");
+        assert_eq!(work(), before, "sign-ins, requests, a thread's cards");
     }
 
     #[test]

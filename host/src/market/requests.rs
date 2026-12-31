@@ -206,22 +206,27 @@ pub fn connector_removed(hub: &Hub, id: &str, registry: Option<&str>) -> Result<
 
 /// Ends a request `card` nobody will answer as `status`, for `reason`.
 fn close(hub: &Hub, card: &Entry, status: RequestStatus, reason: &str) -> Result<()> {
-    // Read again under the emission lock: a rewind or answer since the card was read leaves it as it is.
-    let mut closed = false;
-    hub.edit_entry(&card.id, |e| {
-        if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
-            return Ok(false);
-        }
-        e.data["connectionRequest"]["status"] = serde_json::to_value(status)?;
-        closed = true;
-        Ok(true)
-    })?;
-    if closed {
+    if end(hub, &card.id, status)? {
         let kind = card.data["connectionRequest"]["kind"].clone();
         let properties = serde_json::Map::from_iter([("kind".to_owned(), kind), ("reason".to_owned(), json!(reason))]);
         analytics::capture(hub, Event::ConnectionRequestExpired, properties);
     }
     Ok(())
+}
+
+/// Ends request card `id` as `status` if it still waits: whether it did. Read again under the emission lock: a rewind or
+/// answer since the caller read it leaves it as it is.
+pub(super) fn end(hub: &Hub, id: &str, status: RequestStatus) -> Result<bool> {
+    let mut ended = false;
+    hub.edit_entry(id, |e| {
+        if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
+            return Ok(false);
+        }
+        e.data["connectionRequest"]["status"] = serde_json::to_value(status)?;
+        ended = true;
+        Ok(true)
+    })?;
+    Ok(ended)
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {

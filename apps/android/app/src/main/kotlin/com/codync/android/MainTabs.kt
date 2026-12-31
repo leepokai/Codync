@@ -184,7 +184,7 @@ internal enum class AppTab { Bots, Threads, Extensions }
                 // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
                 val botsDot = listed.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
                 val threadDot = threadsDot(threads) { it.bot }
-                val extensionsDot = NotificationDot.NeedsYou.takeIf { plain.any { state -> state.workflows.any { it.needsYou } } }
+                val extensionsDot = NotificationDot.NeedsYou.takeIf { plain.any(AppState::runWaits) }
                 // In the boxes that draw each icon as large as the iPhone's: Material's keep more room around the drawing.
                 TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", 26.dp, dot = tabDot(botsDot)),
                     TabItem(AppTab.Threads, "Threads", "checklist", 26.dp, "checklist.bold", tabDot(threadDot)),

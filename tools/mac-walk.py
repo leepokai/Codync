@@ -99,8 +99,6 @@ def steps(pr, own):
         out.append("The Swift tests of what it changes, which nobody could run while writing it: docs/guides/development.md#component-checks")
     if e2e["maestro"]:
         out.append(f"The iPhone app: {LONG} 5400 -- 'node tools/maestro-run.mjs --minutes 30 --tags {','.join(e2e['maestro'])}'")
-    if any(p.startswith("apps/ios") for p in own):
-        out.append(f"Its screens, each changed one looked at: {LONG} 1800 -- 'node tools/ui-screenshots/run.mjs ios'")
     if e2e["wholeSuite"] or e2e["specs"]:
         out.append(f"The macOS app: {LONG} 3000 -- 'cd apps/desktop && npm run e2e{'' if e2e['wholeSuite'] else ' -- ' + ' '.join(e2e['specs'])}'")
     if any(p.startswith("host/") for p in own):

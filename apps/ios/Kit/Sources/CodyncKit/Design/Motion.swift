@@ -15,6 +15,8 @@ public enum Motion {
     /// Size and layout changes (panels growing, cards resizing): the critically damped
     /// `.3s` spring Grok writes as a `linear()` curve.
     public static let layout = Animation.spring(duration: 0.3, bounce: 0)
+    /// The page moving off the drawer and back over it, taken over at the finger's speed.
+    public static let drawer = Animation.spring(duration: 0.36, bounce: 0)
     /// A slightly slower, critically damped spring for a new chat message and its scroll.
     public static let conversation = Animation.spring(duration: 0.42, bounce: 0)
     /// A message going in at the end of a conversation pops in: `.24s cubic-bezier(.23,1,.32,1)` (Grok Bot's).

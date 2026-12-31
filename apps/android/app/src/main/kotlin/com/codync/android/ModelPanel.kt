@@ -74,7 +74,7 @@ private const val NEWEST = 6
  * changes once one of them is picked, since a change ends the agent's session (#1605). Picking a
  * model keeps the panel open, so its settings can follow; another model starts without settings. [bot] is nil for a
  * thread without one. [status] is its first row on a fallback or a thread's own pick ([ModelStatusRow]); [seatNote] says
- * when a resting login of the agent row resets. A bot's settings open it for each agent the bot runs on: a custom one's
+ * how a resting login of the agent row rests. A bot's settings open it for each agent the bot runs on: a custom one's
  * [command] is typed on top, and a fallback is removed at the bottom ([remove]).
  */
 @Composable internal fun ModelPanel(state: AppState, store: AppStore, backend: String, loginProfile: String?, model: String?,
@@ -230,7 +230,7 @@ private const val NEWEST = 6
     Text(name, modifier.fillMaxWidth().padding(top = Space.s10, bottom = Space.s2).semantics { heading() }, style = Type.caption, color = Palette.tertiary,
         maxLines = 1, overflow = TextOverflow.Ellipsis)
 
-/** The agent in use ([current]), a menu of the agents' logins (a resting one with when it resets, [seatNote];
+/** The agent in use ([current]), a menu of the agents' logins (a resting one with when it resets or why it can't answer, [seatNote];
  *  one that is [unavailable] says why) and "Add login profile"; then a spinner while the first list loads, and search. */
 @Composable private fun PanelTop(state: AppState, store: AppStore, current: Login, seats: List<LoginSeat>, unavailable: Set<Login>, pickSeat: (Login) -> Unit,
     seatNote: (Login) -> String?, loadingFirst: Boolean, searching: Boolean, toggleSearch: () -> Unit) {

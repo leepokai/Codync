@@ -66,14 +66,6 @@ extension View {
     func withTabRow(away: Bool, dots: [AppTab: NotificationDot], choose: @escaping (AppTab) -> Void) -> some View {
         modifier(WithTabRow(away: away, dots: dots, choose: choose))
     }
-
-    /// A page the row stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's own
-    /// `box`. Every page of a stack carries it: put on the stack, none of its pages has the room.
-    func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())) }
-}
-
-private extension EnvironmentValues {
-    @Entry var tabRowRoom: CGFloat = 0
 }
 
 private struct WithTabRow: ViewModifier {
@@ -108,34 +100,6 @@ private struct WithTabRow: ViewModifier {
                     .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { kept = $0 }
                     .ignoresSafeArea(.keyboard)
             }
-    }
-}
-
-private struct OverTabRow<Box: View>: ViewModifier {
-    let box: Box
-    @Environment(\.tabRowRoom) private var room
-
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                AccessBanners()
-                box
-                Color.clear.frame(height: room)
-            }
-            .frame(maxWidth: .infinity)
-            .background(alignment: .bottom) { ground }
-        }
-    }
-
-    /// The page ends in its own color under the row, and fades into it behind the lower half of a box over the row, so
-    /// nothing runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
-    private var ground: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [Palette.background.opacity(0), Palette.background], startPoint: .top, endPoint: .bottom)
-                .frame(height: Space.s32)
-            Palette.background.frame(height: room).background(Palette.background, ignoresSafeAreaEdges: .bottom)
-        }
-        .allowsHitTesting(false)
     }
 }
 

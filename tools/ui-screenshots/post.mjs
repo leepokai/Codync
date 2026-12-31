@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util'
 import { drawnFrom, git } from './changed.mjs'
 import { pair } from './pair.mjs'
 import { PNG } from './png.mjs'
-import { different, headline, marked, marker, platforms, screenOf, themeOf } from './report.mjs'
+import { ciPlatforms, different, headline, marked, marker, platforms, screenOf, themeOf } from './report.mjs'
 
 /** How many screens a reason shows a picture of, and the comment as a whole (gh takes 50 a command). */
 const SHOWN = 3
@@ -42,7 +42,7 @@ function fromCi() {
   if (!run) return []
   if (run.status !== 'completed') throw new Error(`the pictures of ${head} are still being taken: ${run.html_url}`)
   const names = gh('api', `repos/{owner}/{repo}/actions/runs/${run.id}/artifacts`, '--jq', '.artifacts[].name').split('\n')
-  return Object.keys(platforms).filter((platform) => names.includes(`ui-screenshots-${platform}`)).map((platform) => {
+  return Object.keys(ciPlatforms).filter((platform) => names.includes(`ui-screenshots-${platform}`)).map((platform) => {
     const dir = join(out, platform)
     gh('run', 'download', String(run.id), '--name', `ui-screenshots-${platform}`, '--dir', dir)
     return dir

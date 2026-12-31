@@ -14,9 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -331,7 +329,7 @@ internal fun unavailableNotice(state: AppState, tr: (String) -> String = { it })
 
 /** Keys the phone keyboard lacks. Modifiers arm for the next key or click. */
 @Composable private fun ModifierBar(armed: List<String>, arm: (List<String>) -> Unit, press: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Palette.black).horizontalScroll(rememberScrollState())
+    Row(Modifier.fillMaxWidth().background(Palette.black).scrollsAcross()
         .padding(horizontal = Space.s12, vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         for ((name, icon) in MODIFIERS) {

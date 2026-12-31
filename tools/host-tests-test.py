@@ -51,7 +51,9 @@ deferrable = re.search(r"DEFERRABLE: \$\{\{ (.+) \}\}\n", (workflows / "final-ru
 assert f"if: inputs.since || github.event.action != 'labeled' && {deferrable}\n" in host, "host.yml's `changed` and final-run.yml's DEFERRABLE differ"
 # A machine whose tests are skipped passes, so only the pick's word may skip a step after it.
 steps = re.split(r"^      - ", re.search(r"^  changed:\n.*?^  \w+:\n", host, re.M | re.S)[0], flags=re.M)[1:]
-pick = next((n for n, step in enumerate(steps) if "id: pick\n" in step and 'echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"\n' in step), None)
+said = ('        run: |\n          needed=$(python3 tools/host-tests.py --since "$SINCE" --machine "$MACHINE" --needed)\n'
+        '          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"\n')
+pick = next((n for n, step in enumerate(steps) if "id: pick\n" in step and step.endswith(said)), None)
 assert pick is not None, "no step of host.yml's `changed` says whether the machine is needed"
 conditions = [re.findall(r"^ *if: (.+)", step, re.M) for step in steps[pick:]]
 assert conditions == [[]] + [["steps.pick.outputs.needed == 'true'"]] * len(conditions[1:]), f"host.yml's `changed` may skip its tests: {conditions}"

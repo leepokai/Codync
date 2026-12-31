@@ -37,6 +37,17 @@ class ThreadMenuTest {
             menu(WorkTask("w", "w", WorkStatus.Done, worktree = Worktree("codync/x"))).map { it.title })
     }
 
+    @Test fun `what its page's bar has no room for is in its menu, how much of its plan is used on Usage`() {
+        val failed = WorkTask("w", "w", WorkStatus.Failed)
+        var opened = false
+        val items = threadMenuItems(failed, Bot("b", "Bot", work = listOf(failed)), ThreadMenuActions(enabled = true, openChat = {}, details = {},
+            usage = StatusAction("Weekly · 42% used") { opened = true }, routineRunsTalk = true, openLink = {}, run = {}, home = "", copy = {}))
+        assertEquals(listOf("Open chat", "Details", "Usage", "Try again", "Copy title", "Drop"), items.map { it.title })
+        val usage = items.single { it.title == "Usage" }
+        usage.action()
+        assertEquals("Weekly · 42% used" to true, usage.detail to opened)
+    }
+
     @Test fun `a routine's run has Rename only where its host renames it, the user's own thread wherever threads are renamed`() {
         // On a host whose routine runs take messages, then on an older one.
         fun renames(task: WorkTask) = listOf(true, false).map { runsTalk -> menu(task, runsTalk, rename = {}).any { it.title == "Rename" } }

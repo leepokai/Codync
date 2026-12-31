@@ -40,7 +40,8 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | open | |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | open | |
 | Bots opens on the last chat, with the bot list in the drawer | open | |
-| Threads the same way: the last thread, its list in the drawer, a thread's bar with ＋ and ⋯ | open | |
+| What a thread has open (its pull request, browser, plan) sits over its message box; its bar keeps ⋯ alone, with the usage in it | building | |
+| Threads the same way as Bots: the last thread, its list in the drawer, ＋ beside ⋯ | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |
 | The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |
 | A call's bar on all three tabs, search over the whole screen, bots by status, the iPad's standing sidebar; what this replaces is taken out | open | |

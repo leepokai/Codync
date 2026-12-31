@@ -30,7 +30,8 @@ The desktop's box always has its two rows: the field, and under it the buttons. 
 - While it dictates and nothing is written yet, the dictation bar is the whole box, on every client.
 
 What the box shows only while it is written in stays in the view meanwhile, unseen and out of reach (`waits`): the sheet or
-menu it opened is still there once the keyboard has gone. `ComposerRows.swift` and `ComposerRows.kt` place the two rows.
+menu it opened is still there once the keyboard has gone. A sheet takes the keyboard from what is under it on both phones
+(on Android `CodyncSheet` does it), or it would be half covered. `ComposerRows.swift` and `ComposerRows.kt` place the two rows.
 
 ## Text and keyboard
 

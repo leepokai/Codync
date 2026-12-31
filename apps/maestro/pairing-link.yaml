@@ -14,7 +14,7 @@ tags:
 - runFlow:
     file: subflows/open-link.yaml
     env:
-      FROM: "Extensions.*"
+      FROM: "Bots.*"
       LINK: ${output.pairingUrl}
       EXPECT: "Pair with .*"
 - assertVisible: "A link or code opened outside this app asks to pair this phone.*"

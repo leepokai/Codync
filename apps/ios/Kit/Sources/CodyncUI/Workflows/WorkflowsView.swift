@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// One computer's workflows, a page of the Extensions tab. Open runs come first; the rest follow `updatedAt`. Search
+/// One computer's workflows, a page of the More tab. Open runs come first; the rest follow `updatedAt`. Search
 /// finds the ones whose title holds the words or whose id starts with them; `open` pushes one's own page.
 public struct WorkflowsView: View {
     private let open: (WorkflowSummary) -> Void
@@ -64,7 +64,7 @@ public struct WorkflowsView: View {
             WorkflowSummaryLine(workflow: workflow, onCard: true)
         }
         .buttonStyle(.plain)
-        .contextActions { [pinItem(workflow)] }
+        .contextActions { workflow.id.hasPrefix("claude:") ? [] : [pinItem(workflow)] }
     }
 
     private func pinItem(_ workflow: WorkflowSummary) -> MenuItem {

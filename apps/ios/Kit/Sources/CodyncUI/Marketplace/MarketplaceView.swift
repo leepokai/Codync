@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// Marketplace for the bots on one computer (the store in the environment), a page of the Extensions tab: what is
+/// Marketplace for the bots on one computer (the store in the environment), a page of the More tab: what is
 /// installed there and its credentials, then Agents, Login profiles, Connectors and Skills, one at a time. Each list
 /// scrolls; the connectors load more from the registry as their end comes into view (`ConnectorCatalog`). Installing
 /// happens on that computer; each bot turns connectors and skills on in its settings.

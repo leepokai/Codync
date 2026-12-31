@@ -111,7 +111,8 @@ impl Actor {
             // Its session still runs in the freer mode: stopped, the turn is resumed under the row as it is now.
             return Err(Unkept::RowLowered);
         }
-        let Some(turn) = kept.turn else { return Err(Unkept::NoMark) };
+        let begun = kept.prompt.is_some() || kept.own_turn.is_some();
+        let turn = kept.turn.filter(|_| begun).ok_or(Unkept::NoMark)?;
         let Attached { acp, inbox, answer } = attach(kept, kept.prompt, &self.cfg.id).await?;
         // Rules can change while attach waits. Install exactly the hold checked after it returns.
         if let Some(saved) = &kept.side {
@@ -713,6 +714,7 @@ mod tests {
         assert_eq!(actor.turn_all_entries, ["entry-user-1", "entry-run-1"]);
         assert_eq!(actor.turn_call.as_deref(), Some("call-1"));
         assert_eq!((actor.prompt_id, actor.turn), (Some(7), Some(3)));
+        assert!(matches!(actor.agent_turn, Some(AgentTurn::Own(_))), "and ends as the agent says its own turn does");
         let hops = crate::chat::team::limit::hops(&actor.hub, &actor.cfg.id);
         assert_eq!(hops, 3, "as far into its chain as it was");
     }
@@ -747,6 +749,37 @@ mod tests {
         let (done_tx, _done) = mpsc::unbounded_channel();
         let refused = actor.adopt_turn(&lane, &kept, &done_tx).await;
         assert!(matches!(refused, Err(Unkept::RowLowered)), "{refused:?}");
+    }
+
+    /// A turn the agent began by itself stays with the agent only where the next host would still see it end.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_agents_own_turn_ties_it_to_the_host_while_its_end_would_go_unseen() {
+        use crate::agent::bot::background_tasks::{OwnTurn, Rest, finished};
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-own-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-own", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let access = codync_network::Access::Allow;
+        let mut fixture = turbo_test_actor(hub, cfg, &dir, access, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = None;
+        actor.agent_turn_began(OwnTurn::goal("own", Some(SID))).await;
+        assert_eq!(actor.turn_tie(), None);
+        actor.own_turn_rest = Some(Rest::new(Duration::from_secs(1), Ok(finished())));
+        assert_eq!(actor.turn_tie(), Some(Tie::AgentTurn), "the agent may begin its next round");
+        actor.own_turn_rest = None;
+
+        actor.agent_turn = Some(AgentTurn::Joined(OwnTurn::of("own", Some(SID))));
+        assert_eq!(actor.turn_tie(), Some(Tie::AgentTurn), "the prompt it joined still runs");
+        let mut answered = |prompt: Done| {
+            actor.held_done = Some(prompt);
+            actor.turn_tie()
+        };
+        assert_eq!(answered(Ok(finished())), None);
+        assert_eq!(answered(Ok(json!({"stopReason": "max_tokens"}))), Some(Tie::AgentTurn), "the chat is to say so");
+        assert_eq!(answered(Err(anyhow::anyhow!("out of usage"))), Some(Tie::AgentTurn));
     }
 
     #[test]

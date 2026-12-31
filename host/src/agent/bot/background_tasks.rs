@@ -14,7 +14,7 @@ use crate::chat::team::{Hold, conversation};
 use crate::chat::work::{self, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
 use crate::store::Lane;
-use codync_agent::acp::RpcError;
+use codync_agent::acp::{RpcError, StopReason};
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -414,12 +414,13 @@ impl Actor {
         self.agent_turn.as_ref().filter(alone).map(AgentTurn::turn)
     }
 
-    /// That turn, when the next host can take it over: the agent tells how it ends, and nothing else of the chat's turn is
-    /// left, such as how a prompt it joined failed.
+    /// That turn, when the next host can take it over: the agent tells how it ends, and a prompt it joined ended as any
+    /// does, since how it did isn't handed over. One of a conversation's side isn't: its round goes on with it.
     pub(super) fn own_turn_to_leave(&self) -> Option<&OwnTurn> {
         let told = self.own_turn_rest.is_none() && !self.own_turns_untold();
-        let prompt_ended_well = self.held_done.as_ref().is_none_or(Result::is_ok) && self.joined_failure.is_none();
-        let turn = self.own_turn_alone().filter(|_| told && prompt_ended_well && self.active_group.is_none())?;
+        let as_any = |prompt: &Done| prompt.as_ref().is_ok_and(|end| StopReason::of(end) == StopReason::EndTurn);
+        let prompt_ended = self.joined_failure.is_none() && self.held_done.as_ref().is_none_or(as_any);
+        let turn = self.own_turn_alone().filter(|_| told && prompt_ended && self.active_group.is_none())?;
         (turn.session == self.turn_session).then_some(turn)
     }
 
@@ -620,6 +621,30 @@ mod tests {
         actor.keep_background_hold();
         assert_eq!(own_turn_at(actor).await, Access::Allow);
         assert!(actor.network.asks(), "a card can ask about a domain in the agent's own turn too");
+    }
+
+    /// A host that stops in the middle of a turn the agent began by itself leaves its mark for the next one, as what it
+    /// is; but a thread's only while its task works, or nobody waits for it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_itself_is_marked_as_running_while_someone_waits_for_it() {
+        use super::super::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use super::super::{Inflight, resumable};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-own-mark-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        for (id, bot, marked) in [("own-chat", None, true), ("thread-idle", Some("owner"), false)] {
+            let cfg = turbo_cfg(id, &dir, bot, false);
+            let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+            let actor = &mut fixture.actor;
+            actor.turn = None;
+            actor.agent_turn_began(OwnTurn::of("own", Some(SID))).await;
+            assert_eq!(resumable(&hub.store, id), marked, "{id}");
+            assert_eq!(Inflight::load(&hub.store, id).is_some_and(|turn| turn.own), marked, "{id}");
+            actor.finish_turn(&Ok(finished()), None);
+            assert!(!resumable(&hub.store, id), "{id}: it is over");
+        }
     }
 
     /// Out of usage, a turn the agent began by itself in the bot's chat goes on with the next agent, held as it was.

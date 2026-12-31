@@ -12,7 +12,9 @@ window and the text size. Where it has no room it does one of two things, and wh
 | Someone or something else, and what is read before it is allowed | It wraps too | a message, a question, the command or the files an approval is about |
 | Someone or something else, as a name or a preview | One line that ends in "…", and it can be read whole somewhere | a bot, a task, a file, a path, a computer, a model, a list's last message |
 
-One exception: the hint in an empty field of one line may end in "…". It goes with the first letter typed.
+Two exceptions: the hint in an empty field of one line may end in "…", since it goes with the first letter typed; and from
+a text size of 1.5 times on Android so may **Planning · read only** under a plan thread's title, whose three lines lay over
+the messages ([the title on the phones](../../features/work/in-the-apps.md#a-threads-page)).
 
 ## What gives way first
 
@@ -56,7 +58,8 @@ terminal window too low for all of its keys a sheet leaves out whole ones ("…"
 
 **Large text.** The phones follow the system's text size all the way. What can't grow in height keeps one size or grows up
 to a limit, so its words stay in it: the bar over a chat, a widget and a list's own header (iPhone `.fixedTextSize()`,
-Android `FixedTextSize { }`), a sheet's header (iPhone up to `xxLarge`, Android 1.3 times). Its title takes the lines the
+Android `FixedTextSize { }`), a sheet's header (iPhone up to `xxLarge`, Android 1.3 times), the number in Android's usage
+ring (1.4 times). Its title takes the lines the
 header has room for: one in the iPhone's system bar, two in our own there, up to three on Android. A symbol in a slot of
 a fixed width keeps its size too: `.fixedTextSize()` before the `.frame`. Nothing else takes them.
 

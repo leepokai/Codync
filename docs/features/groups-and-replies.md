@@ -176,7 +176,7 @@ recall any task of the box.
 - Task lines wake nobody, but members read them as lines of the group; they don't count as the member speaking last (`Store::spoke_last`). The apps word the
   lines in the user's language from `status` and `title` and open the member's task thread on a click or tap, its
   chat once the task left the box (`groupTaskTarget` / `GroupTask.target`); the terminal words them the same way. The
-  group's row in the bot list previews the host's English `text`.
+  group's row on the desktop and in the terminal previews the host's English `text`.
 - **The member's own chat** sees the task in its work like any other, through the shared event box, and what the
   room settled through memory.
 - Analytics: `work_added` with `source: group` (its `outcome` the refusal's category), `work_finished` with

@@ -101,6 +101,13 @@ async function portsInside(id, signal) {
   return new Set([...stdout.matchAll(/^tcp6?\s+\d+\s+\d+\s+\S+:(\d+)\s/gm)].map(([, port]) => Number(port)))
 }
 
+/** The option for a driver port of `lane`'s own, which nothing on this computer uses and which isn't among `taken`. */
+async function driverPort(lane, taken = new Set()) {
+  let port = DRIVER_PORT + lane
+  while (taken.has(port) || await inUse(port)) port += 100
+  return ['--driver-host-port', String(port)]
+}
+
 /**
  * What points Maestro at this phone alone: the options beside its `--device`. `lane` is a number no other run's
  * phone has.
@@ -114,18 +121,13 @@ async function portsInside(id, signal) {
  * Maestro takes whichever phone it finds first.
  */
 export async function reach({ kind, id }, lane, signal) {
-  const options = []
-  let occupied = new Set()
-  if (kind === 'android') {
-    await adbReachesAll(signal)
-    options.push('--host', 'localhost')
-    if (!id.startsWith('emulator-')) return options
-    // Maestro 2.14 picks a free port on the computer but binds that same number inside Android.
-    occupied = await portsInside(id, signal)
-  }
-  let port = DRIVER_PORT + lane
-  while (occupied.has(port) || await inUse(port)) port += 100
-  return [...options, '--driver-host-port', String(port)]
+  if (kind === 'ios') return driverPort(lane)
+  await adbReachesAll(signal)
+  const host = ['--host', 'localhost']
+  // A plugged-in phone keeps the port Maestro picks.
+  if (!id.startsWith('emulator-')) return host
+  // Maestro 2.14 picks a free port on the computer but binds that same number inside Android.
+  return [...host, ...await driverPort(lane, await portsInside(id, signal))]
 }
 
 /**

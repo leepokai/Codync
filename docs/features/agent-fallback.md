@@ -219,7 +219,7 @@ turn keeps its number, messages, routine run, room turn or bot request; permissi
   `async_task_state_update`); other agents don't say one ([own turns](chat-messages/own-turns.md)).
 - **Sessions per agent.** `bots.session_id` is always the session of the agent the bot is on. Moving to another agent
   parks it (`kv` `fallback.session.<bot>.<agent>`) and resumes that agent's own parked session, if any. `newSession`
-  clears them all, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent
+  clears them all, including logins removed from the chain, and no agent is told what was said before it (`kv` `fallback.fresh.<bot>`); changing a step's agent
   or model forgets its login's parked session, unless another step on that login is still in the chain as it was (one
   login's steps share its session, `Actor::forget_changed`).
 - **What the next agent hears**, before the turn's messages (`fallback::carry`), decided once its session is up. Only

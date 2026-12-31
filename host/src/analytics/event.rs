@@ -218,6 +218,8 @@ pub enum Event {
     /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
     /// again, or a turn of the agent's own that didn't say why it failed.
     FallbackMissed,
+    /// Clearing the bot’s parked conversations failed during a reset.
+    ParkedSessionResetFailed,
     /// The line of a move to the bot's next agent couldn't say why it left the one before (`tell_switch`).
     FallbackReasonMissing,
     /// A thread found at host start on fallbacks its bot no longer has (`chat::work::align_threads`, which fixes it).
@@ -1097,6 +1099,7 @@ impl Event {
             Self::TurnFinished => "turn_finished",
             Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",
+            Self::ParkedSessionResetFailed => "parked_session_reset_failed",
             Self::FallbackMissed => "fallback_missed",
             Self::FallbackReasonMissing => "fallback_reason_missing",
             Self::ThreadFallbacksStale => "thread_fallbacks_stale",

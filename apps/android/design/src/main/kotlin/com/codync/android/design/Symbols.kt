@@ -155,6 +155,7 @@ import androidx.annotation.DrawableRes
     "person.2" -> R.drawable.sf_person_2
     "person.crop.circle" -> R.drawable.sf_person_crop_circle
     "person.crop.circle.badge.checkmark" -> R.drawable.sf_person_crop_circle_badge_checkmark
+    "person.crop.circle.badge.plus" -> R.drawable.sf_person_crop_circle_badge_plus
     "person.fill" -> R.drawable.sf_person_fill
     "phone.fill" -> R.drawable.sf_phone_fill
     "photo" -> R.drawable.sf_photo

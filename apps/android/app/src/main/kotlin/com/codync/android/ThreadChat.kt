@@ -79,7 +79,6 @@ import com.codync.android.core.waitingCard
 import com.codync.android.core.toldLine
 import com.codync.android.core.whereLine
 import com.codync.android.design.*
-import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 
@@ -400,9 +399,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
             PlanLines(task.kind == TaskKind.Plan, task.planHoldExplanation, planLinks(task, bot.work), openThread)
         }
         if (tabs?.onRow == true) HeaderButton("plus", "New thread", enabled = start != null) { start?.invoke() }
-        DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(44.dp).glass(Capsule()).testTag("thread-more"), label = "More") {
-            Symbol("ellipsis", size = 22.dp, tint = Palette.text)
-        }
+        HeaderMenu("ellipsis", "More", { threadMenuItems(task, bot, actions) }, Modifier.testTag("thread-more"))
     }
 }
 

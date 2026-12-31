@@ -575,12 +575,10 @@ internal fun messagePreview(text: String): String {
 }
 
 @Composable private fun NewMenuButton(create: NewChats) {
-    DropdownMenu({
+    HeaderMenu("plus", "New", {
         listOf(MenuItem("New bot", icon = "plus", enabled = create.bot != null) { create.bot?.invoke() },
             MenuItem("New group chat", icon = "person.2", enabled = create.group != null) { create.group?.invoke() })
-    }, Modifier.size(44.dp).glass(Capsule()), enabled = create.bot != null, label = "New") {
-        Symbol("plus", Modifier.graphicsLayer { alpha = if (create.bot != null) 1f else 0.35f }, size = 30.dp, tint = Palette.text)
-    }
+    }, symbolSize = 30.dp, enabled = create.bot != null)
 }
 
 /** An agent's name: the one the computer gives it, else its product's. */

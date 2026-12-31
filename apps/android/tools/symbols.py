@@ -166,6 +166,7 @@ MAP = {
     "person.2": "group",
     "person.crop.circle": "account_circle",
     "person.crop.circle.badge.checkmark": "how_to_reg",
+    "person.crop.circle.badge.plus": "person_add",
     "person.fill": "person+",
     "phone.fill": "call+",
     "photo": "image",

@@ -138,6 +138,13 @@ internal sealed interface TitleLine {
     }
 }
 
+/** A header's glass button that opens a menu, where a [HeaderButton] acts at once. */
+@Composable internal fun HeaderMenu(symbol: String, title: String, items: () -> List<MenuItem>, modifier: Modifier = Modifier,
+    symbolSize: Dp = 22.dp, enabled: Boolean = true) =
+    DropdownMenu(items, modifier.size(HEADER_BUTTON).glass(Capsule()), enabled = enabled, label = title) {
+        Symbol(symbol, Modifier.alpha(if (enabled) 1f else 0.35f), size = symbolSize, tint = Palette.text)
+    }
+
 /** Opens the drawer, at the start of a tab's first page (iOS `DrawerButton`). [dot]: the highest of what the drawer lists beside what the
  *  tab shows. */
 @Composable internal fun DrawerButton(title: String, dot: NotificationDot?, open: () -> Unit) {

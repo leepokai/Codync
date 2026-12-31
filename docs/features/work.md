@@ -124,7 +124,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   while you answer in this group chat`), while as many tasks
   wait as the bot's **Limit waiting tasks** allows (`limits.waitingTasks`, off by default, 20 unless moved: [usage
   brakes](usage-limits.md#usage-brakes); outcome `full`), when `after` names
-  no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn is one
+  no task that is working or waiting, or one an outside app started, and from a turn the user didn't start (a task added from a report's turn is one
   round further than that report) while the bot's agent or the one its threads start on is past the percent of **Pause bot-to-bot work near usage limit**, when that is on (the
   [usage brake](bot-collaboration.md#limits): the user gets a Continue notice; outcome `usage`), or past **Limit conversation rounds**, when that is on (outcome `rounds`). Stopping the turn that added a task drops it. Refused
   too in a turn a network rule holds to a ceiling, such as one that reads another computer's answer
@@ -1225,7 +1225,7 @@ thread bot's `read_rev`, how it ended through `Task::read_at`. A thread the user
 
 ## Older threads
 
-A box is read and written whole on every change, so a task leaves it a week after it ended (`KEEP_MS`, at host
+A box is read and written whole on every change, so a task leaves it a week after it ended, once its thread owes no answer (`KEEP_MS`, at host
 start and once a day: `work::age`) for the **archive** (`work/archive.rs`, table `thread_archive`: bot, task, thread,
 `endedAt`, the task's JSON). Its thread bot, once no task left in the box names it, is **parked** (table
 `parked_threads`): out of `bots`, so the lists of threads every dispatcher pass and host start read stay short, with

@@ -105,7 +105,10 @@ import kotlinx.coroutines.launch
                 RunOverview(shown)
                 shown.error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
                 val names = state::workflowBotName
-                for (step in shown.steps) {
+                for ((index, step) in shown.steps.withIndex()) {
+                    step.phase?.takeIf { it.isNotBlank() && it != shown.steps.getOrNull(index - 1)?.phase }?.let {
+                        Text(it, style = Type.body.semibold, color = Palette.text)
+                    }
                     val node = shown.graph.nodes.firstOrNull { it.id == step.nodeId }
                     val title = node?.let { stepHeading(it, names) } ?: step.shownTitle(translator())
                     RunStep(step, title, step.id in openOutput, step.id in openInput, busy, onToggle = {
@@ -187,6 +190,9 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
             WordsRow(Modifier.weight(1f), words = {
                 Text(title, style = Type.body.medium, color = Palette.text, maxLines = 2)
             }) { RunPill(step.status, ink) }
+        }
+        if (step.agents.isNotEmpty()) {
+            Text(step.agents.joinToString(" → "), style = Type.caption, color = Palette.secondary)
         }
         step.error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
         if (step.status == "approval") SideBySide {

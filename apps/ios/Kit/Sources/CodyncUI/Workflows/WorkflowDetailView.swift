@@ -88,6 +88,7 @@ public struct WorkflowDetailView: View {
                 .environment(model)
         }
         .task { await reload() }
+        .task(id: model.workflows.first { $0.id == workflowId }) { await reloadRuns() }
         .onChange(of: model.workflowReload) { _, _ in Task { await reload() } }
         .onChange(of: model.workflows) { _, _ in applySummary() }
         .codyncSheet(isPresented: $showingDisplay) {
@@ -174,7 +175,6 @@ public struct WorkflowDetailView: View {
         }
     }
 
-    /// The whole row opens the run. The card's padding sits inside the button, so the gray area is part of the tap.
     private func start() async {
         guard !starting, let client = model.client else { return }
         let computer = model.hostId
@@ -189,6 +189,7 @@ public struct WorkflowDetailView: View {
         }
     }
 
+    /// The whole row opens the run, including the padding.
     private func runButton(_ run: WorkflowRunSummary) -> some View {
         Button { openedRun = WorkflowRunRoute(.run(run.id)) } label: {
             runLine(run)
@@ -274,10 +275,21 @@ public struct WorkflowDetailView: View {
                 openedRun = WorkflowRunRoute(pending)
             }
             await loadScheduleLines(loaded)
-            let page = try await client.workflowRuns(workflowId, limit: 20)
-            runs = page.runs
         } catch {
             if detail == nil { self.error = error.localizedDescription }
+        }
+    }
+
+    private func reloadRuns() async {
+        guard let client = model.client, !model.deletedWorkflows.contains(workflowId) else { return }
+        let computer = model.hostId
+        do {
+            let page = try await client.workflowRuns(workflowId, limit: 20)
+            guard !Task.isCancelled, computer == model.hostId else { return }
+            runs = page.runs
+        } catch {
+            guard !Task.isCancelled, computer == model.hostId else { return }
+            self.error = error.localizedDescription
         }
     }
 

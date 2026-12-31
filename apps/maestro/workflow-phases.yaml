@@ -46,6 +46,9 @@ onFlowComplete:
       text: "Run now"
       enabled: true
     timeout: 15000
+- extendedWaitUntil:
+    visible: ".*Stopped.*"
+    timeout: 25000
 - tapOn: "Run now"
 - extendedWaitUntil:
     visible: "Build"

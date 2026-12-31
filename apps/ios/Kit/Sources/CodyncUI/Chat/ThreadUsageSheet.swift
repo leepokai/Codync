@@ -1,9 +1,9 @@
 import CodyncKit
 import SwiftUI
 
-/// What the thread's ring stands for, from a tap on it: every window of the plan the thread's account runs on (5-hour,
-/// weekly, a model's own week) with when each resets, then how full its conversation is, and whether the computer holds
-/// the bot to one thread at a time for it.
+/// Usage in a thread's ⋯: every window of the plan the thread's account runs on (5-hour, weekly, a model's own week) with
+/// when each resets, then how full its conversation is, and whether the computer holds the bot to one thread at a time
+/// for it.
 struct ThreadUsageSheet: View {
     let botId: String
     /// The task as its page has it; the bot's own copy is read while it carries one.
@@ -66,7 +66,6 @@ private struct PlanWindowRow: View {
             } beside: {
                 Text(window.reading).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
             }
-            // The ring's colors: ink, amber past the host's fixed 75%, coral used up.
             let tint = PlanRing.Level(percent: window.percent).tint
             UsageTicks(percent: window.percent, tint: tint, height: 10, full: tint)
             if let reset = window.resetsShort() {
@@ -74,5 +73,16 @@ private struct PlanWindowRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private extension PlanRing.Level {
+    /// A plan window's color: ink, amber past the host's fixed 75%, coral used up.
+    var tint: Color {
+        switch self {
+        case .low: Palette.text
+        case .near: Palette.attention
+        case .exhausted: Palette.dotFailed
+        }
     }
 }

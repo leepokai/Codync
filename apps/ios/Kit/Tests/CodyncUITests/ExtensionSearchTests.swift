@@ -3,7 +3,7 @@ import Testing
 @testable import CodyncKit
 @testable import CodyncUI
 
-@MainActor @Test func theSearchFindsTheAgentsMarketplaceListsByName() async throws {
+@MainActor @Test func theSearchFindsTheAgentsTheirPageListsByName() async throws {
     let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let fake = FakeRemote(.ready(.relay))
@@ -11,7 +11,7 @@ import Testing
     await fake.setHello(helloJSON(version: "3.0.0", backends: "[" + [
         agent("claude", "Claude Code", #""available":true"#),
         agent("codex", "Codex", #""available":false,"curated":true"#),
-        // Neither on the computer nor in the catalog: Marketplace doesn't list it, so the search doesn't either.
+        // Neither on the computer nor in the catalog: their page doesn't list it, so the search doesn't either.
         agent("code-x", "Code X", #""available":false"#),
     ].joined(separator: ",") + "]"))
     let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in fake }

@@ -125,7 +125,7 @@ sign-in and another holds the task's message, that one.
   threads' status** on, bot-started threads count too. Nothing else: no fallback to a failed thread's mark, so a
   heading never keeps a dot nobody can clear.
 - **App icon badge** (phones, while turned on in Settings): the number of items that need the user (amber) only.
-- **Marketplace** install notices: a failed install's notice is red; a finished one gets no dot.
+- **Extensions** install notices: a failed install's notice is red; a finished one gets no dot.
 - **Terminal UI**: the same rule in glyphs: `●` white (bold), `●` amber, `●` coral, no counts; a thread's row keeps
   its own status glyph and, for one the user started, the glyph takes the dot's colour while unseen.
 

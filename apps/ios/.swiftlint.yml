@@ -1,5 +1,6 @@
-# The iPhone app's UI rules from CLAUDE.md as checks (docs/design/ui-conventions.md), so an agent
-# learns them from the error instead of remembering them. Only these rules run.
+# The iPhone app's UI rules from apps/AGENTS.md as checks (docs/design/ui-conventions.md), so an agent
+# learns them from the error instead of remembering them. Only these rules run, by tools/swiftlint/run.mjs:
+# a new one needs a line that breaks it in tools/swiftlint/samples.swift.
 only_rules:
   - custom_rules
 included:
@@ -98,7 +99,7 @@ custom_rules:
     name: Combine observation
     regex: '\bimport\s+Combine\b|\b(ObservableObject|Published|StateObject|ObservedObject|EnvironmentObject)\b'
     match_kinds: [identifier, typeidentifier, attribute.builtin, attribute.id, keyword]
-    message: "Use @Observable with @State / @Environment, and async/await or AsyncSequence instead of Combine (Swift 6 rules in CLAUDE.md)."
+    message: "Use @Observable with @State / @Environment, and async/await or AsyncSequence instead of Combine (Swift 6 rules in apps/AGENTS.md)."
     severity: error
   system_navigation_bar:
     name: System navigation bar or toolbar
@@ -120,7 +121,7 @@ custom_rules:
   page_under_the_tabs:
     name: Page under the tabs
     # What these folders push lies on the Extensions tab, under the row of tabs.
-    included: '/CodyncUI/(Browser|Marketplace|Workflows)/'
+    included: '/CodyncUI/(Browser|Marketplace|Workflows)/|/samples\.swift$'
     regex: 'navigationDestination\([^{]*\{(?![^}]*\.overTabRow\(\))'
     message: "Put .overTabRow() on the pushed page. A page pushed by another one doesn't get the room its first page leaves for the row of tabs, which then covers its last lines."
     severity: error

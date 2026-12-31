@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Keep fetched catalog metadata in memory. The Marketplace tabs scroll through it.
+/// Keep fetched catalog metadata in memory. The Extensions tabs scroll through it.
 struct MarketplacePage<Item: Identifiable> {
     private(set) var items: [Item] = []
 
@@ -17,7 +17,7 @@ struct MarketplacePage<Item: Identifiable> {
     }
 }
 
-/// The connector list Marketplace scrolls through: the rows loaded so far and the registry cursor.
+/// The connector list Extensions scrolls through: the rows loaded so far and the registry cursor.
 /// The end of the list coming into view asks for more (`loadMore`).
 @MainActor @Observable
 final class ConnectorCatalog<Item: Identifiable> {

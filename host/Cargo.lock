@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "codync-agent"
-version = "0.9.3"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "codync-host"
-version = "2.67.0"
+version = "2.68.0"
 dependencies = [
  "anyhow",
  "axum",

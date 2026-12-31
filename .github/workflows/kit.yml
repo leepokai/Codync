@@ -37,11 +37,12 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
-      - name: Lint the app's UI rules (apps/ios/.swiftlint.yml)
-        working-directory: apps/ios
-        run: |
-          command -v swiftlint >/dev/null || brew install swiftlint
-          swiftlint lint --strict --quiet
+      # What ios-lint.yml checks on Linux before a change reaches dev, by the same script and SwiftLint version: here it
+      # shows that a Mac still finds the same.
+      - name: Install SwiftLint
+        run: node ../../../tools/swiftlint/run.mjs --install
+      - name: The app's UI rules (apps/ios/.swiftlint.yml)
+        run: node ../../../tools/swiftlint/run.mjs
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable

@@ -220,7 +220,7 @@ import kotlinx.coroutines.launch
     CodyncSheet(addingNode, { addingNode = false }) { InstallSheet(null, "node", state, store) { addingNode = false } }
 }
 
-/** The agent sheet Marketplace shows; [opensInstall]: on its install's progress (a notice). */
+/** The agent sheet Extensions shows; [opensInstall]: on its install's progress (a notice). */
 private data class AgentTarget(val backend: AgentBackend, val opensInstall: Boolean = false)
 
 /** What the computer has already, and the keys kept there. */

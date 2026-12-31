@@ -102,7 +102,7 @@ exec python3 -X utf8 '${signIn}' "$@"
     for (const id of ids) await dropLoginProfile(page, id).catch(() => {})
     rmSync(standIn, { force: true })
     rmSync(home, { recursive: true, force: true })
-    await page.reload() // Leaves Marketplace, which would cover what the next spec clicks.
+    await page.reload() // Leaves Extensions, which would cover what the next spec clicks.
     await browser.close()
   }
 })

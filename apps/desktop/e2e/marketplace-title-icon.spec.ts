@@ -8,14 +8,14 @@ const iconOn = (button: Locator) => button.locator('svg, span[aria-hidden]').fir
 /** The page's heading, in its order: the icon, the title and the computer capsule. */
 const heading = (page: Page) => [0, 1, 2].map((at) => appPage(page).locator('.market-heading > :first-child > *').nth(at))
 
-// The Marketplace title wears the rail's own icon, and the computer capsule still sits beside it.
-test('the Marketplace title leads with its rail icon, the computer capsule beside it', async () => {
+// The Extensions title wears the rail's own icon, and the computer capsule still sits beside it.
+test('the Extensions title leads with its rail icon, the computer capsule beside it', async () => {
   const { browser, page } = await attach()
   try {
-    await openPage(page, 'Marketplace')
+    await openPage(page, 'Extensions')
     const [icon, title, capsule] = heading(page)
-    await expect(title).toHaveText('Marketplace')
-    const rail = page.locator('.nav-rail').getByRole('button', { name: 'Marketplace', exact: true })
+    await expect(title).toHaveText('Extensions')
+    const rail = page.locator('.nav-rail').getByRole('button', { name: 'Extensions', exact: true })
     const drawn = await shape(icon)
     expect(drawn).not.toBe('')
     expect(drawn).toBe(await shape(iconOn(rail)))
@@ -35,17 +35,17 @@ test('the Marketplace title leads with its rail icon, the computer capsule besid
   }
 })
 
-// Headings show with several computers; each has a button to its own Marketplace.
-test("a computer's heading in the bot list opens that computer's Marketplace, by the page's own icon", async () => {
+// Headings show with several computers; each has a button to its own Extensions.
+test("a computer's heading in the bot list opens that computer's Extensions, by the page's own icon", async () => {
   const { browser, page } = await attach()
   try {
     await standIn(page, true)
-    const open = page.getByRole('region', { name: 'Other Mac', exact: true }).getByRole('button', { name: 'Marketplace', exact: true })
+    const open = page.getByRole('region', { name: 'Other Mac', exact: true }).getByRole('button', { name: 'Extensions', exact: true })
     const drawn = await shape(iconOn(open))
     expect(drawn).not.toBe('')
     await open.click()
     const [icon, title, capsule] = heading(page)
-    await expect(title).toHaveText('Marketplace')
+    await expect(title).toHaveText('Extensions')
     await expect(capsule).toContainText('Other Mac')
     expect(await shape(icon)).toBe(drawn)
   } finally {

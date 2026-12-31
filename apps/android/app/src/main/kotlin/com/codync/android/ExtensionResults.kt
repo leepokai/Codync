@@ -35,8 +35,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 /**
- * What the Extensions tab's search finds on one computer (iOS `ExtensionResults`): its workflows, then what Marketplace has for
- * it. The connectors stand last, since the registry only answers once typing pauses. A row opens what its own list would.
+ * What the Extensions tab's search finds on one computer (iOS `ExtensionResults`): its workflows, then the agents,
+ * skills and connectors to add. The connectors stand last, since the registry only answers once typing pauses. A row opens what
+ * its own list would.
  * [found] hears whether anything matches, [opened] what kind of thing a tap opened; [openWorkflow] opens a workflow's page.
  */
 @Composable internal fun ExtensionResults(query: String, state: AppState, store: AppStore, room: PaddingValues, found: (Boolean) -> Unit,
@@ -109,7 +110,7 @@ private fun <T> LazyListScope.section(title: String, found: List<T>, row: @Compo
     item { Spacer(Modifier.height(Space.s16)) }
 }
 
-/** What Marketplace has: its [icon] on a tile, its name and a line about it. [own]: that line is the app's own words, which take the lines they need. */
+/** An agent, a skill or a connector: its [icon] on a tile, its name and a line about it. [own]: that line is the app's own words, which take the lines they need. */
 @Composable private fun ResultRow(name: String, detail: String, open: () -> Unit, own: Boolean = false, icon: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().plainButton(action = open).padding(vertical = Space.s8), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s12)) {

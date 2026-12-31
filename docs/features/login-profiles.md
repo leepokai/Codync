@@ -20,7 +20,7 @@ removal and the processes that run on a profile; `login_profiles/account.rs` hol
 sign-in, `login_profiles/keys.rs` an API key profile's variables and the import from the login shell. The `codync-agent` crate's `accounts` module (`host/crates/agent/src/accounts.rs`) holds what is true of the
 agents and no app, for the account kind: `agents.rs` (how each agent keeps a login in a folder), `slot.rs` (what a
 slot shares), `identity.rs` (who a login is) and the `Account` record. Clients: on the desktop, a **Login profiles** tab of
-Marketplace (one card per agent that takes them: the default one first, then the others; each can be named;
+Extensions (one card per agent that takes them: the default one first, then the others; each can be named;
 `LoginProfilesPanel.tsx`), which the agent's setup sheet links to and a bot's **Add login profile** (the
 model panel's `+`) opens at that agent. The phones have the same tab (`AgentLogins` on iOS and Android); their agent
 sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile** opens it. Every place
@@ -29,9 +29,9 @@ that picks an agent picks its login with it: the desktop's model panel (`views/b
 box, a new thread) and the phones' (`ModelPanel`, its title's menu; a bot's settings open it from an `AgentRow`) list each agent once per login, and only the logins there are to run on: the default one while
 the agent's `defaultLogin` says so (signed in, or the CLI installed and not known to be signed out;
 `login_profiles::annotate`), then the signed-in login profiles, and always the one in use. An agent without a login (a
-registry agent nobody signed in to) isn't listed until it gets one: Marketplace lists every agent, to install and sign in
+registry agent nobody signed in to) isn't listed until it gets one: Extensions lists every agent, to install and sign in
 to. A registry agent Codync doesn't know by name is never `installed`, so its default login is listed only once a check
-found it signed in (**Set up** or **Check again** on its Marketplace sheet opens a session) or a prompt got through. That
+found it signed in (**Set up** or **Check again** on its Extensions sheet opens a session) or a prompt got through. That
 is kept in memory (`backends::sign_in`), and `refresh_sign_in` checks only the agents Codync knows, so after a host
 restart it is off the lists until it is checked again; an API key login profile keeps the agent listed. The terminal
 UI's bot form steps through the same agents and logins, but has no Custom command entry: a bot on one starts there, and
@@ -157,11 +157,11 @@ with the kept account ones, under the kept `checkedAt`. Asks for the same login 
 `outcome`, `reason` `unavailable`/`failed`, `servers`, `account_servers`, `background`, `seconds`).
 
 `hello.backends` marks each supported agent with `agentMcp: true` (absent on older hosts, which keep the static
-Connectors row). Marketplace → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in
+Connectors row). Extensions → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in
 by default* (skills, rules, plugins: `agentGear`, the same for every login); its connectors row is left out there, since
 the card replaces it. The card's title row has a login picker like the computer's (Default login, then the agent's login
 profiles; an API key profile is marked *Shared setup only* and has no account servers). It opens on Default login from
-Marketplace, and on the bot's login when opened from a bot's model panel or settings (iPhone, Android and desktop). Rows
+Extensions, and on the bot's login when opened from a bot's model panel or settings (iPhone, Android and desktop). Rows
 show the state as text only: *Connected* in tertiary ink, *Needs authentication* amber, *Failed* red with its reason on
 tap, *Not checked* and *Disabled* tertiary. States: skeleton rows while loading (the picker stays usable and a later
 pick drops an earlier answer), *No account connectors on this login*, *Sign in to see this login's connectors* for a

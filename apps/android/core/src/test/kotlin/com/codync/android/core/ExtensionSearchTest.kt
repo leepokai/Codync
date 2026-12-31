@@ -5,9 +5,9 @@ import org.junit.Test
 
 /** What the Extensions tab's search finds; CodyncUI's `ExtensionSearchTests` checks the same. */
 class ExtensionSearchTest {
-    @Test fun theSearchFindsTheAgentsMarketplaceListsByName() {
+    @Test fun theSearchFindsTheAgentsTheirPageListsByName() {
         val agents = listOf(AgentBackend("claude", "Claude Code", available = true), AgentBackend("codex", "Codex", curated = true),
-            // Neither on the computer nor in the catalog: Marketplace doesn't list it, so the search doesn't either.
+            // Neither on the computer nor in the catalog: their page doesn't list it, so the search doesn't either.
             AgentBackend("code-x", "Code X"))
         fun found(query: String) = agents.marketAgents(query).map { it.id }
         assertEquals(listOf("claude", "codex"), found("CODE"))

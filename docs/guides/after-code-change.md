@@ -132,7 +132,7 @@ No list is kept: a spec skips itself with a reason, and a failure `dev` has too 
 
 ## Measuring it
 
-Per pull request: the time from `createdAt` to `mergedAt` (`gh pr view <n> --json createdAt,mergedAt`), the rounds of fixes (`pr.rounds` in the workflow's report) and the findings by source and verdict (`pr.fixes[].findings`). Compare after some twenty pull requests; a reviewer whose findings are mostly irrelevant or harmful is the one to drop or retune.
+The time to merge, the rounds, what each stage catches, and how to count them again: [results](merging-many-prs/results.md#measure-it-again). One run's own are in the workflow's report: `pr.rounds`, and the findings by source and verdict in `pr.fixes[].findings`. A reviewer whose findings are mostly irrelevant or harmful is the one to drop or retune.
 
 ## Sources
 

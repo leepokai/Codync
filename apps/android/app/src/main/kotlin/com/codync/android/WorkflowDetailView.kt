@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,8 +74,7 @@ import kotlinx.coroutines.launch
     }) {
         if (shown == null) {
             BoxFill(error)
-        } else Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Space.s20, top = Space.s20, end = Space.s20, bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(Space.s24)) {
+        } else WorkflowBody(bottomInset, Space.s24) {
             state.workflowMessage?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             shown.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary) }

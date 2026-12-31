@@ -1,9 +1,9 @@
 import CodyncKit
 import SwiftUI
 
-/// What the Extensions tab's search finds on one computer (the store in the environment): its workflows, then what
-/// Marketplace has for it. The connectors stand last, since the registry only answers once typing pauses. A row opens
-/// what its own list would.
+/// What the Extensions tab's search finds on one computer (the store in the environment): its workflows, then the
+/// agents, skills and connectors to add. The connectors stand last, since the registry only answers once typing pauses. A
+/// row opens what its own list would.
 public struct ExtensionResults: View {
     private let query: String
     private let opened: (AnalyticsEvent.ExtensionSearch) -> Void

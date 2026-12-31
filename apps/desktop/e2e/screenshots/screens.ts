@@ -36,7 +36,7 @@ const create = (item: string) => async (page: Page) => {
   await button(page, 'New').click()
   await menuItem(page, item).click()
 }
-/** One tab of the Marketplace page. */
+/** One tab of the Extensions page. */
 const marketplace = (tab: string) => async (page: Page) => {
   await rail('marketplace')(page)
   await page.getByRole('tab', { name: tab, exact: true }).click()

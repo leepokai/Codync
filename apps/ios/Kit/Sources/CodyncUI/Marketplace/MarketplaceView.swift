@@ -187,7 +187,7 @@ public struct MarketplaceView: View {
 }
 
 extension BotStore {
-    /// The agents Marketplace lists for this computer: those whose name holds `query`, all without one.
+    /// The agents this page lists for this computer: those whose name holds `query`, all without one.
     func marketAgents(matching query: String) -> [Backend] {
         let all = (hello?.backends ?? []).filter { $0.available || $0.installed == true || $0.curated == true }
         return query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) }
@@ -230,7 +230,7 @@ enum MarketplaceSection: String, CaseIterable, Identifiable {
     }
 }
 
-/// The agent sheet Marketplace shows; `opensInstall`: on its install's progress (a notice).
+/// The agent sheet Extensions shows; `opensInstall`: on its install's progress (a notice).
 struct AgentTarget: Identifiable {
     let backend: Backend
     var opensInstall = false

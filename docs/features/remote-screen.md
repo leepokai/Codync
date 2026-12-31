@@ -115,7 +115,7 @@ channels `input` and `input-fast`), recovery and renewal like the iPhone's `Scre
   device has no screen session left, control goes back to the bots, even while another device (a Computer tab picture)
   still watches.
 - **Other clients**: phones reach a computer's screen from Manage computers, from a chat's **Computer** button and
-  from the Computer tab, which watch a bot at work before taking over; their computer headings keep only Marketplace,
+  from the Computer tab, which watch a bot at work before taking over; their computer headings keep only Extensions,
   since those entries already reach every computer. The desktop watches a bot from its Computer tab and has no chat
   **Computer** button. The TUI has no viewer.
 

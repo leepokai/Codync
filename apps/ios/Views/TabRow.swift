@@ -30,7 +30,6 @@ struct TabRow: View {
                     .accessibilityLabel(L10n.tr(tab.title))
                     .accessibilityValue(dots[tab].map { L10n.tr($0.label) } ?? "")
                     .accessibilityAddTraits(tab == app.tab ? .isSelected : [])
-                    .accessibilityIdentifier("tab-\(tab)")
                     .accessibilityShowsLargeContentViewer { Label { Text(L10n.tr(tab.title)) } icon: { tab.symbol(chosen: true) } }
             }
         }

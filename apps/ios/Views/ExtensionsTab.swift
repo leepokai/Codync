@@ -15,8 +15,9 @@ enum ExtensionsPage: Hashable {
 }
 
 /// The Extensions tab: a card for each thing a computer has beside its bots, opening its page over the cards. Workflows,
-/// Network and Marketplace are one computer's, picked at the top right for all three; Browser lists every computer's. The
-/// box at the bottom searches that computer's workflows and what Marketplace has for it, in place of the cards.
+/// Network and Extensions (its agents, connectors and skills) are one computer's, picked at the top right for all three;
+/// Browser lists every computer's. The box at the bottom searches that computer's workflows, agents, connectors and skills,
+/// in place of the cards.
 struct ExtensionsTab: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
@@ -41,6 +42,7 @@ struct ExtensionsTab: View {
                     SearchBox(text: $query, typing: $typing, close: closeSearch).padding(.horizontal, Space.s16).padding(.bottom, Space.s8)
                 }
             }
+            .overTabRow()
             .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.
@@ -76,7 +78,7 @@ struct ExtensionsTab: View {
                 .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
         case let .browserSession(place): BrowserSessionView(place)
         case .network: onComputer("Network") { NetworkPage() }
-        case .marketplace: onComputer("Marketplace") { MarketplaceView() }
+        case .marketplace: onComputer("Extensions") { MarketplaceView() }
         }
     }
 
@@ -124,8 +126,8 @@ private struct ExtensionCards: View {
                 card("Network", .network, line(.network(store.network), known: store.network != nil)) {
                     Image.codyncNetwork.resizable().frame(width: 30, height: 30)
                 }
-                card("Marketplace", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
-                    Image(systemName: "puzzlepiece.extension").font(.system(size: 27))
+                card("Extensions", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
+                    Image(systemName: "square.grid.2x2").font(.system(size: 27))
                 }
             }
             .padding(Space.s16)
@@ -170,5 +172,7 @@ private struct ExtensionCards: View {
             }
         }
         .buttonStyle(PressScale())
+        // The tab and a page say Extensions too, so flows find a card by its id.
+        .accessibilityIdentifier("card-\(title.lowercased())")
     }
 }

@@ -56,7 +56,7 @@ data class PluginListing(val connectors: List<InstalledConnector>, val skills: L
     val installedSkillId: String get() = installedId ?: source.lowercase()
 }
 
-/** The agents Marketplace lists whose names hold [query]: on the computer, ready to be set up there, or in the catalog. */
+/** The agents the Extensions page lists whose names hold [query]: on the computer, ready to be set up there, or in the catalog. */
 fun List<AgentBackend>.marketAgents(query: String): List<AgentBackend> =
     filter { (it.available || it.installed || it.curated) && it.name.contains(query, ignoreCase = true) }
 
@@ -74,7 +74,7 @@ fun AgentBackend.marketStatus(install: AgentSetup?): String =
 /** The skills whose name or description holds [query]. */
 fun List<MarketSkill>.matching(query: String): List<MarketSkill> = filter { it.name.contains(query, true) || it.description.contains(query, true) }
 
-/** Registry metadata stays in memory. The Marketplace tabs scroll through it. */
+/** Registry metadata stays in memory. The Extensions tabs scroll through it. */
 data class CatalogPage<T>(val items: List<T> = emptyList()) {
     fun append(page: List<T>, id: (T) -> String): CatalogPage<T> {
         val known = items.mapTo(mutableSetOf(), id)

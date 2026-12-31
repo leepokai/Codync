@@ -13,7 +13,7 @@ that already cover one part in depth are linked instead of repeated:
 
 | Part | Its page |
 |---|---|
-| What the apps show for installing, signing in, models, Fast mode and modes | [Marketplace and agent setup](marketplace.md) |
+| What the apps show for installing, signing in, models, Fast mode and modes | [extensions and agent setup](marketplace.md) |
 | More than one login per agent | [login profiles](login-profiles.md) |
 | Plan limits in the apps | [usage limits](usage-limits.md) |
 | An agent that keeps working through a host restart | [agent shim](../architecture/agent-shim.md) |
@@ -46,7 +46,7 @@ linking is left to the app) and `test-support` (what an app's own tests use: `ba
 
 ## Supported agents
 
-Two lists make up what a bot can run on (`backends::list`, which Marketplace shows; an agent picker
+Two lists make up what a bot can run on (`backends::list`, which Extensions shows; an agent picker
 lists those with a [login](login-profiles.md) to run on):
 
 1. **The catalog** (`backends/catalog.rs` `HARNESSES`): 30 agents Codync knows by name, each with its CLI names, its

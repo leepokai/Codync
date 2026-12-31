@@ -208,8 +208,14 @@ pub(super) fn users_stop(target: &Target) -> Result<()> {
 fn ask(hub: &Arc<Hub>, p: &Principal, sending: &Sending, target: &Target) -> Result<Value> {
     let Sending { bot, task, title, text, by, level, .. } = sending;
     let inbox = p.inbox.as_ref().ok_or_else(|| invalid("no inbox for its answer"))?;
+    if assistant::full(hub, inbox) {
+        return Err(Refusal::err(Code::RateLimited, assistant::FULL));
+    }
     let own = work::level::same_domain(&hub.store, Some(by), target.started_by.as_ref());
-    let told = asks::from_outside(hub, bot, task, (by, own), level.ceiling(), text).map_err(|error| {
+    let party = asks::Outside { by, own, level: level.ceiling() };
+    // What followed in its thread's session is someone else's work, which a side session of it would tell of.
+    let may = |target: &Target| if own { not_followed(target) } else { Ok(()) };
+    let told = asks::from_outside(hub, bot, task, &party, text, may).map_err(|error| {
         match error.downcast_ref::<ThreadRefused>().map(|r| r.category) {
             Some("cant_hold") => {
                 record(hub, by, target, *level, "cant_hold");
@@ -219,17 +225,17 @@ fn ask(hub: &Arc<Hub>, p: &Principal, sending: &Sending, target: &Target) -> Res
             None => error,
         }
     })?;
-    if assistant::full(hub, inbox) {
-        return Err(Refusal::err(Code::RateLimited, assistant::FULL));
-    }
     let request = assistant::ask_thread(hub, inbox, by, task, &told, text)?;
     if !told.own {
         asks::ended_meanwhile(hub, bot, &told.thread);
     }
     record(hub, by, target, *level, "sent");
+    let work = if told.ended { "its work stays as it ended" } else { "its own work goes on" };
     Ok(json!({
         "requestId": request, "name": title, "status": RequestStatus::Queued, "replayed": false,
-        "note": "Queued. The thread's side session answers while its own work goes on: the reply comes to your inbox \
-                 (check_inbox), with replyTo = this requestId.",
+        "note": format!(
+            "Queued. The thread's side session answers while {work}: the reply comes to your inbox (check_inbox), with \
+             replyTo = this requestId."
+        ),
     }))
 }

@@ -324,8 +324,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Why a picture action failed: its bytes aren't there, it couldn't be read or encoded, the pasteboard write
     /// failed, or a download failed. Never the picture or its name.
     public enum ImageError: String, Sendable { case unavailable, convert, clipboard, transfer }
-    /// Where a connector's detail sheet opened: Marketplace's catalog, the Extensions tab's search, or a chat's connection
-    /// request.
+    /// Where a connector's detail sheet opened: the Extensions page's catalog, the search over the phones' cards, or a
+    /// chat's connection request.
     public enum ConnectorFrom: String, Sendable { case extensions, search, chat }
     /// What a connector's detail sheet showed as it opened.
     public enum ConnectorState: String, Sendable {

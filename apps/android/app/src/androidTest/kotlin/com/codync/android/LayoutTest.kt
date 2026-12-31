@@ -95,7 +95,7 @@ class LayoutTest {
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 3, navigationPage = LinkPage.Computers) }
         compose.onNodeWithText("Computers").assertIsDisplayed()
         compose.onNode(tab("Threads")).assertIsSelected()
-        // Marketplace is a page of the Extensions tab, over its cards.
+        // A computer's agents, connectors and skills are a page of the Extensions tab, over its cards.
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 4, navigationPage = LinkPage.Marketplace) }
         compose.onNodeWithText("Computers").assertDoesNotExist()
         compose.onNode(tab("Extensions")).assertIsSelected()
@@ -132,7 +132,7 @@ class LayoutTest {
             compose.mainClock.advanceTimeBy(1_000)
         }
         compose.onNode(tab("Extensions")).performClick()
-        compose.onNodeWithText("Marketplace").assertIsDisplayed()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
         val box = compose.onNode(hasSetTextAction())
         val result = compose.onNodeWithText("Weekly release")
         // The results wait for the registry under a spinner, which never stands still: step the clock by hand.
@@ -140,7 +140,7 @@ class LayoutTest {
         box.performTextInput("r")
         compose.mainClock.advanceTimeBy(1_000)
         result.assertIsDisplayed()
-        compose.onNodeWithText("Marketplace").assertDoesNotExist()
+        compose.onNodeWithTag("card-extensions").assertDoesNotExist()
         // The keyboard is the focused field's; the emulator's own may stay away.
         box.assertIsFocused()
         // Back goes from the workflow to the results that had it, then closes the search, and only then would leave the tab.
@@ -151,7 +151,7 @@ class LayoutTest {
         result.assertIsDisplayed()
         back()
         compose.onNodeWithContentDescription("Close search").assertDoesNotExist()
-        compose.onNodeWithText("Marketplace").assertIsDisplayed()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
     }
 
     @Test fun theTabsGiveWayToAChatAndToTheKeyboard() = compose.withPreviewAccounts(computer) { accounts ->

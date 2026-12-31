@@ -87,6 +87,6 @@ class LivePluginsTest {
             channel.close()
         }
     }
-    /** Marketplace fields are labeled by their prompt. */
+    /** Extensions fields are labeled by their prompt. */
     private fun field(prompt: String): SemanticsNodeInteraction = compose.onNode(hasSetTextAction() and hasContentDescription(prompt)).performScrollTo()
 }

@@ -179,6 +179,21 @@ assert gate.missing([], "dev", "fix(host): x") == ["Prove / prove"]
 assert gate.missing([{**prove, "conclusion": "SKIPPED"}], "dev", "fix: x") == ["Prove / prove"]
 assert gate.missing([prove], "dev", "Fix(ios)!: x") == []
 assert gate.missing([], "dev", "feat(host): fix x") == []
+
+# iPhone Swift, or the rules it is held against, needs the check that applies them; nothing else waits for it.
+rules = {**kit, "workflowName": "iOS lint", "name": "swiftlint"}
+for path in ("apps/ios/App/Push.swift", "apps/ios/Kit/Sources/CodyncUI/Browser/BrowserManager.swift", "apps/ios/.swiftlint.yml"):
+    assert gate.missing([ok], "dev", "feat(ios): x", [path]) == ["iOS lint / swiftlint"], path
+    assert gate.missing([rules], "dev", "feat(ios): x", [path]) == [], path
+assert gate.missing([{**rules, "conclusion": "SKIPPED"}], "dev", "fix(ios): x", ["apps/ios/App/Push.swift"]) == [
+    "Prove / prove", "iOS lint / swiftlint"]
+assert gate.missing([], "dev", "feat(ios): x", ["apps/ios/WhatsNew.md", "apps/screen-macos/Screen.swift", "tools/swiftlint/run.mjs"]) == []
+# The workflow has that name and job, and starts for every file that asks for it: the gate never waits for a check that
+# doesn't come.
+ios_lint = (pathlib.Path(__file__).resolve().parent.parent / ".github/workflows/ios-lint.yml").read_text()
+assert ios_lint.startswith("name: iOS lint\n") and "\njobs:\n  swiftlint:\n" in ios_lint
+for glob in gate.PATH_CHECKS["iOS lint", "swiftlint"]:
+    assert f'"{glob.replace("/*", "/**/*")}"' in ios_lint, glob
 assert gate.proven([prove, proof], ["host/src/a.rs"])
 assert not gate.proven([prove, {**proof, "conclusion": "SKIPPED"}], [])
 for path in (".github/workflows/x.yml", "tools/pr-prove.mjs", "tools/temp-home.mjs", "tools/after-code-change/plan.mjs"):
@@ -445,7 +460,7 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
 
 
 # --final labels a pull request that passes but for its deferred final run, once; without it the gate only says so.
-def final_gh(labels, posted, rollup=None, commits=()):
+def final_gh(labels, posted, rollup=None, commits=(), files={"host/src/x.rs": "modified"}):
     def fake(*args):
         if args[:2] == ("pr", "view"):
             return {"headRefOid": head, "headRefName": "feat/x", "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
@@ -463,7 +478,7 @@ def final_gh(labels, posted, rollup=None, commits=()):
             return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []}, "rebased": {"nodes": []}, "commits": {"nodes": list(commits)},
                                                           "reviewThreads": {"nodes": []}}}}}]
         if args[:2] == ("api", "--paginate") and "/files" in args[3]:
-            return [[{"filename": "host/src/x.rs"}]]
+            return [[{"filename": name, "status": status} for name, status in files.items()]]
         raise AssertionError(args)
     return fake
 
@@ -489,6 +504,12 @@ gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "
 s = gate.state(1, None)
 assert s["ci"] == "fail" and s["failing"] == ["final run: Android e2e (no slow job ran)"] and not s["ready"], s
 gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "flows"}])
+assert gate.exit_code(gate.state(1, None)) == 0
+# The iPhone's lint is waited for as long as the change leaves a Swift file behind, not for one it only deletes.
+gate.gh = final_gh([], posted, [host_ok], files={"apps/ios/App/Push.swift": "renamed", "docs/a.md": "modified"})
+s = gate.state(1, None)
+assert s["missing"] == ["iOS lint / swiftlint"] and gate.exit_code(s) == 2, s
+gate.gh = final_gh([], posted, [host_ok], files={"apps/ios/App/Push.swift": "removed"})
 assert gate.exit_code(gate.state(1, None)) == 0
 
 # A change that waits for a Mac's walk starts its final run, once, and says so at once: both run side by side. Named the
@@ -845,6 +866,13 @@ assert gate.tail("a\n" + "b" * 5000 + "\nlast" ) == "last"
 code, out, *_ = watched([waiting], budget=0)
 assert code == 2 and out == ('GATE waiting pr=934 head=e751abc ci=pending score=-/4 unhandled=2 waiting=ci,greptile '
                              'details=<dir>/gate-934.json rerun="python3 tools/pr-gate.py 934 --watch"\n'), out
+# A check this pull request needs and hasn't passed is named.
+code, out, *_ = watched([{**waiting, "missing": ["iOS lint / swiftlint"]}], budget=0)
+assert code == 2 and ' waiting=ci,missing,greptile missing="iOS lint / swiftlint" details=' in out, out
+s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "missing": ["iOS lint / swiftlint"]}
+gate.judge(s)
+code, out, *_ = watched([s], budget=0)
+assert code == 2 and ' missing="iOS lint / swiftlint (never started: merge origin/dev in and push)" details=' in out, out
 code, out, *_ = watched([failed], budget=0)
 assert code == 3 and out.startswith('GATE error pr=934 error="HTTP 502" ') and "rerun=" in out, out
 # A moved head and fork runs awaiting approval end the watch at once.

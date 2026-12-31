@@ -27,7 +27,7 @@ extension MarketplaceView {
         }
         .frame(width: 168)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(L10n.tr("Marketplace sections"))
+        .accessibilityLabel(L10n.tr("Extensions sections"))
     }
 
     @ViewBuilder var tabBody: some View {

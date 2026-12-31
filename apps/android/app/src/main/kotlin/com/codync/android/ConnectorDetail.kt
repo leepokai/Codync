@@ -87,7 +87,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
 
     // Once, as it opens.
     LaunchedEffect(Unit) {
-        // Opened from a chat before Marketplace ever loaded: load the installed list, so the card and the event read what is there.
+        // Opened from a chat before Extensions ever loaded: load the installed list, so the card and the event read what is there.
         if (state.plugins == null) store.refreshPlugins()
         val loaded = store.state.first { "plugins" !in it.busy }
         Analytics.capture(AnalyticsEvent.ConnectorDetailOpened(from, ConnectorStatus.of(installedFor(item, loaded.plugins?.connectors.orEmpty()), option).event))
@@ -122,7 +122,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
                     failed = false
                     settingUp = false
                     done()
-                    // A chat's request is answered: back to the chat. From Marketplace the page stays, now Connected.
+                    // A chat's request is answered: back to the chat. From Extensions the page stays, now Connected.
                     if (requestId != null) dismiss()
                 } else finish(ConnectOutcome.Cancelled)
             } catch (cancelled: CancellationException) { throw cancelled }

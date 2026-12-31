@@ -5,7 +5,6 @@ import SwiftUI
 /// The three tabs as icons alone, low under the thumb, on the page's own ground: the system's bar can't be drawn without
 /// its glass capsule. The system's `TabView` stays under it, which keeps each tab's place (`RootView`).
 struct TabRow: View {
-    let away: Bool
     let dots: [AppTab: NotificationDot]
     let choose: (AppTab) -> Void
     @Environment(AppStore.self) private var app
@@ -38,11 +37,6 @@ struct TabRow: View {
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: app.tab)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
-        .offset(y: away && !reduceMotion ? Self.place.height : 0)
-        .opacity(away ? 0 : 1)
-        .allowsHitTesting(!away)
-        .accessibilityHidden(away)
-        .animation(reduceMotion ? Motion.fade : Motion.layout, value: away)
     }
 
     private func icon(_ tab: AppTab) -> some View {
@@ -86,6 +80,7 @@ private struct WithTabRow: ViewModifier {
     let away: Bool
     let dots: [AppTab: NotificationDot]
     let choose: (AppTab) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What the system keeps free at the end of the screen, a home indicator's until it is measured.
     @State private var kept: CGFloat = 34
     /// The same with a keyboard on the screen.
@@ -95,10 +90,17 @@ private struct WithTabRow: ViewModifier {
         content
             .environment(\.tabRowRoom, TabRow.room(over: kept, covered: covered))
             .overlay {
-                TabRow(away: away || covered > kept + 1, dots: dots, choose: choose)
-                    .padding(.bottom, TabRow.gap(over: kept))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .ignoresSafeArea(edges: .bottom)
+                let gone = away || covered > kept + 1
+                ZStack {
+                    if !gone {
+                        TabRow(dots: dots, choose: choose)
+                            .padding(.bottom, TabRow.gap(over: kept))
+                            .transition(reduceMotion ? .opacity : .offset(y: 70).combined(with: .opacity))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+                .animation(reduceMotion ? Motion.fade : Motion.layout, value: gone)
             }
             .background { Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { covered = $0 } }
             .background {

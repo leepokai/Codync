@@ -141,6 +141,11 @@ export const CHECKS = [
     message: 'A Maestro flow scrolls down to a row of a bot\'s details with `runFlow: subflows/show-rows.yaml` (FIRST and LAST), not with `centerElement: true`: on the iPhone centering swipes on by 60% of the screen and can leave the row behind the page\'s pinned tabs, where the tap hits the tabs. Which rows it hits changes with the page\'s length (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
   },
   {
+    name: 'maestro-typed-letters',
+    run: (src) => maestroTypedLetters(src),
+    message: 'Make the tag of digits, `String(Math.random()).slice(2, 6)`: Android\'s keyboard takes random letters a flow types for a misspelled word (`f6qy` became `F6qy`, `io` became `so`), and the flow then looks for a name nothing has.',
+  },
+  {
     name: 'package-checks-off',
     pattern: PACKAGE_CHECKS_OFF,
     // Where the names are listed and tried.
@@ -613,6 +618,22 @@ const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
     return centered ? [`${file}:${i + 1}:${(block.find((b) => /^\s*element:/.test(b)) ?? line).trim()}`] : []
   })
 })
+
+/** A tag of random letters in a script of a flow that types what its scripts make: its own, or the setup its header names. */
+const maestroTypedLetters = (src) => {
+  // A commit may change only the flow, a script of it or a shared step.
+  if (!src.list(['apps/maestro/**']).length) return []
+  const scripts = new Set(src.tree(['apps/maestro/**/*.js', 'apps/maestro/**/*.mjs']))
+  const flows = src.readAll(src.tree(['apps/maestro/**/*.yaml']))
+  // What a shared step types comes from the flow: `inputText: ${TEXT}` in the step, `TEXT: ${output.tag}` in the flow.
+  const given = flows.flatMap(({ text }) => [...text.matchAll(/^\s*-\s+inputText:.*\$\{([A-Z_]+)\}/gm)].map(([, name]) => name))
+  const typed = new RegExp(`^\\s*(${['-\\s+inputText', ...new Set(given)].join('|')}):.*\\$\\{`, 'm')
+  return flows.filter(({ text }) => typed.test(text)).flatMap(({ file, text }) => {
+    const setup = text.match(/^# maestro-run: setup (\S+)/m)?.[1]
+    return [file.replace(/\.yaml$/, '.js'), `${dirname(file)}/${setup}`].filter((script) => scripts.has(script)).flatMap((script) =>
+      src.read(script).split('\n').flatMap((line, i) => (line.includes('.toString(36)') ? [`${script}:${i + 1}:${line.trim()}`] : [])))
+  })
+}
 
 /** The tool tests and fixtures: the ones that build scratch repositories. */
 const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']

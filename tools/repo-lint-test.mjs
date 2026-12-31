@@ -385,6 +385,21 @@ try {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-centered-row') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
+  // Android's keyboard corrects random letters a flow types, so a tag that is typed is made of digits.
+  const typed = '- inputText: ${output.bot.name}\n'
+  const [letters, digits] = ['Math.random().toString(36)', 'String(Math.random())']
+  const setup = '# maestro-run: setup a-setup.mjs\n'
+  const search = (text) => `- runFlow:\n    file: subflows/search.yaml\n    env:\n      TEXT: "${text}"\n`
+  write('apps/maestro/subflows/search.yaml', '- tapOn: "Search"\n- inputText: "${TEXT}"\n')
+  for (const [flow, tag, flagged, script = 'a.js'] of [[typed, letters, true], ['- inputText: "@${output.name} Hi"\n', letters, true], [typed, digits, false], [`${bot}- inputText: "Hi"\n`, letters, false],
+    [`${setup}- inputText: "@\${REX} Hi"\n`, letters, true, 'a-setup.mjs'], [`${setup}- tapOn: "\${REX}"\n- inputText: "Hi"\n`, letters, false, 'a-setup.mjs'],
+    [search('${output.tag}'), letters, true], [search('${output.tag}'), digits, false], [bot + search('Hi'), letters, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    write(`apps/maestro/${script}`, `const tag = ${tag}.slice(2, 6)\n`)
+    check(names().includes('maestro-typed-letters') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)} with ${tag} in ${script}: ${names()}`)
+    rmSync(join(repo, 'apps/maestro', script))
+  }
+  rmSync(join(repo, 'apps/maestro/subflows/search.yaml'))
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',

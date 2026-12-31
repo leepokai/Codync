@@ -269,10 +269,10 @@ private fun CardRows.agentMcpRow(state: AppState, draft: BotDraft, change: (BotD
 
 @Composable private fun Plugins(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit, viewSkill: (SkillRef) -> Unit) {
     val plugins = state.plugins
-    PluginToggles("Connectors", "No connectors yet. Add GitHub, Linear, Notion and more from Extensions.",
+    PluginToggles("Connectors", "No connectors yet. Add GitHub, Linear, Notion and more from Marketplace.",
         plugins?.connectors.orEmpty().map { Triple(it.id, it.name, it.command ?: it.url.orEmpty()) },
         draft.connectors.orEmpty(), { change(draft.copy(connectors = it)) })
-    PluginToggles("Skills", "No skills yet. Get some from Extensions, or write your own.",
+    PluginToggles("Skills", "No skills yet. Get some from Marketplace, or write your own.",
         plugins?.skills.orEmpty().map { Triple(it.id, it.name, "") }, draft.skills.orEmpty(), { change(draft.copy(skills = it)) }) { id ->
         plugins?.skills?.firstOrNull { it.id == id }?.let { viewSkill(SkillRef(it.id, it.name, it.description)) }
     }

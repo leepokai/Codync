@@ -20,12 +20,12 @@ class ConnectionUiTest {
         val state = mutableStateOf(fixture(LinkState.Failed("Your access was revoked.", 403)))
         compose.setContent { Hosted { ComputersView(app, listOf(state.value), accounts, {}, {}, {}, {}) } }
         compose.onNodeWithText("Your access was revoked.").assertIsDisplayed()
-        compose.onNodeWithText("Extensions").assertDoesNotExist()
+        compose.onNodeWithText("Marketplace").assertDoesNotExist()
         compose.runOnUiThread { state.value = fixture(LinkState.ComputerOffline(null)) }
         compose.onNodeWithText("Offline").assertIsDisplayed()
         compose.runOnUiThread { state.value = fixture(LinkState.Ready(HostRoute.Direct)).copy(bots = listOf(Bot("bot", "Saved bot"))) }
         compose.onNodeWithText("1 bot · Wi-Fi/Tailscale").assertIsDisplayed()
-        compose.onNodeWithText("Extensions").assertIsDisplayed()
+        compose.onNodeWithText("Marketplace").assertIsDisplayed()
     }
 
     @Test fun cachedBotsStayListedWhileOfflineAndAnEmptyRosterOffersTheFirstBot() = compose.withPreviewAccounts(computer) { accounts ->

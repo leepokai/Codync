@@ -13,7 +13,7 @@ test('a way to run that needs a missing runtime says so and turns Connect off', 
     const info = await api<{ options: Option[] }>(page, 'connectorInfo', { registryName })
     test.skip(!info.options.some((o) => o.kind === 'oci' && o.missing), 'docker is on this computer: connector-container-token covers that')
     expect(info.options[0].missing ?? null, 'runnable ways come first').toBeNull()
-    await openPage(page, 'Extensions')
+    await openPage(page, 'Marketplace')
     await page.getByRole('tab', { name: 'Connectors' }).click()
     const search = page.getByRole('textbox', { name: 'Search agents, connectors and skills' })
     await search.fill('github-mcp-server')

@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// Extensions for the bots on one computer (the store in the environment): Agents, Login
+/// Marketplace for the bots on one computer (the store in the environment): Agents, Login
 /// profiles, Connectors and Skills, one at a time. Each list scrolls; the connectors load more from the
 /// registry as their end comes into view (`ConnectorCatalog`). Installing happens on that
 /// computer; each bot turns connectors and skills on in its settings.
@@ -19,7 +19,7 @@ public struct MarketplaceView: View {
     @State var viewingSkill: SkillRef?
     @State var agent: AgentTarget?
     @State var addingNode = false
-    @State var section = ExtensionSection.agents
+    @State var section = MarketplaceSection.agents
     @State var showInstalled = false
     @State var showCredentials = false
     @Environment(\.dismissModal) private var dismiss
@@ -83,13 +83,13 @@ public struct MarketplaceView: View {
                 searchField
                 if sizeClass == .compact {
                     VStack(alignment: .leading, spacing: Space.s8) {
-                        TabChoice(selection: $section, options: ExtensionSection.allCases.map { (id: $0, label: $0.title) })
+                        TabChoice(selection: $section, options: MarketplaceSection.allCases.map { (id: $0, label: $0.title) })
                         sourceLine
                     }
                     tabBody
                 } else {
                     HStack(alignment: .top, spacing: Space.s20) {
-                        extensionRail
+                        sectionRail
                         VStack(alignment: .leading, spacing: Space.s12) {
                             sourceLine
                             tabBody.frame(maxWidth: .infinity, alignment: .leading)
@@ -120,7 +120,7 @@ public struct MarketplaceView: View {
                 ComputerBadge(model.computer, size: 32)
                 WordsRow {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(L10n.tr("Extensions"))
+                        Text(L10n.tr("Marketplace"))
                             .font(.title2.weight(.semibold))
                             .foregroundStyle(Palette.text)
                         Text(model.hostName)
@@ -215,7 +215,7 @@ public struct MarketplaceView: View {
     }
 }
 
-enum ExtensionSection: String, CaseIterable, Identifiable {
+enum MarketplaceSection: String, CaseIterable, Identifiable {
     case agents, logins, connectors, skills
     var id: String { rawValue }
     var title: String {
@@ -244,7 +244,7 @@ enum ExtensionSection: String, CaseIterable, Identifiable {
     }
 }
 
-/// The agent sheet Extensions shows; `opensInstall`: on its install's progress (a notice).
+/// The agent sheet Marketplace shows; `opensInstall`: on its install's progress (a notice).
 struct AgentTarget: Identifiable {
     let backend: Backend
     var opensInstall = false

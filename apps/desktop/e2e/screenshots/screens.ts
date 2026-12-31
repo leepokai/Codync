@@ -36,9 +36,9 @@ const create = (item: string) => async (page: Page) => {
   await button(page, 'New').click()
   await menuItem(page, item).click()
 }
-/** One tab of the Extensions page. */
-const extensions = (tab: string) => async (page: Page) => {
-  await rail('extensions')(page)
+/** One tab of the Marketplace page. */
+const marketplace = (tab: string) => async (page: Page) => {
+  await rail('marketplace')(page)
   await page.getByRole('tab', { name: tab, exact: true }).click()
 }
 /** The canvas fits itself once, as it opens, which may be before a card has grown to hold what the host answers: fitted again. */
@@ -255,36 +255,36 @@ export const screens: Record<string, (page: Page) => Promise<void>> = {
     await rail('computers')(page)
     await button(page, 'Add SSH computer').click()
   },
-  extensions: rail('extensions'),
-  'extensions-logins': extensions('Login profiles'),
-  'extensions-connectors': extensions('Connectors'),
-  'extensions-skills': extensions('Skills'),
+  marketplace: rail('marketplace'),
+  'marketplace-logins': marketplace('Login profiles'),
+  'marketplace-connectors': marketplace('Connectors'),
+  'marketplace-skills': marketplace('Skills'),
   agent: async (page) => {
-    await rail('extensions')(page)
+    await rail('marketplace')(page)
     await page.locator('.agent-card', { hasText: 'Claude Code' }).click()
   },
   connector: async (page) => {
-    await extensions('Connectors')(page)
+    await marketplace('Connectors')(page)
     await page.locator('.market-page').getByText(/^Sentry/).click()
   },
   'connector-custom': async (page) => {
-    await extensions('Connectors')(page)
+    await marketplace('Connectors')(page)
     await page.getByText('Custom connector', { exact: true }).click()
   },
   skill: async (page) => {
-    await extensions('Skills')(page)
+    await marketplace('Skills')(page)
     await page.locator('.market-page').getByText(/^frontend-design/).click()
   },
   'skill-new': async (page) => {
-    await extensions('Skills')(page)
+    await marketplace('Skills')(page)
     await page.getByText('Your own skill', { exact: true }).click()
   },
   installed: async (page) => {
-    await rail('extensions')(page)
+    await rail('marketplace')(page)
     await page.locator('.market-installed').click()
   },
   credentials: async (page) => {
-    await rail('extensions')(page)
+    await rail('marketplace')(page)
     await button(page, 'Credentials').click()
   },
   usage: rail('usage'),

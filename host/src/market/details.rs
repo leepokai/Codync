@@ -183,7 +183,7 @@ mod tests {
             Ok(())
         })
         .expect("sign out");
-        let page = checked_page(&store, c, Err(anyhow!("Sign in to Notes in Extensions first."))).expect("page");
+        let page = checked_page(&store, c, Err(anyhow!("Sign in to Notes in Marketplace first."))).expect("page");
         assert_eq!((page["auth"].clone(), page["needsReconnect"].clone()), (json!("signedOut"), json!(true)), "{page}");
     }
 

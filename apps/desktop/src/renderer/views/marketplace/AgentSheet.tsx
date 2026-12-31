@@ -21,7 +21,7 @@ import { AgentSource } from './AgentSource'
 import { SetupTerminalView } from './SetupTerminal'
 import { InstallSheet } from './InstallSheet'
 import { isLive, setupFor, setupStatus } from '@shared/agent-setups'
-import { OpenExtensions } from '../NavRail'
+import { OpenMarketplace } from '../NavRail'
 
 type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; method: AuthMethod | null; loginProfile?: string } | { kind: 'keys'; method: AuthMethod } | { kind: 'profileKeys'; loginProfile: string }
 
@@ -65,7 +65,7 @@ export function NodeNotice({ onAdd }: { onAdd: () => void }) {
 export function AgentSheet({ initial, recheck = false, signInProfile, showInstall = false }: { initial: Backend; recheck?: boolean; signInProfile?: string | null; showInstall?: boolean }) {
   const store = useStore()
   const tr = useTr()
-  const openExtensions = useContext(OpenExtensions)
+  const openMarketplace = useContext(OpenMarketplace)
   const asked = signInProfile ? initial.loginProfiles?.find((p) => p.id === signInProfile) : undefined
   const [route, setRoute] = useState<SetupRoute | null>(
     asked?.kind === 'apiKey' ? { kind: 'profileKeys', loginProfile: asked.id }
@@ -265,13 +265,13 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
             {options}
           </CardSection>
         )}
-        {backend.loginProfiles && !asked && openExtensions ? (
+        {backend.loginProfiles && !asked && openMarketplace ? (
           <CardSection footer="Other accounts or API keys this agent can run on. A bot picks one under Agent in its settings.">
             <OptionRow
               icon="person.2"
               title={tr('Login profiles')}
               detail={fill(tr('{count} besides the default one'), { count: String(backend.loginProfiles.length) })}
-              onClick={() => openExtensions(store.computer.id, { section: 'logins', agent: backend.id })}
+              onClick={() => openMarketplace(store.computer.id, { section: 'logins', agent: backend.id })}
               trailing={<Icon name="chevron.right" size={10} weight="semibold" color="var(--tertiary)" />}
             />
           </CardSection>

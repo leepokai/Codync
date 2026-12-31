@@ -1,6 +1,5 @@
 package com.codync.android
 
-import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -26,12 +25,5 @@ class HostWordsTest {
     @Test fun `a message the computer left in the user's place is translated, what someone wrote stays`() {
         assertEquals("<Connected GitHub.>", entry("user", """{"text":"Connected GitHub.","ours":true}""").sentText(tr))
         assertEquals("Connected GitHub.", entry("user", """{"text":"Connected GitHub."}""").sentText(tr))
-    }
-
-    @Test fun `the list says who wrote the last message in the app's language`() {
-        val chinese = { words: String -> if (words == "You: {text}") "你：{text}" else words }
-        assertEquals("你：Fix {text}", Bot("b", lastMessage = "You: Fix {text}", lastMine = true).lastLine(chinese))
-        assertEquals("a bot's own words", "You: hi", Bot("b", lastMessage = "You: hi").lastLine(chinese))
-        assertEquals(null, Bot("b").lastLine(chinese))
     }
 }

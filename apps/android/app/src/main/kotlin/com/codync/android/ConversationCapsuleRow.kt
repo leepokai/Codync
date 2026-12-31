@@ -131,7 +131,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /** Whether text is so large that a line hasn't room for both what a row is about and how it stands (iOS
  *  `isAccessibilitySize`). */
-@Composable private fun largeText() = LocalDensity.current.fontScale >= 1.5f
+@Composable internal fun largeText() = LocalDensity.current.fontScale >= 1.5f
 
 /** A line of what may be cut ([head], whose text takes the room it is given) and what never is ([rest]); [stacked], each
  *  on a line of its own. */

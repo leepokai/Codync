@@ -13,15 +13,62 @@ onFlowComplete:
     env:
       PHASES: "true"
 - runFlow: subflows/start-app.yaml
-- tapOn: "Workflows(, .*)?"
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
 - extendedWaitUntil:
     visible: ".*${output.workflow.title}.*"
     timeout: 20000
 - tapOn: ".*${output.workflow.title}.*"
+# Compose sets enabled on the button. Its child label always reports true.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Run now"
+            enabled: false
+          timeout: 10000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            containsChild: "Run now"
+            enabled: false
+          timeout: 10000
+# A different client stops the active run while detail stays open.
+- runScript:
+    file: workflows.js
+    env:
+      STOP_ACTIVE: "true"
 - extendedWaitUntil:
-    visible: "Run 1.*"
-    timeout: 10000
-- tapOn: "Run 1.*"
+    visible: ".*Stopped.*"
+    timeout: 15000
+# Use the same disabled selector in both directions. Starting Build below
+# also proves the button is present and accepts the tap.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Run now"
+            enabled: true
+          timeout: 25000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            containsChild: "Run now"
+            enabled: false
+          timeout: 25000
+- tapOn: "Run now"
 - extendedWaitUntil:
     visible: "Build"
     timeout: 10000
@@ -32,3 +79,9 @@ onFlowComplete:
 - assertVisible: "Build"
 - assertVisible: "Approve"
 - takeScreenshot: workflow-phases
+- tapOn: "Stop"
+- extendedWaitUntil:
+    notVisible: "Stop"
+    timeout: 15000
+- assertNotVisible: "Approve"
+- assertNotVisible: "Reject"

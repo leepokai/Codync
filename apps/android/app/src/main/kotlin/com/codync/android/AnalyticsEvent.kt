@@ -482,7 +482,7 @@ internal sealed class AnalyticsEvent(val name: String) {
 internal interface CatalogValue { val wire: String }
 
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
-internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
+internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Reconnect("reconnect") }
 
 /** What had opened the drawer (`drawer_used`'s `by`). */
 internal enum class DrawerOpening(override val wire: String) : CatalogValue { Swipe("swipe"), Button("button") }
@@ -835,5 +835,5 @@ internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"), OwnBrowser("own_browser"), BrowserSessions("browser_sessions"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),
-    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"),
+    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), Extensions("extensions"),
 }

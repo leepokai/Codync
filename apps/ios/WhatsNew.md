@@ -10,6 +10,36 @@ version's section; a version without one gets the bullets as they are, else a ge
 and improvements" line. Delete old sections.
 -->
 
+## 2.67.0
+### zh-Hant
+- 在「電腦」頁開啟 Bot 專用瀏覽器，依電腦查看分頁，從聊天或瀏覽器清單接手操作，再交還給 Bot。其他裝置仍可觀看。
+- 在瀏覽器分頁切換帳號、查看連線電腦數，或只關閉一個分頁。關閉整個瀏覽器前，可先查看受影響的對話。
+- 可依電腦設定瀏覽器閒置時間，或關閉個別 Bot 的登入提醒。
+- 關閉 Bot 的 Agent MCP 伺服器後，設定會顯示所選 Agent 的限制。派工時，Bot 能依專案慣例為 Git 分支和工作樹命名。
+- Agent 為了目標繼續執行時，Bot 會顯示工作中，按「停止」即可結束該回合。任務完成後仍需核准的報告也會標示出來。
+- 回覆進行中更改權限時會盡量立即生效，需等下一輪時會標示出來，也可按「停下並立即套用」。
+- 在模型面板查看其他 agent 的模型時不再直接切換，選了模型才會換；Codex 模型選單可依帳號與模型選擇回覆速度。
+- 對話紀錄現在會置中顯示，展開與收合時都能看見回合數；點一下聊天中的「Created bot」列即可打開新 bot。
+- 工作流程會顯示儲存位置。設為略過核准的 Bot 儲存或執行自己的工作流程時，會在聊天留下通知。儲存通知也會列出觸發條件。
+- 阿拉伯文和希伯來文訊息現在由右向左閱讀。
+- 透過中繼傳送大檔案時不再中途斷線。
+- 移除連接器後，等待它的要求卡片會立即顯示為已取消；一次性例行任務改以你電腦的時間顯示。
+- 機器人工作時更省電，低耗電模式或記憶體較少的 iPhone 會自動簡化玻璃效果；以及其他穩定性改善。
+### en-US
+- Turn on a bot’s browser in Computer. Find tabs by computer. Take over from chat or the browser list while others watch, then hand control back.
+- Switch accounts and see connected computers in Browser. Close one tab or review affected conversations before closing the browser.
+- Set browser idle time per computer or mute sign-in reminders for a bot.
+- Turn off an agent’s MCP servers to see its limits in bot settings. Bots can name Git branches and worktrees using project conventions.
+- See when an agent keeps working toward a goal and stop the turn. Finished tasks flag reports that still need approval.
+- Changing permissions during a reply applies at once where it can; otherwise you see it waits and can Stop and apply now.
+- Looking at another agent's models no longer switches until you pick one; choose a response speed in the Codex model picker when supported.
+- Conversation records are centered and show the round count when expanded or collapsed; tap a "Created bot" line to open the new bot's chat.
+- See where workflows are stored. Bots set to skip approvals leave a chat notice when they save or run their own workflows. A save notice shows how the workflow starts.
+- Arabic and Hebrew messages now read from right to left.
+- Large files sent through the relay no longer get cut off.
+- Removing a connector cancels requests waiting for it; one-time routines show their time on your computer's clock.
+- Easier on the battery while a bot works, with plainer glass in Low Power Mode or on low-memory iPhones, plus other stability fixes.
+
 ## 2.66.1
 ### zh-Hant
 - 打開配對連結，或用相機 App 掃描電腦的配對碼時，現在會先詢問再配對。

@@ -2,7 +2,6 @@ import CodyncKit
 import SwiftUI
 
 struct InstalledView: View {
-    let back: () -> Void
     @Environment(BotStore.self) private var model
     private let signInFlow = ConnectorSignInFlow()
     @State private var removing: Removal?
@@ -18,21 +17,13 @@ struct InstalledView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScreenHeader {
-                BackButton(action: back).keyboardShortcut(.cancelAction)
-            } title: {
-                Text(L10n.tr("Connectors & skills")).font(.body.weight(.semibold)).foregroundStyle(Palette.text)
-            } trailing: {
-                EmptyView()
-            }
-            list
-        }
-        .background(Palette.background)
-        .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
-        .codyncSheet(item: $viewingConnector) { InstalledConnectorSheet(id: $0.id, store: model) }
-        .codyncSheet(item: $editingKeys) { ConnectorCredentialEditor(connector: $0) { Task { await model.refreshPlugins() } } }
-        .signInCodeDialog(signInFlow.codePrompt)
+        list
+            .navigationTitle(L10n.tr("Connectors & skills"))
+            .navigationBarTitleDisplayMode(.inline)
+            .codyncSheet(item: $viewingSkill) { SkillSheet(skill: $0) }
+            .codyncSheet(item: $viewingConnector) { InstalledConnectorSheet(id: $0.id, store: model) }
+            .codyncSheet(item: $editingKeys) { ConnectorCredentialEditor(connector: $0) { Task { await model.refreshPlugins() } } }
+            .signInCodeDialog(signInFlow.codePrompt)
     }
 
     private var list: some View {

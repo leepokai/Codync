@@ -1,4 +1,4 @@
-# A computer's Network sheet on the phones (docs/features/codync-network.md#access-rules): the "Who may do what here"
+# A computer's Network page on the phones (docs/features/codync-network.md#access-rules): the "Who may do what here"
 # card lists the access rules read-only, one row each with its level, and shows for a rule of the user's alone. The
 # defaults come last and say the level they come with. Rules are changed on a computer, so the script sets them on the host. The phone must already be paired with the host (a
 # worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`:
@@ -15,36 +15,10 @@ onFlowComplete:
 ---
 - runScript: access-rules.js
 - runFlow: subflows/start-app.yaml
-# `when` doesn't wait: first let the spinner give way to first-run setup or the tabs.
-- extendedWaitUntil:
-    visible: "(Connect a computer|Settings)"
-    timeout: 20000
 - runFlow:
-    when:
-      visible: "Skip"
-    commands:
-      - tapOn: "Skip"
-# The bot list's filter button (Computers, or how many are connected) opens a menu that leads there.
-- runFlow:
-    when:
-      visible: ".*Filter conversations.*"
-    commands:
-      - tapOn: ".*Filter conversations.*"
-- runFlow:
-    when:
-      notVisible: "Manage computers"
-    commands:
-      - tapOn: "(Computers|\\d+ connected)"
-- runFlow:
-    when:
-      visible: "Manage computers"
-    commands:
-      - tapOn: "Manage computers"
-# The Network row shows for the rule alone, even on a computer in no network.
-- scrollUntilVisible:
-    element: "Network"
-    centerElement: true
-- tapOn: "Network"
+    file: subflows/extension.yaml
+    env:
+      CARD: "Network"
 # A sandbox with many sessions puts the card far down: give the scroll time.
 - scrollUntilVisible:
     element: "Who may do what here"

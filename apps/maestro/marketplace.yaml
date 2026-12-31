@@ -1,30 +1,17 @@
-# Marketplace opens from a computer's card in Manage computers: under its title and the computer's name, four sections,
-# each with its own list. A computer's heading in the bot list opens the same page (computer-heading.yaml: headings need a
-# second computer), and the other flows of this tag open it by its link. Nothing is installed or changed. The phone must
-# already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run
-# it apart from `welcome`; it needs the host online for the lists.
+# Marketplace opens from its card on the Extensions tab: under its title and the computer's name, four sections, each with
+# its own list. The other flows of this tag open it by its link. Nothing is installed or changed. The phone must already be
+# signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart
+# from `welcome`; it needs the host online for the lists.
 #   node tools/maestro-run.mjs --flows marketplace.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - marketplace
 ---
 - runFlow: subflows/start-app.yaml
-- extendedWaitUntil:
-    visible: "(Settings|Skip)"
-    timeout: 60000
 - runFlow:
-    when:
-      visible: "Skip"
-    commands:
-      - tapOn: "Skip"
-# The bot list's filter button (top right; named Computers and how many are connected) opens a menu that leads there.
-- tapOn: "Computers, .*Filter conversations"
-- tapOn: "Manage computers"
-- scrollUntilVisible:
-    element: "Marketplace"
-    timeout: 60000
-- takeScreenshot: marketplace-row
-- tapOn: "Marketplace"
+    file: subflows/extension.yaml
+    env:
+      CARD: "Marketplace"
 - extendedWaitUntil:
     visible: "Agents come from the ACP registry.*"
     timeout: 60000

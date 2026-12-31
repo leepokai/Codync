@@ -10,21 +10,29 @@ extension Image {
 /// answers and which bots it offers, who may message this computer's bots there, and whether cloud
 /// assistants may reach them. The one setting here is the computer's limit on its sessions' wakes.
 /// Changes are made at a computer. The computer is the `BotStore` in the environment.
-public struct NetworkSheet: View {
+public struct NetworkPage: View {
+    /// Opened as a sheet, where the page brings its own header.
+    let inSheet: Bool
     @Environment(BotStore.self) private var store
     @State private var showOlder = false
 
-    public init() {}
+    public init(inSheet: Bool = false) { self.inSheet = inSheet }
 
     public var body: some View {
         VStack(spacing: 0) {
-            ModalHeader {
-                HStack(spacing: Space.s8) {
-                    Image.codyncNetwork.resizable().scaledToFit().frame(width: 26, height: 26).accessibilityHidden(true)
-                    Text(L10n.tr("Network"))
+            if inSheet {
+                ModalHeader {
+                    HStack(spacing: Space.s8) {
+                        Image.codyncNetwork.resizable().scaledToFit().frame(width: 26, height: 26).accessibilityHidden(true)
+                        Text(L10n.tr("Network"))
+                    }
                 }
             }
             CardForm {
+                if store.network?.hasContent != true {
+                    EmptyState(title: "No network yet", image: .codyncNetwork.resizable(),
+                               message: "Add this computer to a network to let its bots work on other computers.")
+                }
                 let networks = store.network?.networks ?? []
                 ForEach(networks) { network in
                     // One section per network: its computers, then who may message the bots here.

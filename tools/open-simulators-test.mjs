@@ -183,7 +183,8 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
 
   test('one process looks after a simulator: it runs out of no checkout, outlasts who asked for it and ends with the simulator', async () => {
     const mac = lab()
-    const long = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.2' }
+    // Longer than the other tests, which share this process, hold it up on a busy computer.
+    const long = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.5' }
     const watcherOf = (one) => until(() => mac.row(one).watcher, { ...patience, what: 'its watcher' })
     const args = (pid) => spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
     mac.tool(['start', 'a'], long)

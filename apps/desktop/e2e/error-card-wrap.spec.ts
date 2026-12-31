@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { agent } from './fallback-bot.ts'
-import { api, attach, rosterRow, sandbox, setViewport } from './sandbox.ts'
+import { api, attach, rosterRow, sandbox, setViewport, shoot } from './sandbox.ts'
 
 test('an unbroken error stays readable inside a narrow chat card', async () => {
   const { browser, page } = await attach()
@@ -21,7 +21,7 @@ test('an unbroken error stays readable inside a narrow chat card', async () => {
     await api(page, 'send', { botId, text: 'Check the build' })
     const card = page.locator('.chat-notice-error', { hasText: word })
     await expect(card).toBeVisible()
-    await card.screenshot({ path: 'test-results/error-card.png' })
+    await shoot(card, 'test-results/error-card.png')
     expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

@@ -15,7 +15,8 @@ enum ExtensionsPage: Hashable {
 }
 
 /// The Extensions tab: a card for each thing a computer has beside its bots, opening its page over the cards. Workflows,
-/// Network and Marketplace are one computer's, picked at the top right for all three; Browser lists every computer's.
+/// Network and Extensions (its agents, connectors and skills) are one computer's, picked at the top right for all three;
+/// Browser lists every computer's.
 struct ExtensionsTab: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
@@ -46,7 +47,7 @@ struct ExtensionsTab: View {
                 .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
         case let .browserSession(place): BrowserSessionView(place)
         case .network: onComputer("Network") { NetworkPage() }
-        case .marketplace: onComputer("Marketplace") { MarketplaceView() }
+        case .marketplace: onComputer("Extensions") { MarketplaceView() }
         }
     }
 
@@ -94,8 +95,8 @@ private struct ExtensionCards: View {
                 card("Network", .network, line(.network(store.network), known: store.network != nil)) {
                     Image.codyncNetwork.resizable().frame(width: 30, height: 30)
                 }
-                card("Marketplace", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
-                    Image(systemName: "puzzlepiece.extension").font(.system(size: 27))
+                card("Extensions", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
+                    Image(systemName: "square.grid.2x2").font(.system(size: 27))
                 }
             }
             .padding(Space.s16)
@@ -140,5 +141,7 @@ private struct ExtensionCards: View {
             }
         }
         .buttonStyle(PressScale())
+        // The tab and a page say Extensions too, so flows find a card by its id.
+        .accessibilityIdentifier("card-\(title.lowercased())")
     }
 }

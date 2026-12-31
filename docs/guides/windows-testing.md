@@ -138,7 +138,7 @@ $r | ConvertTo-Json -Depth 12
 ## Agents
 
 - *Install* in the agent sheet runs the CLI's native installer. Agents whose ACP adapter comes from
-  npm (Claude, Codex, Gemini, Qwen, …) need Node.js: without one on the VM, Marketplace shows *Add
+  npm (Claude, Codex, Gemini, Qwen, …) need Node.js: without one on the VM, Extensions shows *Add
   Node.js*, which puts Codync's own copy in `%USERPROFILE%\.codync\node` (see
   [agent setup](../features/marketplace.md)). To test the computer's own Node instead,
   `winget install OpenJS.NodeJS` (the VM has Node 24, ARM64).
@@ -286,12 +286,13 @@ only once a bot answers, leave `--cdp` out, which opens the app's window and sen
 
 - Agent launches in the VM depend on its network (see [agents](#agents)); a check that needs an
   npm adapter to start may not finish.
-- `.github/workflows/host.yml` tests and lints the host on Windows at a pull request's
+- `.github/workflows/host.yml` tests the host on Windows at a pull request's
   [final run](pr-loops.md#which-jobs-run-when), on every push of a release pull request, and on
   [a run by hand](test-stack/host-tests.md#what-runs-and-when) of the whole suite: not on the pushes before the final
-  run, nor on a direct push to `dev`. To know sooner, clippy the whole host for Windows on the Mac with the
-  cross-build variables above and
-  `"$T/cargo" clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings`.
+  run, nor on a direct push to `dev`. What doesn't compile or lint there shows on every push of a pull request
+  ([`lint for Windows`](test-stack/host-tests.md#windows-errors-on-every-push)). To know sooner, clippy the whole host for
+  Windows on the Mac with the cross-build variables above and
+  `"$T/cargo" clippy --locked --workspace --target x86_64-pc-windows-gnu --all-targets -- -D warnings`.
 
 Investigations done this way:
 

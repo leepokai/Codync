@@ -45,7 +45,7 @@ const listed = async (page: Page, id: string) => (await api<{ items: Connector[]
 
 async function reopenInstalled(page: Page) {
   await page.reload()
-  await openPage(page, 'Marketplace')
+  await openPage(page, 'Extensions')
   await openInstalled(page)
 }
 

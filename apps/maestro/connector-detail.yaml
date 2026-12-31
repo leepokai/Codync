@@ -18,7 +18,7 @@ tags:
     env:
       FROM: ".*Filter conversations.*"
       LINK: codync-dev://plugins
-      EXPECT: "Marketplace"
+      EXPECT: "Credentials"
 # The tab, not the "Connectors & skills" row above the search that shows once anything is installed.
 - tapOn:
     text: "Connectors"

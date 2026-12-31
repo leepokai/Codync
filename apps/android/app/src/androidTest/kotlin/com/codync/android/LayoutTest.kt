@@ -93,7 +93,7 @@ class LayoutTest {
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 3, navigationPage = LinkPage.Computers) }
         compose.onNodeWithText("Computers").assertIsDisplayed()
         compose.onNode(tab("Threads")).assertIsSelected()
-        // Marketplace is a page of the Extensions tab, over its cards.
+        // A computer's agents, connectors and skills are a page of the Extensions tab, over its cards.
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 4, navigationPage = LinkPage.Marketplace) }
         compose.onNodeWithText("Computers").assertDoesNotExist()
         compose.onNode(tab("Extensions")).assertIsSelected()

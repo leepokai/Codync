@@ -8,7 +8,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** Where a link lands once every sheet is closed: a tab, a sheet over the one in front or a page of Extensions. */
+/** Where a link lands once every sheet is closed: a tab, a sheet over the one in front or a page of the More tab. */
 enum class LinkPage { Bots, Usage, Computers, Marketplace, Workflows, Threads }
 
 /** A thread a notification asked to open on the Threads tab: [botId] is the bot it is in (for a thread without a bot,

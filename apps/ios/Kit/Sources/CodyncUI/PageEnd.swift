@@ -11,6 +11,21 @@ public extension View {
     /// own `box`. Every page of a stack carries it, one pushed by another page too: put on the stack, none of its pages has the
     /// room.
     func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())) }
+
+    /// What stands at the end of a page the row is on: it leaves the row its `room`, and the page ends there in its own color.
+    /// Nil: the row isn't on the page.
+    @ViewBuilder func overTabs(room: CGFloat?) -> some View {
+        if let room {
+            VStack(spacing: 0) {
+                self
+                Color.clear.frame(height: room)
+            }
+            .frame(maxWidth: .infinity)
+            .background(alignment: .bottom) { TabGround(room: room) }
+        } else {
+            self
+        }
+    }
 }
 
 private struct OverTabRow<Box: View>: ViewModifier {
@@ -22,16 +37,18 @@ private struct OverTabRow<Box: View>: ViewModifier {
             VStack(spacing: 0) {
                 AccessBanners()
                 box
-                Color.clear.frame(height: room)
             }
-            .frame(maxWidth: .infinity)
-            .background(alignment: .bottom) { ground }
+            .overTabs(room: room)
         }
     }
+}
 
-    /// The page ends in its own color under the row, and fades into it over the row (behind the lower half of a box there), so
-    /// nothing runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
-    private var ground: some View {
+/// The page's own color under the row, into which the page fades over it (behind the lower half of a box there), so nothing
+/// runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
+private struct TabGround: View {
+    let room: CGFloat
+
+    var body: some View {
         VStack(spacing: 0) {
             LinearGradient(colors: [Palette.background.opacity(0), Palette.background], startPoint: .top, endPoint: .bottom)
                 .frame(height: Space.s32)

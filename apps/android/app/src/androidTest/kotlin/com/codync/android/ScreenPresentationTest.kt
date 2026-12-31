@@ -150,10 +150,11 @@ class ScreenPresentationTest {
             compose.onNodeWithContentDescription("Add files").performClick()
             compose.onNodeWithText("Camera").performClick()
             compose.onNodeWithContentDescription("Close camera").assertIsDisplayed()
-            // A notification opens a bot's chat, on another tab.
-            compose.runOnUiThread { shown.value = false }
+            // A notification opens a bot's chat, on another tab, and Back comes once that is drawn.
+            compose.runOnIdle { shown.value = false }
+            compose.waitForIdle()
             back()
-            compose.runOnIdle { assertEquals(1, backs) }
+            compose.runOnIdle { assertEquals("the tab in front takes Back", 1, backs) }
             compose.runOnUiThread { shown.value = true }
             compose.onNodeWithContentDescription("Close camera").assertDoesNotExist()
             compose.onNodeWithContentDescription("Add files").assertIsDisplayed()

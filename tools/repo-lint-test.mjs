@@ -435,6 +435,27 @@ try {
     git('rm', '-q', '--cached', file)
     rmSync(join(repo, file))
   }
+  // The copies the ChatGPT app makes of Claude Code's skills are ignored, a skill of ours in the same folder never.
+  const copies = (options) => lint(repo, { only: 'skill-copies', ...options }).flatMap(([, found]) => found)
+  write('.claude/skills/animate/SKILL.md', 'x\n')
+  check(copies().join() === '.gitignore: /.agents/skills/animate/ is missing', `flags a skill whose copy isn't ignored: ${copies()}`)
+  git('add', '.claude/skills')
+  check(copies({ staged: true }).length === 1, `flags it staged: ${copies({ staged: true })}`)
+  write('.gitignore', '/.agents/skills/animate/\n')
+  write('.agents/skills/animate/SKILL.md', 'x\n')
+  check(!copies().length, `lets an ignored copy pass: ${copies()}`)
+  git('add', '.gitignore')
+  check(!copies({ staged: true }).length, `lets it pass staged: ${copies({ staged: true })}`)
+  git('add', '-f', '.agents/skills/animate/SKILL.md')
+  for (const staged of [false, true]) check(copies({ staged }).join() === '.gitignore: /.agents/skills/animate/ is a skill of ours', `flags a line that hides our own skill: ${copies({ staged })}`)
+  write('.gitignore', '')
+  git('add', '.gitignore')
+  check(!copies().length && !copies({ staged: true }).length, `lets a skill both agents have pass: ${copies()}`)
+  write('.agents/skills/install/SKILL.md', 'x\n')
+  link('.claude/skills/install', '../../.agents/skills/install')
+  check(!copies().length, `lets a skill Claude Code only links to pass: ${copies()}`)
+  git('rm', '-rqf', '--cached', '.claude', '.agents', '.gitignore')
+  for (const made of ['.claude', '.agents', '.gitignore']) rmSync(join(repo, made), { recursive: true })
   // PowerShell with an encoded command, in what users install only.
   const encoded = `run('powershell', ['-Encoded${'Command'}', script])\n`
   write('docs/x.ts', encoded)

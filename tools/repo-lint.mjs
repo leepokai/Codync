@@ -188,6 +188,11 @@ export const CHECKS = [
     message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
   },
   {
+    name: 'skill-copies',
+    run: (src) => skillCopies(src),
+    message: "The ChatGPT app copies each skill of `.claude/skills` into `.agents/skills` of every checkout it knows, where an untracked copy keeps a finished worktree from being cleaned up. A skill for Claude Code alone gets a line `/.agents/skills/<name>/` in `.gitignore`; a skill of ours in `.agents/skills` has none, or git would leave its files out without a word.",
+  },
+  {
     name: 'agent-brands',
     run: (src) => drift(src, BRAND_TABLES),
     message: "Keep the agents' brand tables the same (ids, colors, gradient stops and directions) in desktop `components/agent-brands.ts`, CodyncKit `Design/AgentBrand.swift` and Android `AgentIcon.kt`, each row written like the table's others (docs/design/visual-language.md#agent-logos).",
@@ -642,6 +647,18 @@ const agentFileSizes = (src) =>
     const limit = file === 'AGENTS.md' ? ROOT_AGENT_FILE_MAX : AGENT_FILES_MAX
     return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
   })
+
+/** The names of the skills that are folders in `root`; a link to the other agent's folder is a file to git. */
+const skillsIn = (src, root) => [...new Set(src.list([`${root}/*/**`]).map((file) => file.split('/')[2]))]
+
+const skillCopies = (src) => {
+  const ignored = new Set([...(src.exists('.gitignore') ? src.read('.gitignore') : '').matchAll(/^\/\.agents\/skills\/([\w-]+)\/$/gm)].map(([, name]) => name))
+  return [
+    ...skillsIn(src, '.claude/skills').filter((name) => !ignored.has(name) && !src.exists(`.agents/skills/${name}/SKILL.md`))
+      .map((name) => `.gitignore: /.agents/skills/${name}/ is missing`),
+    ...skillsIn(src, '.agents/skills').filter((name) => ignored.has(name)).map((name) => `.gitignore: /.agents/skills/${name}/ is a skill of ours`),
+  ]
+}
 
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. `base` is
  * the commit the change starts from, for the checks that compare with it, `description` its pull request's and `branch` the

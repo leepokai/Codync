@@ -1370,7 +1370,7 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 - **What it holds.** Its number and link, its state (`open`, `draft`, `merged`, `closed`), its checks all told (one
   failing fails them, else one still running keeps them pending, else passing; none without checks) and GitHub's
   review decision.
-- **In the apps.** A pull request reads as its state's glyph alone, GitHub's Octicon for the state
+- **In the apps.** A pull request reads as its state's glyph, GitHub's Octicon for the state
   (git-pull-request, git-pull-request-draft, git-merge, git-pull-request-closed; MIT, see `NOTICE`) in GitHub's
   color for it (open green, merged purple, closed red, draft grey: `--pr-*` / `Palette.pull*`). The same paths are
   the desktop's `pull-glyphs.ts`, iOS `PullIcons.xcassets` and Android's `pull_*` drawables. The desktop shows it as
@@ -1386,9 +1386,8 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 ## A thread's header
 
 On the phones a thread's page has one button at its top right, **⋯**. What the thread has open stands over its message
-box, in glass pills side by side (`ThreadPills`): its bot's [browser](bot-browser.md) (the site, amber once it needs the
-user), its [pull request](#pull-requests) (its glyph and `#684`) and a plan thread's plan (`Plan v3`). Nothing shows
-twice: Stop is the composer's (or the read-only line's), the model its chip.
+box, in glass pills side by side ([more](work/in-the-apps.md#a-threads-page)): its bot's [browser](bot-browser.md) (the site, amber once it needs the
+user), its [pull request](#pull-requests) (its glyph and `#684`) and a plan thread's plan (`Plan v3`).
 
 - **Usage**, in ⋯: how much of its plan the account the thread runs on has used (`Weekly · 42% used`). The host
   picks the window and sends it as `work[].plan` `{id, label, percent, level, resetsAt?, outOfDate?}`
@@ -1398,11 +1397,11 @@ twice: Stop is the composer's (or the read-only line's), the model its chip.
   another window is past 75% (`usage::ring`'s `NEAR_PERCENT`, a look, not a brake) and fuller than the week, which is then what will
   stop the thread first (a full 5-hour window shows over a calm week); an agent without a weekly window shows its
   fullest. Weekly first because it is the window Claude's apps lead with, and it moves slowly enough to read at a
-  glance; the 5-hour window shows only once it matters. `level` sets the color of the desktop's ring: `low` ink (`Palette.text`), `near`
-  amber (`Palette.attention`) past 75%, the guard's line, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
-  100%. `outOfDate` (the agent's checks fail since that reading, the Usage tab's **Out of date**) greys the ring and
+  glance; the 5-hour window shows only once it matters. `level` sets the color of the desktop's ring: `low` ink (`--text`), `near`
+  amber (`--attention`) past 75%, and `exhausted` coral (`--dot-failed`, #C4503E / #E07A66) only at
+  100%. `outOfDate` (the agent's checks fail since that reading, the Usage screen's **Out of date**) greys the ring and
   dashes its track, and the phones' row says it. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host), or an
-  agent whose usage the user turned off in the Usage tab (still read for the guard, but shown nowhere): no Usage in ⋯, no ring, and
+  agent whose usage the user turned off in the Usage screen (still read for the guard, but shown nowhere): no Usage in ⋯, no ring, and
   with it no Usage sheet or tooltip, so the phones and the desktop show such a thread's context nowhere (the terminal
   still says it in the heading). An older thread's row (`olderThreads`, paged once and kept by the apps) carries no
   ring, since no reading could move it; it shows one again once it works again, back in its bot's `work`. The rows
@@ -1411,7 +1410,7 @@ twice: Stop is the composer's (or the read-only line's), the model its chip.
   `work` again (`plan_ring::resend_moved`, from the rings its `work` last carried, compared under the usage lock with the rings a bot's last broadcast `work` carried, which `Hub::emit_bot` notes under that same lock, sending again if a reading landed meanwhile, `plan_ring::broadcast`; a read that sends nothing, such as an API answer, notes only whose plan each row reads);
   a reading that moves no whole percent sends nothing, and a deleted bot's rings go with its box. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): every window of
   that plan (5-hour, weekly, a model's own week) with how much is used and when it resets, in the ring's colors, as the
-  computer reads them for the Usage tab ([usage limits](usage-limits.md); **Out of date** under them when the computer
+  computer reads them for the Usage screen ([usage limits](usage-limits.md); **Out of date** under them when the computer
   couldn't refresh them); then **Context**, how full the thread's conversation is (`88% full`, `176k of 200k tokens`):
   each ACP `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
   `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes; a
@@ -1421,7 +1420,7 @@ twice: Stop is the composer's (or the read-only line's), the model its chip.
   time: near the usage limit". The switch that turns that hold off is the usage guard's own setting, not this sheet's.
 - **⋯**, the system menu with line icons and dividers (iOS `ThreadMenu`, Android `threadMenuItems`, the same builder
   as the Threads row's long press): Rename, Open pull request, Open chat (at the card it waits on: Answer in chat; not
-  over that chat nor in the bot's details), Details (the bot's; neither without a bot) and Usage; Stop, First, Cut in or
+  over that chat nor in the bot's details), Details (the bot's; neither without a bot), Usage and, on a fallback, Switch back; Stop, First, Cut in or
   Try again as its box allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path,
   a tap copying the full path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
   `hello.renameThreads`) names the bot's own work, the user's threads and a routine's run, in one line of at most 80
@@ -1432,7 +1431,7 @@ twice: Stop is the composer's (or the read-only line's), the model its chip.
   Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
   from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).
 
-The desktop, which has the room, shows that reading as a ring with the percent inside, after the pull request at the end
+The desktop, which has the room, shows that reading as a ring with the percent beside it, after the pull request at the end
 of the thread's status (`UsageRing`), on hover its window and then the thread's context; a click opens **Usage** (`ThreadUsage`, a `Sheet`,
 `screen_viewed` `thread_usage`), the phones' sheet part for part: the same header, the plan's card with its windows'
 ticks in the ring's colors and when each resets, **Out of date** under it, the **Context** card, and the

@@ -272,31 +272,34 @@ with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
     assert (device.sandbox, device.id) == (gone_task, None), device
     assert mod.idle_phones([device._replace(sandbox="down")], PORTS.get, lambda port: False, set()) == []
 
-# A phone in use stays open though its sandbox isn't running: a test in the queue is on it (an Xcode test needs no
-# sandbox), someone has it in a window, or its own process shuts it down once nobody uses it. What a process that is gone
-# left in the file holds none.
-TABLES = re.findall(r"CREATE TABLE IF NOT EXISTS (?:runs|simulators) .*?STRICT", (ROOT / "tools/queue-db.mjs").read_text(), re.DOTALL)
-assert len(TABLES) == 2, TABLES
+# A phone in use stays open though its sandbox isn't running: a test in the queue is on it or waits for it (an Xcode test
+# needs no sandbox), someone has it in a window, or its own process shuts it down once nobody uses it. What a process that
+# is gone left in the file holds none.
+TABLES = re.findall(r"CREATE TABLE IF NOT EXISTS (?:runs|held|simulators) .*?STRICT", (ROOT / "tools/queue-db.mjs").read_text(), re.DOTALL)
+assert len(TABLES) == 3, TABLES
+RUNS = "INSERT INTO runs (pid, phones, started, sandbox, label) VALUES (?, ?, 0, '', 'a test')"
+WAITS = "INSERT INTO held (pid, phones, started, sandbox, label, alone) VALUES (?, ?, 0, '', 'a test', 0)"
 here, ended = os.getpid(), subprocess.Popen(["true"])
 ended.wait()
 STOP_SIMULATOR, STOP_EMULATOR = "xcrun simctl shutdown Codync down", "adb -s emulator-5558 emu kill"
 for tables, taken, opened, stops in [
     (TABLES, [], [], [STOP_SIMULATOR, STOP_EMULATOR]),
-    (TABLES, [(here, ["Codync down"])], [], [STOP_EMULATOR]),
-    (TABLES, [(here, ["emulator-5558"])], [], [STOP_SIMULATOR]),
-    (TABLES, [(ended.pid, ["Codync down", "emulator-5558"])], [], [STOP_SIMULATOR, STOP_EMULATOR]),
+    (TABLES, [(RUNS, here, ["Codync down"])], [], [STOP_EMULATOR]),
+    (TABLES, [(WAITS, here, ["Codync down"])], [], [STOP_EMULATOR]),
+    (TABLES, [(RUNS, here, ["emulator-5558"])], [], [STOP_SIMULATOR]),
+    (TABLES, [(RUNS, ended.pid, ["Codync down", "emulator-5558"])], [], [STOP_SIMULATOR, STOP_EMULATOR]),
     (TABLES, [], [("Codync down", 1, None)], [STOP_EMULATOR]),
     (TABLES, [], [("Codync down", 0, here)], [STOP_EMULATOR]),
     (TABLES, [], [("Codync down", 0, ended.pid)], [STOP_SIMULATOR, STOP_EMULATOR]),
-    (TABLES[:1], [(here, ["Codync down"])], [], [STOP_EMULATOR]),  # an older checkout's file
+    (TABLES[:1], [(RUNS, here, ["Codync down"])], [], [STOP_EMULATOR]),  # an older checkout's file
 ]:
     with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
         (P(home) / ".cache/codync-maestro").mkdir(parents=True)
         queue = sqlite3.connect(P(home) / ".cache/codync-maestro/queue.db")
         for table in tables:
             queue.execute(table)
-        for pid, phones in taken:
-            queue.execute("INSERT INTO runs (pid, started, sandbox, phones, label) VALUES (?, 0, '', ?, 'a test')", (pid, json.dumps(phones)))
+        for put, pid, phones in taken:
+            queue.execute(put, (pid, json.dumps(phones)))
         for row in opened:
             queue.execute("INSERT INTO simulators (udid, name, used, shown, watcher) VALUES (?1, ?1, 0, ?2, ?3)", row)
         queue.commit()

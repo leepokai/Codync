@@ -409,10 +409,10 @@ def phones_in_use():
         return set()
     connection = sqlite3.connect(f"file:{queue}?mode=ro", uri=True, timeout=30)
     try:
-        runs = connection.execute("SELECT pid, phones FROM runs").fetchall()
-        # An older checkout's file has none of these.
-        made = connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'simulators'").fetchone()
-        opened = connection.execute("SELECT udid, shown, watcher FROM simulators").fetchall() if made else []
+        # An older checkout's file has only the first of these; the second has the runs that wait for their phones.
+        made = {name for (name,) in connection.execute("SELECT name FROM sqlite_master")}
+        runs = connection.execute(" UNION ALL ".join(f"SELECT pid, phones FROM {table}" for table in ("runs", "held") if table in made)).fetchall()
+        opened = connection.execute("SELECT udid, shown, watcher FROM simulators").fetchall() if "simulators" in made else []
     finally:
         connection.close()
     taken = {phone for pid, phones in runs if alive(pid) for phone in json.loads(phones)}

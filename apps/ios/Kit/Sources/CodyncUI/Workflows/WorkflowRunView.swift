@@ -25,7 +25,9 @@ struct WorkflowRunView: View {
             VStack(alignment: .leading, spacing: Space.s16) {
                 if let run {
                     overview(run)
-                    if ["running", "approval"].contains(run.status) {
+                    if run.source == "claude" {
+                        Text(L10n.tr("Read only")).font(.caption).foregroundStyle(Palette.secondary)
+                    } else if ["running", "approval"].contains(run.status) {
                         Button(L10n.tr("Stop")) { Task { await control(run) } }
                             .buttonStyle(.secondary)
                             .disabled(busy || model.isOffline)
@@ -55,7 +57,7 @@ struct WorkflowRunView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Palette.background)
-        .navigationTitle(run.map { WorkflowCopy.runTitle($0.number) } ?? soloStep.map(shownTitle) ?? "")
+        .navigationTitle(run.map { $0.source == "claude" ? "Claude Code" : WorkflowCopy.runTitle($0.number) } ?? soloStep.map(shownTitle) ?? "")
         .navigationBarTitleDisplayMode(.large)
         .task(id: model.workflowRunReload) { await reload() }
         .tracked(.screenViewed(target.screen))
@@ -133,7 +135,7 @@ struct WorkflowRunView: View {
                 }
                 .disabled(busy || model.isOffline)
             }
-            if let run, ["failed", "stopped"].contains(run.status),
+            if let run, run.source != "claude", ["failed", "stopped"].contains(run.status),
                step.status == "failed", !step.nodeId.contains("#"),
                run.steps.last(where: { $0.nodeId == step.nodeId })?.id == step.id {
                 Button(L10n.tr("Retry")) { Task { await control(run, retry: step.id) } }

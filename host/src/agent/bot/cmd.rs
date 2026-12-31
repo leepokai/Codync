@@ -233,8 +233,8 @@ pub(super) enum HostTurn {
     /// `work`: some of it is of the bot's own work, which alerts as a report the user waits for.
     Records { work: bool },
     /// One the agent began by itself in the bot's chat (`background_tasks`): about work it left in the background, or
-    /// a message from another of the user's sessions. Alerts like a reply, unless it had nothing to say. No prompt to
-    /// resume it with.
+    /// a message from another of the user's sessions. Alerts like a reply, unless it had nothing to say, and is resumed
+    /// after a restart as what it is.
     Own,
 }
 
@@ -242,8 +242,8 @@ impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::Own => false,
-            Self::FollowUp | Self::Records { .. } => true,
+            Self::Opening => false,
+            Self::FollowUp | Self::Records { .. } | Self::Own => true,
         }
     }
 

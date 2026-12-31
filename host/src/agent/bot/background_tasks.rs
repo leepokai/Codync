@@ -16,6 +16,7 @@ use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
 use crate::store::Lane;
 use codync_agent::acp::RpcError;
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -93,7 +94,8 @@ impl AgentTurn {
 }
 
 /// Which turn it is: the adapter's id for it, which each session of the agent's counts for itself, and its session.
-pub(super) struct OwnTurn {
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub(crate) struct OwnTurn {
     id: String,
     session: Option<String>,
     /// The agent goes on towards a goal, so it may begin the next as this one ends.
@@ -330,6 +332,8 @@ impl Actor {
         let towards_goal = own.towards_goal;
         self.agent_turn = Some(AgentTurn::Own(own));
         work::thread_turn_starts(&self.hub, &self.cfg, &[]);
+        // A thread whose task is over isn't taken up after a restart, and what it still says is no one's to go on with.
+        self.set_inflight(self.resumes() && (in_chat || self.task_works()));
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());
         }
@@ -408,6 +412,15 @@ impl Actor {
     pub(super) fn own_turn_alone(&self) -> Option<&OwnTurn> {
         let alone = |turn: &&AgentTurn| matches!(turn, AgentTurn::Own(_)) || self.held_done.is_some();
         self.agent_turn.as_ref().filter(alone).map(AgentTurn::turn)
+    }
+
+    /// That turn, when the next host can take it over: the agent tells how it ends, and nothing else of the chat's turn is
+    /// left, such as how a prompt it joined failed.
+    pub(super) fn own_turn_to_leave(&self) -> Option<&OwnTurn> {
+        let told = self.own_turn_rest.is_none() && !self.own_turns_untold();
+        let prompt_ended_well = self.held_done.as_ref().is_none_or(Result::is_ok) && self.joined_failure.is_none();
+        let turn = self.own_turn_alone().filter(|_| told && prompt_ended_well && self.active_group.is_none())?;
+        (turn.session == self.turn_session).then_some(turn)
     }
 
     /// Ends the chat's turn now where the agent's own already has, whether or not it would begin another.

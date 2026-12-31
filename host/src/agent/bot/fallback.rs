@@ -249,6 +249,7 @@ impl Actor {
             (false, true) => CHAT_GOAL_NOTE,
         };
         self.relay.attempt = Some(Attempt::new(self.lane.clone(), Vec::new(), own_turn_text(note)));
+        self.keep_turn();
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.

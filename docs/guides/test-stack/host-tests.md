@@ -86,7 +86,7 @@ The job `codync-host / lint for Windows` holds the whole host against clippy a s
 - **Why without a cache**: one would save 75 seconds and take 145 MB of the repository's 10 GB, which are full.
 - **Why not on Windows as well**: it would hold the same code against the same rules. The tests at the final gate still compile and link all of it there. Code for `target_env = "msvc"` alone would go unread here; the host has none.
 - **Why not on the writer's computer**: a push would wait for it there, on a Mac that already does other work, and each computer would need Windows' compiler.
-- **What gets past it**: a head whose label `ready-to-merge` was put on by hand while the push's run was still going. The label's run cancels that one and starts neither `lint` nor `lint for Windows`, and once it has passed, the gate no longer counts the two cancelled checks (read in `host.yml` and the gate's `superseded()`, not tried). Its tests still compile the code on both systems, so only what clippy alone refuses gets through. Leave the label to the gate, which waits for both checks before it puts it on.
+- **What a label put on by hand does**: `ready-to-merge` while the push's run is still going cancels that run, and the label's own starts neither `lint` nor `lint for Windows`. The gate then waits for both until a head has them passed (`PATH_CHECKS` in `tools/pr-gate.py`), so it takes another push. Leave the label to the gate, which puts it on once both have passed.
 
 ## Tests never see the real home
 

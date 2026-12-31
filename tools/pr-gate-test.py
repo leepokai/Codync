@@ -188,12 +188,28 @@ for path in ("apps/ios/App/Push.swift", "apps/ios/Kit/Sources/CodyncUI/Browser/B
 assert gate.missing([{**rules, "conclusion": "SKIPPED"}], "dev", "fix(ios): x", ["apps/ios/App/Push.swift"]) == [
     "Prove / prove", "iOS lint / swiftlint"]
 assert gate.missing([], "dev", "feat(ios): x", ["apps/ios/WhatsNew.md", "apps/screen-macos/Screen.swift", "tools/swiftlint/run.mjs"]) == []
-# The workflow has that name and job, and starts for every file that asks for it: the gate never waits for a check that
-# doesn't come.
-ios_lint = (pathlib.Path(__file__).resolve().parent.parent / ".github/workflows/ios-lint.yml").read_text()
-assert ios_lint.startswith("name: iOS lint\n") and "\njobs:\n  swiftlint:\n" in ios_lint
-for glob in gate.PATH_CHECKS["iOS lint", "swiftlint"]:
-    assert f'"{glob.replace("/*", "/**/*")}"' in ios_lint, glob
+# A change to the host needs its push's two lints. The label ready-to-merge, put on by hand while that run went, cancelled
+# it and started one that skips them: every check counts as passed, and the gate still waits for a head they pass on.
+lints = [{**kit, "workflowName": "codync-host", "name": name} for name in ("lint", "lint for Windows")]
+of_run = lambda run, conclusion, checks: [{**c, "conclusion": conclusion, "completedAt": f"2026-12-31T10:0{run}:00Z",
+                                           "detailsUrl": f"https://github.com/x/y/actions/runs/{run}/job/1"} for c in checks]
+pushed, labelled = of_run(1, "SUCCESS", lints), of_run(2, "SKIPPED", lints)
+by_hand = [*of_run(1, "CANCELLED", lints), *labelled, *of_run(2, "SUCCESS", [{**lints[0], "name": "test"}])]
+assert gate.ci(by_hand, {2}) == ("pass", [])
+for path in ("host/src/hub.rs", ".github/workflows/host.yml"):
+    assert gate.missing(by_hand, "dev", "feat(host): x", [path]) == ["codync-host / lint", "codync-host / lint for Windows"], path
+    assert gate.missing([*pushed, *labelled], "dev", "feat(host): x", [path]) == [], path
+assert gate.missing([], "dev", "feat(ios): x", ["apps/ios/Kit/Sources/CodyncKit/Resources/Languages/de.json"]) == []
+# Each of these workflows has that name and job, and starts for every file that asks for it: the gate never waits for a
+# check that doesn't come.
+flows = {text.split("\n", 1)[0].removeprefix("name: "): text for text in (
+    path.read_text() for path in (pathlib.Path(__file__).resolve().parent.parent / ".github/workflows").glob("*.yml"))}
+for (workflow, job), globs in gate.PATH_CHECKS.items():
+    trigger, jobs = flows[workflow].split("\njobs:\n")
+    assert f"\n{jobs}".count(f"\n  {job}:\n") + jobs.count(f"\n    name: {job}\n") == 1, (workflow, job)
+    starts_for = trigger.split("  pull_request:\n", 1)[1].split("paths: [", 1)[1].split("]", 1)[0]
+    for glob in globs:
+        assert any(f'"{glob.replace("/*", deep)}"' in starts_for for deep in ("/**/*", "/**")), (workflow, glob)
 assert gate.proven([prove, proof], ["host/src/a.rs"])
 assert not gate.proven([prove, {**proof, "conclusion": "SKIPPED"}], [])
 for path in (".github/workflows/x.yml", "tools/pr-prove.mjs", "tools/temp-home.mjs", "tools/after-code-change/plan.mjs"):
@@ -460,7 +476,7 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
 
 
 # --final labels a pull request that passes but for its deferred final run, once; without it the gate only says so.
-def final_gh(labels, posted, rollup=None, commits=(), files={"host/src/x.rs": "modified"}):
+def final_gh(labels, posted, rollup=None, commits=(), files={"tools/x.py": "modified"}):
     def fake(*args):
         if args[:2] == ("pr", "view"):
             return {"headRefOid": head, "headRefName": "feat/x", "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
@@ -697,7 +713,7 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=(), runs=None):
+def gated(base="dev", paths=("tools/x.py",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=(), runs=None):
     """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error, `runs`
     the head's workflow runs (started()) instead of one of each of `workflows`."""
     def answer(*args):
@@ -872,7 +888,7 @@ assert code == 2 and ' waiting=ci,missing,greptile missing="iOS lint / swiftlint
 s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "missing": ["iOS lint / swiftlint"]}
 gate.judge(s)
 code, out, *_ = watched([s], budget=0)
-assert code == 2 and ' missing="iOS lint / swiftlint (never started: merge origin/dev in and push)" details=' in out, out
+assert code == 2 and ' missing="iOS lint / swiftlint (no run of it is coming: merge origin/dev in and push)" details=' in out, out
 code, out, *_ = watched([failed], budget=0)
 assert code == 3 and out.startswith('GATE error pr=934 error="HTTP 502" ') and "rerun=" in out, out
 # A moved head and fork runs awaiting approval end the watch at once.

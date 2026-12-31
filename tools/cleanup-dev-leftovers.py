@@ -28,7 +28,8 @@ Each step is safe to run again, and daily as a routine:
 5. Test devices no session holds (docs/guides/dev-app.md#worktree-sandboxes): the Lima VMs `codync-linux` and
    `codync-untrusted` stop once their lock is free or stale (the lock is taken while stopping them; `codync-untrusted`
    first deletes pull request copies unused for a week, `tools/untrusted-vm.py prune`); a `Codync <name>`
-   simulator or `codync-<name>` Android emulator that is booted while its sandbox's host isn't running shuts down.
+   simulator or `codync-<name>` Android emulator that is booted while its sandbox's host isn't running shuts down,
+   unless a test in the queue is on it, it is in a window, or the process that shuts an unused one down looks after it.
    Gradle and Kotlin daemons are only listed: they end by themselves when idle.
 6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
    runs' own (`codync-e2e-*`) in the temporary folder and the user's cache folder, and Maestro's test output in
@@ -399,12 +400,32 @@ def orphans(devices, has_sandbox, worktrees):
     return gone, kept
 
 
-def idle_phones(devices, sandbox_port, answers):
-    """The running phones of `devices` whose sandbox (`sandbox_port(name)`: its port, None without a record) isn't
-    running (`answers(port)`): their test is over."""
+def phones_in_use():
+    """The phones (udid, adb serial or name) that the tools which open them see to: a run in the queue takes it, such as
+    an Xcode test, which needs no sandbox (tools/work-queue.mjs); someone has it in a window; or its own process shuts it
+    down once nobody uses it (tools/open-simulators.mjs)."""
+    queue = HOME / ".cache" / "codync-maestro" / "queue.db"
+    if not queue.exists():
+        return set()
+    connection = sqlite3.connect(f"file:{queue}?mode=ro", uri=True, timeout=30)
+    try:
+        runs = connection.execute("SELECT pid, phones FROM runs").fetchall()
+        # An older checkout's file has none of these.
+        made = connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'simulators'").fetchone()
+        opened = connection.execute("SELECT udid, shown, watcher FROM simulators").fetchall() if made else []
+    finally:
+        connection.close()
+    taken = {phone for pid, phones in runs if alive(pid) for phone in json.loads(phones)}
+    return taken | {udid for udid, shown, watcher in opened if shown or (watcher and alive(watcher))}
+
+
+def idle_phones(devices, sandbox_port, answers, in_use):
+    """The running phones of `devices` that aren't `in_use` ([`phones_in_use`]) and whose sandbox (`sandbox_port(name)`:
+    its port, None without a record) isn't running (`answers(port)`): their test is over."""
     found = []
     for device in devices:
-        port = sandbox_port(device.sandbox) if device.running and device.id else None
+        free = device.running and device.id and in_use.isdisjoint((device.id, device.name))
+        port = sandbox_port(device.sandbox) if free else None
         if port is not None and not answers(port):
             found.append(device)
     return found
@@ -779,10 +800,10 @@ def clean_phones(r):
 
 
 def clean_idle_phones(r, _busy):
-    """Stops a running phone whose sandbox's host isn't running: its test is over."""
+    """Stops a running phone whose sandbox's host isn't running, unless it is in use ([`phones_in_use`])."""
 
     def clean(phone, devices):
-        for device in idle_phones(devices, sandbox_port, answers):
+        for device in idle_phones(devices, sandbox_port, answers, phones_in_use()):
             r.do(f"stop {phone.kind} {device.name} ({device.id}): its sandbox isn't running", lambda d=device: phone.stop(d))
 
     each_phone(r, clean)

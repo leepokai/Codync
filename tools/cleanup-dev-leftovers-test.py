@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import sqlite3
 import subprocess
 import sys
@@ -269,7 +270,40 @@ with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
     mod.adb, mod.processes = lambda: None, lambda: [{"command": f"/sdk/emulator/qemu/qemu-system-aarch64 -avd codync-{gone_task} -no-window"}]
     [device] = [d for d in mod.PHONES[1].devices() if d.running]
     assert (device.sandbox, device.id) == (gone_task, None), device
-    assert mod.idle_phones([device._replace(sandbox="down")], PORTS.get, lambda port: False) == []
+    assert mod.idle_phones([device._replace(sandbox="down")], PORTS.get, lambda port: False, set()) == []
+
+# A phone in use stays open though its sandbox isn't running: a test in the queue is on it (an Xcode test needs no
+# sandbox), someone has it in a window, or its own process shuts it down once nobody uses it. What a process that is gone
+# left in the file holds none.
+TABLES = re.findall(r"CREATE TABLE IF NOT EXISTS (?:runs|simulators) .*?STRICT", (ROOT / "tools/queue-db.mjs").read_text(), re.DOTALL)
+assert len(TABLES) == 2, TABLES
+here, ended = os.getpid(), subprocess.Popen(["true"])
+ended.wait()
+STOP_SIMULATOR, STOP_EMULATOR = "xcrun simctl shutdown Codync down", "adb -s emulator-5558 emu kill"
+for tables, taken, opened, stops in [
+    (TABLES, [], [], [STOP_SIMULATOR, STOP_EMULATOR]),
+    (TABLES, [(here, ["Codync down"])], [], [STOP_EMULATOR]),
+    (TABLES, [(here, ["emulator-5558"])], [], [STOP_SIMULATOR]),
+    (TABLES, [(ended.pid, ["Codync down", "emulator-5558"])], [], [STOP_SIMULATOR, STOP_EMULATOR]),
+    (TABLES, [], [("Codync down", 1, None)], [STOP_EMULATOR]),
+    (TABLES, [], [("Codync down", 0, here)], [STOP_EMULATOR]),
+    (TABLES, [], [("Codync down", 0, ended.pid)], [STOP_SIMULATOR, STOP_EMULATOR]),
+    (TABLES[:1], [(here, ["Codync down"])], [], [STOP_EMULATOR]),  # an older checkout's file
+]:
+    with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
+        (P(home) / ".cache/codync-maestro").mkdir(parents=True)
+        queue = sqlite3.connect(P(home) / ".cache/codync-maestro/queue.db")
+        for table in tables:
+            queue.execute(table)
+        for pid, phones in taken:
+            queue.execute("INSERT INTO runs (pid, started, sandbox, phones, label) VALUES (?, 0, '', ?, 'a test')", (pid, json.dumps(phones)))
+        for row in opened:
+            queue.execute("INSERT INTO simulators (udid, name, used, shown, watcher) VALUES (?1, ?1, 0, ?2, ?3)", row)
+        queue.commit()
+        queue.close()
+        r = mod.Run(True)
+        mod.clean_idle_phones(r, None)
+        assert computer.ran == stops and not r.failed, (taken, opened, computer.ran)
 
 # The names are the tools' own.
 for phone, tool in zip(mod.PHONES, ("ios-simulator", "android-emulator")):

@@ -1,6 +1,5 @@
 package com.codync.android
 
-import com.codync.android.core.AccountState
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.HostRoute

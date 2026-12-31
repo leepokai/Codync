@@ -21,6 +21,7 @@ mod answers;
 mod apply_mode;
 mod approval_request;
 mod background_tasks;
+pub(crate) use background_tasks::OwnTurn;
 mod background_work;
 mod cache_ttl;
 mod cmd;
@@ -685,10 +686,10 @@ struct Actor {
     #[handoff(derived = "not handed over: a taken-over thread's turn counts all it runs detached as its own")]
     detached_before: Option<Vec<i32>>,
     /// The turn its agent began by itself while it runs (`background_tasks`).
-    #[handoff(live = "a turn the agent began by itself ties it to the host (`Tie::AgentTurn`)")]
+    #[handoff(durable)]
     agent_turn: Option<background_tasks::AgentTurn>,
     /// How a turn of the agent's own that joined the running prompt failed, kept for that prompt's end.
-    #[handoff(live = "set only with an agent's own turn, which ties it to the host (`Tie::AgentTurn`)")]
+    #[handoff(live = "while set, a turn the agent began by itself ties it to the host (`Tie::AgentTurn`)")]
     joined_failure: Option<anyhow::Error>,
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
     #[handoff(derived = "this actor's own channel")]
@@ -821,7 +822,7 @@ struct Actor {
     #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
     own_turn_due: Option<Instant>,
     /// The agent's own turn ended, and it may begin the next at once (`background_tasks::OWN_TURN_REST`).
-    #[handoff(derived = "not handed over: an agent in a turn of its own isn't left running")]
+    #[handoff(live = "while set, a turn the agent began by itself ties it to the host (`Tie::AgentTurn`)")]
     own_turn_rest: Option<background_tasks::Rest>,
     /// What tells of the turns of an agent that begins them by itself without a word (`untold_turns`).
     #[handoff(derived = "not handed over: its goal tools say it again")]
@@ -875,10 +876,11 @@ impl Actor {
                 inc => self.on_incoming(Some(inc)).await,
             }
         }
-        // One of those began a turn of the agent's own: this one goes on with it (`turn_ended`).
+        // One of those began a turn of the agent's own: this one, its prompt answered, goes on with it (`turn_ended`).
         if self.agent_turn.is_some() {
-            self.forget_row();
+            self.prompt_id = None;
             self.held_done = Some(done);
+            self.keep_row().await;
             return;
         }
         // Checkpoint updates drained above before async turn-end checks; the prompt answer stays held until finish_turn.
@@ -953,7 +955,7 @@ impl Actor {
             self.take_side(record, &done_tx).await;
         } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
-        } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
+        } else if let Some(kept) = kept.as_ref().filter(|kept| kept.turn.is_none()) {
             self.take_idle(kept).await;
         } else if let Some(kept) = &kept {
             self.drop_kept(kept, Unkept::NotResumed).await;

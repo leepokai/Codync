@@ -808,6 +808,9 @@ impl Actor {
                 ),
             )
         } else {
+            if inflight.is_some_and(|turn| turn.own) {
+                self.host_turn = Some(HostTurn::Own);
+            }
             prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
         let cut_off = self.kept_turn();
@@ -855,7 +858,8 @@ impl Actor {
             let held = self.hub.ceilings.held(&self.cfg.id);
             let hold = held.access().is_ceiling().then_some(held);
             let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
-            Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row, hops }
+            let own = self.host_turn == Some(HostTurn::Own);
+            Inflight { started: now_ms(), follow_up, own, hold, own_row: self.own_row, hops }
         });
         Inflight::put(&self.cfg.id, turn)
     }

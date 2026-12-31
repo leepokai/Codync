@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// A workflow, read only: its steps, triggers and runs. Workflows are made and changed on the computer.
+/// A workflow, its steps, triggers and runs. Workflows are made and changed on the computer.
 public struct WorkflowDetailView: View {
     let workflowId: String
     var pendingRunId: String?
@@ -17,6 +17,7 @@ public struct WorkflowDetailView: View {
     @State private var openedRun: WorkflowRunRoute?
     @State private var didOpenPendingRun = false
     @State private var showingDisplay = false
+    @State private var starting = false
     @AppStorage("workflowStepDisplay") private var displayRaw = WorkflowStepDisplay.labels.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -42,6 +43,9 @@ public struct WorkflowDetailView: View {
                     if let location = detail.location {
                         Text(location.project ?? L10n.tr("This computer")).font(.caption).foregroundStyle(Palette.secondary)
                     }
+                    Button(L10n.tr("Run now")) { Task { await start() } }
+                        .buttonStyle(.primary)
+                        .disabled(starting || model.isOffline || detail.running != nil)
                     steps(detail)
                     triggers(detail)
                     runHistory
@@ -84,6 +88,7 @@ public struct WorkflowDetailView: View {
                 .environment(model)
         }
         .task { await reload() }
+        .task(id: model.workflows.first { $0.id == workflowId }) { await reloadRuns() }
         .onChange(of: model.workflowReload) { _, _ in Task { await reload() } }
         .onChange(of: model.workflows) { _, _ in applySummary() }
         .codyncSheet(isPresented: $showingDisplay) {
@@ -170,7 +175,21 @@ public struct WorkflowDetailView: View {
         }
     }
 
-    /// The whole row opens the run. The card's padding sits inside the button, so the gray area is part of the tap.
+    private func start() async {
+        guard !starting, let client = model.client else { return }
+        let computer = model.hostId
+        starting = true
+        defer { starting = false }
+        do {
+            let started = try await client.startWorkflowRun(workflowId)
+            guard computer == model.hostId else { return }
+            openedRun = WorkflowRunRoute(.run(started.id))
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// The whole row opens the run, including the padding.
     private func runButton(_ run: WorkflowRunSummary) -> some View {
         Button { openedRun = WorkflowRunRoute(.run(run.id)) } label: {
             runLine(run)
@@ -256,10 +275,21 @@ public struct WorkflowDetailView: View {
                 openedRun = WorkflowRunRoute(pending)
             }
             await loadScheduleLines(loaded)
-            let page = try await client.workflowRuns(workflowId, limit: 20)
-            runs = page.runs
         } catch {
             if detail == nil { self.error = error.localizedDescription }
+        }
+    }
+
+    private func reloadRuns() async {
+        guard let client = model.client, !model.deletedWorkflows.contains(workflowId) else { return }
+        let computer = model.hostId
+        do {
+            let page = try await client.workflowRuns(workflowId, limit: 20)
+            guard !Task.isCancelled, computer == model.hostId else { return }
+            runs = page.runs
+        } catch {
+            guard !Task.isCancelled, computer == model.hostId else { return }
+            self.error = error.localizedDescription
         }
     }
 

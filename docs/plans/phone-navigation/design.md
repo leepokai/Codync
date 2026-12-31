@@ -60,7 +60,7 @@ The app remembers the last bot and the last thread for each account.
 
 - A swipe right opens the drawer on a tab's first page, and goes back on a page over it. A thread opened from a bot's chat is such a page.
 - A table or a code block scrolls first, unless it is at its start or the finger began within 24 of the left edge.
-- It takes over after 7, when the way across is more than 1.15 times the way down.
+- It takes over where the phone itself tells a swipe from a tap, when the way across is more than 1.15 times the way down.
 - On release it goes where the throw would rest: open when `x + velocity × 0.42` is past half its width. Past its end it follows at 0.18.
 - The spring has no bounce: response 0.36 for the drawer.
 - A drawer that starts to move puts the keyboard away. A new touch takes over a drawer still moving.

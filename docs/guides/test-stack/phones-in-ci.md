@@ -15,7 +15,7 @@ Two workflows run the phones' end-to-end tests: `.github/workflows/android-e2e.y
 
 A pull request into `dev` runs none of the iPhone's jobs: a change walks its iPhone flows on a Mac before that, or before the merge when made elsewhere ([who tests what](who-tests-what.md)), and the account's five macOS runners stay free. `tools/pr-gate.py` follows the same split: into `dev` it never waits for them (they don't start), into `main` it isn't settled until `iOS Kit / test`, every `iOS e2e / iPhone simulator · i of n` its checks name and `iOS e2e / iphone-reconnect` have passed on the head commit (`RELEASE_CHECKS`; a shard count change needs no gate change), and `release-pr` waits up to seven hours for them.
 
-The phones' [UI screenshots](../ui-screenshots.md#in-ci) run apart from these: Android's need no emulator and are drawn, and their [texts measured](../ui-screenshots.md#text-that-fits), on every pull request into `dev` that can change one, the iPhone's on a release pull request and every night.
+Android's [screenshots and text checks](../ui-screenshots.md#in-ci) run without an emulator on relevant pull requests into `dev`. The [iPhone checks](../ui-screenshots.md#the-iphone) are manual.
 
 | When you | Read |
 |---|---|
@@ -34,20 +34,20 @@ A flow that needs the computer to stand something up first names a script beside
 
 **The summary.** `maestro-run.mjs --results` notes each flow's outcome per attempt from Maestro's JUnit report, and a step that runs even when the emulator died writes the shard's job summary from it (`tools/ci-e2e-summary.mjs`): one ✅ line with its counts, or the failed flows with their file in `apps/maestro`, the flows that passed only on the retry, or that the shard stopped before any flow reported; like the desktop's, a passed line on a job that failed outside its flows (pairing the phone, a timeout) turns ⚠️. A runner has its phone to itself, so a run's turn comes at once there.
 
-**Artifacts.** A failed Android job, and each in a run of chosen flows or tests, uploads its evidence (`android-e2e-shard-<shard>`, `android-e2e-instrumented`): Maestro's folder per run (`~/.maestro/tests`: each flow's report, its screenshots and the screen at the failure), the emulator's logcat and the host log, or the instrumentation output. Like every check, a red one holds the merge.
+**Artifacts.** A failed Android job, and each in a run of chosen flows or tests, uploads its evidence (`android-e2e-shard-<shard>`, `android-e2e-instrumented`): Maestro's folder per run (`~/.maestro/tests`: each flow's report, its screenshots and the screen at the failure), the emulator's logcat and the host log, or the instrumentation output.
 
 ## Android in CI
 
 **Android** (`android-e2e.yml`, on every pull request that touches the phones, `apps/maestro`, `host/` or the runner, and [every night](ci-jobs.md#the-nightly-runs); on a pull request into `dev`, on its [final run](../pr-loops.md#the-outer-loop-final-gate)). One job builds the debug app and its instrumented tests and another the Linux debug host, once per run (each emulator job used to build its own, and a plugin repository that didn't answer failed one in three); the emulator jobs download both (artifacts `android-e2e-apks`, `android-e2e-host`, kept 7 days so "Re-run failed jobs" reuses them):
 
-- `android-instrumented`: the instrumented suite (`apps/android/app/src/androidTest`) through `am instrument` (`tools/ci-android-instrumented.sh`) on an emulator with a hardware keyboard, about 10 minutes; the `Live*` suites skip themselves without a fixture host, and the tests `tools/ci-android-instrumented-skip.txt` lists are left out, each with why it can't run there.
+- `android-instrumented`: the instrumented suite (`apps/android/app/src/androidTest`) through `am instrument` (`tools/ci-android-instrumented.sh`) on an emulator with a hardware keyboard, 15 to 22 minutes; the `Live*` suites skip themselves without a fixture host, and the tests `tools/ci-android-instrumented-skip.txt` lists are left out, each with why it can't run there. An `adb install` that gets no answer (seen just after boot, cause unknown) is tried again after 2 s, 60 tries at most (unverified on a real emulator); a refused APK fails at once.
 - `Android emulator · i of 6` (job `android`, 6 shards): every Maestro flow CI can run, [split by time](ci-jobs.md#phone-shards-that-end-together). Each shard starts the downloaded host the way a sandbox does (`tools/ci-e2e-host.sh` writes the `sandbox.json` that `tools/maestro-run.mjs` reads, and the empty [`refused-real-agents.log`](stand-ins.md#no-message-to-an-installed-agent) it asks for), and its emulator, like the iPhone shards' simulator, has the name that sandbox's would (`codync-Codync`, `Codync Codync`), so `maestro-run.mjs` finds it as it does on a developer's computer.
 
   `tools/ci-e2e-flows.sh` runs the flows that clear the app, pairs the signed-out phone (`tools/ci-e2e-pair.sh`: it tries pairing up to three times; `signed-out-pairing.js` asks the host for a new link right before the flow types it, and a link's code lasts ten minutes), then runs the flows that need that computer; a flow that fails runs once more.
 
 ## The Android emulator in CI
 
-Every emulator is API 36 Google APIs (Pixel 7, 4 cores, 3 GB, `swangle`, no window, camera or audio), made fresh by `reactivecircus/android-emulator-runner`: booting it takes about 1.5 minutes, so no AVD snapshot is cached (the repository's Actions cache is near its 10 GB cap).
+Every emulator is API 36 Google APIs (Pixel 7, 4 cores, 3 GB, `swangle`, no window, camera or audio), made fresh by `reactivecircus/android-emulator-runner`: booting it takes about 1.5 minutes, so no AVD snapshot is cached.
 
 Until 2026-12-16 a shard's first flow often failed with "Unable to launch app" because adb dropped, not because of the app: adb reaches the emulator over vsock, and the guest's kernel (6.6) sends each 64 KB of it from one block of 128 KB, so when memory is in pieces, as it often is just after boot with over 1 GB free, adbd's write fails (`ENOMEM`) and it closes the connection. Maestro reads the app's whole APK that way as it launches it. The shards therefore keep 128 MB free (`vm.min_free_kbytes`) before the first flow; on the same runners, 80 fresh boots each way (2026-12-16), 8 first flows failed without it, each on such a write, and none with it, and the blocks of that size left at the lowest went from none to 251. Waiting for `adb get-state` would not help: it says `device` until the read starts.
 
@@ -68,8 +68,6 @@ The whole suite on one simulator ran past its 280-minute limit on 2026-12-12 (th
 A shard's flows have a 105-minute step limit inside its 2-hour job (90 cut off a slow runner's retry run), so a cut-off shard still writes its summary and uploads its report (`ios-e2e-shard-<shard>`); whenever Maestro's driver stops answering, `tools/ci-ios-hang-samples.sh` samples the app for 5 seconds into `~/.maestro/tests/hangs/`, uploaded with the report, so a "main thread busy for 30.0s" failure comes with the app's stacks; `iphone-reconnect` runs the [reconnect test](host-tests.md#the-iphone-reconnect-test); `kit.yml` runs the Kit's Swift tests.
 
 **Which iOS each runs on.** The flows run on the newest iOS of the `xcode-27` runner, as on a developer's Mac (27.2 in December 2026); the Kit tests on the first iPhone of `macos-26` (26.2), so they alone check iOS 26, the oldest the app runs on. What a change does to touches, glass or the keyboard there can be checked before it merges: `gh workflow run kit.yml --ref <branch>`, about 20 minutes.
-
-Which of these a pull request waits for: [the top of this page](#phones-in-ci).
 
 ## Speed of CI's phones
 

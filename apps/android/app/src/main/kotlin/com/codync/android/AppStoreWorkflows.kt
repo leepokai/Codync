@@ -113,6 +113,22 @@ internal suspend fun AppStore.fetchWorkflow(id: String): WorkflowDetail {
     return WireJson.decodeFromJsonElement(response.jsonObject.getValue("workflow"))
 }
 
+internal suspend fun AppStore.startWorkflowRun(id: String): WorkflowRunDetail {
+    val response = ready().call("startWorkflowRun", buildJsonObject {
+        put("id", id)
+        put("requestId", java.util.UUID.randomUUID().toString())
+    })
+    return WireJson.decodeFromJsonElement(response.jsonObject.getValue("run"))
+}
+
+internal suspend fun AppStore.stopWorkflowRun(id: String) {
+    ready().call("stopWorkflowRun", buildJsonObject { put("runId", id) })
+}
+
+internal suspend fun AppStore.retryWorkflowStep(id: String) {
+    ready().call("retryWorkflowStep", buildJsonObject { put("stepId", id) })
+}
+
 internal suspend fun AppStore.decideWorkflowStep(stepId: String, approved: Boolean) {
     ready().call("decideWorkflowStep", buildJsonObject { put("stepId", stepId); put("approved", approved) })
 }

@@ -35,15 +35,20 @@ for path in ht.git("ls-files", "host/*.rs", ":!host/vendor").splitlines():
         assert "macos" in f"{path} {name}" or not ht.ONLY_MACOS.search(marks), (
             f"{path}: call `mod {name}` something with `macos` in it, or a push from a Mac won't ask for its tests")
 
-# In CI one machine runs the parts a change picks, and several share the whole suite; nothing under host/ takes none.
-assert ht.machines([]) == []
-assert ht.machines(["host/src/hub.rs", "host/tests/turns_e2e.rs"]) == [1]
-assert ht.machines(["host/src/hub.rs", "host/Cargo.toml"]) == [1, 2, 3, 4]
-assert ht.command(["host/Cargo.toml"], "2/4")[-2:] == ["--partition", "slice:2/4"]
-# The final run's machines are listed in the workflow itself: as many, each running its own share.
-workflow = pathlib.Path(__file__).parents[1].joinpath(".github/workflows/host.yml").read_text()
-assert f"machine: {ht.machines(['host/Cargo.toml'])}\n        of: [{ht.MACHINES}]\n" in workflow, "host.yml's `test` job has another number of machines than MACHINES"
-assert "--partition slice:${{ matrix.machine }}/${{ matrix.of }}\n" in workflow
+# In CI the first machine runs all of what a change picks, and all of them share the whole suite.
+picked, whole = ["host/src/hub.rs", "host/tests/turns_e2e.rs"], ["host/src/hub.rs", "host/Cargo.toml"]
+assert ht.command(picked, "1/4") == ht.command(picked) and ht.command(picked, "2/4") is None and ht.command([], "1/4") is None
+for machine in ("1/4", "4/4"):
+    assert ht.command(whole, machine) == [*ht.command(whole), "--partition", f"slice:{machine}"], machine
+# In host.yml every machine of a push (`changed`) and of the final run (`test`) has a share of its own, and no share is missing.
+workflows = pathlib.Path(__file__).parents[1] / ".github/workflows"
+host = (workflows / "host.yml").read_text()
+for lines in ("machine: [1, 2, 3, 4]\n    runs-on: ubuntu-latest", "MACHINE: ${{ matrix.machine }}/${{ strategy.job-total }}\n",
+              "machine: [1, 2, 3, 4]\n        of: [4]\n", "--partition slice:${{ matrix.machine }}/${{ matrix.of }}\n"):
+    assert host.count(lines) == 1, f"host.yml shares the suite otherwise than this test knows: {lines}"
+# `changed` runs wherever the whole suite waits for the final run, or a push would show none of its host tests.
+deferrable = re.search(r"DEFERRABLE: \$\{\{ (.+) \}\}\n", (workflows / "final-run.yml").read_text())[1]
+assert f"if: inputs.since || github.event.action != 'labeled' && {deferrable}\n" in host, "host.yml's `changed` and final-run.yml's DEFERRABLE differ"
 
 # A Mac tests what a branch changed of the code only macOS runs, and a push from it needs a pass of that; the cloud tests the rest.
 UNIX = """use std::io;
@@ -278,7 +283,7 @@ esac
     source.write_text("fn share() {}")
     git("commit", "-qam", "share")
     share = script("--base", "base", "--machine", "1/4")
-    assert share.returncode == 2 and "need --since" in share.stderr and not passed("HEAD"), share
+    assert share.returncode == 2 and "needs --since" in share.stderr and not passed("HEAD"), share
 
     # Another system has nothing to run, nor a Mac whose branch changed only what every system runs: the cloud does.
     ran = pathlib.Path(tmp, ".git/ran").read_text()
@@ -306,13 +311,13 @@ esac
     source.write_text("fn meanwhile() {}")
     git("commit", "-qam", "meanwhile")
     git("merge", "-q", "--no-ff", "-m", "merge", "change")
-    assert ci("--machines") == "[1]\n"
-    ci("--machine", "1/1")
+    assert [ci("--machine", f"{n}/4", "--needed") for n in (1, 2, 4)] == ["true\n", "false\n", "false\n"]
+    ci("--machine", "1/4")
     picked = pathlib.Path(tmp, ".git/ran").read_text().splitlines()[-1]
     assert "test(/^chat::/)" in picked and "macos" not in picked, picked
     assert not passed("HEAD"), "a pass in CI is nothing for the pre-push hook"
     git("commit", "-q", "--allow-empty", "-m", "docs")
-    assert ci("--machines") == "[]\n" and "nothing under host/ changed" in ci("--machine", "1/1")
+    assert ci("--machine", "1/4", "--needed") == "false\n" and "nothing to run" in ci("--machine", "1/4")
 
     # What changes while it waits for its turn is tested, so it counts.
     out = run(waiting="mkdir -p host/tests; echo 'fn t() {}' > host/tests/macos_e2e.rs; git add -A; git commit -qm waited")

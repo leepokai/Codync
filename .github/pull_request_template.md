@@ -65,7 +65,9 @@ One row per claim this PR makes. Evidence is something a tool printed or recorde
 commit sha; a CI run link; a screenshot or Maestro report. A sentence saying you checked is not evidence. A claim
 without evidence stays in the table marked "unverified". Mask tokens, keys and emails.
 A fix claims: the problem exists, the test fails without the fix, passes with it, the reproduction was walked in the
-app, the other checks are green. A feature: the acceptance criteria written before the work, one row each.
+app. A feature: the acceptance criteria written before the work, one row each. CI's row links the branch's runs
+(https://github.com/leepokai/Codync/actions?query=branch:<branch>) and says the merge waits for all of them, not that
+they passed: every edit of this description starts the checks that read it again.
 -->
 
 | Claim | Evidence | Who ran it |

@@ -48,7 +48,7 @@ public final class BotStore {
     }
     /// It couldn't be reached since it last answered: the attempts that follow aren't waited for.
     private var unanswered = false
-    /// The first catch-up has arrived: everything up to the host's rev when this app connected.
+    /// The first catch-up has arrived: everything the host had when this app connected.
     public internal(set) var caughtUp = false
     var catchUpRev = Int64.max
     /// Bots were kept from an earlier launch: they show before the computer says which it has now.

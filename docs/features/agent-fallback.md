@@ -210,8 +210,9 @@ When a turn fails with a reason, the actor (`Actor::fall_back`) records the rest
 same turn again on the first step, in order, that isn't resting and that this turn hasn't tried, or that came back
 since. The turn keeps its number, messages, routine run, room turn or bot request; permission cards still open expire.
 
-- **Across a host restart.** The running turn is kept (`kv` `fallback.tried.<bot>`: its messages, their words and the
-  agents it failed on) until it ends, so a turn the next host takes over, or resumes after a crash, moves on as before.
+- **Across a host restart.** The running turn is kept (`kv` `fallback.tried.<bot>`: its messages, their words, the
+  agents it failed on and whether any agent has heard it) until it ends, so a turn the next host takes over, or
+  resumes after a crash, moves on as before. One no agent had heard yet [starts again](chat-messages/turn-start.md#across-a-host-restart).
   What the agents before the restart had done is not kept: the takeover summary of a resumed turn covers what happened
   since. A turn that waits to go out again (for a limit's reset or the network) is not resumed too: the write that keeps
   it also clears its running turn's row (`Inflight`), before its notice shows, so a host killed there sends it once.

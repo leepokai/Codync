@@ -1,6 +1,6 @@
-// A computer to test the phone tools and the Maestro runner on (sandbox-phones-test.mjs, maestro-run-test.mjs): a home
-// folder of its own and stand-ins for `xcrun`, `adb` and the emulator that keep their devices in a file, so the tests run
-// on Linux too and never ask the real ones.
+// A computer to test the phone tools and the Maestro runner on (sandbox-phones-test.mjs, open-simulators-test.mjs,
+// maestro-run-test.mjs): a home folder of its own and stand-ins for `xcrun`, `adb` and the emulator that keep their devices
+// in a file, so the tests run on Linux too and never ask the real ones.
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -21,13 +21,27 @@ function replaceFile(file, text) {
 
 /** What both stand-ins share: `devices` is the file's list ({ name, serial, on }), `log` notes a change made to one. */
 const STAND_IN = `#!${process.execPath}
-const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = require('node:fs')
+const { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } = require('node:fs')
 const { spawn, spawnSync } = require('node:child_process')
 const args = process.argv.slice(2)
 const file = process.env.HOME + '/' + KIND + '.json'
 const devices = JSON.parse(readFileSync(file, 'utf8'))
 ${replaceFile}
-const save = (list) => replaceFile(file, JSON.stringify(list))
+// Two of these may change the list at the same moment, as two simulators that are shut down do, so each has it to itself
+// while it changes what is there by then. One killed in the middle holds up the next for 5 s.
+const change = (to) => {
+  for (const end = Date.now() + 5000; Date.now() < end;) {
+    try {
+      mkdirSync(file + '.lock')
+      break
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    }
+  }
+  replaceFile(file, JSON.stringify(to(JSON.parse(readFileSync(file, 'utf8')))))
+  rmdirSync(file + '.lock')
+}
+const turn = (serial, on) => change((all) => all.map((d) => (d.serial === serial ? { ...d, on } : d)))
 const log = (what) => appendFileSync(process.env.HOME + '/' + KIND + '.log', what + '\\n')
 const fail = (why) => { console.error(why); process.exit(2) }
 // The app, opened with this token: it leaves what came of its sign-in in its data.
@@ -44,10 +58,10 @@ const device = devices.find((d) => d.serial === args[2])
 if (args.join(' ') === '--find simctl') console.log('/simctl')
 else if (command === process.env.FAIL) fail('simctl ' + command + ' broke')
 else if (command === 'list') console.log(JSON.stringify({ devices: { 'iOS-27-0': devices.map(({ name, serial, on }) => ({ name, udid: serial, state: on ? 'Booted' : 'Shutdown' })) } }))
-else if (command === 'create') { log('made ' + args[2]); save([...devices, { name: args[2], serial: 'UDID-NEW', on: false }]); console.error('No runtime specified'); console.log('UDID-NEW') }
-else if (command === 'bootstatus') { console.log('Monitoring boot status'); device.on = true; save(devices) }
-else if (command === 'shutdown') { if (!device.on) fail('Unable to shutdown device in current state: Shutdown'); log('stopped ' + args[2]); device.on = false; save(devices) }
-else if (command === 'delete') save(devices.filter((d) => d !== device))
+else if (command === 'create') { log('made ' + args[2]); change((all) => [...all, { name: args[2], serial: 'UDID-NEW', on: false }]); console.error('No runtime specified'); console.log('UDID-NEW') }
+else if (command === 'bootstatus') { console.log('Monitoring boot status'); turn(device.serial, true) }
+else if (command === 'shutdown') { if (!device.on) fail('Unable to shutdown device in current state: Shutdown'); log('stopped ' + args[2]); turn(device.serial, false) }
+else if (command === 'delete') change((all) => all.filter((d) => d.serial !== args[2]))
 else if (command === 'get_app_container') console.log(process.env.HOME)
 else if (command === 'launch') openApp(process.env.SIMCTL_CHILD_CODYNC_DEV_SIGN_IN_TICKET, 'tmp')
 else if (command === 'terminate') fail('found nothing to terminate')
@@ -71,7 +85,7 @@ if (args[0] === 'devices') {
   console.log((swapped ? 'codync-b' : device.name) + '\\nOK')
 } else if (command === 'emu kill') {
   if (process.env.FAIL === 'kill') fail('emu kill broke')
-  log('stopped ' + args[1]); device.on = false; save(devices)
+  log('stopped ' + args[1]); turn(device.serial, false)
 } else if (command === 'shell getprop sys.boot_completed') console.log('1')
 else if (command.startsWith('shell run-as ')) {
   // As on the phone, a shell of the app's own reads the rest, in the folder of its data.
@@ -84,10 +98,19 @@ const EMULATOR = STAND_IN.replaceAll('KIND', "'android'") + `
 const name = args[args.indexOf('-avd') + 1]
 if (!args.includes('-no-window')) log('opened a window')
 if (args.includes('-wipe-data')) log('made ' + name)
-save([...devices.filter((d) => d.name !== name), { name, serial: 'emulator-5560', on: true }])
+change((all) => [...all.filter((d) => d.name !== name), { name, serial: 'emulator-5560', on: true }])
 // With STAY it runs until its device is stopped, as the real one does.
 const running = () => JSON.parse(readFileSync(file, 'utf8')).find((d) => d.name === name)?.on
 if (process.env.STAY) setInterval(() => running() || process.exit(), 20)
+`
+
+/** The system's process list, with what a running simulator has in it. */
+const PS = `#!/bin/sh
+/bin/ps "$@"
+case "$*" in *lstart=,args=*) exec "$HOME/bin/simulators-in-ps" ;; esac
+`
+const IN_PS = STAND_IN.replaceAll('KIND', "'ios'") + `
+for (const { serial, on } of devices) if (on) console.log('    2     1 Thu Dec 31 00:00:00 2026     launchd_sim /Devices/' + serial + '/data/var/run/launchd_bootstrap.plist')
 `
 
 const OPEN = STAND_IN.replaceAll('KIND', "'ios'") + "log('opened ' + args.join(' '))\n"
@@ -101,6 +124,8 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   const script = (path, text) => writeFileSync(join(home, path), text, { mode: 0o755 })
   if (xcrun) script('bin/xcrun', XCRUN)
   script('bin/open', OPEN)
+  script('bin/ps', PS)
+  script('bin/simulators-in-ps', IN_PS)
   for (const nothingListens of ['lsof', 'ss']) script(`bin/${nothingListens}`, '#!/bin/sh\nexit 1\n')
   script('platform-tools/adb', ADB)
   script('emulator/emulator', EMULATOR)
@@ -109,7 +134,8 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   setDevices('android', android)
   // Nothing but the stand-ins and /bin: the computer's own xcrun and adb are never asked.
   // Allowed the emulator: what refuses it has a test of its own.
-  const env = { CODYNC_ANDROID_HERE: 'its stand-in', HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
+  // Its simulators stay open: that an unused one is shut down has tests of its own (open-simulators-test.mjs).
+  const env = { CODYNC_ANDROID_HERE: 'its stand-in', CODYNC_SIMULATOR_IDLE_MINUTES: '0', HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
   const node = (args, extra) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, args, { env: { ...env, ...extra }, encoding: 'utf8', timeout: 60_000 })
     return { status, stdout, stderr }

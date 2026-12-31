@@ -21,22 +21,16 @@ onFlowComplete:
 # The Extensions tab stands for the row: nothing else on these pages reads so.
 - assertVisible: "Extensions(, .*)?"
 - takeScreenshot: root-tab-bar
-# Threads opens on the thread shown last, or on a new one: tapped again, on a new one either way. (Where the tab still shows
-# the list itself, there is no drawer to its left yet: subflows/show-threads.yaml.)
+# Threads opens on the thread shown last, or on a new one: tapped again, on a new one either way.
 - tapOn: "Threads(, .*)?"
-- runFlow:
-    when:
-      visible:
-        id: "open-drawer"
-    commands:
-      - waitForAnimationToEnd:
-          timeout: 3000
-      - tapOn: "Threads(, .*)?"
-      - extendedWaitUntil:
-          visible: "What should it work on\\?"
-          timeout: 10000
-      - assertVisible: "Extensions(, .*)?"
-      - takeScreenshot: root-tab-bar-new-thread
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: "What should it work on\\?"
+    timeout: 10000
+- assertVisible: "Extensions(, .*)?"
+- takeScreenshot: root-tab-bar-new-thread
 # Left without a word, the new thread gives way: Bots shows the chat again, as it was.
 - tapOn: "Bots(, .*)?"
 - extendedWaitUntil:

@@ -51,8 +51,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.title}, ${output.asker}"
     timeout: 20000
-# From the Threads tab: Back in a conversation opened in a thread returns to that thread, and the row of tabs with it where
-# the thread is the tab's own page.
+# From the Threads tab: Back in a conversation opened in a thread returns to that thread, and the row of tabs with it.
 - runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - scrollUntilVisible: # Other threads of the sandbox can fill the screen.
@@ -74,10 +73,6 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.bot.name}.*Answered.*"
     timeout: 20000
-- runFlow:
-    when:
-      true: ${output.threadsInDrawer}
-    commands:
-      - extendedWaitUntil:
-          visible: "Extensions(, .*)?"
-          timeout: 30000
+- extendedWaitUntil:
+    visible: "Extensions(, .*)?"
+    timeout: 30000

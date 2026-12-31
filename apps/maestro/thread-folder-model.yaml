@@ -95,11 +95,7 @@ onFlowComplete:
       MODEL: e2e-switched
 - takeScreenshot: thread-folder-model
 # The next one opens as the last was started: with its bot, in the bot's own folder, on the model typed. In the bot's
-# project it can get a worktree. (New thread is over the thread, or over the list under it: subflows/show-threads.yaml.)
-- runFlow:
-    when:
-      true: ${!output.threadsInDrawer}
-    file: subflows/thread-back.yaml
+# project it can get a worktree.
 - tapOn: "New thread"
 - extendedWaitUntil:
     visible: "New thread with ${output.bot.name}"

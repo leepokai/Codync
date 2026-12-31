@@ -275,6 +275,35 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.equal(overlap(one, two), false)
   })
 
+  test('an iPhone that was shut down opens once its run has its turn, not while that waits, and the prints of a dry run open none', async () => {
+    const mac = lab(['a', 'b'])
+    const room = { CODYNC_MAX_PHONES: '1' }
+    const [{ serial }] = mac.ios
+    mac.setDevices('ios', [{ ...mac.ios[0], on: false }, mac.ios[1]])
+    const { stdout } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--dry-run']).ended
+    assert.match(stdout, new RegExp(`--device ${serial} test`))
+    const first = mac.run([...FLOW, '--name', 'b', '--phones', 'ios'], { ...room, ...HELD })
+    await mac.started(1)
+    const second = mac.run([...FLOW, '--name', 'a', '--devices', serial], room)
+    await says(second, /Waiting for its turn/)
+    assert.deepEqual(mac.on('ios'), ['Codync b'])
+    mac.letGo()
+    await Promise.all([first, second].map(passes))
+    assert.deepEqual(mac.on('ios').sort(), ['Codync a', 'Codync b'])
+    assert.equal(mac.runs()[1].device, serial)
+  })
+
+  test("someone's own iPhone named by its udid is not opened, nor CI's", async () => {
+    const mac = lab(['a'])
+    const own = { name: 'iPhone 17', serial: randomUUID().toUpperCase(), on: false }
+    mac.setDevices('ios', [{ ...mac.ios[0], on: false }, own])
+    await passes(mac.run([...FLOW, '--name', 'a', '--devices', own.serial]))
+    const { status, stderr } = await mac.run([...FLOW, '--name', 'a', '--phones', 'ios'], { CI: 'true' }).ended
+    assert.equal(status, 1)
+    assert.match(stderr, /No running iPhone simulator "Codync a"/)
+    assert.deepEqual(mac.on('ios'), [])
+  })
+
   test("a killed run's place is free again, once the Maestro it left on the phone has ended", async () => {
     const mac = lab(['a', 'b'])
     const beside = mac.run([...FLOW, '--name', 'b', '--phones', 'ios'], HELD)

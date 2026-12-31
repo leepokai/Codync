@@ -1,6 +1,6 @@
-// A computer to test the phone tools and the Maestro runner on (sandbox-phones-test.mjs, maestro-run-test.mjs): a home
-// folder of its own and stand-ins for `xcrun`, `adb` and the emulator that keep their devices in a file, so the tests run
-// on Linux too and never ask the real ones.
+// A computer to test the phone tools and the Maestro runner on (sandbox-phones-test.mjs, open-simulators-test.mjs,
+// maestro-run-test.mjs): a home folder of its own and stand-ins for `xcrun`, `adb` and the emulator that keep their devices
+// in a file, so the tests run on Linux too and never ask the real ones.
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -90,6 +90,15 @@ const running = () => JSON.parse(readFileSync(file, 'utf8')).find((d) => d.name 
 if (process.env.STAY) setInterval(() => running() || process.exit(), 20)
 `
 
+/** The system's process list, with what a running simulator has in it. */
+const PS = `#!/bin/sh
+/bin/ps "$@"
+case "$*" in *lstart=,args=*) exec "$HOME/bin/simulators-in-ps" ;; esac
+`
+const IN_PS = STAND_IN.replaceAll('KIND', "'ios'") + `
+for (const { serial, on } of devices) if (on) console.log('    2     1 Thu Dec 31 00:00:00 2026     launchd_sim /Devices/' + serial + '/data/var/run/launchd_bootstrap.plist')
+`
+
 const OPEN = STAND_IN.replaceAll('KIND', "'ios'") + "log('opened ' + args.join(' '))\n"
 
 /** A computer of its own: its home, the stand-ins, and these devices on each phone. */
@@ -101,6 +110,8 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   const script = (path, text) => writeFileSync(join(home, path), text, { mode: 0o755 })
   if (xcrun) script('bin/xcrun', XCRUN)
   script('bin/open', OPEN)
+  script('bin/ps', PS)
+  script('bin/simulators-in-ps', IN_PS)
   for (const nothingListens of ['lsof', 'ss']) script(`bin/${nothingListens}`, '#!/bin/sh\nexit 1\n')
   script('platform-tools/adb', ADB)
   script('emulator/emulator', EMULATOR)
@@ -109,7 +120,8 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   setDevices('android', android)
   // Nothing but the stand-ins and /bin: the computer's own xcrun and adb are never asked.
   // Allowed the emulator: what refuses it has a test of its own.
-  const env = { CODYNC_ANDROID_HERE: 'its stand-in', HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
+  // Its simulators stay open: that an unused one is shut down has tests of its own (open-simulators-test.mjs).
+  const env = { CODYNC_ANDROID_HERE: 'its stand-in', CODYNC_SIMULATOR_IDLE_MINUTES: '0', HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
   const node = (args, extra) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, args, { env: { ...env, ...extra }, encoding: 'utf8', timeout: 60_000 })
     return { status, stdout, stderr }

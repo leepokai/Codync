@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { mintTicket } from './dev-account.mjs'
 import { adbPath } from '../../../tools/android-emulator.mjs'
-import { phones, runningSerial } from '../../../tools/sandbox-phones.mjs'
+import { openSerial, phones } from '../../../tools/sandbox-phones.mjs'
 import { until } from '../../../tools/until.mjs'
 import { SANDBOX_PREFIX, sandboxName } from '../src/shared/dev-sandbox.ts'
 
@@ -54,9 +54,9 @@ function signInOnAndroid(device, token) {
 }
 
 /** The phone to sign in: the one named, else the sandbox's own. */
-function serial(phone, sandbox) {
+async function serial(phone, sandbox) {
   try {
-    return named ?? runningSerial(phone, sandbox)
+    return named ?? await openSerial(phone, sandbox)
   } catch (e) {
     return fail(e.message)
   }
@@ -72,7 +72,7 @@ if (statSync(join(root, '.git')).isDirectory() && !flags.name) {
 const name = sandboxName(flags.name ?? basename(root))
 // `npm run dev -- --prune` finds a test account through its sandbox folder, so an account is only made for one.
 if (!existsSync(join(homedir(), SANDBOX_PREFIX + name, 'sandbox.json'))) fail(`No sandbox ${name}: start it first with npm run dev.`)
-const device = serial(phone, name)
+const device = await serial(phone, name)
 const account = await mintTicket(name)
 if (!account) fail('No Clerk test key: set CODYNC_CLERK_SECRET_KEY in the main checkout\'s .env.development (see docs/guides/dev-app.md).')
 

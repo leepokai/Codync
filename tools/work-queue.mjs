@@ -7,26 +7,24 @@
 // starts before it is done. What a job with a place starts itself runs in that place. In CI only the phones count.
 //
 //   node tools/work-queue.mjs                                         what runs and what waits
-//   node tools/work-queue.mjs take --for <pid> --label <what> [--alone]
+//   node tools/work-queue.mjs take --for <pid> --label <what> [--alone] [--phones <udid>,…]
 //                                    returns once that process may start; its place is free again when it ends
 //
-// The queue is a SQLite file, whose lock the system gives back however a process dies. A run takes its entry out when it
-// ends; a killed one's goes when the next run looks, since its process is gone.
+// The queue is a SQLite file (queue-db.mjs). A run takes its entry out when it ends; a killed one's goes when the next run
+// looks, since its process is gone.
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, totalmem } from 'node:os'
-import { basename, dirname, join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { basename, join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { maestroCache } from './maestro-install.mjs'
+import { alone, cleanRuns, goneFinder, open } from './queue-db.mjs'
 
 const LOOK_EVERY = 1_000
 /** How much heavy work one computer does at once. */
 const HEAVY_JOBS = 2
 
-const queueFile = () => join(maestroCache(), 'queue.db')
 /** `HEAVY_JOBS`, or what CODYNC_HEAVY_JOBS says; a CI runner does one job's work and has no one to share with. */
 export const heavyLimit = (env = process.env) => Number(env.CODYNC_HEAVY_JOBS) || (env.CI ? Infinity : HEAVY_JOBS)
 
@@ -103,26 +101,6 @@ function freeLanes(runs, count) {
   return lanes
 }
 
-/** Whether a process has this pid. */
-function exists(pid) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    // EPERM: another user's.
-    return error.code === 'EPERM'
-  }
-}
-
-/**
- * Whether the process that has the run's pid started after the run: pids come round again. One that started well before
- * it is the run's own: on a busy computer Node comes up a while after its process starts.
- */
-function someoneElse({ pid, started }) {
-  const ps = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
-  return ps.status === 0 && Date.parse(ps.stdout.trim()) - started > 10_000
-}
-
 /** `pid` and the processes it descends from. */
 function lineage(pid) {
   const parents = new Map(spawnSync('ps', ['-Ao', 'pid=,ppid='], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout?.trim().split('\n').map((line) => line.trim().split(/\s+/).map(Number)))
@@ -130,54 +108,6 @@ function lineage(pid) {
   while (parents.get(line.at(-1)) > 1) line.push(parents.get(line.at(-1)))
   return line
 }
-
-/** `work` with the queue to itself: another process looking meanwhile waits for it. */
-function alone(db, work) {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const result = work()
-    db.exec('COMMIT')
-    return result
-  } catch (error) {
-    db.exec('ROLLBACK')
-    throw error
-  }
-}
-
-function open(file) {
-  mkdirSync(dirname(file), { recursive: true })
-  const db = new DatabaseSync(file)
-  db.exec('PRAGMA busy_timeout = 30000')
-  db.exec(`CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, pid INTEGER NOT NULL, started REAL NOT NULL,
-    sandbox TEXT NOT NULL, phones TEXT NOT NULL, label TEXT NOT NULL, lanes TEXT) STRICT`)
-  // A checkout from before these columns made the table, and goes on using it beside this one.
-  alone(db, () => {
-    const has = db.prepare("SELECT name FROM pragma_table_info('runs')").all().map(({ name }) => name)
-    if (!has.includes('alone')) db.exec('ALTER TABLE runs ADD COLUMN alone INTEGER NOT NULL DEFAULT 0')
-    if (!has.includes('parent')) db.exec('ALTER TABLE runs ADD COLUMN parent INTEGER')
-  })
-  return db
-}
-
-const readRuns = (db) => db.prepare('SELECT * FROM runs ORDER BY id').all()
-  .map((run) => ({ ...run, phones: JSON.parse(run.phones), lanes: JSON.parse(run.lanes) }))
-
-/** Finds the runs whose process is gone. It starts a `ps` once for each run and not at every look. */
-function goneFinder() {
-  const known = new Set()
-  return (run) => {
-    if (!exists(run.pid) || (!known.has(run.id) && someoneElse(run))) return true
-    known.add(run.id)
-    return false
-  }
-}
-
-/** The queue as it is now: the entries of processes that are gone are taken out. */
-const cleanRuns = (db, gone) => readRuns(db).filter((run) => {
-  if (!gone(run)) return true
-  db.prepare('DELETE FROM runs WHERE id = ?').run(run.id)
-  return false
-})
 
 /** Tells the `tools/run-long.py` this runs under, if any, what it waits for (none: it waits no more), so that the wait
  * counts toward no limit. */
@@ -199,7 +129,7 @@ function tellRun(waiting) {
  * runs flows, and `alone` when it needs the computer to itself. Resolves to its `lanes`, a number per phone that no run
  * beside it has, and `leave`, which gives its place back.
  */
-export async function takeTurn({ sandbox = '', phones = [], label, alone: quiet = false, pid = process.pid }, { limit = phoneLimit(), jobs = heavyLimit(), file = queueFile(), signal, say = console.log } = {}) {
+export async function takeTurn({ sandbox = '', phones = [], label, alone: quiet = false, pid = process.pid }, { limit = phoneLimit(), jobs = heavyLimit(), file, signal, say = console.log } = {}) {
   const db = open(file)
   const gone = goneFinder()
   // Another process is already running: from now on its pid is its own.
@@ -253,14 +183,14 @@ function checkout() {
   return stdout?.trim() || basename(process.cwd())
 }
 
-/** A turn for heavy work that isn't a flow run: `what` it is. What it waits for goes to stderr; `signal` ends the wait. */
-export async function takeHeavyTurn(what, { pid, alone: quiet, signal } = {}) {
+/** A turn for heavy work that isn't a flow run: `what` it is, and the `phones` a test is on. What it waits for goes to stderr; `signal` ends the wait. */
+export async function takeHeavyTurn(what, { pid, alone: quiet, phones, signal } = {}) {
   if (heavyLimit() === Infinity) return { leave: () => {} }
-  return takeTurn({ label: `${what} (${checkout()})`, pid, alone: quiet }, { signal, say: console.error })
+  return takeTurn({ label: `${what} (${checkout()})`, pid, alone: quiet, phones }, { signal, say: console.error })
 }
 
 function show() {
-  const db = open(queueFile())
+  const db = open()
   const runs = alone(db, () => cleanRuns(db, goneFinder()))
   db.close()
   for (const run of runs) console.log(`${run.lanes ? 'runs ' : 'waits'}  pid ${run.pid}  ${run.label}${run.alone ? ', alone' : ''}`)
@@ -268,10 +198,12 @@ function show() {
 }
 
 async function main() {
-  const { values, positionals: [command] } = parseArgs({ allowPositionals: true, options: { for: { type: 'string' }, label: { type: 'string' }, alone: { type: 'boolean' } } })
+  const { values, positionals: [command] } = parseArgs({ allowPositionals: true, options: { for: { type: 'string' }, label: { type: 'string' }, alone: { type: 'boolean' }, phones: { type: 'string', default: '' } } })
   if (!command) return show()
-  if (command !== 'take' || !Number(values.for) || !values.label) throw new Error('Usage: node tools/work-queue.mjs [take --for <pid> --label <what> [--alone]]')
-  await takeHeavyTurn(values.label, { pid: Number(values.for), alone: values.alone })
+  if (command !== 'take' || !Number(values.for) || !values.label) throw new Error('Usage: node tools/work-queue.mjs [take --for <pid> --label <what> [--alone] [--phones <udid>,…]]')
+  const phones = values.phones.split(',').filter(Boolean)
+  await takeHeavyTurn(values.label, { pid: Number(values.for), alone: values.alone, phones })
+  if (phones.length) await (await import('./open-simulators.mjs')).tested(phones)
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

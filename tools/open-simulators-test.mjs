@@ -1,0 +1,290 @@
+// Checks tools/open-simulators.mjs: an iPhone simulator nobody uses is shut down by itself and opened again by whoever needs
+// it, one in use never is, against stand-ins for simctl (phone-stand-ins.mjs): node tools/open-simulators-test.mjs
+import assert from 'node:assert/strict'
+import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { after, describe, test } from 'node:test'
+import { idleTime, inUse, seenIn, settle, tested, usedByHand } from './open-simulators.mjs'
+import { computer, root, skip } from './phone-stand-ins.mjs'
+import { until } from './until.mjs'
+import { takeTurn } from './work-queue.mjs'
+
+/** How long a simulator goes unused in these tests before it is shut down: 1.2 s. */
+const IDLE = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.02' }
+const TOOL = 'tools/ios-simulator.mjs'
+const patience = { timeout: 60_000, every: 50 }
+
+const started = []
+after(() => started.forEach((child) => child.kill()))
+/** Starts a process that ends once its stdin does, and with these tests at the latest. */
+function begin(command, args, options) {
+  const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'inherit'], ...options })
+  started.push(child)
+  return child
+}
+
+/** A Mac with the simulators of sandboxes a and b, the second shut down, and someone's own; each with a udid no other test's has. */
+function lab() {
+  const [a, b, own] = [['Codync a', true], ['Codync b', false], ['iPhone 17', true]].map(([name, on]) => ({ name, serial: randomUUID().toUpperCase(), on }))
+  const mac = computer({ ios: [a, b, own] })
+  const file = join(mac.home, '.cache/codync-maestro/queue.db')
+  const sql = (text, ...values) => {
+    const db = new DatabaseSync(file, { timeout: 30_000 })
+    try {
+      return db.prepare(text).all(...values)
+    } finally {
+      db.close()
+    }
+  }
+  const row = (one) => (existsSync(file) ? sql('SELECT * FROM simulators WHERE udid = ?', one.serial)[0] : undefined)
+  const isOn = (one) => mac.on('ios').includes(one.name)
+  return {
+    ...mac, a, b, own, file, sql, row, isOn,
+    tool: (args, env = IDLE) => mac.run(TOOL, args, env),
+    /** It is shut down, and what looked after it is done. */
+    closed: (one) => until(() => !isOn(one) && !row(one)?.watcher && !row(one)?.closer, { ...patience, what: `${one.name} being shut down` }),
+    /** It stays open for several times as long as it takes to shut down one nobody uses. */
+    async stays(one) {
+      const { used } = row(one)
+      await until(() => row(one).used - used > 4_000, { ...patience, what: `${one.name} being used on and on` })
+      assert.ok(isOn(one))
+    },
+    /** A process that names a simulator, started by hand, as `ps` shows it. */
+    byHand: (program, ...args) => begin('/bin/sh', ['-c', 'read _', ...args], { argv0: program }),
+  }
+}
+
+/** Runs `work` in this process as on that computer. */
+async function on(mac, work) {
+  const before = { ...process.env }
+  Object.assign(process.env, { HOME: mac.home, PATH: `${mac.home}/bin:/bin`, ...IDLE })
+  delete process.env.CI
+  try {
+    return await work()
+  } finally {
+    for (const name of Object.keys(process.env)) delete process.env[name]
+    Object.assign(process.env, before)
+  }
+}
+
+test('ten minutes without use, or as long as CODYNC_SIMULATOR_IDLE_MINUTES says, 0 for never', () => {
+  assert.equal(idleTime({}), 600_000)
+  assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: '30' }), 1_800_000)
+  assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: '0' }), 0)
+  for (const wrong of ['', 'x', '-1']) assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: wrong }), 600_000)
+})
+
+test('what the processes tell of a simulator', () => {
+  const one = { udid: '0A8A572C-9786-4DB3-BE6E-C09C02FCB82D', name: 'Codync a' }
+  const at = 'Thu Dec 31 11:33:39 2026', began = Date.parse(at)
+  const seen = (args, parent = 500) => seenIn(`  400     1 ${at}     /sbin/launchd\n51193 ${parent} ${at}     ${args}\n`, one)
+  const devices = `/Users/me/Library/Developer/CoreSimulator/Devices/${one.udid}/data`
+  assert.deepEqual(seen(`launchd_sim ${devices}/var/run/launchd_bootstrap.plist`, 1), { open: true, busy: false, used: 0 })
+  assert.deepEqual(seen(`${devices}/Containers/Bundle/Application/A3ED/Codync Dev.app/Codync Dev`), { open: false, busy: false, used: 0 }, 'an app in it is no use of it')
+  for (const work of [
+    `/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test -scheme Kit -destination platform=iOS Simulator,id=${one.udid}`,
+    'xcodebuild test -destination platform=iOS Simulator,name=Codync a,OS=latest',
+    `/opt/homebrew/opt/openjdk@21/bin/java -classpath /Users/me/.maestro/lib/* maestro.cli.AppKt --device ${one.udid} test a.yaml`,
+  ]) assert.deepEqual(seen(work), { open: false, busy: true, used: began }, work)
+  for (const passing of [`simctl spawn ${one.udid} log stream --style syslog`, `/bin/zsh -c xcrun simctl io ${one.udid.toLowerCase()} screenshot a.png`]) {
+    assert.deepEqual(seen(passing), { open: false, busy: false, used: began }, passing)
+  }
+  const driver = `/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test-without-building -xctestrun /tmp/${one.udid}1/maestro-driver-ios-config.xctestrun -destination id=${one.udid}`
+  assert.equal(seen(driver).busy, true)
+  assert.equal(seen(driver, 1).busy, false, 'one whose Maestro was killed goes on for ever')
+  for (const other of ['xcodebuild test -destination name=Codync a-pictures', 'xcodebuild test -destination id=37BEE128-263C-4231-84A6-B6A9D1FFF1E1', 'xcodebuild build']) {
+    assert.deepEqual(seen(other), { open: false, busy: false, used: 0 }, other)
+  }
+})
+
+describe('on a Mac', { skip, concurrency: 4 }, () => {
+  test('one nobody uses is shut down by itself, which `serial` explains, and `start` opens it again', async () => {
+    const mac = lab()
+    assert.equal(mac.tool(['start', 'a']).stdout, `${mac.a.serial}\n`)
+    await mac.closed(mac.a)
+    const asked = mac.tool(['serial', 'a'])
+    assert.deepEqual([asked.status, asked.stdout], [0, '\n'])
+    assert.match(asked.stderr, /^Codync a was shut down at \d\d:\d\d, after 0\.02 minutes without use\. `node tools\/ios-simulator\.mjs start a` opens it again: its apps, sign-in and pairing/)
+    const again = mac.tool(['start', 'a'])
+    assert.deepEqual([again.stdout, mac.isOn(mac.a)], [`${mac.a.serial}\n`, true])
+    assert.match(again.stderr, /^Codync a was shut down at .* without use\. Opening it again\.$/m)
+    await mac.closed(mac.a)
+    assert.deepEqual(mac.log('ios'), Array(2).fill(`stopped ${mac.a.serial}`))
+    assert.ok(mac.isOn(mac.own))
+  })
+
+  test('one a run has in the queue stays open however long that takes, by its name too, and its idle time counts from the end', async () => {
+    const mac = lab()
+    mac.tool(['start', 'a'])
+    for (const phone of [mac.a.serial, mac.a.name]) {
+      const turn = await takeTurn({ sandbox: 'a', phones: [phone], label: 'a (ios)' }, { file: mac.file })
+      await mac.stays(mac.a)
+      turn.leave()
+    }
+    await mac.closed(mac.a)
+  })
+
+  test('an Xcode test holds the simulators it names, one it opens itself too, and leaves none open', async () => {
+    const mac = lab()
+    symlinkSync(process.execPath, join(mac.home, 'bin/node'))
+    writeFileSync(join(mac.home, 'bin/python3'), '#!/bin/sh\n', { mode: 0o755 })
+    writeFileSync(join(mac.home, 'bin/xcodebuild'), `#!/bin/sh\nxcrun simctl bootstatus ${mac.b.serial} -b\nread _\n`, { mode: 0o755 })
+    const env = { ...process.env, CI: '', HOME: mac.home, PATH: `${mac.home}/bin:/bin:/usr/bin`, ...IDLE }
+    const build = spawnSync('/bin/sh', [join(root, 'tools/xcodebuild.sh'), 'build', '-destination', `id=${mac.a.serial}`], { env, input: '\n' })
+    assert.equal(build.status, 0, String(build.stderr))
+    assert.equal(mac.row(mac.a), undefined, 'a build uses no simulator')
+    mac.setDevices('ios', [mac.a, mac.b, mac.own])
+    const run = begin('/bin/sh', [join(root, 'tools/xcodebuild.sh'), 'test', '-scheme', 'Kit', '-destination', `platform=iOS Simulator,id=${mac.a.serial}`, '-destination', `id=${mac.b.serial},arch=arm64`, '-destination', `id=${mac.own.serial}`], { env })
+    await until(() => mac.isOn(mac.b), { ...patience, what: 'the test opening b' })
+    assert.deepEqual(mac.sql('SELECT phones FROM runs').map(({ phones }) => JSON.parse(phones)), [[mac.a, mac.b, mac.own].map(({ serial }) => serial)])
+    await Promise.all([mac.stays(mac.a), mac.stays(mac.b)])
+    run.stdin.end('\n')
+    await Promise.all([mac.closed(mac.a), mac.closed(mac.b)])
+    assert.deepEqual([mac.isOn(mac.own), mac.row(mac.own)], [true, undefined], "someone's own simulator stays")
+  })
+
+  test('a test started without the queue keeps it open, a command someone forgot does not', async () => {
+    const mac = lab()
+    const forgotten = mac.byHand('simctl', 'spawn', mac.a.serial, 'log', 'stream')
+    for (const [program, ...args] of [['xcodebuild', 'test', '-destination', `id=${mac.a.serial}`], ['java', 'maestro.cli.AppKt', '--device', mac.a.serial, 'test', 'a.yaml']]) {
+      mac.tool(['start', 'a'])
+      const working = mac.byHand(program, ...args)
+      await mac.stays(mac.a)
+      working.stdin.end()
+      await mac.closed(mac.a)
+    }
+    assert.equal(forgotten.exitCode, null, 'it still runs')
+    forgotten.stdin.end()
+  })
+
+  test('one opened with --window stays open, also when a flow run or `start` finds it so, until it is stopped', async () => {
+    const mac = lab()
+    mac.tool(['start', 'a'])
+    mac.tool(['start', 'a', '--window'])
+    // What looked after it sees that and ends.
+    const ends = () => until(() => spawnSync('ps', ['-p', String(mac.row(mac.a).watcher)]).status, { ...patience, what: 'its watcher ending' })
+    await ends()
+    mac.tool(['start', 'a'])
+    mac.tool(['serial', 'a'])
+    await ends()
+    assert.deepEqual([mac.isOn(mac.a), mac.row(mac.a).shown], [true, 1])
+    mac.tool(['stop', 'a'])
+    mac.tool(['start', 'a'])
+    await mac.closed(mac.a)
+  })
+
+  test('one process looks after a simulator: it runs out of no checkout, outlasts who asked for it and ends with the simulator', async () => {
+    const mac = lab()
+    const long = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.2' }
+    mac.tool(['start', 'a'], long)
+    const { watcher } = await until(() => mac.row(mac.a).watcher && mac.row(mac.a), { ...patience, what: 'its watcher' })
+    const runs = () => spawnSync('ps', ['-o', 'args=', '-p', String(watcher)], { encoding: 'utf8' }).stdout.trim()
+    assert.match(runs(), new RegExp(`${mac.a.serial}.*Codync a$`))
+    assert.ok(!runs().includes(root), 'its command line names no file of the checkout, where the clean-up of a task looks')
+    mac.tool(['start', 'a'], long)
+    // A second one that starts all the same ends at once.
+    const second = mac.node(['-e', `import(${JSON.stringify(join(root, 'tools/open-simulators.mjs'))}).then((it) => it.watch('${mac.a.serial}'))`], long)
+    assert.equal(second.status, 0, second.stderr)
+    assert.equal(mac.row(mac.a).watcher, watcher)
+    // By hand, past the tool.
+    mac.setDevices('ios', [{ ...mac.a, on: false }])
+    await until(() => !runs(), { ...patience, what: 'its end' })
+    assert.equal(mac.row(mac.a), undefined)
+  })
+
+  test("Claude Code's hook counts a simctl command as a use, and refuses one that asks a simulator shut down since, with the command that opens it", () => {
+    const mac = lab()
+    for (const name of ['a', 'b']) mac.tool(['start', name], {})
+    mac.setDevices('ios', [mac.a, mac.b])
+    mac.sql('UPDATE simulators SET used = 0')
+    mac.sql('UPDATE simulators SET closed = ?, why = ? WHERE udid = ?', Date.now(), 'after 10 minutes without use', mac.b.serial)
+    mkdirSync(join(mac.home, 'b/.git'), { recursive: true })
+    mkdirSync(join(mac.home, 'b/apps'))
+    const env = { HOME: mac.home, PATH: `${mac.home}/bin:/bin`, CODYNC_SIMULATOR_IDLE_MINUTES: '0' }
+    const hook = (command, cwd = mac.home) => {
+      const { status, stderr } = spawnSync(process.execPath, [join(root, 'tools/hooks/bash-guard.mjs')], { env, input: JSON.stringify({ cwd, tool_input: { command } }), encoding: 'utf8' })
+      return { status, stderr }
+    }
+    const { a: { serial: a }, b: { serial: b } } = mac
+    assert.deepEqual(hook(`xcrun simctl io ${a} screenshot a.png`), { status: 0, stderr: '' })
+    assert.ok(mac.row(mac.a).used > 0)
+    for (const [command, cwd] of [[`xcrun simctl launch ${b} app`], ['SIM=$(cat udid); xcrun simctl io "$SIM" screenshot b.png', join(mac.home, 'b/apps')]]) {
+      const { status, stderr } = hook(command, cwd)
+      assert.equal(status, 2, command)
+      assert.match(stderr, /^Codync b was shut down at \d\d:\d\d, after 10 minutes without use\. `node "\/.*\/tools\/ios-simulator\.mjs" start b` opens it again/)
+    }
+    for (const command of [`node tools/ios-simulator.mjs start b && xcrun simctl launch ${b} app`, `xcrun simctl list devices | grep ${b}`, `xcrun simctl delete ${b}`, `echo "simctl launch ${b}"`]) {
+      assert.deepEqual(hook(command), { status: 0, stderr: '' }, command)
+    }
+  })
+
+  test('CI looks after none', () => {
+    const mac = lab()
+    assert.equal(mac.tool(['start', 'a'], { ...IDLE, CI: 'true' }).stdout, `${mac.a.serial}\n`)
+    assert.equal(existsSync(mac.file), false)
+  })
+
+  test('a deleted one leaves nothing', () => {
+    const mac = lab()
+    mac.tool(['start', 'a'], {})
+    assert.ok(mac.row(mac.a))
+    mac.tool(['delete', 'a'], {})
+    assert.equal(mac.row(mac.a), undefined)
+  })
+})
+
+test('whoever wants a simulator that is being shut down waits until it is, unless the process that did so died', { skip }, () => {
+  const mac = lab()
+  return on(mac, async () => {
+    process.env.CODYNC_SIMULATOR_IDLE_MINUTES = '0'
+    const closing = (pid) => mac.sql('UPDATE simulators SET closer = ?, closer_started = ?, closed = ?, why = ? WHERE udid = ?', pid, performance.timeOrigin, Date.now(), 'after 10 minutes without use', mac.a.serial)
+    inUse({ udid: mac.a.serial, name: mac.a.name })
+    closing(process.pid)
+    let done = false
+    const waiting = settle(mac.a.serial).finally(() => { done = true })
+    await new Promise(setImmediate)
+    assert.equal(done, false)
+    // Someone who types a command by hand can't wait: it is told.
+    assert.match(usedByHand(`xcrun simctl launch ${mac.a.serial} app`).why, /Codync a was shut down/)
+    mac.sql('UPDATE simulators SET closer = NULL WHERE udid = ?', mac.a.serial)
+    assert.match((await waiting).how, /start a` opens it again/)
+    closing(999_999_999)
+    assert.ok(await settle(mac.a.serial))
+  })
+})
+
+test("an Xcode test on someone's own simulator is none of ours", { skip }, () => {
+  const mac = lab()
+  return on(mac, async () => {
+    await tested([mac.own.serial])
+    assert.equal(mac.row(mac.own), undefined)
+  })
+})
+
+test("a command by hand counts as a use of the simulator it names, else of the checkout's own, and is told when that one was shut down", { skip }, () => {
+  const mac = lab()
+  return on(mac, async () => {
+    process.env.CODYNC_SIMULATOR_IDLE_MINUTES = '0'
+    assert.equal(usedByHand(`xcrun simctl io ${mac.a.serial} screenshot a.png`, 'Codync a'), null, 'no queue yet')
+    inUse({ udid: mac.a.serial, name: mac.a.name })
+    inUse({ udid: mac.b.serial, name: mac.b.name })
+    const notes = (text, own) => {
+      mac.sql('UPDATE simulators SET used = 0')
+      assert.equal(usedByHand(text, own), null)
+      return mac.sql('SELECT name FROM simulators WHERE used > 0').map(({ name }) => name)
+    }
+    assert.deepEqual(notes(`xcrun simctl io ${mac.a.serial.toLowerCase()} screenshot a.png`, 'Codync b'), ['Codync a'])
+    assert.deepEqual(notes('xcrun simctl launch "Codync b" app', 'Codync a'), ['Codync b'])
+    assert.deepEqual(notes('xcrun simctl launch "$UDID" app', 'Codync a'), ['Codync a'])
+    assert.deepEqual(notes('xcrun simctl launch "$UDID" app', 'Codync other'), [])
+    mac.sql('UPDATE simulators SET closed = ?, why = ?', Date.now(), 'after 10 minutes without use')
+    const told = usedByHand('xcrun simctl launch "$UDID" app', 'Codync b', '/a checkout/tools/ios-simulator.mjs')
+    assert.match(`${told.why} ${told.how}`, /^Codync b was shut down at .* `node \/a checkout\/tools\/ios-simulator\.mjs start b` opens it again/)
+    // Opened some other way since: a use like any other.
+    assert.equal(usedByHand('xcrun simctl launch "$UDID" app', 'Codync a'), null)
+    assert.equal(mac.row(mac.a).closed, null)
+  })
+})

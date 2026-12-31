@@ -12,11 +12,23 @@ maps="\"$root=/^wt\""
 # docs/guides/dependency-updates.md#package-plugins.
 python3 "$root/tools/trust-swift-plugins.py"
 
+# The simulators or phones a test runs on (`-destination id=<udid>`), which its place in the queue holds as a flow run's does.
+phones=
+case " $* " in
+  *" test "* | *" test-without-building "*)
+    for word in "$@"; do
+      case ",$word" in
+        *macOS*) ;;
+        *,id=*) id=${word##*id=}; phones="$phones,${id%%,*}" ;;
+      esac
+    done ;;
+esac
+
 # A build or test run takes its turn with this computer's other heavy work, and gives its place back when it ends; a
 # question about the project doesn't wait (docs/guides/working-together.md#heavy-work-takes-turns).
 case " $* " in
   *" -list "* | *" -version "* | *" -showBuildSettings "* | *" -showdestinations "* | *" -resolvePackageDependencies "*) ;;
-  *) [ -n "${CI:-}" ] || node --disable-warning=ExperimentalWarning "$root/tools/work-queue.mjs" take --for $$ --label xcodebuild ;;
+  *) [ -n "${CI:-}" ] || node --disable-warning=ExperimentalWarning "$root/tools/work-queue.mjs" take --for $$ --label xcodebuild --phones "$phones" ;;
 esac
 
 exec xcodebuild "$@" \

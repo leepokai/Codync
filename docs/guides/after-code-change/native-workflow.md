@@ -10,10 +10,11 @@ and release work keep their existing paths. A workflow agent does just its assig
 It must never launch this flow, even if its instructions mention the skill.
 
 1. From the development thread itself, call `list_workflows`. Match the configured
-   **Codync · After code change** by project, file, revision and `runOnly` flag.
+   **Codync · After code change** by its configured ID and expected revision. A
+   `runOnly` entry is sufficient. Do not select by title alone.
    If missing or ambiguous, stop and explain the blocker. Never copy the script, ask
    the parent to run it, or silently switch to the skill alone. Linking a script pauses
-   automatic triggers. A manual request can still run after approval.
+   automatic triggers. Manual runs still use the caller’s usual approval mode.
 2. Use a dedicated linked worktree for this change. Verify the repository, task,
    absolute path, branch, HEAD and changed files. Use `git worktree list --porcelain`
    and compare `git rev-parse --git-common-dir` in both checkouts. A managed task’s
@@ -27,7 +28,7 @@ It must never launch this flow, even if its instructions mention the skill.
    {"dir":"<absolute worktree>","change":"<scope, acceptance checks, HEAD and evidence>","ship":false}
    ```
 
-4. Check the approval card against the intended change. A local walk can edit and
+4. Check any approval card against the intended change. A local walk can edit and
    commit files. Keep publishing off for a trial. For a normal PR use the reviewed
    script’s shipping option only when authorized, retaining both publication approvals
    and all repository checks. Leave the checkout alone while the run owns it.

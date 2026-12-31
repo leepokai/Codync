@@ -1,37 +1,53 @@
 ---
-description: Read before you run, read or add to the pictures of the apps' screens, or when one differs and you didn't change it.
+description: Read before you compare an app's screens before and after a change, measure whether the texts on them fit, or add a screen to either.
 ---
 
 # UI screenshots
 
-A change to how an app looks hides well in a diff: one number in a shared style moves forty screens. CI compares the desktop and Android apps' main screens before and after a change, light and dark, pixel by pixel. The [iPhone comparison](#the-iphone) is optional and local. For the two apps CI checks, the pull request lists what differs and whoever runs it says why ([after code change](after-code-change.md#ui-screenshots)). A difference fails nothing: most are meant. The texts on them are measured too, and one that doesn't fit its box does fail ([text that fits](#text-that-fits)).
+A change to how an app looks hides well in a diff: one number in a shared style moves forty screens. One script draws an app's main screens before and after a change, light and dark, and compares them pixel by pixel. Another measures the texts on the same screens and names each that [doesn't fit its box](#text-that-fits).
+
+**Both run only when someone asks for them** ([why](#why-by-hand)): no pull request, release or nightly run starts either, and no merge waits for one. A pull request that changes what an app shows still has [pictures of the screens it alters, before and after](after-code-change.md#screenshots), which whoever makes it takes.
 
 ## Contents
 
 - [Running it](#running-it)
+- [Android, in the cloud](#android-in-the-cloud)
 - [What is pictured](#what-is-pictured)
 - [Adding a screen](#adding-a-screen)
 - [Text that fits](#text-that-fits)
 - [Keeping the pictures steady](#keeping-the-pictures-steady)
-- [The iPhone](#the-iphone)
-- [In CI](#in-ci)
+- [Why by hand](#why-by-hand)
 
 ## Running it
 
+Worth it for a change that may move screens it isn't about: a shared style, a component many pages use, a font, a library that draws.
+
+| App | Its screens before and after | The texts that don't fit | Runs on |
+|---|---|---|---|
+| Desktop | `node tools/ui-screenshots/run.mjs desktop` | `node tools/ui-screenshots/text-fit.mjs desktop` | any computer |
+| iPhone | `node tools/ui-screenshots/run.mjs ios` | `node tools/ui-screenshots/text-fit.mjs ios` | a Mac |
+| Android | `node tools/cloud-tests.mjs --pictures` | `node tools/cloud-tests.mjs --text-fit` | [the cloud](#android-in-the-cloud), from any computer |
+
+The comparison is of this checkout, uncommitted changes included, with its merge base with `origin/dev`; `--base HEAD` compares it with the last commit. It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
+
+- **Allow about half a minute per desktop build and several minutes per iPhone build.** The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), separately by app, source files and drawing environment, so the next run draws only the change.
+- **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in each platform module under `tools/ui-screenshots/`).
+- **Both sides are drawn on one computer, one after the other.** Fonts and graphics differ from one computer to another, so a picture is only ever compared with one from the same computer. That is also why no picture is committed: the base's come from its own code, checked out in a temporary folder.
+- **A base that can't be drawn whole ends no run**: the screens it lacks count as new, and the report says so.
+- **To show a difference on a pull request**, attach the pictures that matter from the report's folder, `before/` and `after/` in `tools/ui-screenshots/out/<app>/`: [how](after-code-change.md#screenshots).
+
+## Android, in the cloud
+
+[No computer of ours builds the Android app](test-stack/in-the-cloud.md), so there `run.mjs android` refuses and names the command. Commit, push the branch (no pull request needed), then ask for one of the two or both, beside other tests or alone:
+
 ```sh
-node tools/ui-screenshots/run.mjs desktop               # this checkout, uncommitted changes included, against its merge base with origin/dev
-node tools/ui-screenshots/run.mjs desktop --base HEAD   # against the last commit
-node tools/ui-screenshots/run.mjs ios                   # the same for the iPhone app, on a Mac
-node tools/ui-screenshots/run.mjs android               # and the Android app: CI's (below)
+python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --pictures --text-fit'
 ```
 
-It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
+One machine does both, one after the other: about 16 minutes for the pictures and 20 for the texts, with the app's build. The base is the commit the branch left `origin/dev` at. What it drew comes back in `build/cloud-tests/<run>/android-screens/`: `android/android.html` with `before/` and `after/` beside it (none when no file changed that a picture can show), and `android-text/` with a picture of each text that doesn't fit.
 
-- **Allow about half a minute per desktop build and several minutes per phone build** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), separately by app, source files and drawing environment, so the next run draws only the change.
-- **Android is CI's**: here the command refuses, since [Android runs in the cloud](test-stack/in-the-cloud.md). Its pictures and measured texts come from [CI](#in-ci), on the pull request.
-- **Android needs an OpenJDK build** (`JAVA_HOME`; CI has Temurin 21): on Oracle's JDK 21 most screens fail with "No bots yet".
-- **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in each platform module under `tools/ui-screenshots/`).
-- **Both sides are drawn here, one after the other.** Fonts and graphics differ from one computer to another, so a picture is only ever compared with one from the same computer. That is also why no picture is committed: the base's come from its own code, checked out in a temporary folder.
+- **It ends with 1 when a text doesn't fit**, `dev`'s own included, or a screen of the change can't be drawn. On a pull request's head that holds no merge: `tools/pr-gate.py` waits for the job and passes over how it ended (`ADVISORY`).
+- **The app's tests that draw need an OpenJDK build** (`JAVA_HOME`; the job has Temurin 21): on Oracle's JDK 21 most screens fail with "No bots yet".
 
 ## What is pictured
 
@@ -43,7 +59,7 @@ It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and
 
 The desktop suite leaves out what the system draws (menus, window frames, the tray), the terminal and the remote screen, the page inside an artifact's card and viewer (only Electron serves it, so both stay blank), *What's new* (it plays clips), and the [island](../features/notch-island.md) while it is closed, with no bot at work or saying that a bot is done (gone after 5 s).
 
-**The pictures are public.** They go on pull requests, so everything in them is made up: names, folders, addresses at `example.com`. Never put a real account, computer name, code or key in the demo's data.
+**The pictures may become public**, on a pull request, so everything in them is made up: names, folders, addresses at `example.com`. Never put a real account, computer name, code or key in the demo's data.
 
 ## Adding a screen
 
@@ -54,7 +70,7 @@ A new page, panel, dialog or kind of card gets its picture in the change that ad
 3. `node tools/ui-story.mjs` in `apps/desktop` writes the same story to `docs/reference/fixtures/ui-story.json`, from which the phones are drawn. `npm test` fails while the file is behind.
 4. Check both themes on desktop and Android. A targeted screenshot suffices for iPhone UI evidence.
 
-A changed step (a renamed button) fails the screen that takes it, wherever the comparison runs: bring the line up to date in the same change.
+A changed step (a renamed button) fails the screen that takes it, and only once someone runs the comparison: search `screens.ts`, the Android tests and `Screenshots.swift` for the button you rename, and bring the line up to date in the same change.
 
 ## Text that fits
 
@@ -66,10 +82,7 @@ Every screen above, and every page and sheet of the terminal, is also drawn wher
 
 and also where its neighbours press an icon flat (on Android a switch or a whole text too), on the desktop where an icon or a button sticks out of its box, a list scrolls through a slit a line or two high, or a text lies where no scrolling reaches it: out of the window, or above the start of its list, and in the terminal where the row that is picked, or the field typed in, is out of sight.
 
-```sh
-node tools/ui-screenshots/text-fit.mjs desktop   # or ios, on a Mac (android's are CI's); leaves a picture of each finding
-cd host && cargo nextest run -E 'test(/^tui::story/)'   # the terminal, with its host tests
-```
+The apps' texts are measured [by hand](#running-it), and each finding leaves a picture. The terminal's are among the host's tests, which run with every change of it: `cargo nextest run -E 'test(/^tui::story/)'` in `host/`.
 
 | App | Where |
 |---|---|
@@ -102,24 +115,18 @@ A screen that differs with no change behind it is a fault of the suite: find wha
 
 To check them all, add a space to a comment in a stylesheet and run with `--base HEAD`: it must say `none changed` (on a clean checkout nothing is drawn). One run can say so by luck, as a screen with two versions matches the base's picture at least half of the time. Run it ten times: only the first run draws both sides, as the base's pictures are kept.
 
-## The iPhone
+## Why by hand
 
-The full iPhone comparison and text measurement run only on request on a Mac. Neither release nor nightly testing needs them. A UI change still needs [screenshots of the change](after-code-change.md#screenshots).
+**Decision (2026-12-31, the maintainer): nothing draws, compares or measures the apps' screens by itself.** It replaces the check of the desktop's and Android's screens on every pull request into `dev` that touched them, and that of the iPhone's on releases and at night. `UI screenshots` was that workflow: it listed the screens a push changed, and the agent running the pull request gave a reason for each.
 
-```sh
-node tools/ui-screenshots/run.mjs ios
-node tools/ui-screenshots/text-fit.mjs ios
-```
+Measured from 2026-12-28 to 31, in 3.6 days (202 pushes that drew an app, all of them on Linux machines):
 
-To share an optional comparison on a pull request, commit and push before drawing it. Add `--from tools/ui-screenshots/out/ios` to the [two posting commands](after-code-change.md#ui-screenshots). The report must match the pull request's head and base.
+| | A push that drew Android too (161) | The desktop alone (41) | All |
+|---|---|---|---|
+| Machine time a push, on average | 42 min | 8 min | 35 min, 122 hours in all |
+| Pushes whose last check it was | 108 | 5 | 113 |
+| How much sooner the push's checks are in without it, median | 6 min | 0 | 2 min; 17 or more for a tenth of the pushes |
 
-## In CI
+In that time it failed one push, for a text that didn't fit; a difference never failed one, by design.
 
-Desktop and Android run on pull requests into `dev` that touch what their pictures show, including the shared language and announcement files under `apps/ios/`.
-
-In `.github/workflows/ui-screenshots.yml` a short job first reads which apps the changed files can show in (`changed.mjs`). One job for each of those draws both sides on one runner, the base being the merge commit's first parent, and uploads the report's page (open for 30 days; GitHub asks you to sign in). A last job keeps one comment on the pull request up to date: which screens changed and how much of each, with links to the pages. While nothing has changed there is no comment.
-
-- **The pictures fail** only when a screen of the change can't be drawn. A base that can't be drawn whole holds nothing, or the change that repairs it could never merge: the screens it lacks count as new, and the report says so.
-- **The texts fail** when one doesn't fit (`desktop-text`, `android-text`), and the job keeps pictures of the findings for 14 days. The terminal's are among the [host tests](test-stack/host-tests.md).
-- **The branch's code runs with a token that only reads and with no secret**, so a fork's pull request runs it too. The job that writes the comment runs only its own script (no package), and reads the report and the address of its page as data. A fork's pull request gets no comment: its report is on the run's page.
-- **The pictures themselves are posted by whoever runs the pull request** (`tools/ui-screenshots/post.mjs`). GitHub takes a picture for a comment from a person's login, not from a workflow's token ([cli/cli#14309](https://github.com/cli/cli/issues/14309)).
+**What it costs**: a screen that moved, a text that runs out of its box, or a step the suites can no longer take shows only when someone looks. What still runs by itself is in [text that fits](../design/visual-language/text-that-fits.md#what-is-checked): the lints for how a text is written, and the terminal's texts.

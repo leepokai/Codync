@@ -15,7 +15,7 @@ Two workflows run the phones' end-to-end tests: `.github/workflows/android-e2e.y
 
 A pull request into `dev` runs none of the iPhone's macOS jobs, only [its lint](../clean-code/lint-rules.md#the-iphones-ui-rules), on Linux: a change walks its iPhone flows on a Mac before that, or before the merge when made elsewhere ([who tests what](who-tests-what.md)), and the account's five macOS runners stay free. `tools/pr-gate.py` follows the same split: into `dev` it never waits for them (they don't start), into `main` it isn't settled until `iOS Kit / test`, every `iOS e2e / iPhone simulator · i of n` its checks name and `iOS e2e / iphone-reconnect` have passed on the head commit (`RELEASE_CHECKS`; a shard count change needs no gate change), and `release-pr` waits up to seven hours for them.
 
-Android's [screenshots and text checks](../ui-screenshots.md#in-ci) run without an emulator on relevant pull requests into `dev`. The [iPhone checks](../ui-screenshots.md#the-iphone) are manual.
+The [pictures of the apps' screens and the measuring of their texts](../ui-screenshots.md) are started by hand, Android's [in the cloud](in-the-cloud.md#run-it) without an emulator.
 
 | When you | Read |
 |---|---|

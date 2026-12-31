@@ -1,60 +1,21 @@
-// What a comparison (compare.mjs) says, in words: the page a person opens, and the Markdown of a pull request's comments.
-// It needs no package: the job that writes the comment installs nothing.
+// What a comparison (compare.mjs) says, in words: its one line, and the page a person opens. It needs no package, so
+// tools/cloud-tests.mjs can say the same of Android's.
 
-export const ciPlatforms = { desktop: 'Desktop', android: 'Android' }
-export const platforms = { ...ciPlatforms, ios: 'iPhone' }
+export const platforms = { desktop: 'Desktop', android: 'Android', ios: 'iPhone' }
 
-/** Screen names come from file names: nothing but plain words reaches the page or a comment. */
+/** Screen names come from file names: nothing but plain words reaches the page. */
 const plain = (name) => String(name).replace(/[^\w ./-]/g, '_')
 const percent = (share) => (share < 0.0001 ? '<0.01%' : `${(share * 100).toFixed(2)}%`)
 const short = (sha) => plain(sha ?? '').slice(0, 8)
 const remark = ({ note }) => (note ? ` ${plain(note)}` : '')
-export const themeOf = (name) => name.split('/')[0]
-export const screenOf = (name) => name.split('/').slice(1).join('/')
+const themeOf = (name) => name.split('/')[0]
+const screenOf = (name) => name.split('/').slice(1).join('/')
 
-export const different = ({ changed, added, removed }) => changed.length + added.length + removed.length > 0
-
-/** What happened to each screen, its themes together: `{ screen, themes: { light: '1.20%', dark: 'new' } }`, the biggest change first. */
-function screens({ changed, added, removed }) {
-  const all = new Map()
-  const note = (name, what) => {
-    const screen = plain(screenOf(name))
-    all.set(screen, { ...all.get(screen), [plain(themeOf(name))]: what })
-  }
-  for (const { name, share } of changed) note(name, percent(share))
-  for (const name of added) note(name, 'new')
-  for (const name of removed) note(name, 'gone')
-  return [...all].map(([screen, themes]) => ({ screen, themes }))
-}
-
+/** The comparison in one line: "Desktop screens: 3 changed, 1 new, 132 the same". */
 export const headline = ({ platform, same, changed, added, removed }) => {
   const parts = [[changed, 'changed'], [added, 'new'], [removed, 'gone']].filter(([list]) => list.length).map(([list, what]) => `${list.length} ${what}`)
   return `${platforms[platform]} screens: ${parts.length ? `${parts.join(', ')}, ` : 'none changed, '}${plain(same)} the same`
 }
-
-/** What changed on a platform, as a table: the job's summary, and a part of the pull request's comment. */
-export function markdown(report, link) {
-  const rows = screens(report)
-  const themes = [...new Set(rows.flatMap((row) => Object.keys(row.themes)))].sort().reverse()
-  const line = (...cells) => `| ${cells.join(' | ')} |`
-  const table = rows.length
-    ? [line('Screen', ...themes), line('---', ...themes.map(() => '---')), ...rows.map((row) => line(`\`${row.screen}\``, ...themes.map((t) => row.themes[t] ?? ''))), '']
-    : []
-  return [
-    `### ${headline(report)}`,
-    '',
-    ...(link && rows.length ? [`**[Before and after, side by side](${link})** (one page; sign in to GitHub to open it)`, ''] : []),
-    ...(rows.length > 12 ? ['<details><summary>Every screen that changed</summary>', '', ...table, '</details>', ''] : table),
-    `Compared \`${short(report.before)}\` with \`${short(report.after)}\`. A number is the share of the picture that changed.${remark(report)}`,
-    '',
-  ].join('\n')
-}
-
-const opening = (explained) => `<!-- ui-screenshots${explained ? '-explained' : ''}`
-/** The first line of a comment about changed screens: which changes it lists or, `explained`, says the reason of. tools/pr-gate.py reads both. */
-export const marker = (reports, explained = false) => `${opening(explained)}${reports.map(({ platform, digest }) => ` ${platform}:${digest}`).join('')} -->`
-/** Whether a comment starts with that line. */
-export const marked = (body, explained = false) => body.startsWith(opening(explained))
 
 const STYLE = `
 :root { color-scheme: light dark; font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif }

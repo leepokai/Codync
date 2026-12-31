@@ -6,8 +6,7 @@
 //   report.json      what changed, was added or went away, and how many are the same
 //   <platform>.html  the same for a person: one file, its pictures inside
 //   before/, after/  the pictures that changed (added ones in after/, removed ones in before/)
-// A difference is no failure: most are meant, so someone looks (docs/guides/after-code-change.md#ui-screenshots).
-import { createHash } from 'node:crypto'
+// A difference is no failure: most are meant, so someone looks.
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { PNG } from './png.mjs'
@@ -19,7 +18,7 @@ const pictures = (dir) => readdirSync(dir, { recursive: true }).filter((f) => f.
 const read = (dir, name) => readFileSync(join(dir, `${name}.png`))
 
 /** Both pictures, each at the top left of a clear canvas that holds either, so pictures of two sizes compare too. */
-export function sameSize(before, after) {
+function sameSize(before, after) {
   const [width, height] = [Math.max(before.width, after.width), Math.max(before.height, after.height)]
   return [before, after].map((png) => {
     if (png.width === width && png.height === height) return png
@@ -55,13 +54,10 @@ export function compare({ before, after, out, platform, commits = {}, note }) {
   rmSync(out, { recursive: true, force: true })
   mkdirSync(out, { recursive: true })
   const [was, is] = [pictures(before), pictures(after)]
-  // The same screens changed the same way give the same digest, so a push that leaves the pictures alone needs no new look.
-  const digest = createHash('sha256')
   const save = (side, name, data) => {
     const file = join(out, side, `${name}.png`)
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, data)
-    digest.update(`${side} ${name}\n`).update(data)
   }
   const changed = []
   for (const name of is.filter((n) => was.includes(n))) {
@@ -77,7 +73,7 @@ export function compare({ before, after, out, platform, commits = {}, note }) {
   for (const name of added) save('after', name, read(after, name))
   for (const name of removed) save('before', name, read(before, name))
   changed.sort((x, y) => y.share - x.share)
-  const report = { platform, ...commits, ...(note && { note }), digest: digest.digest('hex').slice(0, 12), same: is.length - added.length - changed.length, changed, added, removed }
+  const report = { platform, ...commits, ...(note && { note }), same: is.length - added.length - changed.length, changed, added, removed }
   writeFileSync(join(out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
   writeFileSync(page(out, platform), html(report, (side, name) => read(join(out, side), name)))
   return report

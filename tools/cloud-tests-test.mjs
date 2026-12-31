@@ -1,6 +1,6 @@
 // The runs cloud-tests.mjs asks for, and what a computer refuses or lacks to test here: node tools/cloud-tests-test.mjs
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -17,27 +17,42 @@ const known = {
   classes: ['ChatLayoutTest'],
   since: 'f00',
 }
+/** Android's run with these inputs, the others empty. */
+const android = (inputs) => ({ workflow: 'android-e2e.yml', inputs: { flows: '', instrumented: '', gradle: '', pictures: '', 'text-fit': '', ...inputs } })
 
 test('tags become the flows CI can run, beside those named, each once; the others are said', () => {
   assert.deepEqual(choose({ tags: 'composer', flows: 'queue.yaml', instrumented: 'ChatLayoutTest#opens', gradle: ' all ' }, known), {
-    runs: [{ workflow: 'android-e2e.yml', inputs: { flows: 'queue.yaml,attach.yaml', instrumented: 'ChatLayoutTest#opens', gradle: 'all' } }], leftOut: ['waking.yaml'],
+    runs: [android({ flows: 'queue.yaml,attach.yaml', instrumented: 'ChatLayoutTest#opens', gradle: 'all' })], leftOut: ['waking.yaml'],
   })
 })
 
 test('the host and Android each get a run of their own, and only the one asked for', () => {
   assert.deepEqual(choose({ rust: true, tags: 'attachments' }, known).runs, [
     { workflow: 'host.yml', inputs: { since: 'f00' } },
-    { workflow: 'android-e2e.yml', inputs: { flows: 'attach.yaml', instrumented: '', gradle: '' } },
+    android({ flows: 'attach.yaml' }),
   ])
   assert.deepEqual(choose({ rust: true }, known).runs.map((run) => run.workflow), ['host.yml'])
 })
 
 test('everything is asked for by name, never by leaving the choice out', () => {
-  assert.deepEqual(choose({ 'all-android': true }, known).runs, [{ workflow: 'android-e2e.yml', inputs: { flows: '', instrumented: '', gradle: '' } }])
-  for (const asked of [{}, { tags: ' , ' }, { gradle: ' ' }, { 'all-android': true, tags: 'composer' }]) {
+  assert.deepEqual(choose({ 'all-android': true }, known).runs, [android({})])
+  for (const asked of [{}, { tags: ' , ' }, { gradle: ' ' }, { 'all-android': true, tags: 'composer' }, { 'all-android': true, pictures: true }]) {
     assert.throws(() => choose(asked, known), /^Error: Usage/, JSON.stringify(asked))
   }
   assert.throws(() => choose({ tags: 'cloud' }, known), /CI can run no flow tagged cloud/)
+})
+
+test('the screens are compared with the commit the branch left dev at, and their texts measured, each only when asked for', () => {
+  assert.deepEqual(choose({ pictures: true }, known).runs, [android({ pictures: 'f00' })])
+  assert.deepEqual(choose({ 'text-fit': true, flows: 'queue.yaml' }, known).runs, [android({ flows: 'queue.yaml', 'text-fit': 'true' })])
+})
+
+test('Android\'s workflow takes every input it is started with, and none of them leaves it running everything', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/android-e2e.yml', import.meta.url), 'utf8')
+  const taken = /^  workflow_dispatch:\n    inputs:\n((?: {6}.*\n)+)/m.exec(workflow)[1].match(/^ {6}[\w-]+(?=:)/gm).map((name) => name.trim())
+  assert.deepEqual(taken, Object.keys(android({}).inputs))
+  const whole = /^ {6}WHOLE: (.*)$/m.exec(workflow)[1]
+  assert.deepEqual([...whole.matchAll(/!inputs\.([\w-]+)/g)].map(([, name]) => name), taken)
 })
 
 test('a name that is not there stops every run before it starts', () => {

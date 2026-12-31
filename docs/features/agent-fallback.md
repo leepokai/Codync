@@ -158,7 +158,8 @@ one exception: going **back** to a login whose rest has ended (`rest::returning`
 still used up rests until its reset instead. Going back is noted (`kv` `back.<login>`): failing again within 10 minutes
 of it rests twice as long as the rest before (at most 7 days, `rest.flapped`, `fallback_flapped`), so a conversation
 doesn't swing between two agents. A minute's tick tells the apps when a rest ended (`fallback::watch_rests`), which marks
-a conversation on a fallback whose head is back (`headBack`): it doesn't move until its next turn.
+a conversation on a fallback whose head is back (`headBack`): it moves when its next turn starts or its running one
+fails.
 
 ### A model's own limit
 
@@ -183,10 +184,10 @@ on the same account). Which failure moves to the next model on that login, and w
 
 | Failure | Scope |
 |---|---|
-| `signedOut`, `outOfCredits`, `notStarting`, `modeMissing` | The login: every step on it is passed over, and the login rests |
+| `signedOut`, `outOfCredits`, `notStarting`, `modeMissing` | The login: every step on it is passed over, and the login rests (but for `modeMissing`) |
 | `modelMissing`, `optionRefused` | That step alone, skipped without a rest |
 | `providerAuth` | The model: the login stays signed in, and bots on its other providers go on |
-| `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that isn't resting or tried this turn, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
+| `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that this turn can take, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
 
 A model's rest is kept as `rest_model.<login>.<model>` (`rest::record_model`, the same waits as a login's: until the
 reset, a backoff for a rate limit; `rest::model_key`: Claude Code's family, else the model's id), and a step rests
@@ -300,7 +301,7 @@ since. The turn keeps its number, messages, routine run, room turn or bot reques
   only); in the bot's chat, `setChatModel`, which makes it the bot's own agent, login and model with the agent it ran on
   first among its fallbacks (nothing the user set up is dropped). A picked agent that the chain runs on a command of the
   user's runs on that command, in either place, not on the computer's own CLI of it. Either way a picked login or model stops resting and
-  an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return at a turn's start is `auto`).
+  an idle conversation moves to it now (`agent_returned {trigger: manual}`; a return by itself is `auto`).
 
 ## The handover ledger
 
@@ -470,6 +471,6 @@ All additive (no `minApp` change):
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `mode` after a switch of permission mode on Cline, `chat` when it can't fork)
-  or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` once per agent the turn ran on.
+  or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` each time an agent had the turn.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

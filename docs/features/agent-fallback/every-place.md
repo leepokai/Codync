@@ -31,6 +31,8 @@ is offline. What is a job's own:
 - **Naming and dreaming wait** while every agent rests, and the next turn or run asks again; dreaming also while the
   others are near their limits, with the bot's brake for background work on, read for the agent about to run, not the
   first in the list.
+- **It asks each agent once.** One that comes back while the next one works isn't asked again, unlike in
+  [a turn](agent-that-came-back.md).
 - **A side question and a call's title never wait**, since nothing asks for them again: with every agent resting they go
   to the one that recovers first, as a message does.
 - **Limits and rests are those of the model it runs on**: Haiku on Claude Code, but behind a gateway, which may serve

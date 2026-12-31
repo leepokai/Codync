@@ -95,10 +95,12 @@ The same code gives the same pixels, so a difference always comes from the chang
 - An icon has a file name of its own for each size it is drawn at. Chromium scales an icon from the closest size it has already decoded, so its pixels would depend on what was on screen before.
 - The browser draws a tile whole instead of patching what changed, on one thread, without subpixel text, and in sRGB.
 - A screen's steps start once the window, and a page opened from the rail, is full (`visit`, `rail`): a click on a page that still fills can miss, or scroll to where things no longer are.
-- A picture is taken once everything due within a second has happened (the page's timers are run ahead), nothing has moved for five frames and two shots in a row are the same.
-- The pointer goes to the window's corner first, and only once the page stands still. A click on a menu's row can open other rows under the pointer. Chromium says so a frame later, and the menu puts its lit row out only when the pointer leaves one: moved at once, it left that row lit about one time in three.
+- A picture is taken once the page stands still: everything due within a second has happened (the page's timers are run ahead) and nothing has moved for five frames. Then two shots in a row must be the same.
+- Before that the pointer goes to the window's corner, and only once the page stands still as well. A click on a menu's row can open other rows under the pointer. Chromium says so a frame later, and the menu puts its lit row (`data-highlighted`) out only when the pointer leaves one: moved at once, it left that row lit in some runs and not in others. The two waits run the page's timers two seconds ahead, so what a step shows for less than that is in no picture.
 
-A screen that differs with no change behind it is a fault of the suite: find what moves and hold it still. To check them all, add a space to a comment in a stylesheet and run with `--base HEAD`: it must say `none changed` (on a clean checkout nothing is drawn).
+A screen that differs with no change behind it is a fault of the suite: find what moves and hold it still. The pull request that does so can still list that screen, because the base is drawn by its own suite: say so there.
+
+To check them all, add a space to a comment in a stylesheet and run with `--base HEAD`: it must say `none changed` (on a clean checkout nothing is drawn). One run can say so by luck, as a screen with two versions matches the base's picture at least half of the time. Run it ten times: only the first run draws both sides, as the base's pictures are kept.
 
 ## The iPhone
 

@@ -377,7 +377,7 @@ struct UsagePage: View {
 
 extension View {
     /// Titles a page of a sheet: its first one beside the sheet's Close, one pushed over it beside the system's Back.
-    @ViewBuilder func page<Actions: View>(_ title: String, pushed: Bool = false, @ViewBuilder actions: () -> Actions = { EmptyView() }) -> some View {
+    @ViewBuilder func page<Actions: View>(_ title: String, pushed: Bool, @ViewBuilder actions: () -> Actions = { EmptyView() }) -> some View {
         if pushed {
             background(Palette.background)
                 .navigationTitle(L10n.tr(title))

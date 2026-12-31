@@ -39,12 +39,10 @@ struct AccountSwitcherView: View {
         CardForm {
             CardSection {
                 Button { opened = .settings } label: { RowLabel("Settings", systemImage: "gearshape.fill", chevron: true) }
-                    .buttonStyle(.plain)
                 Button { opened = .computers } label: { RowLabel("Computers", systemImage: "desktopcomputer", chevron: true) }
-                    .buttonStyle(.plain)
                 Button { pairing = true } label: { RowLabel("Scan a computer's code", systemImage: "qrcode.viewfinder", chevron: true) }
-                    .buttonStyle(.plain)
             }
+            .buttonStyle(.plain)
 
             profile
                 .frame(maxWidth: .infinity)

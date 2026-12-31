@@ -54,7 +54,7 @@ function inTurn(runs) {
 }
 
 /** `makeRoom`, or for whoever asks without the open simulators what `run` found at its own last look. */
-const placeFor = (run, open, taken, limit) => open ? makeRoom(run, open, taken, { limit }) : { closes: run.place ? undefined : [] }
+const placeFor = (run, open, taken, limit) => open ? makeRoom(run, open, taken, limit) : { closes: run.place ? undefined : [] }
 
 /**
  * The waiting runs that may start now, of `runs` in the order they came: {id, sandbox, phones, alone, parent, place, lanes},
@@ -88,7 +88,7 @@ export function nextRuns(runs, { limit, jobs, simulators = null }) {
     // more phones than the limit has them all to itself.
     const full = run.phones.length > Math.max(room, 0) && room < limit
     if (full && !blocked) room = 0
-    const { closes, awaits = [] } = blocked || behind ? {} : placeFor(run, open, new Set([...taken, ...awaited]), limit)
+    const { closes, awaits = [] } = blocked || behind ? {} : placeFor(run, open, [...taken, ...awaited], limit)
     for (const { udid, name } of awaits) awaited.add(udid).add(name)
     if (!closes || full) {
       if (!waits) held.set(run.id, behind || (!blocked && !closes))
@@ -106,19 +106,22 @@ export function nextRuns(runs, { limit, jobs, simulators = null }) {
 
 const labels = (runs) => runs.map((run) => run.label).join(', ')
 
-/** What run `id` waits for, in words. */
-export function waitsFor(runs, id, { limit, jobs, simulators = null, held = new Map() }) {
-  const all = runs.filter((run) => run.lanes), queue = inTurn(runs)
+/**
+ * What run `id` waits for, in words. `place` is what `nextRuns` says of it in `held`: true when it waits for a simulator's
+ * place, for which the open `simulators` are needed too.
+ */
+export function waitsFor(runs, id, { limit, jobs, simulators, place }) {
+  const started = runs.filter((run) => run.lanes), queue = inTurn(runs)
   const at = queue.findIndex((run) => run.id === id), mine = queue[at], before = queue.slice(0, at)
-  const same = [...all, ...before].find((run) => (mine.sandbox && run.sandbox === mine.sandbox) || run.phones.some((phone) => mine.phones.includes(phone)))
+  const same = [...started, ...before].find((run) => (mine.sandbox && run.sandbox === mine.sandbox) || run.phones.some((phone) => mine.phones.includes(phone)))
   if (same) return `another run of ${same.label} to end`
-  if (held.get(id)) {
-    const open = withComing(simulators, all)
-    if (needsPlace(mine, open)) return inTheWay(mine, open, all, limit)
+  if (place) {
+    const open = withComing(simulators, started)
+    if (needsPlace(mine, open)) return inTheWay(mine, open, started, limit)
     // Its own is open, and is shut down for one before it, now or as soon as nobody uses it.
     return `${before.find((run) => needsPlace(run, open)).label}, which goes first and needs the place of its simulator`
   }
-  const [running, ahead] = [all, before].map((list) => list.filter((run) => !isInside(runs, run)))
+  const [running, ahead] = [started, before].map((list) => list.filter((run) => !isInside(runs, run)))
   const quiet = running.find((run) => run.alone)
   const why = quiet ? 'which has this computer to itself'
     : mine.alone ? 'since it needs this computer to itself'
@@ -220,14 +223,14 @@ export async function takeTurn({ sandbox = '', phones = [], label, alone: quiet 
       if (!mine) throw new Error(`${label} ended while it waited for its turn.`)
       const limits = { limit, jobs, simulators: list && openNow(db, list, at) }
       const { next, held } = nextRuns(runs, limits)
-      hold(db, id, held.get(id))
-      const closes = next.get(id)
+      const closes = next.get(id), place = held.get(id)
+      hold(db, id, place)
       if (!closes) {
         const job = idleJob(runs, mine)
         if (job) nest(db, job, mine)
         // One that isn't open yet goes by its udid in the queue.
-        const waiting = (list ?? []).reduce((text, { udid, name }) => text.replaceAll(udid, name), waitsFor(runs, id, { ...limits, held }))
-        return { long: held.get(id), waiting }
+        const waiting = (list ?? []).reduce((text, { udid, name }) => text.replaceAll(udid, name), waitsFor(runs, id, { ...limits, place }))
+        return { long: place, waiting }
       }
       const lanes = freeLanes(runs, phones.length)
       setLanes(lanes)

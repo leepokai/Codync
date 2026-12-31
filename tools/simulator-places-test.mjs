@@ -47,7 +47,7 @@ test('one used by hand stays open for five minutes, one a test ran on for one', 
 test('one a run is on is never shut down, nor one nobody knows the last use of', () => {
   assert.deepEqual(look([flow(1, 'a', running), flow(2, 'c')], [open('a', 90), unknown('b')]), { starts: {}, waits: [2] })
   // What a run opens counts from its turn on, before it is open.
-  assert.deepEqual(look([flow(1, 'a', running), flow(2, 'b', running), flow(3, 'c')], [], { jobs: 3, limit: 2 }), { starts: {}, waits: [3] })
+  assert.deepEqual(look([flow(1, 'a', running), flow(2, 'b', running), flow(3, 'c')], [], { jobs: 3 }), { starts: {}, waits: [3] })
 })
 
 test("somebody's own and those in a window count and are never shut down, and leave the worktrees one place", () => {
@@ -55,7 +55,7 @@ test("somebody's own and those in a window count and are never shut down, and le
   const shown = open('w', 90, { stays: true })
   assert.deepEqual(look([flow(1, 'c')], [own, open('a', 9)]), { starts: { 1: 'a' }, waits: [] })
   assert.deepEqual(look([flow(1, 'c')], [own, shown]), { starts: { 1: '' }, waits: [] })
-  assert.deepEqual(look([flow(1, 'c'), flow(2, 'd')], [own, shown], { limit: 2 }), { starts: { 1: '' }, waits: [2] })
+  assert.deepEqual(look([flow(1, 'c'), flow(2, 'd')], [own, shown]), { starts: { 1: '' }, waits: [2] })
 })
 
 test('where more are open than may be, one goes for one', () => {
@@ -82,7 +82,7 @@ test('one that waits for a place holds no place in the queue, and no work behind
 test('whoever waits gets the first simulator nobody is on: later tests can keep only the others in use', () => {
   const runs = [flow(1, 'a', running), flow(3, 'c'), flow(4, 'b'), flow(5, 'a')]
   const both = [open('a', 0), open('b', 0.5, { tested: true })]
-  assert.deepEqual(look(runs, both, { limit: 2, jobs: 9 }), { starts: {}, waits: [3, 4, 5] })
+  assert.deepEqual(look(runs, both, { jobs: 9 }), { starts: {}, waits: [3, 4, 5] })
   assert.deepEqual(look(runs, [both[0], open('b', 1.5, { tested: true })], { jobs: 9 }), { starts: { 3: 'b' }, waits: [4, 5] })
   // The run on a ended while b was still in use: a is the first to come free, and b goes on.
   assert.deepEqual(look([flow(3, 'c'), flow(4, 'b'), flow(5, 'a')], [open('a', 0, { tested: true }), open('b', 0)], { jobs: 9 }), { starts: { 4: '' }, waits: [3, 5] })
@@ -128,7 +128,7 @@ for (const jobs of [3, 9]) test(`nobody waits for ever, though others keep both 
 })
 
 test('one that waits says for which simulators', () => {
-  const says = (runs, id, simulators, limits = { limit: 2, jobs: 2 }) => waitsFor(runs, id, { ...limits, simulators, held: nextRuns(runs, { ...limits, simulators }).held })
+  const says = (runs, id, simulators, limits = { limit: 2, jobs: 2 }) => waitsFor(runs, id, { ...limits, simulators, place: nextRuns(runs, { ...limits, simulators }).held.get(id) })
   const time = (ms) => new Date(ms).toTimeString().slice(0, 5)
   assert.equal(says([flow(1, 'a', running), flow(2, 'c')], 2, [open('a', 0), open('b', 0)]),
     `a place for its simulator, since 2 can be open at once here: Codync a (flow a runs), Codync b (used at ${time(NOW)}, can be shut down from ${time(NOW + 5 * MINUTE)})`)
@@ -179,11 +179,10 @@ function lab() {
   const [a, b] = ['a', 'b'].map((letter) => ({ sandbox: `${letter}-${own}`, name: `Codync ${letter}-${own}`, serial: randomUUID().toUpperCase(), on: false }))
   const mac = computer({ ios: [a, b] })
   const env = { CODYNC_MAX_PHONES: '1' }
-  const running = []
-  after(() => running.forEach((child) => child.kill()))
+  const children = []
+  after(() => children.forEach((child) => child.kill()))
   return {
     ...mac, a, b,
-    row: (one) => mac.sql('SELECT * FROM simulators WHERE udid = ?', one.serial)[0],
     /** Nobody has used it for so many minutes. */
     unused: (one, minutes) => mac.sql('UPDATE simulators SET used = ? WHERE udid = ?', Date.now() - minutes * MINUTE, one.serial),
     tool: (command, one) => mac.run('tools/ios-simulator.mjs', [command, one.sandbox], env),
@@ -194,7 +193,7 @@ function lab() {
       if (inJob) writeFileSync(inside, JOB)
       const [script, ...args] = inJob ? [inside, ...start] : start
       const job = mac.start(script, args, { ...env, ...extra })
-      running.push(job.child)
+      children.push(job.child)
       const says = (what) => until(() => job.said.stderr.includes(what), { timeout: 60_000, every: 50, what: `"${what}"` })
       return { ...job, says: (what) => says(what).catch((error) => { throw new Error(`${error.message} It said: ${job.said.stderr}`) }) }
     },

@@ -115,8 +115,11 @@ function takeOutOthers(db, { udid, name }) {
   for (const other of others) if (!beingClosed(other)) takeOut(db, other.udid)
 }
 
-/** Whether a run that has its turn is on it: by its udid, or its name before it was made. */
-const onRun = (db, { udid, name }, gone) => cleanRuns(db, gone).some((run) => run.lanes && (run.phones.includes(udid) || run.phones.includes(name)))
+/** Whether this simulator is among a run's `phones`: by its udid, or its name before it was made. */
+export const hasSimulator = (phones, { udid, name }) => phones.includes(udid) || phones.includes(name)
+
+/** Whether a run that has its turn is on it. */
+const onRun = (db, simulator, gone) => cleanRuns(db, gone).some((run) => run.lanes && hasSimulator(run.phones, simulator))
 
 /** Why a simulator was shut down, and how it comes back, in words. `script`: where ios-simulator.mjs is, for who reads this. */
 const shutDown = ({ name, closed, why }, script = 'tools/ios-simulator.mjs') => ({
@@ -301,7 +304,7 @@ export const markClosing = (db, udid, why) => db.prepare('UPDATE simulators SET 
 const unmark = (db, udid) => db.prepare('UPDATE simulators SET closer = NULL, closed = NULL, why = NULL WHERE udid = ?').run(udid)
 
 /** Shuts one down. Somebody may have done so a moment before, which simctl calls an error. */
-function shutdown(row) {
+function powerOff(row) {
   try {
     xcrun(['simctl', 'shutdown', row.udid])
   } catch (error) {
@@ -316,7 +319,7 @@ export function close(row) {
   let closed = false
   try {
     if (last.used === row.used && once((db) => rowOf(db, udid)?.used === row.used && !onRun(db, row, goneFinder()))) {
-      shutdown(row)
+      powerOff(row)
       closed = true
     }
   } finally {

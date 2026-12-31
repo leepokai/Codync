@@ -3,7 +3,7 @@
 // in a file, so the tests run on Linux too and never ask the real ones.
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -152,6 +152,15 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
     return { status, stdout, stderr }
   }
   const run = (script, args, extra) => node([join(root, script), ...args], extra)
+  const queue = join(home, '.cache/codync-maestro/queue.db')
+  const sql = (text, ...values) => {
+    const db = new DatabaseSync(queue, { timeout: 30_000 })
+    try {
+      return db.prepare(text).all(...values)
+    } finally {
+      db.close()
+    }
+  }
   return {
     home,
     /** Gives the computer these devices of a kind (`ios` or `android`), also while a run asks for them. */
@@ -159,14 +168,9 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
     on: (kind) => JSON.parse(readFileSync(join(home, `${kind}.json`), 'utf8')).filter((d) => d.on).map((d) => d.name),
     log: (kind) => readFileSync(join(home, `${kind}.log`), 'utf8').trim().split('\n'),
     /** What a statement on its queue's file returns (queue-db.mjs). */
-    sql(text, ...values) {
-      const db = new DatabaseSync(join(home, '.cache/codync-maestro/queue.db'), { timeout: 30_000 })
-      try {
-        return db.prepare(text).all(...values)
-      } finally {
-        db.close()
-      }
-    },
+    sql,
+    /** What that file says of a simulator, if anything. */
+    row: (one) => (existsSync(queue) ? sql('SELECT * FROM simulators WHERE udid = ?', one.serial)[0] : undefined),
     node,
     run,
     /** Has another process take its turn in the queue for `label`, on these phones; returns what ends it, which resolves once it is gone. What this process held, all it starts would have too. */

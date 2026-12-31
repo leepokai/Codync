@@ -35,10 +35,10 @@ function lab() {
   const [a, b, own] = [['Codync a', true], ['Codync b', false], ['iPhone 17', true]].map(([name, on]) => ({ name, serial: randomUUID().toUpperCase(), on }))
   const mac = computer({ ios: [a, b, own] })
   const file = join(mac.home, '.cache/codync-maestro/queue.db')
-  const row = (one) => (existsSync(file) ? mac.sql('SELECT * FROM simulators WHERE udid = ?', one.serial)[0] : undefined)
+  const { row } = mac
   const isOn = (one) => mac.on('ios').includes(one.name)
   return {
-    ...mac, a, b, own, file, row, isOn,
+    ...mac, a, b, own, file, isOn,
     tool: (args, env = IDLE) => mac.run(TOOL, args, env),
     /** It is shut down, and what looked after it is done. */
     closed: (one) => until(() => !isOn(one) && !row(one)?.watcher && !row(one)?.closer, { ...patience, what: `${one.name} being shut down` }),

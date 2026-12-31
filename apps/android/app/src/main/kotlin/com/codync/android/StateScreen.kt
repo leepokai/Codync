@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import kotlinx.serialization.json.JsonObject
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -64,25 +66,26 @@ import com.codync.android.core.teamSlots
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
-/** The surfaces outside the app, as the iOS State page has Widget, Live Activity and Dynamic Island. */
+/** The surfaces outside the app, as the iOS State tab has Widget, Live Activity and Dynamic Island. */
 private enum class Surface { Widget, LiveUpdate, StatusBar }
 
 /**
  * Where your bots show up outside the app, each designed and switched on here: Home Screen
- * widgets, Live updates (Android's Live Activity) and the status bar chip (its Dynamic Island). A page of Settings.
+ * widgets, Live updates (Android's Live Activity) and the status bar chip (its Dynamic Island).
  */
-@Composable internal fun StateScreen(app: AccountContext, report: JsonObject?, accounts: AccountStore?, back: () -> Unit) {
+@Composable internal fun StateScreen(app: AccountContext, report: JsonObject?, accounts: AccountStore?, bottomInset: Dp, active: Boolean = true,
+    close: () -> Unit) {
     var surface by rememberSaveable { mutableStateOf(Surface.Widget) }
-    Column(Modifier.fillMaxSize().background(Palette.background)) {
-        PageHeader("State", back)
+    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
+        ScreenHeader("State", { IconButton("Close", "xmark", action = close) })
         SegmentedChoice(surface, listOf(Surface.Widget to "Widget", Surface.LiveUpdate to "Live update", Surface.StatusBar to "Status bar"),
             { surface = it }, Modifier.padding(horizontal = Space.s16).padding(bottom = Space.s8))
         AnimatedContent(surface, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
             label = "Surface") { shown ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s20, end = Space.s20, top = Space.s20, bottom = Space.s24),
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s20, end = Space.s20, top = Space.s20, bottom = bottomInset),
                 verticalArrangement = Arrangement.spacedBy(Space.s24)) {
                 when (shown) {
-                    Surface.Widget -> WidgetGallery(app, report, accounts) { surface = Surface.LiveUpdate }
+                    Surface.Widget -> WidgetGallery(app, report, accounts, active) { surface = Surface.LiveUpdate }
                     Surface.LiveUpdate -> LiveUpdateGallery(app, accounts, chip = false)
                     Surface.StatusBar -> LiveUpdateGallery(app, accounts, chip = true)
                 }
@@ -114,8 +117,8 @@ internal fun notificationsAnswered(context: Context, granted: Boolean, source: P
 internal fun openNotificationSettings(context: Context) = context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-/** State's Widget page: the installed widgets and these previews share their layouts. */
-@Composable private fun WidgetGallery(app: AccountContext, usage: JsonObject?, accounts: AccountStore?, keepInView: () -> Unit) {
+/** The State tab's Widget page: the installed widgets and these previews share their layouts. */
+@Composable private fun WidgetGallery(app: AccountContext, usage: JsonObject?, accounts: AccountStore?, active: Boolean, keepInView: () -> Unit) {
     val context = LocalContext.current
     val resumed = rememberOnResume { runCatching { CodyncWidgets.installed(context) }.getOrNull() }
     // "Check again" reads them now; coming back to the app reads them anew too.
@@ -233,7 +236,7 @@ internal fun openNotificationSettings(context: Context) = context.startActivity(
         if (AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported)
             PrimaryButton("Add to Home Screen") { pinFailed = !CodyncWidgets.pin(context, kindToPin) }
         if (pinFailed) Text(tr("Your launcher couldn't add it. Add it from the Home Screen instead."), style = Type.footnote, color = Palette.danger)
-        WidgetSetupDemo()
+        WidgetSetupDemo(active)
     }
     Text(tr("Widgets show the latest report. Open Codync for live updates and approvals."), style = Type.caption2, color = Palette.tertiary)
 }

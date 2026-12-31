@@ -63,7 +63,8 @@ struct TabRow: View {
 
 extension View {
     /// The row of tabs over the system's `TabView`. It gives way to a keyboard, and to a page with its own way back
-    /// (`away`). `choose` hears every tap on a tab, also on the one in front.
+    /// (`away`); where the system has its bar along the top there is no row. `choose` hears every tap on a tab, also on the
+    /// one in front.
     func withTabRow(away: Bool, dots: [AppTab: NotificationDot], choose: @escaping (AppTab) -> Void) -> some View {
         modifier(WithTabRow(away: away, dots: dots, choose: choose))
     }
@@ -74,6 +75,7 @@ private struct WithTabRow: ViewModifier {
     let dots: [AppTab: NotificationDot]
     let choose: (AppTab) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var width
     /// What the system keeps free at the end of the screen, a home indicator's until it is measured.
     @State private var kept: CGFloat = 34
     /// The same with a keyboard on the screen.
@@ -81,9 +83,9 @@ private struct WithTabRow: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.tabRowRoom, TabRow.room(over: kept, covered: covered))
+            .environment(\.tabRowRoom, width == .regular ? 0 : TabRow.room(over: kept, covered: covered))
             .overlay {
-                let gone = away || covered > kept + 1
+                let gone = width == .regular || away || covered > kept + 1
                 ZStack {
                     if !gone {
                         TabRow(dots: dots, choose: choose)
@@ -104,7 +106,7 @@ private struct WithTabRow: ViewModifier {
     }
 }
 
-private extension AppTab {
+extension AppTab {
     var title: String {
         switch self {
         case .bots: "Bots"
@@ -112,7 +114,9 @@ private extension AppTab {
         case .more: "More"
         }
     }
+}
 
+private extension AppTab {
     /// Heavier while its tab is in front. The sizes are fixed, as the system's bar has them: a long press shows it large.
     @ViewBuilder func symbol(chosen: Bool) -> some View {
         switch self {

@@ -16,6 +16,7 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - **Room.** A page scrolls clear of the row (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row.
 - **It gives way**, sliding down and fading (only fading with less motion), under a chat or a thread, which have their own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
 - **A tap on the tab in front** goes back to its first page; there already, to the start of its list.
+- **On an iPad** the system's bar of tabs stays where it is, along the top with the tabs' names and dots, and there is no row at the bottom (`horizontalSizeClass` is `regular`; a narrow window beside another app has the row, as a phone). It gives way as the row does, but not to a keyboard.
 - VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
 
 ## A thread's page
@@ -24,7 +25,7 @@ Its bar has one button at the top right, **⋯**. What the thread has open (its 
 
 ## The Account sheet
 
-The avatar at the top left of every tab's first page opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, and so are **State** and **Usage** over Settings, each with the system's Back.
+The avatar at the top left of every tab's first page opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, each with the system's Back. **State** (behind **Show status**) and **Usage** (behind **Usage limits**) stay sheets of their own over Settings, each with its Close.
 
 A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
 

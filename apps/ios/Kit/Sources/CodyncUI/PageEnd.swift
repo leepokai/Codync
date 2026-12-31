@@ -22,7 +22,7 @@ private struct OverTabRow: ViewModifier {
                 Color.clear.frame(height: room)
             }
             .frame(maxWidth: .infinity)
-            .background(alignment: .bottom) { ground }
+            .background(alignment: .bottom) { if room > 0 { ground } }
         }
     }
 

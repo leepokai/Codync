@@ -109,7 +109,7 @@ Each puts the drawer and the pages in the way aside. Android restores the tab af
 
 ## iPad
 
-Wide enough for both: the list stands at the side as the system's sidebar, always open, and there is no menu button.
+The tabs stay in the system's bar along the top, with their names. Wide enough for both: the list stands at the side, always open, and there is no menu button.
 
 ## Accessibility
 

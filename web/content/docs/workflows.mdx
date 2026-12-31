@@ -60,6 +60,10 @@ The desktop Script editor shows line numbers and highlights JavaScript. Long pro
 
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 
+The local API lets you approve a starter for one run or save it for future runs. The apps don’t yet offer this choice. A one-time approval leaves your saved starter settings unchanged. Choosing to remember the settings saves them on this computer when the run starts.
+
+Upgrading keeps your existing starter approval with the model mapping in effect at upgrade. If a model mapping, agent definition or nested workflow changes, review the settings again before the next run.
+
 Model names such as `opus` and `sonnet` refer to Claude Code by default. The computer keeps its own model choices. Moving a script to a project leaves those choices, sign-ins and commands on this computer. A step that names a bot uses that bot’s own settings.
 
 By default, six workflow agents can work at once on this computer. Runs take turns when more steps are ready. Two steps for the same bot wait for each other. Waiting for approval or a timer leaves room for other work. This limit is separate from a bot’s thread limit.

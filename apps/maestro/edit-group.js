@@ -19,7 +19,7 @@ if (typeof CLEANUP !== 'undefined') {
   if (JSON.stringify(members) !== JSON.stringify(output.made.slice(1))) throw new Error(`the host has the members ${members}`)
 } else {
   // Each phone's shard makes its own group on the one host.
-  const run = Math.random().toString(36).slice(2, 6)
+  const run = String(Math.random()).slice(2, 6)
   const bots = ['Writer', 'Tester'].map((name) => api('createBot', {
     name: `${name} ${run}`, backend: 'custom', command: 'true', connectors: [], skills: [], notify: false,
   }).bot)

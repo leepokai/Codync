@@ -35,6 +35,7 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 | `pr-gate.py --watch` | An agent that asks CI again and again pays for its whole conversation each time | The steps that wait for a pull request; a thread, in the background ([waiting for CI](../clean-code/waiting.md#waiting-for-ci)) |
 | `run-long.py` | A wait of over five minutes in one call outlives a step's prompt cache | An agent, for anything over four minutes; `bash-guard.mjs` refuses it otherwise ([how](../clean-code/waiting.md#waiting-for-anything-else)) |
 | `work-queue.mjs` | Agents on one computer asked each other whose turn it was | The scripts that do heavy work: `run-long.py`, `xcodebuild.sh`, `host-tests.py`, `maestro-run.mjs` and the host build of `npm run dev` ([what waits](../working-together.md#heavy-work-takes-turns)) |
+| `simulator-places.mjs` | A third open iPhone simulator took the memory of a 32 GB Mac. It says who may open one, and which one nobody uses is shut down for it | `work-queue.mjs`, for each run that opens one ([how](../dev-app/idle-simulators.md#how-many-are-open-at-once)) |
 | `step-clock.py` | Time in that queue used up a step's limit | Each step as it starts; `run-long.py` tells it of a wait ([time limits](../after-code-change/time-limits.md)) |
 
 ## Picking the tests
@@ -55,14 +56,14 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 | `pr-prove.mjs` | A bug fix whose test proves nothing | CI, on each pull request titled `fix` ([Prove](../test-stack/ci-jobs.md#the-prove-check)) |
 | `ci-burn-in.mjs` | A new flaky test shows up later, on somebody else's pull request | CI, when a pull request changes desktop specs or Android flows ([burn-in](../test-stack/ci-jobs.md#burn-in)) |
 | `claude-review.py` | The model that reviews must not be able to post, or to run the code it reads. This checks its answer and posts it from a job of its own | CI, once for each pull request ([the reviewers](../after-code-change/reviewers.md#the-reviewers)) |
-| `ui-screenshots/post.mjs` | A screen changes and nobody looks. It shows each one before and after, and asks for a reason | The agent that settles the reviews ([UI screenshots](../after-code-change.md#ui-screenshots)) |
+| `ui-screenshots/run.mjs` and `text-fit.mjs` | A change to a shared style moves screens nobody opened, or a longer word runs out of its box. The first shows which screens differ, the second which texts don't fit | Anyone, by hand ([UI screenshots](../ui-screenshots.md)) |
 | `flaky-report.mjs` | Guessing which test is flaky. It ranks them from CI's logs | Anyone, by hand ([ranking](../test-stack/flaky.md#ranking-flaky-tests)) |
 
 ## Refusing a mistake
 
 | Script | What it refuses | Started by |
 |---|---|---|
-| `hooks/bash-guard.mjs` | Commands agents keep getting wrong: polling CI, long waits, `pkill -f`, `--no-verify`, Android on this computer | Claude Code, before each shell command ([the whole list](../clean-code/lint-rules.md)) |
+| `hooks/bash-guard.mjs` | Commands agents keep getting wrong: polling CI, long waits, `pkill -f`, `--no-verify`, Android on this computer, an iPhone simulator opened past the queue | Claude Code, before each shell command ([the whole list](../clean-code/lint-rules.md)) |
 | `push-guard.py` | A push while a check or reviewer is still at work, and Rust for macOS that no Mac has tested | git, before a push ([one push a round](../pr-loops.md#one-push-a-round)) |
 | `repo-lint.mjs` | What no language's linter sees: a pull request over the size limit, a fixed wait in a test, an untranslated text, a docs page that is too long | git, before a commit, and CI ([lint rules](../clean-code/lint-rules.md)) |
 | `swiftlint/run.mjs` | iPhone Swift that breaks the app's UI rules, such as a system menu where the app has its own | git, before a commit on a Mac, and CI on each pull request ([the iPhone's UI rules](../clean-code/lint-rules.md#the-iphones-ui-rules)) |

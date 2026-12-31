@@ -49,7 +49,9 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
   everywhere on the desktop (rows, headings, rail).
 - A tab's dot stands at its icon's top-right corner in a ring of 2 in the page's color, which keeps it clear of the
   glyph ([the row of tabs](ui-conventions/phone-navigation.md#the-row-of-tabs)). VoiceOver and TalkBack say its meaning
-  after the tab's name.
+  after the tab's name. An iPad keeps the system's bar along the top, where a dot is the tab badge's text, a `●` at a
+  10-point font (8 points across) on a clear badge (`TabDots.swift`): that bar draws a badge's fill at its own large size,
+  and VoiceOver reads the dot as its `●`, whatever label the item has.
 - A bot's chat has white and amber; red is for threads (a chat's failed turn says so in its row's preview line, in
   danger ink).
 - Stopping a thread of one's own isn't news: it ends without a red dot.
@@ -118,14 +120,16 @@ sign-in and another holds the task's message, that one.
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' More tab has the
   amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#more),
-  or the badge that picks the computer while the run is on another one.
+  or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
+  has the highest dot of the pages under it, and its menu shows each page's.
 - **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the
   threads the user started in it; else the highest status mark the group's rows show (failed or stopped, then
   working; a row that needs the user with its status shown is under **Needs you**, not in a group), which by default means only the user's own working threads (a spinner); with **Show bot
   threads' status** on, bot-started threads count too. Nothing else: no fallback to a failed thread's mark, so a
   heading never keeps a dot nobody can clear.
 - **App icon badge** (phones, while turned on in Settings): the number of items that need the user (amber) only.
-- **Extensions** install notices: a failed install's notice is red; a finished one gets no dot.
+- **Extensions** install notices: a failed install's notice is red, and while it is up so is the dot on the desktop
+  rail's Extensions entry; a finished one gets no dot.
 - **Terminal UI**: the same rule in glyphs: `●` white (bold), `●` amber, `●` coral, no counts; a thread's row keeps
   its own status glyph and, for one the user started, the glyph takes the dot's colour while unseen.
 

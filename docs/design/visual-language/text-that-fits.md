@@ -1,5 +1,5 @@
 ---
-description: Read when a text may be longer than its place (a title beside buttons, a label with its value, a name in a list), or when the lint `text-fit` or a check that measures texts fails.
+description: Read when a text may be longer than its place (a title beside buttons, a label with its value, a name in a list), when the lint `text-fit` fails, or to measure whether the texts on an app's screens fit.
 ---
 # Text that fits
 
@@ -69,5 +69,21 @@ as large as the width.
 - **How it is written**: Stylelint and ESLint `text-fit` on the desktop ([the lint](../../guides/desktop-styles.md#the-lint)),
   the repository's `text-fit` on the phones and clippy in the terminal ([rules](../../guides/clean-code/lint-rules.md)).
   Each finding names what to use instead. An exception says why where it stands.
-- **How it comes out**: every pictured screen is measured with long names, in narrow windows, large text and the languages
-  with the longest words, in CI for desktop and Android and manually in English on iPhone: [text that fits](../../guides/ui-screenshots.md#text-that-fits), with what that can't see.
+- **How it comes out in the terminal**: its [host tests](../../guides/test-stack/host-tests.md) measure every page and sheet
+  with each change of it.
+- **How it comes out in the apps is measured only when someone asks** ([why](../../guides/ui-screenshots.md#why-by-hand)),
+  so look yourself at a text you add or move, with a long name in a narrow window. After a change to a shared piece that
+  holds text, measure every pictured screen, with long names, in narrow windows, large text and the languages with the
+  longest words (the iPhone's in English):
+
+  ```sh
+  node tools/ui-screenshots/text-fit.mjs desktop                          # on any computer
+  node tools/ui-screenshots/text-fit.mjs ios                              # on a Mac
+  python3 tools/run-long.py -- 'node tools/cloud-tests.mjs --text-fit'    # Android, in the cloud: commit and push first
+  ```
+
+  Each names the screen and the words that don't fit and leaves a picture. [What it finds, what to do about it and what
+  it can't see](../../guides/ui-screenshots.md#text-that-fits).
+- **Three places on the desktop are still measured in CI**, by the e2e spec that tests each (`textProblems`): the window's bar
+  (`title-bar.spec.ts`), a conversation's capsule in a chat (`conversation.spec.ts`) and an answered request's line
+  (`whole-request.spec.ts`).

@@ -266,7 +266,7 @@ mod tests {
     #[test]
     fn what_an_app_held_its_call_to_outlives_its_rule() {
         let hub = crate::chat::calls::context::tests::hub();
-        let bot = |id: &str| crate::chat::calls::context::tests::bot(id, id, "/tmp");
+        let bot = |id: &str| crate::chat::calls::context::tests::bot(id, id, "/nowhere");
         clients::let_in(&hub.store, &["x"], &[]);
         let rule = |owner: &str| {
             let rows =

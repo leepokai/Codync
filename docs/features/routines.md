@@ -43,8 +43,8 @@ rest of Codync, with Reduce Motion support.
 
 ## Conversational setup and tools
 
-Every agent receives the `routines` MCP server automatically; no marketplace
-installation is needed. Its tools are `list_routines`, `save_routine`,
+Every agent receives the `routines` MCP server automatically; nothing is added in
+Extensions for it. Its tools are `list_routines`, `save_routine`,
 `set_routine_enabled`, `delete_routine`, `run_routine` and `routine_webhook`, plus
 `save_progress` and `read_progress` for a routine's [progress note](#progress-note)
 and `follow_up` and `cancel_follow_up` for [follow-ups](follow-ups.md), the bot's

@@ -44,7 +44,7 @@ The app remembers the last bot and the last thread for each account.
 | Back at the top left of a chat or thread | The menu button, with a dot |
 | Workflows, Extensions on a computer's heading | More |
 | Browser tab; Network inside Manage computers | A card each |
-| A thread's bar: pull request, Try again, plan, usage, ⋯ | ＋ and ⋯. Pull request, plan and browser stand over the box; usage, Try again and Open chat are in ⋯ |
+| Back, at the start of a thread's bar | The menu button; the bar's end keeps the pull request, Try again, plan, usage and ⋯, without a ＋ |
 | A new thread's choices inside the box | A row over the box; computer and worktree with the folder |
 
 ## The drawer
@@ -109,7 +109,7 @@ Each puts the drawer and the pages in the way aside. Android restores the tab af
 
 ## iPad
 
-Wide enough for both: the list stands at the side as the system's sidebar, always open, and there is no menu button.
+The tabs stay in the system's bar along the top, with their names. Wide enough for both: the list stands at the side, always open, and there is no menu button.
 
 ## Accessibility
 

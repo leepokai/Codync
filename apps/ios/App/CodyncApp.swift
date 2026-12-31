@@ -195,35 +195,54 @@ final class AppStore {
     /// The computer the More tab's cards and pages are about.
     var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
 
-    /// Puts aside the sheets over the tabs, for what a link, an alert or a shortcut opens under them.
+    /// Opens what a link, an alert or a shortcut leads to, in place of the sheets over the tabs. A sheet still on its way up
+    /// arrives first: the system never draws a page pushed under it meanwhile.
+    private func replaceSheets(_ open: @escaping () -> Void) {
+        let replace = { [self] in
+            closeSheets()
+            open()
+        }
+        guard let rising = Self.risingSheet?.transitionCoordinator else { return replace() }
+        rising.animate(alongsideTransition: nil) { _ in replace() }
+    }
+
     private func closeSheets() {
         account.showSwitcher = false
         showComputers = false
         showUsage = false
     }
 
+    /// The sheet on its way up, over the tabs or over another one.
+    private static var risingSheet: UIViewController? {
+        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return sequence(first: window?.rootViewController) { $0?.presentedViewController }.compactMap(\.self).first(where: \.isBeingPresented)
+    }
+
     /// Opens a bot's chat on the Bots tab.
     func show(_ ref: BotReference) {
-        closeSheets()
-        tab = .bots
-        accounts.selection = ref
+        replaceSheets { [self] in
+            tab = .bots
+            accounts.selection = ref
+        }
     }
 
     /// Opens a thread over the Threads tab's list, once its computer has it.
     func show(_ link: ThreadDeepLink) {
-        closeSheets()
-        accounts.selection = nil
-        pendingThread = link
-        tab = .threads
+        replaceSheets { [self] in
+            accounts.selection = nil
+            pendingThread = link
+            tab = .threads
+        }
     }
 
     /// Opens the More tab at `pages`, on one computer.
     func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
-        closeSheets()
-        accounts.selection = nil
-        extensionsComputer = computerId
-        extensions = pages
-        tab = .more
+        replaceSheets { [self] in
+            accounts.selection = nil
+            extensionsComputer = computerId
+            extensions = pages
+            tab = .more
+        }
     }
 
     /// Opens the workflows of one computer, and one of them (at one run, or one step's) when `workflowId` is set.
@@ -345,11 +364,9 @@ final class AppStore {
             showExtensions([.marketplace], on: currentStore?.computer.id)
         // Both over the tab in front, which stays as it was.
         case "usage":
-            closeSheets()
-            showUsage = true
+            replaceSheets { [self] in showUsage = true }
         case "computers":
-            closeSheets()
-            showComputers = true
+            replaceSheets { [self] in showComputers = true }
         case "screen":
             currentStore?.screenRequest = ScreenRequest()
         case "workflows":

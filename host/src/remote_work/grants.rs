@@ -246,7 +246,7 @@ mod tests {
             computer: "laptop".into(),
             bot: bot.into(),
             files: true,
-            folders: vec![std::env::temp_dir().to_string_lossy().into_owned()],
+            folders: vec![crate::chat::calls::context::tests::folder()],
             ..Grant::default()
         }
     }
@@ -311,7 +311,7 @@ mod tests {
     fn grants_saved_before_the_switch_read_with_the_sandbox_on() {
         let hub = crate::chat::calls::context::tests::hub();
         let old = r#"[{"network":"home","computerId":"k1","computer":"laptop","bot":"lead","files":true,"shell":true,
-            "screen":false,"folders":["/tmp"],"at":1}]"#;
+            "screen":false,"folders":["/nowhere"],"at":1}]"#;
         hub.store.kv_set(KV, old).expect("saved");
         let read = of(&hub, "k1", "lead").expect("read");
         assert_eq!(read.sandbox, Sandbox::On);

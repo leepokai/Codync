@@ -17,6 +17,7 @@ struct RootView: View {
     @AppStorage(ListLayout.botsByComputer) private var botsByComputer = true
     @AppStorage(MergedRoster.storageKey) private var mergedOrder = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var width
     /// First launch only: past the welcome, on to setup.
     @State private var welcomed = false
     /// In the pairing flow by choice: a computer turning up in the account doesn't pull it back to the choice.
@@ -29,6 +30,10 @@ struct RootView: View {
     @State private var startedCloud = false
     /// Cloud computers the wait was left with Back: setup doesn't wait for them again.
     @State private var passedCloud: Set<String> = []
+
+    /// The Bots tab's stack, a new one each time its chat closes behind another tab: the system leaves that pop unfinished,
+    /// and the next chat opened on it stayed empty.
+    @State private var botsStack = 0
 
     /// The open bot, as a NavigationStack path.
     private var path: Binding<[BotReference]> {
@@ -82,7 +87,7 @@ struct RootView: View {
         .codyncSheet(item: $asking) { computer in
             AccessRequestView(computer: computer, pending: accounts.pendingAccess[computer.computerId])
         }
-        .codyncSheet(isPresented: Bindable(app).showUsage) { UsagePage() }
+        .codyncSheet(isPresented: Bindable(app).showUsage) { UsageSheet() }
     }
 
     /// First run, until a computer is reached or setup is skipped.
@@ -141,8 +146,8 @@ struct RootView: View {
         }
     }
 
-    /// The system's tabs, each kept alive (scroll position, open chat), under the app's own row of them in place of the
-    /// system's bar.
+    /// The system's tabs, each kept alive (scroll position, open chat; the bot list starts over after `botsStack`), under
+    /// the app's own row of them. In a window as wide as an iPad's the system's bar along the top stands in the row's place.
     private var tabs: some View {
         let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData),
                                             merged: botsByComputer ? nil : mergedOrder)
@@ -152,8 +157,10 @@ struct RootView: View {
         let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
         // A workflow's run waits for an approval, on any computer.
         let extensionsDot: NotificationDot? = accounts.computers.contains { accounts.store(for: $0.id)?.runWaits == true } ? .needsYou : nil
-        return TabView(selection: Bindable(app).tab) {
-            Tab(value: AppTab.bots) {
+        let dots = [AppTab.bots: botsDot, .threads: threadsDot, .more: extensionsDot].compactMapValues { $0 }
+        let bar: Visibility = width == .regular && !tabRowGivesWay ? .visible : .hidden
+        return TabView(selection: Binding(get: { app.tab }, set: choose)) {
+            Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
                 NavigationStack(path: path) {
                     BotListView()
                         .overTabRow()
@@ -161,17 +168,30 @@ struct RootView: View {
                             ChatScreen(ref: ref)
                         }
                 }
-                .toolbar(.hidden, for: .tabBar)
+                .id(botsStack)
+                .toolbar(bar, for: .tabBar)
             }
-            Tab(value: AppTab.threads) { ThreadsTab(roster: threads).toolbar(.hidden, for: .tabBar) }
-            Tab(value: AppTab.more) { ExtensionsTab().toolbar(.hidden, for: .tabBar) }
+            .tabDot(botsDot)
+            Tab(L10n.tr(AppTab.threads.title), systemImage: "checklist", value: AppTab.threads) {
+                ThreadsTab(roster: threads).toolbar(bar, for: .tabBar)
+            }
+            .tabDot(threadsDot)
+            Tab(L10n.tr(AppTab.more.title), systemImage: "circle.grid.2x2", value: AppTab.more) {
+                ExtensionsTab().toolbar(bar, for: .tabBar)
+            }
+            .tabDot(extensionsDot)
         }
-        .withTabRow(away: tabRowGivesWay, dots: [.bots: botsDot, .threads: threadsDot, .more: extensionsDot].compactMapValues { $0 },
-                    choose: choose)
+        .tint(Palette.text)
+        .tabDots([0: botsDot, 1: threadsDot, 2: extensionsDot])
+        .withTabRow(away: tabRowGivesWay, dots: dots, choose: choose)
         .tracked(.screenViewed(screen))
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in
-            if ref != nil { app.tab = .bots }
+            if ref != nil {
+                app.tab = .bots
+            } else if app.tab != .bots {
+                botsStack += 1
+            }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.
         .codyncSheet(isPresented: Binding(get: { app.whatsNew.isPresented && !app.launching },
@@ -305,8 +325,8 @@ private struct ChatScreen: View {
 }
 
 /// Where your bots show up outside the app: Widget, Live Activity and Dynamic Island,
-/// each designed and switched on here. A page of Settings.
-struct StatePage: View {
+/// each designed and switched on here. A sheet over Settings.
+struct StateSheet: View {
     enum Surface: Hashable { case widget, liveActivity, island }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -331,15 +351,14 @@ struct StatePage: View {
             }
             .animation(Motion.reduced(Motion.fade, reduceMotion), value: surface)
         }
-        .page("State", pushed: true)
+        .page("State")
         .tracked(.screenViewed(.state))
     }
 }
 
-/// Usage for one computer at a time: the last active one, which the Usage widget shows too. A page of Settings (`pushed`),
-/// or a sheet of its own where a link or the widget opens it.
-struct UsagePage: View {
-    var pushed = false
+/// Usage for one computer at a time: the last active one, which the Usage widget shows too. A sheet over Settings, or over
+/// the tab in front where a link or the widget opens it.
+struct UsageSheet: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
     /// Picked here; also becomes the computer the Usage widget shows.
@@ -357,7 +376,7 @@ struct UsagePage: View {
                            message: "Usage shows up once a computer is connected.")
             }
         }
-        .page("Usage", pushed: pushed) {
+        .page("Usage") {
             if let store, accounts.computers.count > 1 {
                 ComputerPicker(shown: store.computer) { id in
                     picked = id
@@ -391,7 +410,7 @@ private struct PageTitle: View {
 extension View {
     /// Titles a page of a sheet: its first one beside the sheet's Close, one pushed over it beside the system's Back. The
     /// title follows the page's `icon`, where it has one.
-    @ViewBuilder func page<Actions: View>(_ title: String, pushed: Bool, icon: String? = nil,
+    @ViewBuilder func page<Actions: View>(_ title: String, pushed: Bool = false, icon: String? = nil,
                                           @ViewBuilder actions: () -> Actions = { EmptyView() }) -> some View {
         if pushed {
             background(Palette.background)

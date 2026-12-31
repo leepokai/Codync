@@ -40,17 +40,18 @@ import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 
 /**
- * One computer's usage (iOS `UsagePage` + `UsageView`): its name, what its agents have used, and behind a button which agents
- * show and in what order. Pull down to refresh. [back] returns to Settings from it; a sheet of its own closes.
+ * One computer's usage, opened from Settings' Usage card or a link (iOS `UsageSheet` + `UsageView`): its name, what its agents
+ * have used, and behind a button which agents show and in what order. Pull down to refresh.
  */
-@Composable fun UsageScreen(state: AppState?, refresh: (force: Boolean) -> Unit, reload: suspend () -> Unit, setShown: (id: String, shown: Boolean) -> Unit,
-    setOrder: suspend (ids: List<String>) -> Unit, back: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+@Composable fun UsageScreen(state: AppState?, refresh: (force: Boolean) -> Unit, reload: suspend () -> Unit,
+    setShown: (id: String, shown: Boolean) -> Unit, setOrder: suspend (ids: List<String>) -> Unit, trailing: @Composable () -> Unit = {}) {
+    val dismiss = LocalDismissModal.current
     val report = rememberUsageReport(state?.usage)
     val online = state?.actualConnection is LinkState.Ready
     // Opening Usage asks the computer for a current report (it answers from cache when it can).
     LaunchedEffect(online) { if (online) refresh(false) }
-    Column(Modifier.fillMaxSize().background(Palette.background)) {
-        PageHeader("Usage", back) { trailing() }
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader("Usage", { IconButton("Close", "xmark", action = dismiss) }, { trailing() })
         if (state == null) {
             EmptyState("chart.bar", "No computer yet", Modifier.fillMaxWidth().padding(top = Space.s40), "Usage shows up once a computer is connected.")
             return@Column
@@ -115,7 +116,7 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * Settings' Usage card (iOS `UsageSummary`): each shown agent's tightest limit (the weekly one, most often)
- * as a bar, so how much is left shows without opening anything; a tap opens the whole Usage page.
+ * as a bar, so how much is left shows without opening anything; a tap opens the whole Usage sheet.
  */
 @Composable internal fun UsageSummary(state: AppState) {
     val report = rememberUsageReport(state.usage)

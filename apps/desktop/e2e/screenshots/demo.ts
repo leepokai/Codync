@@ -114,7 +114,9 @@ export async function settled(page: Page) {
 
 /** Takes the picture `<name>.png` of the whole window. */
 export async function picture(page: Page, name: string) {
-  // Nothing under the pointer: a hovered row looks different.
+  // Nothing under the pointer: a hovered row looks different. Only once the page stands still: what a click brought under
+  // the pointer is hovered from the next frame on, and a menu puts out its lit row only when the pointer leaves a row.
+  await settled(page)
   await page.mouse.move(0, 0)
   await settled(page)
   await page.evaluate(async () => {

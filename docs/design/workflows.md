@@ -138,9 +138,9 @@ A value returned to the host is walked in JavaScript to a depth of 32 (`SCRIPT_J
 
 ### How a bot changes one
 
-The built-in workflows MCP server stays attached. Its tools see only workflows whose `owner_bot_id` is that bot. A workflow a person created has `owner_bot_id` NULL and is not listed, read, saved or run by a bot. For another bot's workflow the tool says to ask that bot with `send_message`.
+The built-in workflows MCP server lets local bots and ordinary local threads list and run any workflow on this computer. Only the creator can read or save its script through these tools. For other workflows, including human-created ones, `runOnly` listings omit scripts and history. The host sends the result back to the caller. Canvas chats stay bound to one workflow.
 
-`save_workflow` and `run_workflow` always wait for an approval card, including when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). That is the path a prompt injection would use. The card is clipped to the manage-tool limit (`MAX_CARD_DETAIL`) instead of refusing a long script. A save card names the title, the length, the triggers the save gives (a new workflow's always, a schedule in words), and that a new workflow starts enabled. The triggers are checked before the card, so the user isn't asked for a save that then fails on them. A run card says the workflow can message the bots in its steps, including their tools and computer use. The Workflows MCP timeout is the approval timeout plus 30 seconds.
+`save_workflow` and `run_workflow` follow the caller's mode and network ceiling. Canvas chats always ask. Explicit approval steps still wait for a decision. The card is clipped to the manage-tool limit (`MAX_CARD_DETAIL`) instead of refusing a long script. A save card names the title, the length, the triggers the save gives (a new workflow's always, a schedule in words), and that a new workflow starts enabled. The triggers are checked before the card, so the user isn't asked for a save that then fails on them. A run card says the workflow can message the bots in its steps, including their tools and computer use. The Workflows MCP timeout is the approval timeout plus 30 seconds.
 
 Every `agent()` in a bot-saved script must name that bot. An empty id, a dynamic id, or another bot's id is `Name your own bot in agent()`. A person can still put any bot on a graph. The host frames that step when it runs (below).
 
@@ -292,7 +292,7 @@ The same screens, in `apps/android`, on the `design` module. A change still land
 
 Every phrase is in all ten [catalogs](../guides/localization.md). Reuse a key. `Task` is the task caption. Do not pass a pre-translated sentence through `L10n.tr` when it still contains a key, and do not pass an untranslated `1 · Yes`.
 
-User-facing errors the host returns, and clients show as-is, include: `Add a trigger first`, `This workflow is paused`, `A run is already in progress`, `This workflow is a script. Edit the script to change its steps.`, `This step repeated too many times`, `Choose a bot for this step`, `This script is nested too deeply`, `This script uses "RegExp", which isn't available`, `This workflow's script didn't finish`, `Name your own bot in agent()`, and `workflow not found among yours`.
+User-facing errors the host returns, and clients show as-is, include: `Add a trigger first`, `This workflow is paused`, `A run is already in progress`, `This workflow is a script. Edit the script to change its steps.`, `This step repeated too many times`, `Choose a bot for this step`, `This script is nested too deeply`, `This script uses "RegExp", which isn't available`, `This workflow's script didn't finish`, `Name your own bot in agent()`, and `only a workflow's creator can read or change its script through these tools`.
 
 ## Tests
 

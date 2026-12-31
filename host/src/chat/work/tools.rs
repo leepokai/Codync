@@ -730,7 +730,7 @@ mod tests {
     fn update_task_adds_to_a_waiting_task_refuses_one_it_cant_go_on_with_and_is_the_chats_alone() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let tasks = json!([
             {"id": "i1", "title": "Docs", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0},
             {"id": "i2", "title": "Login", "brief": "x", "status": "done", "order": 0, "createdAt": 0, "endedAt": 1,
@@ -767,7 +767,7 @@ mod tests {
         let unnamed = call_now(&hub, "b1", UPDATE, &json!({"thread": "i1", "text": "x"})).expect_err("no task named");
         assert_eq!(category(unnamed), Some("invalid"));
 
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         assert!(refuse_chat_only(&hub, "thread-1", UPDATE).is_err(), "a thread changes no work");
         let fork = chats::id("g1", "b1");
@@ -785,11 +785,11 @@ mod tests {
     async fn a_change_the_user_had_the_chat_make_starts_a_threads_rounds_over() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         let group = chats::id("g1", "b1");
-        let chat = BotConfig { thread_of: Some("b1".into()), ..bot(&group, "Mika", "/tmp") };
+        let chat = BotConfig { thread_of: Some("b1".into()), ..bot(&group, "Mika", "/nowhere") };
         hub.store.save_bot(&chat).expect("saved");
         let members = vec!["b1".into()];
         let page = BotConfig { kind: crate::store::BotKind::Group, members, ..bot("g1", "Team", "") };
@@ -836,10 +836,10 @@ mod tests {
         use crate::store::{Limit, LimitKey};
         let hub = hub();
         hub.rounds.hold();
-        let mut owner = bot("b1", "Mika", "/tmp");
+        let mut owner = bot("b1", "Mika", "/nowhere");
         owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
         hub.store.save_bot(&owner).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
             "startedAt": 1, "thread": "thread-1"}]);
@@ -859,7 +859,7 @@ mod tests {
     fn the_users_own_thread_is_neither_seen_nor_steered_by_the_bot() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let tasks = json!([
             {"id": "i1", "title": "Docs", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0},
             {"id": "u1", "title": "Mine", "brief": "x", "status": "waiting", "order": 2, "createdAt": 0,
@@ -891,9 +891,9 @@ mod tests {
     async fn a_plan_thread_from_the_chat_is_the_bots_to_see_tell_and_stop() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         for id in ["thread-p", "thread-q"] {
-            let thread = BotConfig { thread_of: Some("b1".into()), plan: true, ..bot(id, "Mika", "/tmp") };
+            let thread = BotConfig { thread_of: Some("b1".into()), plan: true, ..bot(id, "Mika", "/nowhere") };
             hub.store.save_bot(&thread).expect("saved");
         }
         let now = now_ms();
@@ -942,7 +942,7 @@ mod tests {
         use crate::chat::decision::{self, Answers};
         use crate::store::{EntryKind, Lane};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let card = decision::card("Start working on this plan?", &["Start working".into()], None, Answers::OptionsOnly);
         let card = hub.add_entry(&Lane::main("thread-p"), EntryKind::Notice, 1, &card).expect("the start card");
         let now = now_ms();

@@ -69,7 +69,7 @@ export const PHONES = {
 
 /** Where a token gets its value, and what is drawn rather than laid out (visual-language.md#what-is-checked). */
 const DEFINITIONS = /\/(?:Theme|DesignValues|AgentBrand|Palette|WidgetPalette|SystemLook|Type|CodyncTheme|AgentIcon)\.(?:swift|kt)$/
-const DRAWN = /\/(?:ThinkingOrb\w*|CharacterAvatar|ProviderMascot|NotificationDotView|NotificationDots?|LeadAgentBadge|LevelDots|ProviderIcon\w*|UsageRing|ReasoningSlider|WidgetSetupDemo|DrawnSymbols|Symbols?|Glass|QrViewfinder|VoiceControls|CustomIcon(?:View)?)\.(?:swift|kt)$/
+const DRAWN = /\/(?:ThinkingOrb\w*|CharacterAvatar|ProviderMascot|NotificationDotView|NotificationDots?|LeadAgentBadge|LevelDots|ProviderIcon\w*|ReasoningSlider|WidgetSetupDemo|DrawnSymbols|Symbols?|Glass|QrViewfinder|VoiceControls|CustomIcon(?:View)?)\.(?:swift|kt)$/
 
 /** Numbers in a length that aren't one: the size a tile's corner comes from, and a count (`CGFloat(depth + 1) * indent`). */
 const COUNTED = /\bRadius\.tile\([^()]*\)|\bCGFloat\([^()]*[a-z][^()]*\)/g

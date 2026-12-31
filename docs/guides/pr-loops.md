@@ -59,7 +59,7 @@ Every push to a pull request cancels its CI runs still in progress and starts Gr
 
 ### macOS' own Rust tests before a push
 
-No pull request into `dev` gets a macOS machine in CI, so nothing tests the Rust that only macOS runs, but a Mac. There the `pre-push` hook (`tools/push-guard.py`) refuses a push while the branch changes such code and its tests haven't passed on that Mac. It names the files and the command, run with everything committed: `python3 tools/run-long.py --limit 3000 -- 'python3 tools/host-tests.py'`.
+No pull request into `dev` gets a macOS machine in CI, so nothing tests the Rust that only macOS runs, but a Mac. There the `pre-push` hook (`tools/push-guard.py`) refuses a push while the branch changes such code and its tests haven't passed on that Mac. It names the files, three at most, and the command, run with everything committed: `python3 tools/run-long.py --limit 3000 -- 'python3 tools/host-tests.py'`.
 
 - **What counts** is a function, test module or other top-level item that names macOS (`target_os = "macos"`, or code neither Linux nor Windows builds), a file named or marked for it, a profile of its sandbox (`.sbpl`), and a manifest's table for it. `tools/host-tests.py` finds it in the diff (`macos()`), and runs the tests of the crates and modules it is in.
 - **A module only macOS builds has `macos` in its name**: the line that marks it (`#[cfg(target_os = "macos")] mod keys;`) is in another file, where a change of the module doesn't show. `tools/host-tests-test.py` fails on one without.
@@ -102,7 +102,7 @@ On a pull request into `dev`, each only when the pull request touches its paths.
 | `Android e2e` (the instrumented suite and every Maestro flow) | deferred | yes | 26 min |
 | `agent-upstream` (every agent) | deferred | yes | 55 min |
 
-A deferred workflow runs one short job, `final / decide` (`.github/workflows/final-run.yml`), which leaves a pending commit status `final run: <workflow>` on the head; the gate lists it as `deferred` and never passes while one is pending. A pull request that starts no slow job has no final run. A [part of a chain](after-code-change/splitting.md#a-chain-of-pull-requests) that still opens into the part before it defers its slow jobs the same way, and gets its final run once it points at `dev`. A fork's pull request (its token can't post the status) and a Dependabot one (read-only token) run every job on every push, as before.
+A deferred workflow runs one short job, `final / decide` (`.github/workflows/final-run.yml`), which leaves a pending commit status `final run: <workflow>` on the head; the gate lists it as `deferred` and never passes while one is pending. A pull request that starts no slow job has no final run. A [part of a chain](after-code-change/splitting.md#a-chain-of-pull-requests) that still opens into the part before it defers its slow jobs the same way, and gets its final run once it points at `dev`. A fork's pull request (its token can't post the status) runs the slow jobs on every push, the host's whole suite in place of `changed`. A Dependabot one defers them as ours do: [its token can](dependency-updates.md#security).
 
 ### Claude reviews once, when the pull request opens
 

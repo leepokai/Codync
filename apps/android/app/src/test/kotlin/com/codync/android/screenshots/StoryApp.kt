@@ -350,6 +350,16 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         }
     }
 
+    /** Draws what shows now in each of [looks], in both themes. */
+    fun pictures(name: String, looks: List<Look>) {
+        for (next in looks) for (theme in listOf("light", "dark")) {
+            look = next
+            dark = theme == "dark"
+            settle()
+            draw(File(theme, "$name-${next.width}-${next.scale}-${next.language.stored}.png"))
+        }
+    }
+
     private fun draw(file: File) {
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         File(OUT).resolve(file).apply { parentFile!!.mkdirs() }.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }

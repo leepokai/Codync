@@ -229,6 +229,7 @@ impl Workflows {
         }
         // A canvas step can run without a run. Keep its reservation if deletion rolls back.
         let agents = running_agents(hub, None, id)?;
+        super::results::before_removal(hub, id)?;
         store::remove(&hub.store, id)?;
         stop_agents(hub, agents);
         self.changed();

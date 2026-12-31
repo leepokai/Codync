@@ -26,6 +26,7 @@ on:
       - "tools/open-simulators.mjs"
       - "tools/queue-db.mjs"
       - "tools/sandbox-phones.mjs"
+      - "tools/simulator-places.mjs"
       - "tools/test-phone.mjs"
       - "tools/work-queue.mjs"
       - "tools/until.mjs"

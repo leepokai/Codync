@@ -1434,9 +1434,16 @@ return await agent(args.input, {label:"Read", required:true})"#;
     body["requestId"] = json!("always");
     let run = host.call("startReviewedWorkflowRun", body).await;
     wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
-    host.restart(|_| {}).await;
+    let legacy = |home: &std::path::Path| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let key = format!("workflow.starter.{}", id.as_str().unwrap());
+        assert_eq!(db.execute("UPDATE kv SET v=json_remove(v,'$.mapping') WHERE k=?1", [key]).unwrap(), 1);
+    };
+    host.restart(legacy).await;
     let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"next","input":"again"})).await;
     wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
+    // Even an edit before the first post-upgrade run must invalidate the grant.
+    host.restart(legacy).await;
     host.call("setWorkflowModelNames", json!({"modelNames":{}})).await;
     assert!(host.refused("startWorkflowRun", json!({"id":id,"requestId":"changed"})).await.contains("review"));
 }

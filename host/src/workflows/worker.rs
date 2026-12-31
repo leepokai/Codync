@@ -178,6 +178,25 @@ fn json_digest(value: &impl Serialize) -> Result<String> {
     Ok(crate::chat::files::digest_hex(&Sha256::digest(serde_json::to_vec(value)?)))
 }
 
+// Snapshot the pre-upgrade mapping before any caller can change it. Never refresh an existing digest.
+pub(super) fn migrate_bindings(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let digest = match executor::upgrade_names(tx) {
+        Ok(names) => json_digest(&names)?,
+        Err(error) => {
+            // A repaired table must not silently authorize a different mapping on the next boot.
+            tracing::warn!(error = format!("{error:#}"), "workflow model names need review");
+            "invalid".to_owned()
+        }
+    };
+    tx.execute(
+        "UPDATE kv SET v=json_insert(v,'$.mapping',?1)
+         WHERE k GLOB 'workflow.starter.*'
+         AND CASE WHEN json_valid(v) THEN json_type(v,'$.mapping') IS NULL ELSE 0 END",
+        [digest],
+    )?;
+    Ok(())
+}
+
 fn prepare_plan(hub: &Hub, id: &str, summary: &Value, bot: &str, picks: Option<&Value>) -> Result<(Plan, BotConfig)> {
     ensure!(summary["fileProblem"].is_null(), "This workflow was edited somewhere else");
     let revision = summary["revision"].as_i64().context("missing workflow revision")?;
@@ -202,7 +221,7 @@ fn prepare_plan(hub: &Hub, id: &str, summary: &Value, bot: &str, picks: Option<&
         starter: bot.to_owned(),
         settings: fingerprint(&cfg)?,
     };
-    Ok((Plan { binding, children, types, names }, cfg))
+    Ok((Plan { children, types, binding, names }, cfg))
 }
 
 #[derive(Serialize, Deserialize)]

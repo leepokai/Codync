@@ -94,14 +94,23 @@ impl Request {
 pub(super) type Names = BTreeMap<String, Harness>;
 
 pub(super) fn names(store: &Store) -> Result<Names> {
+    merged_names(store.kv_read(MODEL_NAMES)?)
+}
+
+fn merged_names(raw: Option<String>) -> Result<Names> {
     let mut table = ALIASES
         .into_iter()
         .map(|name| (name.to_owned(), Harness { id: "claude".into(), model: Some(name.into()), effort: None }))
         .collect::<Names>();
-    if let Some(raw) = store.kv_read(MODEL_NAMES)? {
+    if let Some(raw) = raw {
         table.extend(serde_json::from_str::<Names>(&raw)?);
     }
     Ok(table)
+}
+
+pub(super) fn upgrade_names(tx: &rusqlite::Transaction<'_>) -> Result<Names> {
+    use rusqlite::OptionalExtension as _;
+    merged_names(tx.query_row("SELECT v FROM kv WHERE k=?1", [MODEL_NAMES], |row| row.get(0)).optional()?)
 }
 
 pub(crate) fn model_names(hub: &Hub, update: Option<&Value>) -> Result<Value> {

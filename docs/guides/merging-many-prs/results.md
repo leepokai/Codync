@@ -81,12 +81,12 @@ None of these says what causes what. A hard change is large, needs more rounds a
 
 ## Waiting, and working alone
 
-- **After a long wait, a step of the workflow had to write its whole conversation again** in 80% of 947 waits (12-01 to 12-14), 86% of 1,578 (12-16 to 12-22) and, since [no call waits over four minutes](why.md#waiting), 5% of 3,328 (12-24 to 12-28). What was written again for each merged pull request fell from 425,000 tokens to 199,000.
+- **After a long wait, a step of the workflow had to write its whole conversation again** in 80% of 947 waits (12-01 to 12-14), 86% of 1,578 (12-16 to 12-22) and, since [no call waits over four minutes](why.md#waiting), 5% of 3,328 (12-24 to 12-28). Between the last two periods, what was written again for each merged pull request fell from 425,000 tokens to 199,000.
 - **A thread's own looks at how its work is going did not get fewer**: 12.9 for each thread (12-01 to 12-14), then 14.0 (12-24 to 12-28).
 - **The longest stretch with no person in it** was 10.8 hours (12-21): no message, choice or approval, and no pause of the agents over 19 minutes. 20 pull requests were merged in it, 4 of them opened in it. In the 12 nights from 12-17 to 12-28 the median was 14 merged, the most 26, and one night none.
 - **How many worked at once**, from 12-17 to 12-28: 3 bots and threads in the median, 7 at busy times, 16 at most.
 - **One task**: 2.9 hours in the median (173 tasks since 12-14), with about 28 minutes in which it was seen to do something. The rest is waiting, or a workflow at work in the background.
-- **Codync restarted 75 times while agents worked** (12-03 to 12-28). 66 times they went on without a break ([how](../../architecture/agent-shim.md)).
+- **When work [broke off](why.md#work-that-breaks-off)**: Codync restarted 75 times while agents worked (12-03 to 12-28), and 66 times they went on without a break. An agent that couldn't go on gave way to the next one of its list 204 times (12-01 to 12-28), 81 times to another company's. Background work woke its thread after a wait of over ten minutes 176 times (12-24 to 12-28).
 
 ## Since the tests moved to the cloud
 

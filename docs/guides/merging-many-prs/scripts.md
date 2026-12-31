@@ -41,7 +41,7 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 
 | Script | The problem it solves | Started by |
 |---|---|---|
-| `after-code-change/plan.mjs` | Running everything for each change. It reads the diff, and gives the tier, the flows and specs, and the change's size. For a fix in one file of the host, measured on 12-03, the desktop specs took 93 s instead of 716 | The first step of after-code-change; the Claude review, for the tier ([how tests are picked](../after-code-change/tiers-and-tests.md#how-tests-are-picked)) |
+| `after-code-change/plan.mjs` | Running everything for each change. It reads the diff, and gives the tier, the flows and specs, and the change's size | The first step of after-code-change; the Claude review, for the tier ([how tests are picked](../after-code-change/tiers-and-tests.md#how-tests-are-picked)) |
 | `host-tests.py` | Running the host's whole suite on every push | CI on each push; a Mac before a push, for [Rust that only macOS runs](../pr-loops.md#macos-own-rust-tests-before-a-push) ([what runs when](../test-stack/host-tests.md#what-runs-and-when)) |
 | `cloud-tests.mjs` | Emulators and Rust builds on a computer many worktrees share. It has GitHub's machines run chosen tests of a branch that has no pull request yet | The agent that walks the change, with the command `plan.mjs` gives ([how](../test-stack/in-the-cloud.md)) |
 | `mac-walk.py` | Code that only a Mac builds, changed on Linux or Windows, reached `dev` untested | `pr-gate.py`, which holds the merge until it is done ([how](../test-stack/who-tests-what.md#a-mac-walks-what-only-it-builds)) |

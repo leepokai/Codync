@@ -6,6 +6,8 @@ description: Read when you ask why a rule of the merge process exists (one push 
 
 Nearly every rule came after something went wrong or was measured. This page says what that was; the link on each rule leads to the page that holds it in full. The numbers are from the day they were taken, most in December 2026: [how they were measured](results.md).
 
+**Where the time went at first**: 37 tasks from 11-28 to 12-02 took 110 hours, not counting what they waited for a person. 34 went to finishing the changes, most of it to end-to-end tests, 32 to waiting for CI and reviewers, and 12 to tasks that had broken off and waited for somebody to start them again. Many of the rules below go after one of these three.
+
 ## Contents
 
 - [Waiting](#waiting)
@@ -13,6 +15,7 @@ Nearly every rule came after something went wrong or was measured. This page say
 - [Reviews](#reviews)
 - [Tests that can be trusted](#tests-that-can-be-trusted)
 - [One computer, many agents](#one-computer-many-agents)
+- [Work that breaks off](#work-that-breaks-off)
 - [Rules that refuse](#rules-that-refuse)
 
 ## Waiting
@@ -26,6 +29,7 @@ Nearly every rule came after something went wrong or was measured. This page say
 - **[One push a round](../pr-loops.md#one-push-a-round)** (`tools/push-guard.py`, 12-20). A push cancels the CI runs in progress. #1352 got a fix 21 minutes into its runs and a docs commit a minute later: three runs of about 21 minutes were thrown away. Now a push is refused until every check and reviewer has reported, so a round's fixes go up together.
 - **[The slow suites run once, on the settled commit](../pr-loops.md#why)** (12-20). On #1352 they took 18 to 31 minutes, and ran again for every round of review fixes. The final gate runs them side by side, once.
 - **[A slow test that fails is rerun once, by the script](../pr-loops.md#the-outer-loop-final-gate)**. Else each flaky test would send a finished change back to its reviews. Of 222 pull requests, 20 passed on that rerun and 34 really failed (12-21 to 12-28).
+- **[A change runs the tests it touches](../after-code-change/tiers-and-tests.md#how-tests-are-picked)** (`tools/after-code-change/plan.mjs`, 12-03). The whole desktop suite used to run for every change, and again for each test that was known to fail. For a fix in one file of the host that took 716 seconds, the picked specs 93.
 - **[Rounds have no cap](../pr-loops.md#the-inner-loop-review)** (12-20). There was one, of two. A real finding of the third round has to be fixed all the same, so the rounds end when none is left, or when they change nothing.
 - **[1,500 changed lines of code at most](../after-code-change/splitting.md)** (12-26). 35 of 459 pull requests were over it, the largest with 14,000. The larger one was, the fewer findings the reviewers had for each 100 lines: 1.62 up to 50 lines, 0.24 over 600 (536 pull requests, 12-11 to 12-28). That large ones are read worse is one reading. The other is that much of their code is mechanical.
 
@@ -53,6 +57,16 @@ Nearly every rule came after something went wrong or was measured. This page say
 - **[No macOS machine for a pull request into `dev`](../test-stack/ci-jobs.md#macos-only-on-release-pull-requests)** (12-11). The account has five, and they queue for an hour or more. A Mac walks the iPhone's and macOS' side instead.
 - **[Processes are stopped by port or PID](../after-code-change.md#stopping-processes)** (12-03). `pkill -f <pattern>` also matches the shell that runs it. One agent killed its own call that way and waited 7.7 hours for an answer.
 - **[Merged worktrees remove themselves](../dev-app/cleaning-up.md)** (12-03). Sandboxes ran on for hours out of deleted folders, and one run of the desktop suite left about 10 GB of recordings.
+
+## Work that breaks off
+
+An agent that works for hours meets a restart, a lost network or a used-up limit. These parts of Codync take the work up again without a person ([how often](results.md#waiting-and-working-alone)):
+
+- **[A task stays open while its background work runs](../../features/work.md#background-work-left-running)** (11-27). An agent that said "waiting for CI" and ended its turn used to count as done, and what it had started was stopped with it. Now the end of that work wakes it.
+- **[Agents outlive a restart of Codync](../../architecture/agent-shim.md)** (12-01). While agents work it restarts about three times a day here, for a new build of itself among other things.
+- **[Without a network, a turn waits and goes out again](../../features/agent-fallback/network.md)** (12-03). One of those 37 tasks had stopped at a failed connection and stood still for 7.2 hours.
+- **[At a usage limit, the next agent of the list goes on](../../features/agent-fallback.md)** (10-21), in the same chat and folder.
+- **[Codync looks every five minutes](../../features/work.md#watchdog)** (11-21) for a thread that repeats itself, keeps failing or stands still, and has its bot look into it.
 
 ## Rules that refuse
 

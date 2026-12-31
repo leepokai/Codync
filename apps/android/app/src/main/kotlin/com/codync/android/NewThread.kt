@@ -8,14 +8,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -47,8 +44,8 @@ import com.codync.android.core.threadsAgent
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 
-// A thread the user starts from the Threads tab (the desktop's `ThreadStart`): a chat nothing was said in yet, pushed
-// over the list, with who it's with in the middle and the chat's box under it, the bot, folder and model chips in its
+// The page a thread starts from, the Threads tab's while a new one stands in it (the desktop's `ThreadStart`, iOS `NewThreadView`): a
+// chat nothing was said in yet, with who it's with in the middle and the chat's box under it, the bot, folder and model chips in its
 // row (scrolled sideways where the row is too narrow for them). It opens on no bot, on the first computer the tab shows
 // that starts one so, else on the lead bot. The folder chip lists the bot's projects (its default first) and its own
 // folder, or without a bot a folder of its own (an older host: the computer's home folder), then Browse other folders:
@@ -59,14 +56,19 @@ import kotlinx.coroutines.CancellationException
 // with its permission control), at first in the last such thread's mode, else in the agent's Auto mode. Text only: the
 // phones don't send files with a new thread.
 
-/** The bots a thread can start with now (desktop `threadBots`): [roster]'s own bots, no group chats, on computers online that start threads. */
-internal fun threadBots(roster: List<WorkingBot>): List<WorkingBot> = roster.filter { of ->
-    !of.bot.plain && of.bot.kind != "group" && of.state.actualConnection is LinkState.Ready && of.state.startsThreads
+/** What a thread can start with: one of the [bots], or without a bot the computer [plain]. A computer out of reach counts too, so ＋ doesn't
+ *  come and go with every connection. */
+internal class ThreadStarts(val bots: List<WorkingBot>, val plain: AppState?) {
+    val any: Boolean get() = bots.isNotEmpty() || plain != null
 }
 
-/** The first of [shown] where a thread may start without a bot (desktop `plainStores`): online, with an agent ready. */
-@Composable internal fun plainComputer(shown: List<AppState>): AppState? =
-    shown.firstOrNull { it.actualConnection is LinkState.Ready && it.startsThreadsWithoutBot && readySeats(it, Login("")).isNotEmpty() }
+/** What starts a thread among the bots of [roster] (no group, nor the box without a bot; iOS `threadBots`) and the computers [shown], of which
+ *  one that is connected comes before the others (`plainThreadStore`). */
+@Composable internal fun threadStarts(roster: List<WorkingBot>, shown: List<AppState>): ThreadStarts {
+    val able = shown.filter { it.startsThreadsWithoutBot && readySeats(it, Login("")).isNotEmpty() }
+    return ThreadStarts(roster.filter { !it.bot.plain && it.bot.kind != "group" && it.state.startsThreads },
+        able.firstOrNull { it.actualConnection is LinkState.Ready } ?: able.firstOrNull())
+}
 
 /** Claude Code where it's ready on [plain], else the first agent that is (the desktop's); no agent without one. */
 @Composable private fun defaultLogin(plain: AppState?): Login {
@@ -75,15 +77,24 @@ internal fun threadBots(roster: List<WorkingBot>): List<WorkingBot> = roster.fil
 }
 
 /** The draft a new thread is written in, one per computer (it stays when the bot changes). */
-private const val NEW_THREAD_DRAFT = "thread/new"
+internal const val NEW_THREAD_DRAFT = "thread/new"
+
+/** Who the user picked for a new thread: the [bot], by computer and id, or null for no bot. */
+private class Pick(val bot: Pair<String, String>?)
 
 /**
- * The page a new thread starts from. Sent, [opened] puts the new thread's chat in its place (null: it had no thread in
- * time; a bot's details open instead). A failure shows under the box and keeps the text.
+ * The page a new thread starts from, on the tab as [tabs] say. Sent, the thread takes its place ([beginThread]); a failure shows under the
+ * box and keeps the text. [typing]: the box is to take the keyboard, once; [typed] hears that it did.
  */
-@Composable internal fun NewThreadPage(bots: List<WorkingBot>, plain: AppState?, accounts: AccountStore, back: () -> Unit, opened: (ThreadRef?) -> Unit) {
+@Composable internal fun NewThreadPage(starts: ThreadStarts, accounts: AccountStore, tabs: ChatOnTabs, typing: Boolean, typed: () -> Unit) {
+    if (LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.NewThread))
+    val bots = starts.bots
+    val plain = starts.plain
+    // Until the user picks, no bot where it can be, else the lead.
+    var picked by remember { mutableStateOf<Pick?>(null) }
+    val lead = (bots.firstOrNull { it.bot.lead } ?: bots.firstOrNull())?.takeIf { plain == null }
     // The bot it's with, by computer and id; null for no bot.
-    var pick by remember { mutableStateOf(if (plain == null) (bots.firstOrNull { it.bot.lead } ?: bots.firstOrNull())?.let { it.state.computer.id to it.bot.id } else null) }
+    val partner = picked.let { if (it == null) lead?.let { of -> of.state.computer.id to of.bot.id } else it.bot }
     // Picked again when the computer that starts threads without a bot comes (or changes) while it's open.
     val initial = defaultLogin(plain)
     var login by remember(plain?.computer?.id) { mutableStateOf(initial) }
@@ -103,16 +114,16 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     var choosingModel by remember { mutableStateOf(false) }
     // The folder it works in, a full path; null for the default (the bot's default project, or a folder of its own).
     // Another bot (or none), or another computer, starts from its own.
-    var folder by remember(pick, plain?.computer?.id) { mutableStateOf<String?>(null) }
+    var folder by remember(partner, plain?.computer?.id) { mutableStateOf<String?>(null) }
     // With a bot, a folder on another computer it may read files on, in place of [folder].
-    var remote by remember(pick) { mutableStateOf<RemoteFolder?>(null) }
+    var remote by remember(partner) { mutableStateOf<RemoteFolder?>(null) }
     var browsing by remember { mutableStateOf(false) }
     // With a bot, the model it runs on in place of the one its threads start on; null for that one.
-    var botModel by remember(pick) { mutableStateOf<ThreadSetup.Model?>(null) }
+    var botModel by remember(partner) { mutableStateOf<ThreadSetup.Model?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     // Null for no bot, or for one that went away with its computer.
-    val bot = pick?.let { (computer, id) -> bots.firstOrNull { it.state.computer.id == computer && it.bot.id == id } }
-    val target = if (pick == null) plain?.takeIf { login.backend.isNotEmpty() } else bot?.state
+    val bot = partner?.let { (computer, id) -> bots.firstOrNull { it.state.computer.id == computer && it.bot.id == id } }
+    val target = if (partner == null) plain?.takeIf { login.backend.isNotEmpty() } else bot?.state
     val store = target?.let { accounts.store(it.computer.id) }
     // The computer whose box it writes in: the one it starts on, else any it could.
     val shown = target ?: plain ?: bots.firstOrNull()?.state
@@ -125,54 +136,48 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     val botAgent = bot?.bot?.threadsAgent
     val botDefault = botAgent?.let { ThreadSetup.Model.of(it) }
     val shownBotModel = botModel ?: botDefault
-    // Nothing left to start a thread with.
-    LaunchedEffect(shownStore == null) { if (shownStore == null) back() }
     if (shown == null || shownStore == null) return
     val sending = target != null && startThreadKey(bot?.bot?.id) in target.busy
     var composerHeight by remember { mutableIntStateOf(0) }
-    var left by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { left = true } }
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    // A thread chat's page: glass Back over the stage, its top edge soft as the chat's.
+    // A chat's page: the button to the thread list over the stage, its top edge soft as the chat's.
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
             ScrollEdge(Edge.Top, top + 56.dp)
-            Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { GlassBackButton(back) }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.imePadding().navigationBarsPadding()) {
+            TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
+            Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading() }
+            Box(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4)) { tabs.notices() }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs.room)) {
                 key(shown.computer.id) {
                     ThreadComposer(shown, shownStore, NEW_THREAD_DRAFT, takesFiles = false, placeholder = tr("What should it work on?"),
-                        ready = store != null && !sending, accessory = {
+                        ready = store != null && !sending, typing = typing, typed = typed, accessory = {
                             Row(Modifier.weight(1f, fill = false).scrollsAcross(), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
-                                BotChip(bots, bot, pick == null, plain != null, Modifier) { pick = it }
+                                BotChip(bots, bot, partner == null, plain != null) { picked = Pick(it) }
                                 if (target != null) FolderChip(bot?.bot, fallback, folder, remote,
                                     { folder = it.takeUnless { path -> path == fallback }; remote = null }) { browsing = true }
-                                if (pick == null && plain != null)
+                                if (partner == null && plain != null)
                                     ModelChipLabel(agentRegistry(plain, login.backend), modelChipName(shown, shownStore, login, ThreadSetup.Model.of(model, options))) { choosingModel = true }
                                 else if (bot != null && botAgent != null && shownBotModel != null)
                                     ModelChipLabel(agentRegistry(bot.state, botAgent.backend), modelChipName(shown, shownStore, botAgent.login, shownBotModel)) { choosingModel = true }
                             }
-                        }) { message, _ ->
+                        }) { message, clear ->
                         val starting = store ?: return@ThreadComposer
                         failure = null
-                        val setup = if (pick == null && plain != null) ThreadSetup.plain(login, folder ?: fallback, model, options, approval).body()
+                        val setup = if (partner == null && plain != null) ThreadSetup.plain(login, folder ?: fallback, model, options, approval).body()
                             else ThreadSetup.withBot(cwd = folder, model = botModel?.takeUnless { it == botDefault }, remote = remote)?.body()
-                        starting.startThread(bot?.bot?.id, message, setup, failed = { failure = it }) { ref ->
-                            // Left meanwhile: a draft written since on a page opened again stays, and nothing opens.
-                            if (starting.state.value.drafts[NEW_THREAD_DRAFT]?.text == message) starting.editDraft(NEW_THREAD_DRAFT, "")
-                            if (!left) opened(ref)
-                        }
+                        accounts.beginThread(starting, bot?.bot?.id, message, setup, failed = { failure = it }, taken = clear)
                     }
                 }
-                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s12), style = Type.caption, color = Palette.danger) }
+                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s16), style = Type.caption, color = Palette.danger) }
             }
         }) {
-            NewThreadIntro(bot, plain?.takeIf { pick == null }, login,
+            NewThreadIntro(bot, plain?.takeIf { partner == null }, login,
                 Modifier.fillMaxSize().padding(start = Space.s24, end = Space.s24, top = top + GLASS_HEADER_HEIGHT, bottom = with(density) { composerHeight.toDp() }))
         }
     val plainStore = plain?.let { accounts.store(it.computer.id) }
     CodyncSheet(choosingModel, { choosingModel = false }) {
-        if (pick == null) {
+        if (partner == null) {
             if (plain != null && plainStore != null)
                 ModelPanel(plain, plainStore, backend = login.backend, loginProfile = login.loginProfile, model = model, options = options,
                     choose = { m, o -> model = m; options = o }, fast = null, setFast = null, bot = null, seats = readySeats(plain, login),
@@ -258,14 +263,16 @@ private const val NEW_THREAD_DRAFT = "thread/new"
     }
 }
 
-/** Who the thread is with, in the box's row: [bots], then No bot where a computer can ([plainOn]); [choose] takes a bot by computer and id, or null. */
-@Composable private fun BotChip(bots: List<WorkingBot>, bot: WorkingBot?, noBot: Boolean, plainOn: Boolean, modifier: Modifier, choose: (Pair<String, String>?) -> Unit) {
+/** Who the thread is with, in the box's row: those of [bots] that can be reached now, then No bot where a computer can ([plainOn]); [choose]
+ *  takes a bot by computer and id, or null. */
+@Composable private fun BotChip(bots: List<WorkingBot>, bot: WorkingBot?, noBot: Boolean, plainOn: Boolean, choose: (Pair<String, String>?) -> Unit) {
     val several = bots.distinctBy { it.state.computer.id }.size > 1
     DropdownMenu({
-        bots.map { of -> MenuItem(of.bot.name, verbatim = true, detail = of.state.hostName.takeIf { several },
+        val offered = bots.filter { it.state.actualConnection is LinkState.Ready }
+        offered.map { of -> MenuItem(of.bot.name, verbatim = true, detail = of.state.hostName.takeIf { several },
             selected = of === bot) { choose(of.state.computer.id to of.bot.id) } } +
-            listOfNotNull(MenuItem("No bot", icon = "app.dashed", selected = noBot, divider = bots.isNotEmpty()) { choose(null) }.takeIf { plainOn })
-    }, modifier, label = tr("Choose a bot")) {
+            listOfNotNull(MenuItem("No bot", icon = "app.dashed", selected = noBot, divider = offered.isNotEmpty()) { choose(null) }.takeIf { plainOn })
+    }, label = tr("Choose a bot")) {
         ChipLabel {
             if (bot != null) {
                 BotAvatar(bot.bot, bot.state.bots, 18.dp, animated = false)

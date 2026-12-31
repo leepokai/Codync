@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -114,15 +115,15 @@ internal sealed interface TitleLine {
 /** A pushed page's glass Back, as the chat's header has it. */
 @Composable internal fun GlassBackButton(action: () -> Unit) = HeaderButton("chevron.left", "Back", symbolSize = 32.dp, action = action)
 
-/** A glass button in a header. */
+/** A glass button in a header, dimmed while it is not [enabled]. */
 @Composable internal fun HeaderButton(symbol: String, title: String, modifier: Modifier = Modifier, symbolModifier: Modifier = Modifier,
-    symbolSize: Dp = 22.dp, action: () -> Unit) {
+    symbolSize: Dp = 22.dp, enabled: Boolean = true, action: () -> Unit) {
     val (source, pressed) = rememberPress()
     val label = tr(title)
     Box(modifier.size(HEADER_BUTTON).glass(Capsule(), pressed = pressed)
-        .clickable(source, null, role = Role.Button, onClick = action).semantics { contentDescription = label },
+        .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action).semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {
-        Symbol(symbol, symbolModifier, size = symbolSize, tint = Palette.text)
+        Symbol(symbol, symbolModifier.alpha(if (enabled) 1f else 0.35f), size = symbolSize, tint = Palette.text)
     }
 }
 

@@ -273,12 +273,20 @@ import kotlinx.coroutines.launch
  * while the thread is [working], an empty box's button is Stop ([stop]). Send waits while the box isn't [ready]; [send]
  * empties the box when it calls its second argument. [bot]: the thread's bot, whose skills and agent commands a `/` lists and
  * the box draws as capsules, as the chat's box does (not `/side`, `/new` or `/plan`, the bot's own chat's); a new thread's box has none.
+ * [typing]: the box is to take the keyboard, once; [typed] hears that it did.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry> = emptyList(),
     steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
-    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, send: (String, clear: () -> Unit) -> Unit) {
+    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, typing: Boolean = false, typed: () -> Unit = {},
+    send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(typing) {
+        if (!typing) return@LaunchedEffect
+        focus.requestFocus()
+        typed()
+    }
     val capsuleCommands = bot?.let { SlashCommands.all(it, state, inThread = true) }.orEmpty()
     CommandEdits(text, draftKey, capsuleCommands) { store.editDraft(draftKey, it) }
     val slash = if (bot != null) text.slashTrigger() else null
@@ -301,7 +309,7 @@ import kotlinx.coroutines.launch
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) ComposerButton.Stop else ComposerButton.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
-                field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
+                field = Modifier.focusRequester(focus).semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true, camera = { focusManager.clearFocus(); camera = true }) },
                 accessory = accessory) {
                 if (trailing == ComposerButton.Stop) stop()

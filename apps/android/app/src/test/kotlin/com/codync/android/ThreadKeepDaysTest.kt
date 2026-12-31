@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.OlderThreads
 import com.codync.android.core.WireJson
@@ -57,19 +58,21 @@ class ThreadKeepDaysTest {
 
     @Test fun aThreadPastItsBotsWorkIsFoundPagesBack() = runBlocking {
         val asked = mutableListOf<Long?>()
-        val page = { id: String, at: Int, more: Boolean -> hello("""{"threads":[{"botId":"b1","id":"$id","status":"done","endedAt":$at}],"more":$more}""") }
+        val page = { id: String, at: Int, more: Boolean -> hello("""{"threads":[{"botId":"b1","id":"$id","thread":"th-$id","status":"done","endedAt":$at}],"more":$more}""") }
         val query: suspend (Long?) -> JsonObject = { before -> asked += before; if (before == null) page("new", 200, true) else page("old", 100, false) }
-        val found = findOlderThread("old", { 0 }, query)
+        val found = findOlderThread({ it.id == "old" }, { 0 }, query)
         assertEquals("old", found?.task?.id)
         assertEquals(listOf<Long?>(null, 200), asked)
-        assertNull("gone", findOlderThread("gone", { 0 }, query))
+        assertEquals("a notification names it by its thread", "old", findOlderThread({ it.thread == "th-old" }, { 0 }, query)?.task?.id)
+        assertNull("gone", findOlderThread({ it.id == "gone" }, { 0 }, query))
         // Deleted while its page was on its way: that page counts for nothing.
         var generation = 0
         val deleted: suspend (Long?) -> JsonObject = { if (generation++ == 0) page("old", 100, false) else { generation = 1; hello("""{"threads":[],"more":false}""") } }
-        assertNull(findOlderThread("old", { generation.coerceAtMost(1) }, deleted))
+        assertNull(findOlderThread({ it.id == "old" }, { generation.coerceAtMost(1) }, deleted))
         // Held where its page reads it, and the Threads list still asks for its first page.
-        val state = AppState(Computer("fixture", "Studio", "fixture"), olderThreads = OlderThreads(stale = true).found(found!!))
+        val state = AppState(Computer("fixture", "Studio", "fixture"), bots = listOf(Bot("b1"), Bot("b2")), olderThreads = OlderThreads(stale = true).found(found!!))
         assertEquals(listOf("old"), state.olderThreads?.of("b1")?.map { it.id })
+        assertEquals(listOf("old", null), listOf("b1", "b2").map { bot -> state.heldTask(bot) { it.id == "old" }?.id })
         assertEquals(true, state.wantsFirstOlderThreads)
     }
 

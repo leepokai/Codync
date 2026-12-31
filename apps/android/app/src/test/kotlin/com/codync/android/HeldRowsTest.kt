@@ -7,7 +7,7 @@ import org.junit.Test
 class HeldRowsTest {
     private data class Row(val id: String, val line: String = "")
 
-    private val held = HeldRows(Row::id)
+    private val held = HeldRows<List<Row>> { now, held -> now.standingAs(held, Row::id) }
     private fun rows(vararg ids: String) = ids.map { Row(it) }
 
     @Test fun aNewMessageChangesARowButNotItsPlace() {

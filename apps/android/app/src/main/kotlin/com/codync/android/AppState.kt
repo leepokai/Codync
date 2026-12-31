@@ -11,10 +11,6 @@ import kotlinx.serialization.json.longOrNull
 /** Where a link lands once every sheet is closed: a tab, a sheet over the one in front or a page of Extensions. */
 enum class LinkPage { Bots, Usage, Computers, Marketplace, Workflows, Threads }
 
-/** A thread a notification asked to open on the Threads tab: [botId] is the bot it is in (for a thread without a bot,
- *  the computer's hidden box), [threadId] its thread bot. */
-data class ThreadLink(val computerId: String, val botId: String, val threadId: String)
-
 /** Where a computer's Workflows page is. A null id is the list; [stepId] is a step run on its own, outside any run (its
  *  push opens it alone). */
 data class WorkflowRoute(val id: String? = null, val runId: String? = null, val stepId: String? = null)
@@ -74,14 +70,14 @@ data class AccountContext(
     val shareRecipients: List<ShareRecipient> = emptyList(),
     /** The Bots tab's chats: its own, the bot's used last, then what was opened over it. */
     val chats: List<ShownChat> = emptyList(),
+    /** The Threads tab: the thread opened last, or a new one. */
+    val threads: ThreadsPlace = ThreadsPlace(),
     /** The computer the Usage sheet and widget show: the last one a chat was opened or sent on. */
     val lastComputerId: String? = null,
     val navigationRequest: Int = 0,
     val navigationPage: LinkPage = LinkPage.Bots,
     /** The computer whose [navigationPage] it is; null is the last active one. */
     val navigationComputer: String? = null,
-    /** The thread a notification asked for, until the Threads tab has opened it. */
-    val threadLink: ThreadLink? = null,
     val busy: Set<String> = emptySet(),
     val error: String? = null,
     /** The [AccountStore.action] key [error] came from, when it came from one. */

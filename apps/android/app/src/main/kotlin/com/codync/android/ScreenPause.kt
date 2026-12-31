@@ -13,11 +13,8 @@ internal const val SCREEN_PAUSE_AFTER_MS = 5 * 60_000L
 /** The line on a screen picture's play button: before it first streams ([Start]) or once it paused ([Paused]). */
 internal enum class ScreenPrompt(val text: String) { Start("Tap to see the screen"), Paused("Paused. Tap to continue.") }
 
-/**
- * How long until a screen that started streaming at [start] pauses, counting from the later of that and the [lastTouch]
- * (all [SystemClock.elapsedRealtime]); zero or less: now.
- */
-internal fun pauseIn(lastTouch: Long, start: Long, now: Long) = SCREEN_PAUSE_AFTER_MS - (now - maxOf(lastTouch, start))
+/** How long until [rest] has gone by since the later of [start] and the [lastTouch] (all [SystemClock.elapsedRealtime]); zero or less: it has. */
+internal fun restIn(rest: Long, lastTouch: Long, start: Long, now: Long) = rest - (now - maxOf(lastTouch, start))
 
 /** When someone last touched the app: `MainActivity` sees every touch without taking it, the remote screen's keyboard every key. */
 internal object AppTouches {
@@ -25,11 +22,11 @@ internal object AppTouches {
 
     fun touched() { last = SystemClock.elapsedRealtime() }
 
-    /** Returns once nobody has touched the app for [SCREEN_PAUSE_AFTER_MS], counted from this call at the earliest. */
-    suspend fun awaitIdle() {
+    /** Returns once nobody has touched the app for [rest] milliseconds, counted from this call at the earliest. */
+    suspend fun awaitIdle(rest: Long) {
         val start = SystemClock.elapsedRealtime()
         while (true) {
-            val left = pauseIn(last, start, SystemClock.elapsedRealtime())
+            val left = restIn(rest, last, start, SystemClock.elapsedRealtime())
             if (left <= 0) return
             delay(left)
         }
@@ -45,7 +42,7 @@ internal object AppTouches {
     val streaming = session?.phase == ScreenSession.Phase.Live
     LaunchedEffect(session, streaming) {
         if (!streaming) return@LaunchedEffect
-        AppTouches.awaitIdle()
+        AppTouches.awaitIdle(SCREEN_PAUSE_AFTER_MS)
         Analytics.capture(AnalyticsEvent.RemoteScreenPaused(screen))
         current()
     }

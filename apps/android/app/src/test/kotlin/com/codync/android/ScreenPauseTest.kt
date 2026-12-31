@@ -8,6 +8,7 @@ class ScreenPauseTest {
     private val minute = 60_000L
 
     @Test fun `a screen pauses five minutes after the last touch, never before it started streaming`() {
+        fun pauseIn(lastTouch: Long, start: Long, now: Long) = restIn(SCREEN_PAUSE_AFTER_MS, lastTouch, start, now)
         // Touched before streaming: the count starts with the stream.
         assertEquals(5 * minute, pauseIn(lastTouch = 0, start = 10 * minute, now = 10 * minute))
         assertEquals(minute, pauseIn(lastTouch = 0, start = 10 * minute, now = 14 * minute))

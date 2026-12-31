@@ -5,10 +5,13 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -201,34 +204,46 @@ internal suspend fun MutableStateFlow<AppState>.readOlderThreads(from: Long?, as
     }
 }
 
-/**
- * Opens [taskId]'s thread of [bot] from a row of its chat ([open], once this phone holds it): one long past the bot's
- * `work` is looked for among the computer's older threads first; one that is gone says so.
- */
+/** Opens [taskId]'s thread of [bot] from a row of its chat ([open], once this phone holds it); one that is gone says so. */
 internal fun AppStore.openThread(bot: Bot, taskId: String, open: () -> Unit) {
-    val now = state.value
-    if (now.withOlder(bot).work.any { it.id == taskId }) return open()
+    val names = { task: WorkTask -> task.id == taskId }
+    if (state.value.heldTask(bot.id, names) != null) return open()
     action("openThread") {
-        val found = if (threadKeepDays(now.hello) == null) null
-        else findOlderThread(taskId, { state.value.olderThreadsGeneration }) { before ->
-            hostQuery("olderThreads", buildJsonObject { put("botId", bot.id); before?.let { put("before", it) } })
-        }
-        if (found == null) return@action mutableState.update { it.copy(error = "That thread is no longer here") }
-        // None paged yet: stale, so the Threads list still asks for its first page.
-        mutableState.update { it.copy(olderThreads = (it.olderThreads ?: OlderThreads(stale = true)).found(found)) }
-        open()
+        if (findTask(bot.id, names) != null) open() else mutableState.update { it.copy(error = "That thread is no longer here") }
     }
 }
 
-/** The older thread [taskId], page by page through [query] (the host's `olderThreads`); null once none are left.
+/** The task of [botId] that [names] says, in the bot's `work` or among the older threads this phone holds. */
+internal fun AppState.heldTask(botId: String, names: (WorkTask) -> Boolean): WorkTask? =
+    bots.firstOrNull { it.id == botId && !it.deleted }?.let { withOlder(it).work.firstOrNull(names) }
+
+/** [heldTask], one long past the bot's `work` looked for among the computer's older threads and held from then on; null for one that is gone. */
+internal suspend fun AppStore.findTask(botId: String, names: (WorkTask) -> Boolean): WorkTask? {
+    val now = state.value
+    now.heldTask(botId, names)?.let { return it }
+    if (threadKeepDays(now.hello) == null) return null
+    val found = findOlderThread(names, { state.value.olderThreadsGeneration }) { before ->
+        hostQuery("olderThreads", buildJsonObject { put("botId", botId); before?.let { put("before", it) } })
+    } ?: return null
+    // None paged yet: stale, so the thread list still asks for its first page.
+    mutableState.update { it.copy(olderThreads = (it.olderThreads ?: OlderThreads(stale = true)).found(found)) }
+    return found.task
+}
+
+/** Returns once [thread]'s task runs, or after [most] milliseconds. */
+internal suspend fun StateFlow<AppState>.awaitThread(thread: ThreadReference, most: Long) {
+    withTimeoutOrNull(most) { first { it.heldTask(thread.botId, thread::names)?.thread != null } }
+}
+
+/** The older thread [names] says, page by page through [query] (the host's `olderThreads`); null once none are left.
  *  Asked from the start again when the list was dropped meanwhile ([generation]): a page from before may hold a thread that went. */
-internal suspend fun findOlderThread(taskId: String, generation: () -> Int, query: suspend (before: Long?) -> JsonElement): OlderThread? {
+internal suspend fun findOlderThread(names: (WorkTask) -> Boolean, generation: () -> Int, query: suspend (before: Long?) -> JsonElement): OlderThread? {
     val asked = generation()
     var before: Long? = null
     while (true) {
         val page = OlderThreads.decode(query(before).jsonObject)
-        if (generation() != asked) return findOlderThread(taskId, generation, query)
-        page.threads.firstOrNull { it.task.id == taskId }?.let { return it }
+        if (generation() != asked) return findOlderThread(names, generation, query)
+        page.threads.firstOrNull { names(it.task) }?.let { return it }
         val next = page.before
         if (!page.more || next == null || next == before) return null
         before = next

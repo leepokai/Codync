@@ -2,6 +2,7 @@
 //! take them up to `maxThreads` (each from its brief, in a session of its own), raise their approval cards in the
 //! chat and report back as turns there; the user and the bot move, cut in, replace, stop and retry tasks.
 
+use common::git::{git_in, git_repo};
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -2151,29 +2152,6 @@ async fn a_thread_searches_and_pages_its_own_messages_but_never_a_siblings() {
     assert_eq!(calls[2]["result"]["isError"], true, "{calls:?}");
     let refused = calls[2]["result"]["content"][0]["text"].as_str().unwrap();
     assert_eq!(refused, format!("no message {sibling} there"));
-}
-
-/// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit
-/// being made, which would point every git here at the repository under test's own checkout. The host's own
-/// (`host/src/git.rs` `command`) clears the same; this test can't reach it.
-fn git_in(dir: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new("git");
-    for (key, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("GIT_")) {
-        cmd.env_remove(key);
-    }
-    cmd.current_dir(dir);
-    cmd
-}
-
-/// Makes `dir` a git repository with one commit, where the fixture's own files are ignored. False where git isn't
-/// installed.
-fn git_repo(dir: &Path) -> bool {
-    std::fs::write(dir.join(".gitignore"), "*.jsonl\nrelease-*\n").expect("write the test file");
-    std::fs::write(dir.join("README.md"), "# Repo\n").expect("write the test file");
-    let git = |args: &[&str]| git_in(dir).args(args).output().is_ok_and(|out| out.status.success());
-    git(&["init", "-q"])
-        && git(&["add", "."])
-        && git(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first"])
 }
 
 /// A bot like [`bot_with`]'s that works in a project folder of its own (not its own folder, where threads never get

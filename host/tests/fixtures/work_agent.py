@@ -46,8 +46,8 @@ What the user writes to a thread is a turn of its own: it answers `Thread <their
 notes say whether the session is the one that did the work (`same session`) or a new one told of it (`picked up`),
 and the words may hold `HOLD:<name>`, `NEST` and `ASK` as a brief does, and `HOOKS`, which writes `.githooks/pre-commit`,
 `lefthook.yml` and `made.txt` without asking (each `wrote` or `refused` in its notes). Words of no command (an agent on its own hears
-the user's alone) answer `reply: <their last line>`, after holding on any `PAUSE:<name>` in them as `HOLD:<name>`
-does. It takes any model (`session/set_model`, logged to `models.jsonl`).
+the user's alone), and what an outside app asks a thread, answer `reply: <their last line>`, after holding on any
+`PAUSE:<name>` in them as `HOLD:<name>` does. It takes any model (`session/set_model`, logged to `models.jsonl`).
 
 Arguments: `as=<name>`: a task's report says `on <name>` (which agent did it). `no-load`: the agent doesn't advertise `session/load`, so a
 session can't be picked up again. `claude`: it says it is Claude's adapter, so it takes the instructions as a system prompt;
@@ -755,7 +755,9 @@ def answer(text, session):
         return elsewhere("Request", first(text, "bot_request").body, session)
     if has(text, "outside_app"):
         # A side session answering an app that wrote to its thread.
-        return "reply: " + words_of(text)[-1]
+        words = words_of(text)[-1]
+        hold(words, "PAUSE")
+        return "reply: " + words
     command = re.search(r"^(ADD|STEER|UPDATE|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.

@@ -3,9 +3,14 @@
 //! starts a thread, waits on it, reads it, writes to it and stops another; a retry with the same request id starts
 //! or sends nothing more; a narrowed call can't write; a revoked token stops at once.
 
+use common::git::git_repo;
 use common::host::Host;
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
+/// How long a step of these flows may take at most.
+const FLOW: Duration = Duration::from_secs(30);
 
 fn call(token: &str, name: &str, arguments: Value) -> Value {
     let agent = json!({"kind": "codex", "session": "mcp-e2e", "process": "1-e2e", "cwd": "/work"});
@@ -383,6 +388,135 @@ async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     assert!(refused(&token, to(&thread, "and now?", json!({}))).await.contains("has ended"));
     let old = host.refused("agentCall", call(&token, "thread_send", with(&thread, json!({"message": "again"})))).await;
     assert!(old.contains("has ended"), "nor under the old name: {old}");
+}
+
+/// Starts a thread as `args` say for the app with `token`: how its tools name it, and its task's id.
+async fn launched(host: &Host, token: &str, args: Value) -> (Value, String) {
+    let thread = host.call("agentCall", call(token, "thread_launch", args)).await["thread"].clone();
+    let id = thread["taskId"].as_str().expect("a task id").to_owned();
+    (thread, id)
+}
+
+/// `text` asked of `thread` by the app with `token`: the request, once it was taken.
+async fn asked(host: &Host, token: &str, thread: &Value, text: &str) -> Value {
+    host.call("agentCall", call(token, "send_message", to(thread, text, json!({})))).await["requestId"].clone()
+}
+
+/// Waits until a session of `bot`'s agent heard `words`: which one.
+async fn heard(host: &Host, bot: &str, words: &str) -> Value {
+    let mut session = Value::Null;
+    common::eventually(words, FLOW, async || {
+        let prompts = host.log(bot, "prompts.jsonl");
+        let with_words = prompts.iter().find(|p| p["text"].as_str().is_some_and(|t| t.contains(words)));
+        session = with_words.map(|p| p["session"].clone()).unwrap_or_default();
+        !session.is_null()
+    })
+    .await;
+    session
+}
+
+/// An app asks the thread it started after that one ended: a side session answers, held to the app, and the work stays as
+/// it ended, where the user stopped it too. Nobody else is answered.
+#[tokio::test]
+async fn an_apps_own_thread_answers_it_after_it_ended_and_its_work_stays_as_it_was() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
+    let (token, _) = app(&host, "AppX", "ask").await;
+    let (other, _) = app_all_threads(&host, "AppY", "allow").await;
+    let (narrow, _) = app(&host, "Own threads only", "allow").await;
+    for (work, status, question) in
+        [("Look", "done", "what did you find?"), ("Dig HOLD:never", "stopped", "how far were you?")]
+    {
+        let (thread, id) = launched(&host, &token, json!({"message": work, "botId": bot})).await;
+        let own = heard(&host, &bot, work).await;
+        if status == "stopped" {
+            host.call("stopWork", json!({"botId": bot, "taskId": id})).await;
+        }
+        let ended = task(&host, &bot, &id, |t| t["status"] == status).await;
+        for (who, why) in [(&other, "nothing was sent"), (&narrow, "not_found")] {
+            let send = call(who, "send_message", to(&thread, question, json!({})));
+            let refused = host.refused("agentCall", send).await;
+            assert!(refused.contains(why), "{refused}");
+        }
+        // Asked again once it answered: what its side session handed on is read when it works again, never sooner.
+        for question in [question, "anything else?"] {
+            let request = asked(&host, &token, &thread, question).await;
+            let answer = reply(&host, &token, &request).await;
+            assert_eq!(answer["status"], "completed", "{answer}");
+            assert!(answer["reply"].as_str().is_some_and(|b| b.contains(question)), "{answer}");
+        }
+        let side = session_modes(&host, &bot, question);
+        assert_eq!(side.last().map(String::as_str), Some("default"), "{work}: held to the app's Ask: {side:?}");
+        let now = task(&host, &bot, &id, |_| true).await;
+        for field in ["status", "result", "startedAt", "endedAt", "stoppedBy"] {
+            assert_eq!(now[field], ended[field], "{work}: {field}");
+        }
+        let turns = host.log(&bot, "prompts.jsonl").iter().filter(|p| p["session"] == own).count();
+        assert_eq!(turns, 1, "{work}: its own session heard its work alone");
+    }
+}
+
+/// A thread's work ends while its side sessions answer: the app that started it still gets its answer, and what another
+/// app asked goes unanswered.
+#[tokio::test]
+async fn the_end_of_a_threads_work_leaves_what_the_app_that_started_it_asked() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    let (token, _) = app(&host, "AppX", "allow").await;
+    let (other, _) = app_all_threads(&host, "AppY", "allow").await;
+    let work = json!({"message": "Look HOLD:look", "botId": bot, "approval": "allow"});
+    let (thread, id) = launched(&host, &token, work).await;
+    task(&host, &bot, &id, |t| t["status"] == "working").await;
+    let own = asked(&host, &token, &thread, "PAUSE:own").await;
+    heard(&host, &bot, "PAUSE:own").await;
+    let others = asked(&host, &other, &thread, "PAUSE:others").await;
+    heard(&host, &bot, "PAUSE:others").await;
+    let release = |name: &str| std::fs::write(host.workspace(&bot).join(name), "").expect("released");
+    release("release-look");
+    task(&host, &bot, &id, |t| t["status"] == "done").await;
+    let unanswered = reply(&host, &other, &others).await;
+    assert_ne!(unanswered["status"], "completed", "{unanswered}");
+    release("release-own");
+    let answer = reply(&host, &token, &own).await;
+    assert_eq!((&answer["status"], &answer["reply"]), (&json!("completed"), &json!("reply: PAUSE:own")), "{answer}");
+}
+
+/// The worktree a thread worked in goes with its end when nothing was done there: the thread still answers the app that
+/// started it, from the project's folder.
+#[tokio::test]
+async fn an_apps_own_thread_answers_it_after_its_worktree_was_removed() {
+    let host = Host::start().await;
+    // Outside the host's own folder, which is never an app's to work in.
+    let project = std::env::temp_dir().join(format!("codync-app-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&project).expect("create the test folder");
+    if !git_repo(&project) {
+        return;
+    }
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.call("updateBot", json!({"id": bot, "projects": [project]})).await;
+    let (token, _) = app(&host, "AppX", "allow").await;
+    let work = json!({"message": "Look HOLD:look", "botId": bot, "approval": "allow", "folder": project,
+        "place": "worktree"});
+    let (thread, id) = launched(&host, &token, work).await;
+    let working = task(&host, &bot, &id, |t| t["worktree"].is_object()).await;
+    let worktree = PathBuf::from(working["worktree"]["path"].as_str().expect("a path"));
+    std::fs::write(worktree.join("release-look"), "").expect("released");
+    task(&host, &bot, &id, |t| t["status"] == "done").await;
+    // Windows can't remove a folder a process is still in: the worktree may stay there, and it answers from that.
+    if !cfg!(windows) {
+        common::eventually("its worktree is removed", FLOW, async || !worktree.exists()).await;
+    }
+    for question in ["which files?", "and why?"] {
+        let request = asked(&host, &token, &thread, question).await;
+        let answer = reply(&host, &token, &request).await;
+        assert_eq!(answer["status"], "completed", "{answer}");
+        assert!(answer["reply"].as_str().is_some_and(|b| b.contains(question)), "{answer}");
+        let there = common::json_lines(&project.join("prompts.jsonl"));
+        let there = there.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains(question)));
+        assert!(there || cfg!(windows), "its side session works in the project's folder");
+    }
+    let _ = std::fs::remove_dir_all(project);
 }
 
 #[tokio::test]

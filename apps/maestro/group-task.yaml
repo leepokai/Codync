@@ -34,10 +34,15 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ${output.group}
     timeout: 60000
+- waitForAnimationToEnd
 - tapOn: ${output.group}
+# The group's chat, not its member's, which ends in the same words.
+- extendedWaitUntil:
+    visible: "${output.group}, view details"
+    timeout: 20000
 - extendedWaitUntil:
     visible: "Relayed: .*"
-    timeout: 60000
+    timeout: 40000
 - assertNotVisible: "Finished: ${output.title}"
 - takeScreenshot: group-task-lines
 # What the member said and handed its own chat may fill the screen below it.

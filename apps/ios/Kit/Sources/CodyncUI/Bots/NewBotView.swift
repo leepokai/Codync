@@ -82,12 +82,15 @@ public struct NewGroupView: View {
     @Environment(\.dismissModal) private var dismiss
     @State private var name = ""
     @State private var members: [String] = []
+    /// The bots of the user's other computers it could take in.
+    @State private var offered: [GroupCandidate] = []
     @State private var saving = false
     @State private var error: String?
 
     public init() {}
 
-    private var picked: [Bot] { members.compactMap { model.bots[$0] } }
+    private var elsewhere: [RemoteBot] { offered.map(\.bot).filter { members.contains($0.id) } }
+    private var picked: [Bot] { members.compactMap { model.bots[$0] } + elsewhere.map(\.face) }
     /// "Alice, Bob" when no name is typed.
     private var defaultName: String { picked.map(\.name).joined(separator: ", ") }
 
@@ -99,12 +102,29 @@ public struct NewGroupView: View {
         } content: {
             let bots = model.roster.filter { !$0.isGroup }
             VStack(spacing: Space.s14) {
-                if bots.isEmpty {
-                    Text(L10n.tr("No bots yet. Create a bot first.")).font(.subheadline).foregroundStyle(Palette.secondary)
-                } else {
+                if !bots.isEmpty {
                     WrapLayout(spacing: Space.s8) {
                         ForEach(bots) { tile($0) }
                     }
+                } else if offered.isEmpty {
+                    Text(L10n.tr("No bots yet. Create a bot first.")).font(.subheadline).foregroundStyle(Palette.secondary)
+                }
+                ForEach(GroupCandidate.byComputer(offered), id: \.computer) { computer, bots in
+                    VStack(spacing: Space.s8) {
+                        CandidatesHeading(computer: computer, bots: bots).multilineTextAlignment(.center)
+                        if !bots.contains(where: \.online) {
+                            Text(RemoteMember.State.asking.line(on: computer)).font(.caption).foregroundStyle(Palette.tertiary)
+                        }
+                        WrapLayout(spacing: Space.s8) {
+                            ForEach(bots) { tile($0.bot.face) }
+                        }
+                    }
+                }
+                if !elsewhere.isEmpty {
+                    Text(L10n.tr("A bot on another computer takes part once you allow it there."))
+                        .font(.caption)
+                        .foregroundStyle(Palette.tertiary)
+                        .multilineTextAlignment(.center)
                 }
                 Text(L10n.tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."))
                     .font(.caption)
@@ -112,6 +132,7 @@ public struct NewGroupView: View {
                     .multilineTextAlignment(.center)
             }
         }
+        .task { offered = await model.groupCandidates() }
     }
 
     /// A bot to pick: its avatar, ringed once picked, with its name under it.
@@ -147,7 +168,7 @@ public struct NewGroupView: View {
         let name = typed.isEmpty ? defaultName : typed
         Task {
             do {
-                _ = try await model.createGroup(name: name, members: members)
+                _ = try await model.createGroup(name: name, members: members.filter { model.bots[$0] != nil }, remote: elsewhere)
                 dismiss()
             } catch {
                 withAnimation(Motion.fade) { self.error = error.localizedDescription }

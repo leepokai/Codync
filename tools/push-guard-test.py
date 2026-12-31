@@ -19,7 +19,7 @@ push = [f"refs/heads/fix/x {sha} refs/heads/fix/x {'d' * 40}"]
 def gate_state(code, **extra):
     """A gathered gate state that exits `code`: 2 waits on CI and Greptile, 0 is ready, 1 settled red."""
     base = {"head": sha, "head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "approved": [],
-            "awaiting_approval": [], "missing": [], "deferred": [], "labeled": False, "proven": False,
+            "awaiting_approval": [], "missing": [], "deferred": [], "labeled": False, "mac": [], "final": False, "proven": False,
             "require_proven": False, "greptile": {"score": 5, "commit": sha, "current": True, "out_of_credits": None, "skipped": False}, "min_score": 4,
             "unhandled": [], "codex_pending": False, "waited_out": False, "title_problems": [], "base_problem": None}
     if code == 2:
@@ -32,9 +32,9 @@ def gate_state(code, **extra):
     return s
 
 
-def run(state, url=URL, lines=push, env=None, pr=7, tested=True):
+def run(state, url=URL, lines=push, env=None, pr=7, untested=()):
     return guard.check(url, lines, env or {}, find=lambda branch: pr, read=lambda n: state,
-                       tested=lambda pushed: pushed == sha and tested)
+                       untested=lambda pushed: list(untested) if pushed == sha else ["the commit asked about isn't the pushed one"])
 
 
 # A push to a pull request whose CI and reviewers are still out is refused, naming what it waits on and the fix.
@@ -64,12 +64,16 @@ def broken(n):
     raise subprocess.CalledProcessError(1, ["gh"], stderr="offline")
 
 
-code, message = guard.check(URL, push, {}, find=lambda branch: 7, read=broken, tested=lambda pushed: True)
+code, message = guard.check(URL, push, {}, find=lambda branch: 7, read=broken, untested=lambda pushed: [])
 assert code == 0 and "could not be read" in message, message
-# A commit that changes host/ without its host tests passing here is refused, even with no pull request yet.
-code, message = run(gate_state(0), pr=None, tested=False)
-assert code == 1 and "tools/host-tests.py" in message, message
-code, message = run(gate_state(0), tested=False, env={"CODYNC_PUSH_UNTESTED": "a docs fix"})
+# Code only macOS runs whose tests haven't passed on this Mac is refused, even with no pull request yet: it says which.
+unix = ["host/src/service/unix.rs"]
+code, message = run(gate_state(0), pr=None, untested=unix)
+assert code == 1 and "host/src/service/unix.rs" in message and "tools/host-tests.py" in message, message
+code, message = run(gate_state(0), untested=unix, env={"CODYNC_PUSH_UNTESTED": "a docs fix"})
 assert code == 0 and "a docs fix" in message, message
-assert run(gate_state(0), url="git@github.com:someone/Codync.git", tested=False) == (0, "")
+assert run(gate_state(0), url="git@github.com:someone/Codync.git", untested=unix) == (0, "")
+# Nor does a question git can't answer block a push.
+code, message = guard.check(URL, push, {}, find=lambda branch: None, read=broken, untested=broken)
+assert code == 0 and "could not tell" in message, message
 print("ok")

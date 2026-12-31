@@ -198,7 +198,7 @@ pub struct Peer {
     pub name: String,
     pub role: Role,
     pub me: bool,
-    /// It answered the last time this computer asked (or wrote).
+    /// It answered the last time this computer asked, called or wrote.
     pub online: bool,
     pub agents: Vec<Agent>,
     /// It is a cloud computer, as far as this computer knows ([`Node::set_clouds`](crate::Node::set_clouds)).

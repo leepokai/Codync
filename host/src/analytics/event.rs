@@ -62,6 +62,7 @@ pub enum Event {
     ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
+    DesktopAuthIssue,
     SignedIn,
     SignedOut,
     /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
@@ -391,6 +392,8 @@ pub enum Event {
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
     WorkflowModelsChecked,
+    /// Static preview requested on workflow detail (shown, partial or invalid).
+    WorkflowScriptPreview,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -997,6 +1000,7 @@ impl Event {
             Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
+            Self::DesktopAuthIssue => "desktop_auth_issue",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
             Self::SecretNotKept => "secret_not_kept",
@@ -1173,6 +1177,7 @@ impl Event {
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
             Self::WorkflowScriptSubmitted => "workflow_script_submitted",
+            Self::WorkflowScriptPreview => "workflow_script_preview",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",

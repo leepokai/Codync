@@ -8,6 +8,10 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var kind: String
     /// A group's bots.
     public var members: [String]
+    /// A group's bots of other computers, beside `members`.
+    public var remoteMembers: [RemoteMember] = []
+    /// The computer that has this group, where that is another one: its name and members aren't changed here.
+    public var ownedBy: GroupOwner?
     public var name: String
     public var description: String
     public var avatarColor: String
@@ -334,6 +338,8 @@ extension Bot {
         id = try c.decode(String.self, forKey: .id)
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "agent"
         members = try c.decodeIfPresent([String].self, forKey: .members) ?? []
+        remoteMembers = (try? c.decodeIfPresent([RemoteMember].self, forKey: .remoteMembers)) ?? []
+        ownedBy = (try? c.decodeIfPresent(GroupOwner.self, forKey: .ownedBy)).flatMap { $0 }
         name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Bot" // interface-text-ok: kept as its name
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         avatarColor = try c.decodeIfPresent(String.self, forKey: .avatarColor) ?? "blue"
@@ -374,7 +380,8 @@ extension Bot {
         notificationLevel = try c.decodeIfPresent(NotificationLevel.self, forKey: .notificationLevel)
         connectors = try c.decodeIfPresent([String].self, forKey: .connectors) ?? []
         skills = try c.decodeIfPresent([String].self, forKey: .skills) ?? []
-        computer = try c.decodeIfPresent(Bool.self, forKey: .computer) ?? false
+        // The name of its computer on a bot of another one (`RemoteBot`), which reads it itself.
+        computer = (try? c.decodeIfPresent(Bool.self, forKey: .computer)) ?? false
         browser = try c.decodeIfPresent(Bool.self, forKey: .browser)
         manageTeam = try c.decodeIfPresent(Bool.self, forKey: .manageTeam)
         offeredToNetwork = try c.decodeIfPresent(Bool.self, forKey: .offeredToNetwork)

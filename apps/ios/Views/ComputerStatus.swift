@@ -21,6 +21,9 @@ extension BotStore {
         case .unpaired: "Not paired"
         }
     }
+
+    /// Why nothing can be asked of the computer now, as `statusText` says it; nil while it answers.
+    var outOfReach: String? { connection == .online && mismatch == nil ? nil : statusText }
 }
 
 extension AccountStore {

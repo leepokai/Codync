@@ -45,7 +45,7 @@ public struct WorkflowDetailView: View {
                     }
                     Button(L10n.tr("Run now")) { Task { await start() } }
                         .buttonStyle(.primary)
-                        .disabled(starting || model.isOffline || runs.contains(where: \.isOpen))
+                        .disabled(starting || model.isOffline || detail.running != nil)
                     steps(detail)
                     triggers(detail)
                     runHistory
@@ -100,7 +100,7 @@ public struct WorkflowDetailView: View {
 
     @ViewBuilder private func steps(_ detail: WorkflowDetail) -> some View {
         let nodes = stepNodes(detail)
-        let numbers = detail.graph.stepNumbers()
+        let numbers = detail.displayGraph.stepNumbers()
         if display == .lines {
             VStack(alignment: .leading, spacing: Space.s10) {
                 Text(L10n.tr("Steps"))
@@ -108,7 +108,7 @@ public struct WorkflowDetailView: View {
                     .foregroundStyle(Palette.text)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, Space.s2)
-                WorkflowStepFlow(graph: detail.graph, schedules: scheduleLines, botName: botName)
+                WorkflowStepFlow(graph: detail.displayGraph, schedules: scheduleLines, botName: botName)
                 if let footer = stepsFooter(detail) {
                     Text(L10n.tr(footer))
                         .font(.caption)
@@ -121,20 +121,20 @@ public struct WorkflowDetailView: View {
             CardSection("Steps", footer: stepsFooter(detail)) {
                 ForEach(nodes, id: \.id) { node in
                     WorkflowNodeLine(node: node, schedule: scheduleLines[node.id], number: numbers[node.id],
-                                     parentNumbers: detail.graph.parents(of: node.id).compactMap { numbers[$0] }, botName: botName)
+                                     parentNumbers: detail.displayGraph.parents(of: node.id).compactMap { numbers[$0] }, botName: botName)
                 }
             }
         }
     }
 
     @ViewBuilder private func triggers(_ detail: WorkflowDetail) -> some View {
-        let nodes = detail.graph.nodes.filter { $0.kind == .trigger }
-        let numbers = detail.graph.stepNumbers()
+        let nodes = detail.displayGraph.nodes.filter { $0.kind == .trigger }
+        let numbers = detail.displayGraph.stepNumbers()
         if !nodes.isEmpty {
             CardSection("Triggers") {
                 ForEach(nodes, id: \.id) { node in
                     WorkflowNodeLine(node: node, schedule: scheduleLines[node.id],
-                                     parentNumbers: detail.graph.parents(of: node.id).compactMap { numbers[$0] }, botName: botName)
+                                     parentNumbers: detail.displayGraph.parents(of: node.id).compactMap { numbers[$0] }, botName: botName)
                 }
             }
         }
@@ -215,7 +215,7 @@ public struct WorkflowDetailView: View {
     }
 
     private func stepNodes(_ detail: WorkflowDetail) -> [WorkflowNode] {
-        WorkflowLayout.readingOrder(of: detail.graph).compactMap { detail.graph.node($0) }
+        WorkflowLayout.readingOrder(of: detail.displayGraph).compactMap { detail.displayGraph.node($0) }
             .filter { $0.kind != .trigger && !$0.kind.isAnnotation }
     }
 
@@ -228,7 +228,7 @@ public struct WorkflowDetailView: View {
     }
 
     private func stepsFooter(_ detail: WorkflowDetail) -> String? {
-        WorkflowLayout.outline(of: detail.graph) == nil ? "The steps show from left to right, as on the canvas." : nil
+        WorkflowLayout.outline(of: detail.displayGraph) == nil ? "The steps show from left to right, as on the canvas." : nil
     }
 
     private func runSubtitle(_ run: WorkflowRunSummary) -> String {
@@ -284,7 +284,7 @@ public struct WorkflowDetailView: View {
     private func loadScheduleLines(_ detail: WorkflowDetail) async {
         guard let client = model.client else { return }
         var lines: [String: String] = [:]
-        for node in detail.graph.nodes where node.kind == .trigger && node.string("trigger") == "schedule" {
+        for node in detail.displayGraph.nodes where node.kind == .trigger && node.string("trigger") == "schedule" {
             guard let schedule = node.schedule else { continue }
             let zone = schedule.timeZone ?? TimeZone.current.identifier
             do {

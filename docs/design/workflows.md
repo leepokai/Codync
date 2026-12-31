@@ -304,13 +304,13 @@ Android: `WorkflowTest.kt`.
 
 Terminal: key tests in the workflows modules, not pixels.
 
-End to end, after the change, on the computer under test: desktop `npm run dev` through create, connect, run and history; the iPhone simulator through the list, detail, a run and an approval; the Android emulator through the same path when the SDK is installed. A canvas check is the flow, not a single screenshot.
+End to end, after the change, on the computer under test: desktop `npm run dev` through create, connect, run and history; the iPhone simulator through the list, detail, a run and an approval; Android through the same path [in the cloud](../guides/test-stack/in-the-cloud.md). A canvas check is the flow, not a single screenshot.
 
 ## Next
 
 The implementation order that used to live here is done. What is left:
 
-- Walk the changed flow on the desktop app, the iPhone simulator, and the Android emulator, and record the result. The Android SDK is not on every machine; say so when that pass cannot run.
+- Walk the changed flow on the desktop app and the iPhone simulator, and Android's [in the cloud](../guides/test-stack/in-the-cloud.md), and record the result.
 - Confirm a webhook `ping` does not start a run, and that a delivery with no id can run again, against a live host.
 - A phone canvas or phone editing, a model node, image nodes, message triggers, output beyond a notification or a chat, condition `ask`, and a script calling another workflow. Those stay in the table above.
 - Keep the user manual (`web/content/docs/workflows.mdx`) aligned when a person can see the change. This design file stays the spec.

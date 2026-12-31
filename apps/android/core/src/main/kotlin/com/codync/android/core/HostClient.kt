@@ -18,6 +18,10 @@ data class Bot(
     val name: String = "",
     val kind: String = "agent",
     val members: List<String> = emptyList(),
+    /** A group's bots of other computers, beside [members]. */
+    val remoteMembers: List<RemoteBot> = emptyList(),
+    /** The computer that has this group, where that is another one: its name and members aren't changed here. */
+    val ownedBy: GroupOwner? = null,
     /** Set on a conversation between bots or threads, a `group` the lists don't show; null for any other chat. */
     val conversation: BotConversation? = null,
     val description: String = "",
@@ -236,8 +240,9 @@ data class Bot(
     fun fastModeRefusal(tr: (String) -> String): String? = if (fastMode && fastModeSupport == "refused")
         tr(fill("The agent turned it off: {reason}. Switch it off and on to try again.", "reason" to (fastModeIssue ?: "not available"))) else null
 
-    /** A group's bots, in member order, from [bots]. */
-    fun memberBots(bots: List<Bot>): List<Bot> = members.mapNotNull { id -> bots.firstOrNull { it.id == id } }
+    /** The bots that take part in a group, in member order, from [bots]; those of other computers last. */
+    fun memberBots(bots: List<Bot>): List<Bot> =
+        members.mapNotNull { id -> bots.firstOrNull { it.id == id } } + remoteMembers.filter { it.state == "allowed" }.map { it.face }
 
     /** Its status outside its chat: the chat's own from a host that names none. */
     val outsideStatus: String get() = outside?.status ?: status

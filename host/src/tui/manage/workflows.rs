@@ -293,7 +293,7 @@ impl App {
                 }
                 if let WorkflowReply::Activity(_, sent) = reply {
                     let WorkflowPage::Run(page) = &mut sheet.page else { continue };
-                    if !page.requested.as_ref().is_some_and(|(_, _, when)| when == sent) {
+                    if page.requested.as_ref().is_none_or(|(_, _, when)| when != sent) {
                         continue;
                     }
                     page.reading_activity = false;

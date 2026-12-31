@@ -213,19 +213,9 @@ async fn request_run(hub: &Arc<Hub>, caller: &BotConfig, id: &str, args: &Value,
                 crate::chat::work::local_workflow_task(&hub.store, caller).context("task ended")?.into();
         }
     }
-    let title = store::load(&hub.store, id)?
-        .map(|(summary, _)| summary["title"].as_str().unwrap_or(id).to_owned())
-        .unwrap_or_else(|| id.to_owned());
-    confirm(
-        hub,
-        bot,
-        Gate::Own(OwnAction::Workflow, caller),
-        Kind::RunWorkflow,
-        payload,
-        format!("Run workflow: {title}"),
-        RUN_DETAIL.to_owned(),
-    )
-    .await
+    let title = format!("Run workflow: {}", payload["title"].as_str().unwrap_or(id));
+    confirm(hub, bot, Gate::Own(OwnAction::Workflow, caller), Kind::RunWorkflow, payload, title, RUN_DETAIL.to_owned())
+        .await
 }
 
 fn require_owner(hub: &Hub, bot: &str, id: &str) -> Result<()> {
@@ -278,6 +268,7 @@ fn run_payload(hub: &Hub, home: &str, workflow: &str, args: &Value) -> Result<Va
         payload["budget"] = total.into();
     }
     payload["home"] = home.into();
+    payload["title"] = summary["title"].clone();
     payload["revision"] = summary["revision"].clone();
     payload["file"] = super::worker::file(&hub.store, workflow)?.into();
     Ok(payload)

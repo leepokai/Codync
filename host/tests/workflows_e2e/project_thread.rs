@@ -11,11 +11,16 @@ async fn answers(root: &Path, count: usize) -> Vec<Value> {
         fs::read_to_string(&log).is_ok_and(|s| s.lines().count() == count)
     })
     .await;
-    fs::read_to_string(log).unwrap().lines().map(|s| serde_json::from_str(s).unwrap()).collect()
+    fs::read_to_string(log)
+        .expect("read the fixture’s MCP replies")
+        .lines()
+        .map(|s| serde_json::from_str(s).expect("parse an MCP reply"))
+        .collect()
 }
 
 fn reply(call: &Value) -> Value {
-    serde_json::from_str(call["content"][0]["text"].as_str().unwrap()).unwrap()
+    serde_json::from_str(call["content"][0]["text"].as_str().expect("the MCP reply contains text"))
+        .expect("parse the workflow response")
 }
 
 fn request(root: &Path, id: &Value, key: &str) {
@@ -28,7 +33,7 @@ fn request(root: &Path, id: &Value, key: &str) {
         ],"say":"Waiting on that run"},
         {"when":format!("{key}-OK"),"say":"Continued in the original chat"}
     ]);
-    fs::write(root.join("script.json"), steps.to_string()).unwrap();
+    fs::write(root.join("script.json"), steps.to_string()).expect("write the caller’s fixture");
 }
 
 async fn approve_step(host: &Host, root: &Path, id: &Value) -> String {
@@ -48,7 +53,7 @@ async fn approve_step(host: &Host, root: &Path, id: &Value) -> String {
     assert!(run.get("graph").is_none());
     assert_eq!(run["revision"], 2);
     assert_eq!(run["workflowId"], *id);
-    let run = run["id"].as_str().unwrap().to_owned();
+    let run = run["id"].as_str().expect("receipt includes a run ID").to_owned();
     let waiting = super::wait_status(host, &run, "approval").await;
     let approval = &waiting["run"]["steps"][0];
     host.call("decideWorkflowStep", json!({"stepId":approval["id"],"approved":true})).await;
@@ -56,7 +61,7 @@ async fn approve_step(host: &Host, root: &Path, id: &Value) -> String {
 }
 
 fn returned(root: &Path, run: &str, result: &str) -> bool {
-    let seen = fs::read_to_string(root.join("prompts.jsonl")).unwrap();
+    let seen = fs::read_to_string(root.join("prompts.jsonl")).expect("read the caller’s prompts");
     seen.lines().filter(|l| l.contains(run) && l.contains(result) && l.contains("stepResults")).count() == 1
 }
 

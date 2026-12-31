@@ -15,8 +15,8 @@ class LiveMemoryTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun theMemoryTabShowsTheFileBothLayersAndDreams() {
-        val botId = InstrumentationRegistry.getArguments().getString("memoryBot")
-        assumeTrue(botId != null)
+        val botId = InstrumentationRegistry.getArguments().getString("memoryBot").orEmpty()
+        assumeTrue(botId.isNotEmpty())
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val local = LocalStore(context)
         val computer = local.computers().first().copy(urls = listOf("http://10.0.2.2:29322"), route = ConnectionRoute.DirectOnly)

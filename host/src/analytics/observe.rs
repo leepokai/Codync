@@ -266,6 +266,8 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("connector".into(), "composio".into());
             Event::ConnectorInstalled
         }
+        // An app card's Connect: an event only when its sign-in couldn't start (`failed`).
+        "composioConnect" => Event::AppConnectFailed,
         "importConnectors" => Event::ConnectorsImported,
         "importBots" => Event::BotsImported,
         "exportBots" => Event::BotsExported,
@@ -593,7 +595,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
                 p.insert(key.into(), answer[key].clone());
             }
         }
-        Event::ConnectorSignInEnded | Event::VoiceRequestFailed => return None,
+        Event::ConnectorSignInEnded | Event::VoiceRequestFailed | Event::AppConnectFailed => return None,
         Event::ConnectorHealthChanged if answer["changed"] != true => return None,
         Event::ConnectorHealthChanged => {
             for key in ["state", "from", "status", "connector"] {
@@ -628,7 +630,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
+/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, an app card's sign-in that couldn't start as `app_connect_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
 /// change, a change of lead, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
@@ -649,6 +651,11 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             let category = error.downcast_ref::<crate::market::InstallRefused>().map_or("other", |e| e.category);
             p.insert("error".into(), category.into());
             Some((Event::ConnectorInstallFailed, p))
+        }
+        // `no_key` (`market::composio`), or what it ran into; never which app.
+        Event::AppConnectFailed => {
+            p.insert("error".into(), crate::analytics::category(error).into());
+            Some((event, p))
         }
         Event::ConnectorUpdated => {
             let category =

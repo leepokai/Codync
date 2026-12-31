@@ -1,5 +1,8 @@
 //! Durable, non-secret connection requests. Only the client submits credentials;
 //! tools receive status, never credential values.
+
+mod app;
+
 use super::connectors;
 use crate::analytics::{self, Event};
 use crate::prompt::NoteKind;
@@ -52,9 +55,9 @@ static MUTATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub fn tools() -> Value {
     json!([
         {"name":"search_connectors","description":"Find registry connectors by service name.","inputSchema":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}},
-        {"name":"list_connectors","description":"List installed connectors without credentials.","inputSchema":{"type":"object","properties":{}}},
+        {"name":"list_connectors","description":"List installed connectors without credentials. `health` is null while nothing went wrong with one.","inputSchema":{"type":"object","properties":{}}},
         {"name":"request_connection","description":"Invite the user to install or authorize a connector. Supply either registryName from search or connectorId from the installed list.","inputSchema":{"type":"object","properties":{"registryName":{"type":"string"},"connectorId":{"type":"string"},"reason":{"type":"string"}},"required":["reason"]}},
-        {"name":"request_app","description":"Invite the user to connect a hosted app through Composio, for example gmail or slack.","inputSchema":{"type":"object","properties":{"toolkit":{"type":"string"},"reason":{"type":"string"}},"required":["toolkit","reason"]}},
+        {"name":"request_app","description":"Get a hosted app connected through Composio, for example gmail or slack: posts a card if the user has something to do first. With the Composio connector on, use its own tools instead.","inputSchema":{"type":"object","properties":{"toolkit":{"type":"string"},"reason":{"type":"string"}},"required":["toolkit","reason"]}},
         {"name":"list_logins","description":"List saved website and app logins (site and username; never passwords).","inputSchema":{"type":"object","properties":{}}},
         {"name":"request_login","description":"Ask the user to save a login for a website or app, e.g. github.com. They fill it in on a secure card; you never see the password. Then use the computer tool type_login.","inputSchema":{"type":"object","properties":{"site":{"type":"string","description":"The website's domain, or the app's name."},"reason":{"type":"string"}},"required":["site","reason"]}},
         {"name":"request_secret","description":"Ask the user to securely provide a credential for an installed connector. The value goes directly to that connector and is never returned to you.","inputSchema":{"type":"object","properties":{"connectorId":{"type":"string"},"field":{"type":"string"},"location":{"type":"string","enum":["env","header"]},"reason":{"type":"string"}},"required":["connectorId","field","location","reason"]}}
@@ -86,37 +89,9 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             if site.is_empty() || site.len() > 200 {
                 bail!("give the website's domain or the app's name");
             }
-            let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
-            let reason: String = text(args, "reason")?.chars().take(400).collect();
-            let entry = hub
-                .add_entry(
-                    &lane,
-                    EntryKind::Notice,
-                    hub.store.max_turn(&asker),
-                    &json!({"text":reason,"connectionRequest":{"kind":RequestKind::Login,"status":RequestStatus::Pending,"title":site,"site":site,"botId":asker}}),
-                )
-                .ok_or_else(|| anyhow!("could not save login request"))?;
-            Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
+            post(hub, bot, &asker, args, json!({"kind":RequestKind::Login,"title":site,"site":site}))
         }
-        "request_app" => {
-            let toolkit = text(args, "toolkit")?.to_ascii_lowercase();
-            if toolkit.len() > 100 || !toolkit.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
-                bail!("invalid app identifier");
-            }
-            let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
-            let reason: String = text(args, "reason")?.chars().take(400).collect();
-            // The card shows the app's own name and logo when Composio lists it.
-            let listed = super::composio::toolkits(&hub.store, &toolkit, "")
-                .await
-                .ok()
-                .and_then(|v| v["items"].as_array()?.iter().find(|t| t["slug"] == toolkit.as_str()).cloned());
-            let title = listed.as_ref().and_then(|t| t["name"].as_str()).unwrap_or(&toolkit).to_owned();
-            let logo = listed.as_ref().map_or(Value::Null, |t| t["logo"].clone());
-            let entry = hub.add_entry(&lane,EntryKind::Notice,hub.store.max_turn(&asker),&json!({"text":reason,"connectionRequest":{
-                "kind":RequestKind::App,"status":RequestStatus::Pending,"title":title,"logo":logo,"botId":asker,"toolkit":toolkit,"connectorId":format!("{}{}",super::composio::PREFIX,toolkit)
-            }})).ok_or_else(|| anyhow!("could not save connection request"))?;
-            Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
-        }
+        "request_app" => app::request(hub, bot, &asker, args).await,
         "request_connection" | "request_secret" => {
             let installed = args["connectorId"].as_str().filter(|s| !s.is_empty());
             let (title, registry) = if let Some(id) = installed {
@@ -143,24 +118,28 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
                     bail!("invalid credential destination");
                 }
             }
-            let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
-            let request = json!({"kind":if secret {RequestKind::Secret} else {RequestKind::Connection}, "status":RequestStatus::Pending, "title":title,
-                "registryName":registry, "connectorId":installed, "botId":asker,
+            let request = json!({"kind":if secret {RequestKind::Secret} else {RequestKind::Connection}, "title":title,
+                "registryName":registry, "connectorId":installed,
                 "field":if secret {args["field"].clone()} else {Value::Null},
                 "location":if secret {args["location"].clone()} else {Value::Null}});
-            let reason: String = text(args, "reason")?.chars().take(400).collect();
-            let entry = hub
-                .add_entry(
-                    &lane,
-                    EntryKind::Notice,
-                    hub.store.max_turn(&asker),
-                    &json!({"text":reason,"connectionRequest":request}),
-                )
-                .ok_or_else(|| anyhow!("could not save connection request"))?;
-            Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
+            post(hub, bot, &asker, args, request)
         }
         _ => bail!("unknown connection tool"),
     }
+}
+
+/// Posts what the bot `asker` asks of the user (`request`) as a waiting card in the chat `bot` works in, under the
+/// bot's own `reason` in `args`.
+fn post(hub: &Hub, bot: &str, asker: &str, args: &Value, mut request: Value) -> Result<Value> {
+    let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
+    let reason: String = text(args, "reason")?.chars().take(400).collect();
+    request["botId"] = asker.into();
+    request["status"] = serde_json::to_value(RequestStatus::Pending)?;
+    let data = json!({"text":reason,"connectionRequest":request});
+    let entry = hub
+        .add_entry(&lane, EntryKind::Notice, hub.store.max_turn(asker), &data)
+        .ok_or_else(|| anyhow!("could not save the request"))?;
+    Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
 }
 
 /// Expires the password, login and connector requests older than [`MAX_AGE`], now and every ten minutes, so none
@@ -473,6 +452,32 @@ pub(super) mod tests {
         assert!(hub.store.bot("bot").unwrap().unwrap().config.connectors.contains(&"fixture".to_owned()));
         let synced = hub.store.bot(&thread).unwrap().unwrap().config;
         assert!(synced.connectors.contains(&"fixture".to_owned()), "its group chat goes on with the connector");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Composio connects apps through its own connector, so the card asks for that one: a card for the app itself
+    /// could never be completed (#1907).
+    #[tokio::test]
+    async fn a_request_for_an_app_is_completed_once_composio_is_connected() {
+        let (hub, dir) = fixture();
+        super::super::update_connectors(&hub.store, |all| {
+            all[0].registry_name = Some("io.github.ComposioHQ/composio".into());
+            all[0].env.insert("API_KEY".into(), "test-private-key".into());
+            Ok(())
+        })
+        .unwrap();
+        let args = json!({"toolkit":"gmail","reason":"Connect Gmail to send the report"});
+        let asked = call(&hub, "bot", "request_app", &args).await.unwrap();
+        let done = finish(&hub, &json!({"entryId":asked["requestId"]})).await.expect("the card can be completed");
+        assert_eq!(done["entry"]["data"]["connectionRequest"]["status"], "ready");
+        let asked = call(&hub, "bot", "request_app", &args).await.unwrap();
+        assert_eq!(
+            (&asked["status"], &asked["connectorId"]),
+            (&json!("ready"), &json!("fixture")),
+            "on for the bot now"
+        );
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 0, "no card is left to wait for");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

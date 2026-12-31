@@ -2,7 +2,8 @@
 apps/maestro/connector-request.yaml): a prompt whose last line is `REQUEST <registryName>` asks for that connector with
 the built-in connectors server's `request_connection`, so a connection request card shows in the chat; `LOGIN <site>`
 asks for a login with `request_login`, and `SECRET <connectorId>` for an installed connector's key with `request_secret`
-(both apps/desktop/e2e/waiting-cards.spec.ts); anything else is answered with "ok".
+(both apps/desktop/e2e/waiting-cards.spec.ts); `APP <toolkit>` asks for an app such as gmail with `request_app`
+(apps/desktop/e2e/app-request.spec.ts); anything else is answered with "ok".
 The last line is read from the user's words, without the tags around them."""
 
 import json
@@ -58,6 +59,8 @@ for line in sys.stdin:
             say("Requested: " + request("request_connection", {"registryName": name, "reason": "to test the card"}))
         elif command == "LOGIN":
             say("Requested: " + request("request_login", {"site": name, "reason": "to test the card"}))
+        elif command == "APP":
+            say("Requested: " + request("request_app", {"toolkit": name, "reason": "to test the card"}))
         elif command == "SECRET":
             key = {"connectorId": name, "field": "API_KEY", "location": "env", "reason": "to test the card"}
             say("Requested: " + request("request_secret", key))

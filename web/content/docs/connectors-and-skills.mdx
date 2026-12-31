@@ -59,7 +59,7 @@ Everything you enter is saved on that computer only. A command or URL can't reus
 
 ## Apps through Composio
 
-Composio is in the featured connectors. Add it and sign in to your Composio account; no API key is needed. Your bots can then find and connect apps through Composio's own tools.
+Composio is in the featured connectors. Add it and sign in to your Composio account; no API key is needed. Your bots can then find and connect apps such as Gmail or Slack through Composio's own tools. If a bot needs an app before you've added Composio, it asks you to connect Composio with a card in the chat.
 
 If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`.
 
@@ -68,10 +68,10 @@ If you'd rather use a Composio consumer key, add `https://connect.composio.dev/m
 A bot can search the registry and ask you to connect something. The request shows up as a card in the chat:
 
 - **Connect a connector:** press **Connect**. The connector's page opens as if you'd picked it in Extensions; press **Connect** there. When it's done, the connector is turned on for that bot and the bot is told.
-- **Connect an app:** the card shows the app's name and logo (such as Gmail or Slack). Press **Connect** to sign in to it through Composio (see [Apps through Composio](/docs/connectors-and-skills#apps-through-composio)); the card then says **Connected**.
+- **Connect an app:** apps such as Gmail or Slack connect through Composio, so the card asks for **Composio** if it isn't set up on this computer, or not turned on for the bot. Press **Connect** and sign in to Composio once. The bot then connects the app itself and gives you the app's sign-in page if it needs one (see [Apps through Composio](/docs/connectors-and-skills#apps-through-composio)). On a computer that still has a Composio API key saved from an old version of Codync, the card shows the app's name and logo instead, and **Connect** signs in to that app.
 - **Provide a secret:** the card names the connector and the field the bot needs. Type the value (or a 1Password `op://` reference) and press **Connect**. The value goes to that connector, is saved on the computer, and never appears in the conversation or reaches the bot.
 
-The cards themselves hold no credentials. You can answer them in the iPhone app, the desktop app, or the terminal UI (pick the card and press ↵). A request can be answered for 24 hours; after that, ask the bot for a new one. If you remove a connector, the requests that were waiting for it, including one to install it, close and read **Cancelled**. If you want it after all, ask the bot for a new request.
+The cards themselves hold no credentials. You can answer them in the phone apps, the desktop app, or the terminal UI (pick the card and press ↵). A request can be answered for 24 hours; after that, ask the bot for a new one. If you remove a connector, the requests that were waiting for it, including one to install it, close and read **Cancelled**. If you want it after all, ask the bot for a new request.
 
 ## Where credentials are kept
 

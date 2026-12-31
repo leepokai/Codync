@@ -9,7 +9,7 @@ use tokio::{
 };
 
 pub async fn verify(store: &Store, id: &str, port: u16) -> Result<Value> {
-    if let Some(toolkit) = id.strip_prefix(super::composio::PREFIX) {
+    if let Some(toolkit) = super::composio::toolkit_of(store, id)? {
         let connections = super::composio::refresh(store).await?;
         if connections.iter().any(|c| c.toolkit == toolkit && c.active()) {
             return Ok(json!({"status":"ready"}));

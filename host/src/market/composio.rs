@@ -1,7 +1,11 @@
 //! Composio (<https://composio.dev>): hosted sign-in and tools for ~1,000 apps
 //! (Gmail, Slack, GitHub, Notion…), as Marketplace connectors.
 //!
-//! The user pastes a Composio API key once. Connecting an app goes through
+//! Today that is Composio's own connector ([`installed`]): the user signs in to it as to any other, and its hosted
+//! tools find, connect and run the apps.
+//!
+//! The rest of this file works only on a computer that saved a Composio Platform API key while an app had a field for
+//! one (before 2.22.1; [`has_key`]). There, connecting an app goes through
 //! Composio's hosted auth link (OAuth works from the phone: Composio owns the
 //! callback) or, for key-based apps, a form whose fields the toolkit declares.
 //! Each connected app shows up as a connector `composio-<toolkit>`; a bot with
@@ -11,12 +15,18 @@
 
 mod api;
 
+use super::Connector;
 use crate::LockExt;
+use crate::analytics::Refused;
 use crate::store::Store;
 use anyhow::{Result, anyhow, bail};
 use api::{Api, get, post, request};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+/// Composio's own connector in the MCP Registry: its hosted server at [`CONNECT_HOST`].
+pub(super) const REGISTRY_NAME: &str = "io.github.ComposioHQ/composio";
+const CONNECT_HOST: &str = "connect.composio.dev";
 /// Connector ids for Composio apps: `composio-<toolkit slug>`.
 pub const PREFIX: &str = "composio-";
 pub(super) const SLOT: &str = "composio";
@@ -69,13 +79,35 @@ fn save(store: &Store, c: &Config) -> Result<()> {
     super::vault::write(store, SLOT, &serde_json::to_string(c)?)
 }
 
+/// `no_key`: this computer has no Composio key.
 fn config(store: &Store) -> Result<Config> {
-    load(store)?.ok_or_else(|| anyhow!("Set up Composio in Extensions first."))
+    load(store)?.ok_or_else(|| Refused::error("no_key", "Set up Composio in Extensions first."))
+}
+
+/// Whether this computer keeps a Composio Platform key.
+pub(super) fn has_key(store: &Store) -> Result<bool> {
+    Ok(load(store)?.is_some())
+}
+
+/// Composio's own connector, however it was added: from the registry, or by its URL (with a consumer key, say).
+pub(super) fn installed(store: &Store) -> Result<Vec<Connector>> {
+    let at_composio = |url: &str| reqwest::Url::parse(url).is_ok_and(|url| url.host_str() == Some(CONNECT_HOST));
+    let mut all = super::connectors(store)?;
+    all.retain(|c| c.registry_name.as_deref() == Some(REGISTRY_NAME) || c.url.as_deref().is_some_and(at_composio));
+    Ok(all)
 }
 
 /// Cached connected apps (possibly stale; `refresh` updates them).
 pub fn connections(store: &Store) -> Result<Vec<Connection>> {
     Ok(load(store)?.map(|c| c.connections).unwrap_or_default())
+}
+
+/// The toolkit of the connected app whose connector is `id`. None for an installed connector, whose id can start with
+/// [`PREFIX`] too: "Composio MCP" is `composio-mcp`.
+pub fn toolkit_of<'a>(store: &Store, id: &'a str) -> Result<Option<&'a str>> {
+    let Some(toolkit) = id.strip_prefix(PREFIX) else { return Ok(None) };
+    let installed = super::connectors(store)?.iter().any(|c| c.id == id);
+    Ok((!installed).then_some(toolkit))
 }
 
 fn text(v: &Value) -> Option<String> {
@@ -103,7 +135,7 @@ fn title_case(s: &str) -> String {
 // MARK: setup
 
 pub fn status(store: &Store) -> Result<Value> {
-    Ok(json!({"configured": load(store)?.is_some(), "keyUrl": KEY_URL}))
+    Ok(json!({"configured": has_key(store)?, "keyUrl": KEY_URL}))
 }
 
 /// Checks the key with Composio, then keeps it. An empty key forgets Composio.

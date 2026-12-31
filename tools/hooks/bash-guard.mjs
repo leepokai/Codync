@@ -595,8 +595,9 @@ const simulatorShutDown = async (command, cwd) => {
   if (!simctl && !UDID.test(command)) return null
   const { PREFIX, usedByHand } = await import('../open-simulators.mjs')
   const { sandboxName } = await import('../../apps/desktop/src/shared/dev-sandbox.ts')
-  // One it doesn't name, as in `simctl io "$SIM" …`, is its checkout's own.
-  const own = simctl ? PREFIX + sandboxName(basename(checkoutOf(cwd) ?? ROOT)) : null
+  // One it doesn't name, as in `simctl io "$SIM" …`, is its checkout's own. Not when it names another: a udid that isn't a
+  // worktree's, or `booted`, which is never one that was shut down.
+  const own = simctl && !UDID.test(command) && !/\bbooted\b/.test(command) ? PREFIX + sandboxName(basename(checkoutOf(cwd) ?? ROOT)) : null
   const shut = usedByHand(command, own, tool('ios-simulator.mjs'))
   if (!shut || OPENS_SIMULATOR.test(command)) return null
   const needsIt = programs(command).some(({ name, args }) => name === 'simctl' && ASKS_SIMULATOR.has(args[0]))

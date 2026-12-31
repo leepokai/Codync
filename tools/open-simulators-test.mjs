@@ -232,6 +232,10 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
     for (const command of [`node tools/ios-simulator.mjs start b && xcrun simctl launch ${b} app`, `xcrun simctl list devices | grep ${b}`, `xcrun simctl delete ${b}`, `echo "simctl launch ${b}"`]) {
       assert.deepEqual(hook(command), { status: 0, stderr: '' }, command)
     }
+    // One that asks another simulator, in the checkout whose own was shut down.
+    for (const command of [`xcrun simctl io ${mac.own.serial} screenshot c.png`, 'xcrun simctl io booted screenshot c.png']) {
+      assert.deepEqual(hook(command, join(mac.home, 'b/apps')), { status: 0, stderr: '' }, command)
+    }
   })
 
   test('CI looks after none', () => {

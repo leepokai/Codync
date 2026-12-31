@@ -16,7 +16,7 @@ import { cleanRuns, goneFinder, isGone, once, queueFile } from './queue-db.mjs'
 import { isOurs } from './test-phone.mjs'
 import { until } from './until.mjs'
 
-/** What the name of a worktree's own simulator starts with. */
+/** What the name of a worktree's own simulator starts with, as `iosSimulator.prefix` says it: that file imports this one. */
 export const PREFIX = 'Codync '
 /** How long a simulator stays open without use, in minutes. CODYNC_SIMULATOR_IDLE_MINUTES sets another number, and 0 leaves it open. */
 const IDLE_MINUTES = 10

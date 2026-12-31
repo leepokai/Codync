@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, describe, test } from 'node:test'
-import { idleTime, inUse, seenIn, settle, tested, usedByHand } from './open-simulators.mjs'
+import { iosSimulator } from './ios-simulator.mjs'
+import { idleTime, inUse, PREFIX, seenIn, settle, tested, usedByHand } from './open-simulators.mjs'
 import { computer, root, skip } from './phone-stand-ins.mjs'
 import { until } from './until.mjs'
 import { takeTurn } from './work-queue.mjs'
@@ -75,6 +76,10 @@ test('ten minutes without use, or as long as CODYNC_SIMULATOR_IDLE_MINUTES says,
   assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: '30' }), 1_800_000)
   assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: '0' }), 0)
   for (const wrong of ['', 'x', '-1']) assert.equal(idleTime({ CODYNC_SIMULATOR_IDLE_MINUTES: wrong }), 600_000)
+})
+
+test('it looks after the simulators ios-simulator.mjs names, and no others', () => {
+  assert.equal(PREFIX, iosSimulator.prefix)
 })
 
 test('what the processes tell of a simulator', () => {

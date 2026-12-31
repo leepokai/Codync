@@ -6,7 +6,7 @@
 //
 // One nobody uses for ten minutes is shut down by itself, and what tests on it opens it again (open-simulators.mjs).
 import { execFileSync } from 'node:child_process'
-import { forget, inUse, oursAmong, PREFIX, settle, simulators, xcrun } from './open-simulators.mjs'
+import { forget, inUse, oursAmong, settle, simulators, xcrun } from './open-simulators.mjs'
 import { mustBeOurs, phoneCommand } from './test-phone.mjs'
 
 const MODEL = 'iPhone 17'
@@ -69,7 +69,7 @@ function deleteSimulator(simulator) {
 export const iosSimulator = {
   kind: 'iPhone simulator',
   script: 'tools/ios-simulator.mjs',
-  prefix: PREFIX,
+  prefix: 'Codync ',
   problem() {
     try {
       xcrun(['--find', 'simctl'])

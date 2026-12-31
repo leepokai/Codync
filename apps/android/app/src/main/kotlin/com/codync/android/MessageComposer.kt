@@ -483,7 +483,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
             BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(horizontal = Space.s10, vertical = ComposerRow.over)
                 .focusRequester(focus).onFocusChanged { focuses(it.isFocused) }.then(field).then(sendKey).keepsSwipesWhileTyping(),
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
-                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),
                 // The text takes the box's whole width, so one read from the right starts at its right edge.
                 decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field), propagateMinConstraints = true) {

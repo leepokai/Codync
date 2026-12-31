@@ -77,7 +77,7 @@ It moves with the page when the drawer opens. It gives way (70 down, fading) whi
 
 ## The message box
 
-At rest one row: 48 high, corner 24, 80 from the bottom (28 when the tabs gave way), 16 at the sides, its round buttons 34. Tapped, or with words in it, it has two: the words, up to four lines in view, over the model and the dictation engine. 8 over the keyboard. The top of the box stands 128 from the bottom of the screen; it was 135.
+At rest one row: 48 high, corner 24, 80 from the bottom (28 when the tabs gave way), 16 at the sides, its round buttons 34. Tapped, or with words in it, it has two: the words, up to eight lines in view as before, over the model and the dictation engine. 8 over the keyboard. The top of the box stands 128 from the bottom of the screen; it was 135.
 
 ## Threads
 

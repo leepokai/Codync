@@ -375,7 +375,7 @@ struct Composer: View {
             TextField(placeholder, text: $input.text, selection: $input.selection,
                       prompt: about.map { _ in Text(placeholder).foregroundStyle(Palette.secondary) }, axis: .vertical)
                 // At rest there is only the placeholder, which stays one line.
-                .lineLimit(shape == .beside && start == nil ? 1...1 : 1...4)
+                .lineLimit(shape == .beside && start == nil ? 1...1 : 1...8)
                 .font(.body)
                 .textFieldStyle(.plain)
                 .focused($focused)

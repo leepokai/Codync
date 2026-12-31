@@ -93,7 +93,7 @@ mod tests {
     fn hub_with_bot() -> (Arc<Hub>, String) {
         let hub = context::tests::hub();
         let id = uuid::Uuid::new_v4().to_string();
-        let cfg = BotConfig { backend: "none".into(), ..context::tests::bot(&id, "Mika", "/tmp") };
+        let cfg = BotConfig { backend: "none".into(), ..context::tests::bot(&id, "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).unwrap();
         (hub, id)
     }

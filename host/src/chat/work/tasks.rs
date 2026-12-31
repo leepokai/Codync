@@ -1626,7 +1626,7 @@ mod tests {
 
         let kind = |folder| FolderKind::of(&bot, folder);
         assert_eq!(
-            (kind("/p2"), kind("/home"), kind("/tmp")),
+            (kind("/p2"), kind("/home"), kind("/nowhere")),
             (FolderKind::Project, FolderKind::Home, FolderKind::Other)
         );
     }
@@ -1707,7 +1707,7 @@ mod tests {
     #[test]
     fn a_waiting_thread_on_a_login_is_named_with_it() {
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let on = |login: Option<&str>, status| Task {
             setup: Setup { login_profile: login.map(str::to_owned), ..Setup::default() },
@@ -1882,7 +1882,7 @@ mod tests {
     #[test]
     fn outside_its_chat_a_bot_works_while_its_box_does_and_needs_the_user_when_a_task_does() {
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = crate::chat::calls::context::tests::bot("b-out", "Mika", "/tmp");
+        let cfg = crate::chat::calls::context::tests::bot("b-out", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let stands = || hub.outside_runtime(&cfg).status;
         assert_eq!(stands(), BotStatus::Idle);
@@ -1926,8 +1926,8 @@ mod tests {
     #[test]
     fn a_row_names_the_agent_its_thread_runs_on() {
         let hub = crate::chat::calls::context::tests::hub();
-        let mut cfg = crate::chat::calls::context::tests::bot("b-agent", "Mika", "/tmp");
-        let mut thread = crate::chat::calls::context::tests::bot("thread-a", "Mika", "/tmp");
+        let mut cfg = crate::chat::calls::context::tests::bot("b-agent", "Mika", "/nowhere");
+        let mut thread = crate::chat::calls::context::tests::bot("thread-a", "Mika", "/nowhere");
         thread.thread_of = Some(cfg.id.clone());
         thread.backend = "claude".into();
         thread.fallbacks = vec![crate::store::Fallback {
@@ -1971,8 +1971,8 @@ mod tests {
     #[test]
     fn a_row_says_the_mode_its_thread_works_in_on_the_agent_it_runs_on() {
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = crate::chat::calls::context::tests::bot("b-mode", "Mika", "/tmp");
-        let mut thread = crate::chat::calls::context::tests::bot("thread-m", "Mika", "/tmp");
+        let cfg = crate::chat::calls::context::tests::bot("b-mode", "Mika", "/nowhere");
+        let mut thread = crate::chat::calls::context::tests::bot("thread-m", "Mika", "/nowhere");
         thread.thread_of = Some(cfg.id.clone());
         thread.backend = "claude".into();
         thread.mode = Some("bypassPermissions".into());
@@ -2032,7 +2032,7 @@ mod tests {
     #[test]
     fn between_turns_a_task_shows_and_does_what_its_agent_runs_in_the_background() {
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = crate::chat::calls::context::tests::bot("b-bg", "Mika", "/tmp");
+        let cfg = crate::chat::calls::context::tests::bot("b-bg", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let tasks = json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 1, "createdAt": 1,
             "startedAt": 1, "thread": "thread-bg"}]);
@@ -2061,7 +2061,7 @@ mod tests {
     #[test]
     fn a_threads_working_clock_counts_what_runs_now_not_the_whole_task() {
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = crate::chat::calls::context::tests::bot("b-since", "Mika", "/tmp");
+        let cfg = crate::chat::calls::context::tests::bot("b-since", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let tasks = json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 1, "createdAt": 1,
             "startedAt": 1, "thread": "thread-since"}]);
@@ -2090,7 +2090,7 @@ mod tests {
     #[test]
     fn a_thread_waiting_on_the_user_keeps_its_seat_on_the_wire() {
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = crate::chat::calls::context::tests::bot("b-seat", "Mika", "/tmp");
+        let cfg = crate::chat::calls::context::tests::bot("b-seat", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let task = |id: &str, at: i64| {
             json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": at,
@@ -2110,7 +2110,7 @@ mod tests {
     #[test]
     fn a_thread_needs_the_user_only_while_one_of_its_cards_waits() {
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = crate::chat::calls::context::tests::bot("b-847", "Mika", "/tmp");
+        let cfg = crate::chat::calls::context::tests::bot("b-847", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let task = json!({"id": "i1", "title": "Work", "brief": "x", "status": "working", "order": 1, "createdAt": 5,
             "startedAt": 9, "thread": "thread-847"});

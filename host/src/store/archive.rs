@@ -182,7 +182,7 @@ mod tests {
 
     fn thread(id: &str) -> BotConfig {
         serde_json::from_value(serde_json::json!({
-            "id": id, "name": "T", "backend": "claude", "cwd": "/tmp", "threadOf": "b1",
+            "id": id, "name": "T", "backend": "claude", "cwd": "/nowhere", "threadOf": "b1",
         }))
         .expect("a thread")
     }
@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(s.thread_bots().expect("threads").len(), 0);
         assert_eq!(s.parked_of("b1").expect("parked"), std::slice::from_ref(&cfg.id));
         assert_eq!(s.parked_thread(&cfg.id).expect("read").map(|c| c.id), Some(cfg.id.clone()));
-        assert_eq!(s.unpark_thread(&cfg.id).expect("back").map(|c| c.cwd), Some("/tmp".to_owned()));
+        assert_eq!(s.unpark_thread(&cfg.id).expect("back").map(|c| c.cwd), Some("/nowhere".to_owned()));
         let row = s.bot(&cfg.id).expect("read").expect("back");
         assert_eq!((row.deleted, row.session_id.as_deref()), (false, Some("s1")), "it goes on in its session");
         assert_eq!(s.parked_of("b1").expect("none"), Vec::<String>::new());

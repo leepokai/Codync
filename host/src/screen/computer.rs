@@ -290,7 +290,8 @@ mod tests {
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "computer-test".into(), identity, "t".into(), 0);
         let mika: crate::store::BotConfig =
-            serde_json::from_value(json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp"})).unwrap();
+            serde_json::from_value(json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/nowhere"}))
+                .unwrap();
         hub.store.save_bot(&mika).unwrap();
         let call = super::super::lock::take(&hub, &mika, false).await.unwrap();
         assert_eq!(hub.screen.state()["agentBot"], "mika");
@@ -308,7 +309,7 @@ mod tests {
         let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
         let hub = Hub::new(store, "computer-test".into(), identity, "t".into(), 0);
         let mika: crate::store::BotConfig = serde_json::from_value(
-            json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp", "computer": true, "plan": plan}),
+            json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/nowhere", "computer": true, "plan": plan}),
         )
         .unwrap();
         hub.store.save_bot(&mika).unwrap();

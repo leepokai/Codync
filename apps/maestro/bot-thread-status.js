@@ -34,7 +34,7 @@ if (typeof CLEANUP !== 'undefined') {
   output.wasShown = shown()
   if (output.wasShown === undefined) throw new Error('this host has no Show bot threads\' status')
   api('setBotThreadStatus', { enabled: false })
-  const tag = `bts${Math.random().toString(36).slice(2, 6)}`
+  const tag = `bts${String(Math.random()).slice(2, 6)}`
   output.title = `${tag} check`
   const { bot } = api('createBot', { name: `${tag} bot`, backend: 'devin', connectors: [], skills: [], notify: false })
   output.botId = bot.id

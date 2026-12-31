@@ -4,12 +4,46 @@ import UIKit
 @testable import CodyncKit
 @testable import CodyncUI
 
-/// The row under a message box's text: the microphone with its engine menu, and the one button that stops, calls and sends.
+/// A message box's words and its row: the microphone with its engine menu, and the one button that stops, calls and sends.
 @MainActor struct ComposerRowTests {
+    @Test func theWordsShareTheButtonsRowUntilTheBoxIsWrittenIn() async throws {
+        let box = try await ShownBox(bot: "idle")
+        box.showChat()
+        let rest = try #require(await box.row(endingIn: .call))
+        let low = box.height
+        #expect(try #require(box.words).upperBound <= rest.keys.lowerBound, "beside the microphone")
+
+        box.takesKeyboard(true)
+        #expect(await until { box.height == low + 38 }, "tapped, it has a row more")
+        let written = try #require(await box.row(endingIn: .call))
+        #expect(await until { (box.words?.upperBound ?? 0) > written.keys.lowerBound }, "over the microphone")
+        #expect(written.keys.upperBound == rest.keys.upperBound, "which hasn't moved")
+
+        box.takesKeyboard(false)
+        #expect(await until { box.height == low }, "left with nothing in it")
+        box.draft = "And the tests"
+        #expect(await until { box.height == low + 38 }, "words are in it")
+    }
+
+    /// Its choices stand over it, so only Send is beside the words.
+    @Test func aNewThreadsBoxStaysOneRow() async throws {
+        let box = try await ShownBox(bot: "idle")
+        box.showNewThread()
+        #expect(await until { box.words != nil })
+        let low = box.height
+        box.takesKeyboard(true)
+        box.draft = "And the tests"
+        #expect(await until { box.typed == "And the tests" })
+        #expect(box.height == low)
+    }
+
     /// A finger on its way to the menu lands on the button beside it if that grows as the reply ends, and starts a call.
     @Test func theDictationKeysStayWhicheverButtonEndsTheRow() async throws {
         let box = try await ShownBox(bot: "working")
         box.showChat()
+        let alone = try #require(await box.row(endingIn: .circle)).keys
+        box.takesKeyboard(true)
+        #expect(await until { (box.row?.keys.lowerBound ?? alone.lowerBound) < alone.lowerBound }, "the menu beside the microphone")
         let keys = try #require(await box.row(endingIn: .circle)).keys
         func stay(beside button: Row.Button, _ state: Comment) async {
             let row = await box.row(endingIn: button)
@@ -38,7 +72,7 @@ import UIKit
 }
 
 /// A row as it is drawn, in points from the screen's left: the microphone's shape with its menu, and the button's.
-private struct Row {
+private struct Row: Equatable {
     /// How wide the button is: a circle, or the longer shape that calls.
     enum Button: CGFloat {
         case circle = 34, call = 46
@@ -57,6 +91,7 @@ private struct Row {
     private let suite: String
     private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
     private var rev: Int64 = 0
+    private(set) var height: CGFloat = 0
 
     init(bot status: String) async throws {
         let (storage, suite) = context()
@@ -90,6 +125,25 @@ private struct Row {
         show(Composer(botId: "b1", replyingTo: .constant(nil), onCall: inCall ? nil : {}))
     }
 
+    func showNewThread() {
+        show(Composer(botId: "b1", replyingTo: .constant(nil), start: ComposerStart(draftKey: "b1", ready: true) { _ in true }))
+    }
+
+    /// The words' field, from the screen's left to its right.
+    var words: ClosedRange<CGFloat>? {
+        window.layoutIfNeeded()
+        return window.firstTextView.map { field in
+            let place = field.convert(field.bounds, to: window)
+            return place.minX...place.maxX
+        }
+    }
+
+    var typed: String? { window.firstTextView?.text }
+
+    func takesKeyboard(_ takes: Bool) {
+        _ = takes ? window.firstTextView?.becomeFirstResponder() : window.firstTextView?.resignFirstResponder()
+    }
+
     func showArtifact(draft: String) {
         let artifact = Artifact(id: "a1", botId: "b1", title: "Weekly report", size: 1, sha256: "", createdAt: 1, updatedAt: 1, entryId: "e9")
         store.setComposerDraft(draft, for: BotStore.artifactDraftKey(artifact))
@@ -98,7 +152,9 @@ private struct Row {
 
     /// In the same place each time, so a box shown again is the one that was there, changed.
     private func show(_ box: some View) {
-        let view = AnyView(box.environment(store))
+        let view = AnyView(box.environment(store).onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { [weak self] in
+            self?.height = $0
+        })
         if let shown = window.rootViewController as? UIHostingController<AnyView> {
             shown.rootView = view
         } else {
@@ -107,12 +163,21 @@ private struct Row {
         }
     }
 
-    /// The row once `button` ends it, or nil when that never comes.
+    /// The row once `button` ends it and it holds still, or nil when that never comes.
     func row(endingIn button: Row.Button) async -> Row? {
-        await until { self.row?.buttonWidth == button.rawValue } ? row : nil
+        var seen: Row?
+        var alike = 0
+        return await until {
+            let row = self.row
+            // Some frames alike: a box that changes shape takes its row along.
+            alike = row == seen ? alike + 1 : 0
+            seen = row
+            return row?.buttonWidth == button.rawValue && alike == 5
+        } ? seen : nil
     }
 
-    private var row: Row? {
+    /// The row as it is drawn now.
+    var row: Row? {
         window.layoutIfNeeded()
         // The + is a circle of the same size, at the row's other end.
         let shapes = window.layer.roundShapes(in: window.layer).sorted { $0.lowerBound < $1.lowerBound }.suffix(2)

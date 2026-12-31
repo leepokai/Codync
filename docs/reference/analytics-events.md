@@ -579,7 +579,7 @@ host answers and sends it once the host is up.
 | `network` | Network, from its card (a sheet from a bot's Other computers) | — (part of `computers`) | network sheet |
 | `thread` | a task's thread: its thread's transcript and the composer, pushed inside the bot's details sheet from the task's row | a task's thread, in the inspector's panel in place of Details | a thread's transcript page with its composer, opened from a task's row |
 | `all_work` | the Threads tab: every bot's work | the Threads page of the window's rail | the Work page (`E` from the roster) |
-| `thread_usage` | a thread's Usage sheet, from its header's plan usage ring | a thread's Usage sheet, from the plan usage ring at the end of its status (hovering the ring still says its window, then the context) | — |
+| `thread_usage` | a thread's Usage sheet, from **Usage** in its ⋯ | a thread's Usage sheet, from the plan usage ring at the end of its status (hovering the ring still says its window, then the context) | — |
 
 ## Funnels
 

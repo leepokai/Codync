@@ -160,7 +160,7 @@ private data object ThreadsPage
     LaunchedEffect(onScreen) { if (!onScreen) viewing = null }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
-        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back)
+        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back, openChat = { store.openChat(of.bot, it) })
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }
@@ -412,12 +412,11 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
             else -> store.openDetails(bot.id)
         }
     }
-    val openChat = { if (task.asksInChat) store.openCard(bot.id, task) else store.openBot(bot.id) }
     val switchBack = task.fallback?.let { fallback ->
         StatusAction(fill(tr("Switch back to {agent}"), "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
-        threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = openChat,
+        threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = { store.openChat(bot, task) },
             rename = { name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { of.state.renamesThreads },
             routineRunsTalk = of.state.routineRunsTalk,
             openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) { store.openDetails(bot.id, DetailsTab.Settings) } },

@@ -26,7 +26,7 @@ Desktop preview handoff uses [browser sharing](bot-browser/sharing.md).
 See [Browser session management](bot-browser/lifecycle.md) for inspection, setup and closing tabs.
 
 1. **Browser**, a switch in a bot's settings beside *Use the computer*, off by default. Turning the first one on downloads the browser, with progress; a failure says why and offers to try again. Every agent Codync runs gets the same tools. The bot's sign-ins stay between restarts, are its own, and never touch the user's Chrome. Deleting the bot deletes them.
-2. **In the conversation**, while the bot's browser is open: a strip with the site it is on. It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
+2. **In the conversation**, while the bot's browser is open: a strip with the site it is on (in a phone's thread [a pill](work.md#a-threads-header)). It opens the live view, where the user watches, takes over (a sign-in, a captcha), hands back, or closes the browser.
 
 ## What was measured first
 
@@ -84,7 +84,7 @@ Known limits: a bot that may run scripts on a page can leave one there that watc
 | Where | What |
 | --- | --- |
 | Desktop | `views/browser/`: `BrowserCapsule` over the message box, `BrowserView` in a sheet, with the mouse and keyboard over the picture |
-| iPhone | `CodyncUI/Browser/`: `BrowserCapsuleSlot` around the composer, `BrowserView`. `BrowserCanvas` lays the page's picture under the remote screen's touches and keyboard (`ScreenCanvas`, direct touch), and `BrowserInput` turns those into the page's |
+| iPhone | `CodyncUI/Browser/`: `BrowserCapsuleSlot` around a chat's composer (a thread's browser is one of its `ThreadPills`), `BrowserView`. `BrowserCanvas` lays the page's picture under the remote screen's touches and keyboard (`ScreenCanvas`, direct touch), and `BrowserInput` turns those into the page's |
 | Android | `BrowserCapsule.kt`, `BrowserView.kt`, `BrowserSession.kt`, `core/BrowserInput.kt`: the same, on `ScreenControl` |
 | Terminal UI | `view/browser.rs`: the line over the message box; the bot's Computer page hands back (`h`) and closes (`c`) |
 

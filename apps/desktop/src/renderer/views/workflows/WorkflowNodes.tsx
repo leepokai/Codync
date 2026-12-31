@@ -88,6 +88,7 @@ export function WorkflowNodes({ onTrigger, onSource, graph, selected, steps, rea
             ) : node.kind === 'trigger' && onTrigger ? (
               <WorkflowFields node={node} readOnly={!!node.locked} onChange={onTrigger} />
             ) : <WorkflowFields node={node} readOnly={readOnly || node.locked} onChange={onEdit} />}
+            {step?.agents?.length ? <Text tone="secondary" size="caption">{step.agents.join(' → ')}</Text> : null}
             <StepResult kind={node.kind} step={step} now={now} onRetry={onRetry} onDecide={onDecide} onStop={onStopStep} />
             {node.kind === 'trigger' && (!readOnly || onSource) ? (
               <Button className="workflow-run" onClick={() => onRunFrom(node.id)}>

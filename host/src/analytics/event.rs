@@ -616,7 +616,7 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
-    /// An agent told to stop as it began a round after the user's Stop began yet another (`agent`): that didn't end its goal.
+    /// An agent told to stop in two rounds it began after the user's Stop began a third (`agent`): that didn't end its goal.
     OwnTurnAfterStop,
     /// The user pressed Stop again, in a turn the agent began by itself right after a Stop pressed between two (`agent`,
     /// `goal`): that one was lost.

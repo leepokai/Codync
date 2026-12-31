@@ -130,12 +130,13 @@ impl Actor {
         }
     }
 
-    /// The agent began a round after the Stop and is told to stop in it. That happens once where it began it before it
-    /// could hear of the Stop: a second shows that being told doesn't end its goal.
+    /// The agent began a round after the Stop and is told to stop in it. One begins where it couldn't hear of the Stop
+    /// yet, and a second on Qwen Code, which drops a cancel that comes as a round begins or ends: a third shows that
+    /// being told doesn't end its goal.
     fn count_stopped_round(&mut self) {
         let Some(stop) = &mut self.held_stop else { return };
         stop.rounds += 1;
-        if stop.rounds == 2 {
+        if stop.rounds == 3 {
             tracing::warn!(bot = %self.cfg.id, "the agent went on by itself after a stop");
             self.capture_stop(Analytics::OwnTurnAfterStop, &json!({"agent": self.cfg.backend}));
         }

@@ -77,8 +77,9 @@ Qwen Code, OpenCode, Kilo and DeepSeek Harness (the upstream check's
 [`goal`](../../guides/test-stack/upstream-agents.md#scenarios-only-some-agents-run)). No check covers Claude Code's own goal
 or Antigravity's.
 
-Through 2.67.0 a Stop between two rounds reached no agent, and the next began: about five seconds on Kilo, up to 300 ms on
-DeepSeek Harness, 100 ms or less on Codex, Qwen Code and OpenCode.
+Through 2.67.0 a Stop between two rounds reached no agent, and the next began. That gap is about five seconds on Kilo, up to
+300 ms on DeepSeek Harness, under 200 ms on OpenCode and 100 ms or less on Codex. Qwen Code has none, since it begins a round
+as it ends the last: there a Stop that crossed that moment was lost.
 
 ## Across a host restart
 
@@ -119,7 +120,7 @@ start again from its brief, or, the second time, fail with "the computer's Codyn
 - `own_turn_unshown` is one no chat showed, because it began in another of the bot's sessions or while a turn of another
   session ran (never on Kilo and DeepSeek Harness, which don't tell of theirs). One begun for a round of a
   [conversation](../conversations/questions.md) that is over is stopped, and counted there too (`earlier_round`).
-- `own_turn_after_stop` is a goal that went on although its agent was told to stop as a round of it began after the user's
-  Stop: a second round began.
+- `own_turn_after_stop` is a goal that went on although its agent was told to stop in two rounds it began after the user's
+  Stop: a third began. Two are no failure, since Qwen Code drops a cancel that comes as a round begins or ends.
 - `stop_between_rounds_lost` is a Stop pressed again, in a turn the agent began within 10 s of one pressed while no turn
   ran: that one was lost.

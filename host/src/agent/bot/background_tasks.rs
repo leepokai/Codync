@@ -915,7 +915,8 @@ mod tests {
         fixture.actor.stop().await;
         let told = wait_for_calls(&fixture.log, "session/cancel", 0, "those so far").await;
         assert!(told.is_empty(), "nothing runs, and Codex would take it for the next message's");
-        for round in 1..=2 {
+        for round in 1..=3 {
+            assert_eq!(sent(&fixture, "own_turn_after_stop"), 0, "Qwen Code may begin two before it hears of the Stop");
             let id = format!("r{round}");
             begins(&mut fixture, &id, "goal").await;
             wait_for_calls(&fixture.log, "session/cancel", round, "the round is stopped").await;
@@ -926,16 +927,16 @@ mod tests {
 
         hosts_own_turn(&mut fixture, &done).await;
         finish(&mut fixture, &done.0, &mut done.1).await;
-        begins(&mut fixture, "r3", "goal").await;
+        begins(&mut fixture, "r4", "goal").await;
         assert!(fixture.actor.stop_requested, "news of the host's own doesn't take the goal up again");
-        ends(&mut fixture, &mut done, "r3").await;
+        ends(&mut fixture, &mut done, "r4").await;
 
         let lane = fixture.actor.lane.clone();
         fixture.actor.start_turn(lane, &["m1".into()], "go on", false, &done.0).await.expect("the message goes out");
         finish(&mut fixture, &done.0, &mut done.1).await;
-        begins(&mut fixture, "r4", "goal").await;
+        begins(&mut fixture, "r5", "goal").await;
         assert!(fixture.actor.agent_turn.is_some() && !fixture.actor.stop_requested, "a message does");
-        assert_eq!(sent(&fixture, "own_turn_after_stop"), 1, "told to stop in the first, the agent began the second");
+        assert_eq!(sent(&fixture, "own_turn_after_stop"), 1, "told to stop in two, the agent began a third");
     }
 
     #[cfg(unix)]

@@ -47,6 +47,16 @@ export function reportApprovalOutcomeOverflow(row: ApprovalRow) {
   analytics.track({ event: 'approval_outcome_overflow', row })
 }
 
+const railMoreOutcomes = new Set<boolean>()
+
+/** `rail_more_shown`, once per app session and outcome: in a low window More took the place of four of the rail's pages.
+ * `fits`: the rest has room with it. */
+export function reportRailMore(fits: boolean) {
+  if (railMoreOutcomes.has(fits)) return
+  railMoreOutcomes.add(fits)
+  analytics.track({ event: 'rail_more_shown', fits })
+}
+
 const overflowingParts = new Set<TextPart>()
 
 /** `text_overflow`, once per app session and part: a text ran past what it stands on. */

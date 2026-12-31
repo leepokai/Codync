@@ -1,0 +1,41 @@
+# What a stopped bot still says or asks for stays out of its chat (docs/features/chat-messages/stopping.md): its agent
+# goes on for a while after the Stop, and only ends once the host has waited for it. The desktop's is
+# apps/desktop/e2e/stop-late.spec.ts. Both phones, already paired to the isolated dev host, in English.
+#   node tools/maestro-run.mjs --flows stop-late.yaml
+# maestro-run: -e WINDING_DOWN_AGENT="$PWD/host/tests/fixtures/winding_down_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - queue
+onFlowComplete:
+  - runScript:
+      file: stop-late.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: stop-late.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "${output.bot.name}.*"
+- runScript:
+    file: stop-late.js
+    env:
+      SEND: "HOLD"
+- extendedWaitUntil:
+    visible: "Working on it"
+    timeout: 60000
+- tapOn: "Stop"
+# The agent has 15 seconds to end by itself.
+- extendedWaitUntil:
+    visible: "Stopped."
+    timeout: 40000
+- assertNotVisible: ".*here is more of it.*"
+- assertNotVisible: "Write notes.md"
+- assertNotVisible: "Stop"
+- waitForAnimationToEnd
+- takeScreenshot: stop-late
+- runScript:
+    file: stop-late.js
+    env:
+      SEND: "and now?"
+- extendedWaitUntil:
+    visible: "Got it"
+    timeout: 60000

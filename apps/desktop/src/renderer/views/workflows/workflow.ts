@@ -56,6 +56,7 @@ export interface Graph {
 }
 
 export interface WorkflowSummary {
+  starterOwner?: string
   location?: { project?: string; file: string }
   id: string
   title: string
@@ -131,6 +132,7 @@ export function canRetryNode(step: Pick<WorkflowStep, 'canRetry' | 'status'>): b
 }
 
 export interface RunDetail extends RunSummary {
+  workflowId?: string
   graph: Graph
   steps: WorkflowStep[]
 }

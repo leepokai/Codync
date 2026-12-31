@@ -790,10 +790,7 @@ async fn a_pasted_agent_needs_a_local_starter_and_keeps_its_prompt_private() {
 return await agent("Read this step", {required:true})"#;
     let made = host.call("createWorkflow", json!({"title":"Independent","script":script})).await;
     let id = &made["workflow"]["id"];
-    let error = host
-        .refused("saveWorkflowScript", json!({"id":id,"baseRevision":made["workflow"]["revision"],"script":script}))
-        .await;
-    assert!(error.contains("Name your own bot"), "{error}");
+    host.call("saveWorkflowScript", json!({"id":id,"baseRevision":made["workflow"]["revision"],"script":script})).await;
     let failure = host.refused("startWorkflowRun", json!({"id":id,"requestId":"before"})).await;
     assert!(failure.contains("starter"), "{failure}");
     let binding = json!({"id":id,"starter":starter,"baseRevision":made["workflow"]["revision"]});

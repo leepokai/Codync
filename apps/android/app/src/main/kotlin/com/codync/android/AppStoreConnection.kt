@@ -330,17 +330,21 @@ internal fun canJoinAccount(hello: JsonObject?): Boolean = hello?.get("canJoinAc
 internal fun canAddToAccount(signedIn: Boolean, state: AppState): Boolean =
     signedIn && state.connection is LinkState.Ready && canJoinAccount(state.hello)
 
+/** This computer with [link] as the connection it shows. */
+internal fun AppState.showing(link: LinkState): AppState =
+    copy(connection = link, unanswered = if (link == LinkState.Connecting) unanswered else link !is LinkState.Ready)
+
 private fun AppStore.showConnection(link: LinkState) {
     mutableState.update { it.copy(actualConnection = link) }
     val immediate = link is LinkState.Ready || link is LinkState.Failed && link.isTerminal
     if (immediate) {
         graceJob?.cancel()
-        mutableState.update { it.copy(connection = link) }
+        mutableState.update { it.showing(link) }
     } else if (graceJob?.isActive != true) {
         val grace = if (state.value.connection is LinkState.Ready) 5_000L else 1_000L
         graceJob = contextScope.launch {
             delay(grace)
-            mutableState.update { it.copy(connection = it.actualConnection) }
+            mutableState.update { it.showing(it.actualConnection) }
         }
     }
 }

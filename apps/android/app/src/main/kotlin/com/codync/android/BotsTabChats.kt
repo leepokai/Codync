@@ -24,8 +24,8 @@ internal fun List<ShownChat>.frontOn(computerId: String): String? = lastOrNull()
 internal fun List<AppState>.bot(chat: ShownChat): Bot? =
     firstOrNull { it.computer.id == chat.computerId }?.bots?.firstOrNull { it.id == chat.botId && !it.deleted }
 
-/** What it has to say is waited for; not of a computer that is offline, turned this phone away, sleeps or needs an update. */
-private val AppState.answers: Boolean get() = mismatch == null && (connection is LinkState.Ready || connection == LinkState.Connecting)
+/** What it has to say is waited for; not of a computer that is offline, turned this phone away, sleeps or needs an update (iOS `BotStore.answers`). */
+private val AppState.answers: Boolean get() = mismatch == null && (connection is LinkState.Ready || connection == LinkState.Connecting && !unanswered)
 
 /** Its bots are on their way for the first time (iOS `BotStore.awaitsBots`). */
 internal val AppState.awaitsBots: Boolean get() = answers && !rosterLoaded && showsNoBots(bots)

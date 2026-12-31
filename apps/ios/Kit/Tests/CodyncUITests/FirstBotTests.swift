@@ -60,6 +60,17 @@ import Testing
         await remotes[1].emit(hello(rev: 1))
         await remotes[1].emit(bot("mini", rev: 1))
         #expect(await until(4) { accounts.firstBot(of: Set(accounts.computers.map(\.id)))?.botId == "mini" })
+
+        // Nor while it is tried again: the page would come and go with every attempt.
+        let store = accounts.store(for: first.id)
+        await remotes[0].set(.connecting)
+        #expect(await until { store?.connection == .connecting })
+        #expect(!accounts.awaitsBots)
+        await remotes[0].set(.ready(.direct))
+        #expect(await until { await remotes[0].subscribed })
+        await remotes[0].emit(hello(rev: 1))
+        #expect(await until { store?.connection == .online })
+        #expect(accounts.awaitsBots, "it answered: its bots are on their way")
     }
 
     @Test func botsKeptFromAnEarlierLaunchAreEnough() async {

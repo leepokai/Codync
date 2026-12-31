@@ -103,3 +103,35 @@ import Testing
     await remote.emit(#"{"type":"bot","rev":4,"bot":{"id":"b2","name":"Bo","rev":4}}"#)
     #expect(await until { next.selectionIsGone })
 }
+
+/// A phone with one computer on `remote`, and what it keeps from launch to launch.
+@MainActor private func phone(_ remote: FakeRemote) throws -> (accounts: AccountStore, storage: SharedStore.Context, suite: String, computer: ComputerID) {
+    let (storage, suite) = context()
+    let computer = randomComputer("Mac")
+    storage.computers = [computer]
+    let accounts = AccountStore(storage: storage, cloud: nil) { BotStore(computer: $0, storage: storage) { _ in remote } }
+    return (accounts, storage, suite, computer.id)
+}
+
+@MainActor @Test func aBotThisPhoneDoesntHaveIsGoneOnceItsComputerCantBeReached() async throws {
+    let (accounts, _, suite, computer) = try phone(FakeRemote(.hostOffline(lastSeen: nil)))
+    defer { accounts.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    accounts.selection = BotReference(accountId: accounts.accountId, computerId: computer, botId: "b1")
+    #expect(!accounts.selectionIsGone, "its computer is still being reached")
+    #expect(await until(4) { accounts.selectionIsGone })
+}
+
+@MainActor @Test func aConversationBetweenBotsIsntTheChatTheNextLaunchOpens() async throws {
+    let remote = FakeRemote(.ready(.direct))
+    let (accounts, storage, suite, computer) = try phone(remote)
+    defer { accounts.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    #expect(await until { await remote.subscribed })
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":2}"#)
+    await remote.emit(#"{"type":"bot","rev":1,"bot":{"id":"b1","name":"Ada","rev":1}}"#)
+    await remote.emit(#"{"type":"bot","rev":2,"bot":{"id":"talk","kind":"group","rev":2,"conversation":{}}}"#)
+    #expect(await until { accounts.store(for: computer)?.bots["talk"] != nil })
+    let chat = BotReference(accountId: accounts.accountId, computerId: computer, botId: "b1")
+    accounts.selection = chat
+    accounts.selection = BotReference(accountId: accounts.accountId, computerId: computer, botId: "talk")
+    #expect(storage.lastBot == chat)
+}

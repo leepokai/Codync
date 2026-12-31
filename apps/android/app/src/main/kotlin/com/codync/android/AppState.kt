@@ -114,6 +114,8 @@ data class AppState(
     val hello: JsonObject? = null,
     val connection: LinkState = LinkState.Connecting,
     val actualConnection: LinkState = LinkState.Connecting,
+    /** It couldn't be reached since it last answered: the attempts that follow aren't waited for ([showing]). */
+    val unanswered: Boolean = false,
     /** This computer's chat in front on the Bots tab; at most one computer has one ([AccountContext.chats]). */
     val selectedBot: String? = null,
     /** A call to start in this bot's chat once it shows ("Talk to Codync"). */

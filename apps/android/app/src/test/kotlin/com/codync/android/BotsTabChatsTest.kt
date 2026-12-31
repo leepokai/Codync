@@ -36,9 +36,15 @@ class BotsTabChatsTest {
 
     @Test fun aComputerThatDoesntAnswerIsntWaitedFor() {
         for (link in listOf(offline, LinkState.Failed("Your access was revoked.", 403), LinkState.Failed("Update Codync to keep using it.", 426))) {
-            val states = listOf(computer("first", done = false, link = link), computer("second", Bot("mini")))
-            assertEquals(ShownChat("second", "mini"), states.firstBot(shown))
-            assertFalse(states.waitsForBots(null))
+            val failed = computer("first", done = false, link = LinkState.Connecting).showing(link)
+            // Nor while it is tried again: the page would come and go with every attempt.
+            for (first in listOf(failed, failed.showing(LinkState.Connecting))) {
+                val states = listOf(first, computer("second", Bot("mini")))
+                assertEquals(ShownChat("second", "mini"), states.firstBot(shown))
+                assertFalse(states.waitsForBots(null))
+            }
+            val back = failed.showing(LinkState.Ready(HostRoute.Direct))
+            assertTrue("it answered: its bots are on their way", listOf(back).waitsForBots(null))
         }
     }
 

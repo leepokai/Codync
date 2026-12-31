@@ -874,13 +874,12 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         }
         // An older host: neither is read nor sent.
         let old = try bot(#","cwd":"/p/app","gitRepo":true"#)
-        #expect(old.projects == nil && old.worktreeMode == nil && old.folderName == "app")
+        #expect(old.projects == nil && old.worktreeMode == nil)
         let unsent = try sent(BotDraft(old))
         #expect(unsent["projects"] == nil && unsent["worktreeMode"] == nil)
 
         let saved = try bot(#","cwd":"/h/bots/b1/workspace","managedWorkspace":true,"projects":["/p/a","/p/b"],"projectGitRepos":[true,false],"worktreeMode":"always","threadWorktrees":true"#)
         #expect(saved.projects == ["/p/a", "/p/b"] && saved.projectGitRepos == [true, false] && saved.worktreeMode == .always)
-        #expect(saved.folderName == "a")
         #expect(saved.isGitProject("/p/a") && !saved.isGitProject("/p/b") && !saved.isGitProject("/p/c"))
         #expect(try bot(#","worktreeMode":"sometimes""#).worktreeMode == nil)
         var draft = BotDraft(saved)

@@ -50,7 +50,9 @@ public final class AccountStore {
             guard !retired else { return }
             if selection != oldValue {
                 for store in stores.values { store.cancelVoiceCallRequest() }
-                storage.lastBot = selection
+                // Two bots' own conversation is only read: the next launch opens the chat before it.
+                let shown = selection.flatMap { stores[$0.computerId]?.bot($0.botId) }
+                if shown?.isConversation != true { storage.lastBot = selection }
             }
             if let id = selection?.computerId { storage.lastComputerId = id }
         }
@@ -130,10 +132,10 @@ public final class AccountStore {
         }
     }
 
-    /// No chat is chosen, or its bot is no more, as far as its computer has said.
+    /// No chat is chosen, or this phone doesn't have its bot: its computer listed the ones it has, or can't be asked.
     public var selectionIsGone: Bool {
         guard let selection, let store = stores[selection.computerId] else { return true }
-        return store.rosterIsCurrent && store.bot(selection.botId) == nil
+        return store.bot(selection.botId) == nil && (store.rosterIsCurrent || !store.answers)
     }
 
     /// A computer is sending its bots for the first time: which one leads the list isn't known yet.

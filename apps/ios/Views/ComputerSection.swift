@@ -14,6 +14,7 @@ struct ComputerSection: View {
     let move: (ComputerID, Int) -> Void
     /// Reconnect now; nil unless it reads Offline.
     let reconnect: (() -> Void)?
+    @Environment(AccountStore.self) private var accounts
     /// Reconnect was pressed: a spinner stands in its place while that attempt runs.
     @State private var reconnecting = false
 
@@ -32,7 +33,7 @@ struct ComputerSection: View {
         .padding(.top, Space.s8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityLabel([store.hostName, store.trouble.map { L10n.tr($0) }, shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
+        .accessibilityLabel([store.hostName, accounts.trouble(store).map { L10n.tr($0) }, shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
         .accessibilityValue(L10n.tr(collapsed ? "Collapsed" : "Expanded"))
         .accessibilityHint(L10n.tr("Double-tap to fold or expand. Touch and hold, then drag to reorder on this device."))
         .accessibilityAction(named: L10n.tr(collapsed ? "Expand" : "Collapse"), toggle)
@@ -56,7 +57,7 @@ struct ComputerSection: View {
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(1)
             } beside: {
-                if let trouble = store.trouble {
+                if let trouble = accounts.trouble(store) {
                     Text(L10n.tr(trouble))
                         .font(.footnote)
                         .foregroundStyle(store.isUnreachable ? Palette.attention : Palette.tertiary)

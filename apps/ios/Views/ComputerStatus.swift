@@ -22,14 +22,6 @@ extension BotStore {
         }
     }
 
-    /// What the bot list says beside the computer's name: nothing while it answers, or is asked for the first time.
-    var trouble: String? {
-        switch connection {
-        case .online where !isCloudUpdating && mismatch == nil, .connecting where !isUpdating && !isWaking: nil
-        default: statusText
-        }
-    }
-
     /// Why nothing can be asked of the computer now, as `statusText` says it; nil while it answers.
     var outOfReach: String? { connection == .online && mismatch == nil ? nil : statusText }
 }
@@ -39,6 +31,14 @@ extension AccountStore {
     func statusText(_ store: BotStore) -> String {
         if case .unauthorized = store.connection { return store.statusText }
         return isStale(store.computer.id) ? "Older copy of this computer · \(store.statusText)" : store.statusText
+    }
+
+    /// What the bot list says beside the computer's name: nothing while it answers, or is asked for the first time.
+    func trouble(_ store: BotStore) -> String? {
+        switch store.connection {
+        case .online where !store.isCloudUpdating && store.mismatch == nil, .connecting where !store.isUpdating && !store.isWaking: nil
+        default: statusText(store)
+        }
     }
 }
 

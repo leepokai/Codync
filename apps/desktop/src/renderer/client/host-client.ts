@@ -10,9 +10,11 @@ import {
   type Hello,
   type PairingRequest,
   type ReplyQuote,
+  type BrowserState,
   type ScreenState,
   type Usage,
 } from '@shared/models'
+import { normalizeCandidates } from '@shared/groups-across'
 import { parseAlert, type HostAlert } from '@shared/alerts'
 import type { AgentModels } from '@shared/agent-models'
 import type { Artifact, ArtifactChunk, LibraryItem } from '@shared/artifacts'
@@ -159,6 +161,7 @@ export type HostEvent =
   | { type: 'name'; name: string }
   /** The computer's automatic bot order was switched (from any device): its `hello` says it from now on. */
   | { type: 'autoOrder'; enabled: boolean }
+  | { type: 'browser'; browser: BrowserState }
   /** *Show bot threads' status* was switched (from any device): its `hello` says it from now on. */
   | { type: 'botThreadStatus'; enabled: boolean }
   /** *Resend when the limit resets* was switched (from any device): its `hello` says it from now on. */
@@ -243,6 +246,8 @@ export function parseEvent(line: string): HostEvent | null {
       return raw.cloud ? { type, cloud: raw.cloud as CloudStatus } : null
     case 'name':
       return typeof raw.name === 'string' ? { type, name: raw.name } : null
+    case 'browser':
+      return raw.browser ? { type, browser: raw.browser as BrowserState } : null
     case 'autoOrder':
     case 'botThreadStatus':
     case 'autoResend':
@@ -337,6 +342,11 @@ export class HostClient {
 
   async history(botId: string, beforeSeq: number, limit = 100) {
     return (await this.call<{ entries: Entry[] }>('history', { botId, beforeSeq, limit })).entries
+  }
+
+  /** The bots of the user's other computers that a group here can take in. */
+  async groupBots() {
+    return normalizeCandidates((await this.call<{ bots: unknown }>('groupBots')).bots)
   }
 
   /** `pasted`: what the user pasted rather than typed, which memory never takes as their own words. `replyTo`: the

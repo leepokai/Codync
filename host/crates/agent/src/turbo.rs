@@ -11,12 +11,16 @@ pub const BACKEND: &str = "antigravity";
 /// The CLI flag that makes official `agy acp` run every command without asking.
 pub const SKIP_PERMISSIONS: &str = "--dangerously-skip-permissions";
 
+/// Its name in the clients.
+// interface-text-ok: one of the agent's own modes, which every app shows as the agent lists them
+pub const NAME: &str = "Turbo";
+
 /// What clients see for Turbo, when the agent doesn't already list a mode by its id.
 // interface-text-ok: one of the agent's own modes, which every app shows as the agent lists them
 pub fn mode() -> Value {
     json!({
         "id": BYPASS,
-        "name": "Turbo",
+        "name": NAME,
         "description": "Runs every command without asking (agy's --dangerously-skip-permissions).",
     })
 }
@@ -31,7 +35,9 @@ pub fn append_to(catalog: &mut Value) {
 
 /// Whether a bot of agent `backend` in `mode` wants Turbo: Antigravity in the mode that never asks.
 pub fn is_mode(backend: &str, mode: Option<&str>) -> bool {
-    backend == BACKEND && mode == Some(BYPASS)
+    // Only native, unrestricted ids carry across to this launch flag. Codync's approveAll
+    // answers the agent's requests but must not change its sandbox or launch arguments.
+    backend == BACKEND && matches!(mode, Some(BYPASS | "agent-full-access" | "fullAccess" | "yolo" | "bypass"))
 }
 
 #[cfg(test)]

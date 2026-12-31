@@ -8,7 +8,8 @@ use super::{
 };
 use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::{ComputerLine, ComputerPage, Page};
-use crate::tui::view::computer_access;
+use crate::tui::view::{browser, computer_access};
+use ratatui::style::Style;
 
 pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
     let t = theme();
@@ -42,7 +43,7 @@ pub fn draw(buf: &mut Buffer, area: Rect, app: &App, page: &ComputerPage) {
     }
 }
 
-/// The bot's own computer: its name and connection, then Use the computer when it has a screen.
+/// The bot's own computer: its name and connection, Use the computer when it has a screen, then the bot's browser.
 fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
     let t = theme();
     let host = if app.host.is_empty() { "codync" } else { &app.host };
@@ -54,12 +55,41 @@ fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
         ("Connected", t.secondary)
     };
     let mut rows = vec![Shown::line(ComputerLine::Own, host.to_owned(), t.bold).right(tr(state).into_owned(), style)];
-    if app.screen.is_null() {
-        return rows;
+    if !app.screen.is_null() {
+        screen_rows(app, bot, &mut rows);
     }
-    let on = app.bots.get(bot).is_some_and(|b| b.computer);
-    let (mark, mark_style) =
-        if on { (format!("◉ {}", tr("On")), t.text) } else { (format!("○ {}", tr("Off")), t.secondary) };
+    if !app.browser.is_null() {
+        let on = app.bots.get(bot).is_some_and(|b| b.browser);
+        let (mark, mark_style) = switch(on);
+        rows.push(Shown::text(format!("  {}", tr("Browser")), t.text).right(mark, mark_style));
+        if on && app.browser["preferences"].is_object() {
+            let prefs = &app.browser["preferences"];
+            let (mark, style) = switch(browser::reminds(prefs, bot));
+            rows.push(Shown::text(format!("    r {}", tr("Sign-in reminders")), t.text).right(mark, style));
+            let (mark, style) = switch(prefs["idleMinutes"] == 30);
+            rows.push(Shown::text(format!("    i {}", tr("Keep idle tabs for 30 minutes")), t.text).right(mark, style));
+        }
+        if let Some(state) = browser::state(&app.browser).filter(|_| on) {
+            let style = if browser::failed(&app.browser) { t.red } else { t.secondary };
+            rows.push(Shown::text(format!("    {state}"), style));
+        } else if let Some(open) = browser::open(&app.browser, bot) {
+            rows.push(Shown::text(format!("    {}", browser::place(open)), t.secondary));
+            let unseen = tr("A terminal can't show the page. Open it in the Codync app.");
+            rows.push(Shown::text(format!("    {unseen}"), t.secondary));
+        }
+    }
+    rows
+}
+
+fn switch(on: bool) -> (String, Style) {
+    let t = theme();
+    if on { (format!("◉ {}", tr("On")), t.text) } else { (format!("○ {}", tr("Off")), t.secondary) }
+}
+
+/// Use the computer, what the computer can do for bots and who uses its screen now.
+fn screen_rows(app: &App, bot: &str, rows: &mut Vec<Shown>) {
+    let t = theme();
+    let (mark, mark_style) = switch(app.bots.get(bot).is_some_and(|b| b.computer));
     rows.push(Shown::text(format!("  {}", tr("Use the computer")), t.text).right(mark, mark_style));
     for (feature, title) in [("computerUse", "Computer use"), ("remoteScreen", "Remote screen")] {
         let Some(line) = computer_access::line(&app.screen, feature) else { continue };
@@ -74,7 +104,6 @@ fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
             t.amber,
         ));
     }
-    rows
 }
 
 /// Use the computer can be switched: a computer that can't do it at all only lets it be turned off.
@@ -102,8 +131,18 @@ fn keys(app: &App, page: &ComputerPage) -> String {
         ComputerLine::Folder(..) => "x remove folder · a add folder · j/k move",
         ComputerLine::Job(..) => "x stop · j/k move",
     };
+    let on = app.bots.get(&page.bot).is_some_and(|b| b.browser);
+    let browser = match page.line() {
+        ComputerLine::Own if on && browser::failed(&app.browser) => {
+            "b browser · t try again · d delete browser data · "
+        }
+        ComputerLine::Own if browser::open(&app.browser, &page.bot).is_some() => "b browser · c close the browser · ",
+        ComputerLine::Own if on && !app.browser.is_null() => "b browser · d delete browser data · ",
+        ComputerLine::Own if browser::supported(&app.browser) => "b browser · ",
+        _ => "",
+    };
     let network = if page.others.as_ref().is_some_and(|o| !o.in_network) { " · n network" } else { "" };
-    format!("{keys}{network} · esc close")
+    format!("{browser}{keys}{network} · esc close")
 }
 
 #[cfg(test)]
@@ -117,6 +156,32 @@ pub(super) mod tests {
         let mut buf = Buffer::empty(area);
         draw(&mut buf, area, app, page);
         buf.content().iter().map(ratatui::buffer::Cell::symbol).collect()
+    }
+
+    #[tokio::test]
+    async fn the_browser_shows_its_download_and_why_it_failed_only_while_on() {
+        let mut app = test_app();
+        let page = ComputerPage::new("b".into());
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B"})).expect("a bot"));
+        assert!(!shown(&app, &page).contains("Browser"), "an older host");
+        let failed = json!({"state": "failed", "reason": "diskFull", "text": "This computer's disk is full."});
+        app.browser = json!({"supported": true, "setup": failed});
+        let off = shown(&app, &page);
+        assert!(off.contains("Browser") && !off.contains("disk is full") && !off.contains("t try again"), "{off}");
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B", "browser": true})).expect("a bot"));
+        let on = shown(&app, &page);
+        assert!(on.contains("disk is full") && on.contains("t try again"), "{on}");
+        app.browser = json!({"supported": true, "setup": {"state": "downloading", "percent": 43}});
+        assert!(shown(&app, &page).contains("Downloading the browser: 43%"));
+        let mut open = json!({"botId": "b", "site": "shop.test", "control": "bot", "asks": true});
+        app.browser = json!({"supported": true, "setup": {"state": "ready"}, "open": [open]});
+        let asks = shown(&app, &page);
+        assert!(asks.contains("shop.test · Needs you") && !asks.contains("h hand back"), "{asks}");
+        assert!(asks.contains("A terminal can't show the page. Open it in the Codync app."), "{asks}");
+        open["control"] = "user".into();
+        app.browser["open"] = json!([open]);
+        let yours = shown(&app, &page);
+        assert!(yours.contains("shop.test · Taken over") && !yours.contains("h hand back"), "{yours}");
     }
 
     #[tokio::test]

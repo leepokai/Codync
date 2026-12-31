@@ -1,5 +1,5 @@
 //! The live cache TTL of the bot's sessions (`codync_mem::cache_ttl`), kept per session in `kv` as
-//! `cache.<bot>.<session>` ([cold rebase, live TTL](../../../../docs/plans/cold-rebase.md#live-ttl)).
+//! `cache.<bot>.<session>` ([cache lifetime](../../../../docs/features/context-and-memory/cache-lifetime.md)).
 //!
 //! Each source of it is a module of its own that answers with the same `Option<CacheTtl>`, and the most exact one that
 //! says something counts (`Source`'s order):
@@ -174,6 +174,7 @@ impl Actor {
             cfg.fast_mode,
             cfg.connectors,
             cfg.computer,
+            cfg.browser,
             cfg.manage_team,
             crate::chat::context::epoch(store, cfg.owner(), session),
             compactions

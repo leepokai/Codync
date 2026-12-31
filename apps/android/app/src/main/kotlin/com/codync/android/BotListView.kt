@@ -65,6 +65,7 @@ import com.codync.android.core.holds
 import com.codync.android.core.mixesAgents
 import com.codync.android.core.runningAgent
 import com.codync.android.core.savedOrder
+import com.codync.android.core.memberCount
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import kotlinx.serialization.json.JsonPrimitive
@@ -287,7 +288,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     val target = lastOf(confirmDelete)
     val deleting = target?.second
     ConfirmationDialog(fill(tr("Delete {name}?"), "name" to deleting?.name.orEmpty()), confirmDelete != null, { confirmDelete = null },
-        message = if (deleting?.kind == "group") "Its bots and their own chats stay." else "Files it changed on your computer stay as they are.") {
+        message = deleting?.let { deleteMessage(it, translator()) }) {
         // lastOf keeps the target through the fade-out and the press (dismiss clears confirmDelete first).
         listOfNotNull(target?.let { (id, bot) ->
             DialogAction(if (bot.kind == "group") "Delete group chat" else "Delete bot and its conversation", destructive = true) {
@@ -417,7 +418,7 @@ private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open:
 
 /** Edit profile (Edit group), Mark as read and New session: in every row's menu, hidden or not (iOS `sharedItems`). */
 private fun sharedItems(bot: Bot, id: String, store: AppStore, actions: RosterActions): List<MenuItem> = listOfNotNull(
-    if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
+    if (bot.kind == "group") MenuItem(if (bot.ownedBy == null) "Edit group" else "Group chat", icon = "person.2") { actions.edit(id, bot) }
     else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
     MenuItem("Mark as read", icon = "checkmark.message") {
         store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
@@ -562,6 +563,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                     if (bot.pinned) Symbol("pin.fill", size = 13.dp, tint = Palette.tertiary)
                     Text(bot.name, Modifier.weight(1f, fill = false), style = Type.body.semibold, color = Palette.text, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
+                    bot.ownedBy?.let { OnComputer(it) }
                     if (state.screen?.agentBot == bot.id) Symbol("cursorarrow.motionlines", size = 14.dp, tint = Palette.accent,
                         contentDescription = tr("Using the computer"))
                 }
@@ -581,7 +583,10 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
 /** What goes on, the most pressing first ([botLine]), otherwise the last message (Grok Bot row behavior). */
 @Composable private fun Preview(bot: Bot, state: AppState) {
     val line = botLine(bot, translator())
+    val owner = bot.ownedBy
     when {
+        owner?.reach == "away" -> Text(fill(tr("{computer} is away"), "computer" to owner.computer), style = Type.subheadline, color = Palette.secondary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         line != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             val color = if (line.kind == BotLineKind.NeedsYou) Palette.warning else Palette.secondary
             when (line.kind) {
@@ -593,7 +598,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
         }
         bot.status == "failed" -> Text(messagePreview(bot.lastLine() ?: tr("Something went wrong")), style = Type.subheadline, color = Palette.danger,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        else -> Text(messagePreview(bot.lastLine() ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.members.size}")
+        else -> Text(messagePreview(bot.lastLine() ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.memberCount}")
             else "${backendName(state, bot.backend)} · ${bot.folderName ?: tr("Own folder")}"),
             style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

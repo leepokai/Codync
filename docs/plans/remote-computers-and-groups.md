@@ -412,99 +412,8 @@ Feature use only, never paths, commands or content ([analytics](../features/anal
 
 # B. Groups across computers
 
-Today a group's members are "one or more distinct agent bot IDs on the same computer"
-([groups and replies](../features/groups-and-replies.md#data-all-over-the-existing-sync-bot-and-entry-events)),
-enforced by `valid_members` (`host/src/chat/group.rs:126`). Only the two-bot conversation crosses computers, as one
-one-member group per computer with `conversation.peer` ([two bots' conversations](../features/groups-and-replies.md#two-bots-conversations)).
-
-## B.1 Design
-
-**Decided**: bots on different computers can be in one group, and the group (its transcript) is kept on the computer
-where it was created, the **owning computer**: it holds the authoritative transcript and runs the turn order.
-**Decided**: computers are peers, with no fixed master: any of them can create a group and becomes that group's owner.
-**Decided**: it needs only codync-network: two computers in the same network whose access rules let their bots
-message each other can share a group. Neither has to manage the other over SSH, be in the same account or be paired
-to the same phone.
-**Decided**: only the user's **own** computers. Proposed test: the member's computer is in the owner's Codync account
-(the account's computer list, [connections](../architecture/connections.md#headless-computers)); a network computer
-outside it isn't offered in the member picker and its group letters are refused. **Not planned**: other people's
-computers in a shared network.
-
-- **Members**: `members` keeps local bot ids; a new `remoteMembers: [{id: "reviewer@desk", name}]` holds the others
-  (no new kind of bot row on the owner). `createBot` / `updateBot` take `name@computer` ids from `list_bots`'
-  directory; `valid_members` accepts them when the network offers that bot.
-- **Joining**: the remote computer is asked once per group (a card in the remote bot's chat: "Lead on laptop added
-  Reviewer to the group *Launch*"), Allow or Decline, kept as a rule of the remote (`group:<owner>/<group> → reviewer`,
-  at a level, `auto` by default). Without it the member shows "waiting for desk" and is skipped.
-- **Turn order** stays on the owner (`Rooms`, `group.rs`'s `run` / `speakers`): a remote member's turn is a **group
-  letter**, `Deliver` with `meta.group = {id, name, round, members}` and a body of the room's new lines (the
-  `<group_chat>` block `member_prompt` builds today, `group.rs:542-649`: up to 24 lines, a bot's clipped to 2,000
-  characters; at most 64 KiB, oldest dropped first).
-- **On the remote**, the host turns it into a turn in a side session of its own,
-  `groupchat-<owner>.<group>.<bot>` (the naming of [conversations](../features/conversations.md)), and builds the member's prompt
-  itself (its own chat snapshot, held to the remote's level for the owner), so a remote member's own chat never
-  travels. Its reply goes back as a letter (`reply_to` the group letter), and the owner stores it as an entry authored
-  `reviewer@desk` with the name it was offered under.
-- **Where the transcript lives: one copy, on the owner** (**proposed, awaiting the owner's pick**, decision 12). A
-  member computer keeps only its bot's own agent session for the group (the side session above); the owner sends it
-  only the lines that are new since that member's last turn. Its clients list the group as "Launch (on laptop)" and
-  read it from the owner through codync-network: the member's host forwards the client's `history` and the live lines
-  to the owner as a call ([A.2](#a2-transport-a-call-on-codync-network)) and relays the answer, so no transcript is
-  stored on the member. While the owner is away the group is shown offline and can't be read. Alternatives:
-
-  | Option | Member computers keep | Owner away | Cost |
-  |---|---|---|---|
-  | **One copy on the owner** (proposed) | their bot's session only | offline, unreadable | needs calls (A.2); nothing to keep in step |
-  | Full copies on members | every line, as each side of A ⇄ B keeps its record, upserted by the owner's entry ids | readable, paused | every line sent to every member; copies to repair after a gap |
-  | Read-only cache on members | the lines their apps last read, marked as a cache | the cache, read-only, "as of …" | a smaller copy, still kept in step |
-
-- **Writing from a member computer** (**decided**), while the owner is online: (1) the user writes in the group from a
-  member computer's client: its host forwards the message to the owner as a group letter, the owner stores it as the
-  user's ("from desk") and runs the turn order as for a message written there; (2) a member bot posts on its own (a
-  report or follow-up coming due, [what comes back](../features/groups-and-replies.md#what-comes-back-to-a-group), or
-  after a routine run): its host forwards it the same way and the owner's room
-  takes it as that bot's line. **Proposed** for the owner away: the member host keeps the message in a queue of its
-  own (kept in its database, so a restart doesn't lose what the user typed) and delivers it when the owner is back;
-  its client shows it as pending ("Waiting for laptop") under the unreadable group, and the user can delete it before
-  it goes.
-- **@-mentions** of a remote member work as for a local one; the remote member's own @-mentions come back in its reply
-  and the owner's room runs them.
-- **Permission cards** of the remote member's turn appear on the remote computer (its apps), where the agent runs; the
-  owner's group shows "Reviewer is waiting for approval on desk".
-- **Work started from a group** ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group))
-  by a remote member runs on its computer, as its threads.
-
-## B.2 Limits, offline, restart
-
-- **Budgets**: the network's guard (`guard.rs:12-15`) allows a burst of 5 letters per pair of agents, then one every 2
-  minutes, and refuses the same words twice in 10 minutes; [conversations](../features/conversations.md) keeps the burst as "a
-  security boundary between computers". A busy room would hit it within a round or two. **Proposed**: group letters
-  of a group the remote's user allowed (B.1) don't count against the pair's burst; they count against the room's own
-  limits (`groupRounds`, `groupReplies`) and a per-group cap on the remote (60 per hour). **Decision 8**.
-- **Hops**: a group letter starts no chain (it is the owner's room turn, not a handoff), so the 8-handoff count doesn't
-  apply; `message_bot` from within it does as today.
-- **The owner away**: the group **pauses** (**decided**): no turns run without the owner. Member computers show it
-  offline (with one copy, unreadable) and queue what is written there (B.1). It goes on when the owner is back, from
-  its own transcript, the queued messages first, in the order they were written.
-- **A member away**: the owner's room waits `MEMBER_TIMEOUT` (10 minutes, `group.rs:39`) for a member. A group letter is not
-  left in the outbox for a day: if the remote is away when its turn comes, the member is skipped this round with a line
-  "Reviewer on desk is away", and the next round sends it the lines it missed (up to the same 24). A late answer is
-  shown as late, as `answered_late` does for local members.
-- **Restart**: a restart of either host ends the room turn in flight, and nothing is resumed. What two sides ask each
-  other does go on (`chat/rounds/restart.rs`).
-
-## B.3 Clients and analytics
-
-- Group editor on every client (desktop, iPhone, Android, terminal UI): the member picker adds a section per network
-  computer from `list_bots`' directory, rows marked with their computer; a member waiting for its computer's Allow
-  or away shows so. On a member computer the group is listed with its owner ("Launch · on laptop"), read through the
-  owner and written to it; while the owner is away it is shown offline ("laptop is away"), and messages written then
-  show as pending ("Waiting for laptop") with Delete. Creating a group works the same on every computer (it becomes the
-  owner).
-- Analytics: `group_remote_member` (`added`, `allowed`, `declined`, `removed`), `group_remote_turn` (`outcome`:
-  `answered`, `late`, `away`, `refused`, `limited`), on the owner; `group_remote_turn_served` on the remote;
-  `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `dropped`, `refused`) and
-  `group_remote_read` (`outcome`: `ok`, `owner_away`, `failed`) on the member computer.
+Its design, brought up to date with how groups answer today, and the parts it is built in:
+[groups across computers](remote-computers-and-groups/groups.md), [its limits](remote-computers-and-groups/group-limits.md) and [its files](remote-computers-and-groups/group-files.md).
 
 # Phases
 
@@ -516,9 +425,9 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 | A1 (**Built**) | crate: `Call` / `Chunk` / `Done` / `Cancel`; host: call dispatch, `remote_grants`, `setRemoteGrants`, activity, `grants` op | 0 |
 | A2 | `remote` MCP server with the file and shell tools, jobs, sandbox profile, `<computers>` and instruction-file prompt blocks, the bot's Other computers, project and thread folders on them, the grant request and its Allow card, the remote worktree op, every client's UI, manual | A1, decisions 3, 4, 6 |
 | A3 | remote screen: `screen` grant, lock holder from elsewhere, image sizing, every client's grant UI | A2, decision 5 |
-| B1 | `remoteMembers`, the remote's Allow, group letters and their budget, writing from member computers and its queue, reading through the owner, every client | decisions 8, 12; A1's calls with one copy on the owner |
+| B | Bots of other computers in a group, in [its own parts](remote-computers-and-groups/groups.md#the-parts) | decisions 8, 11, 12; A1's calls |
 
-Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1 (and B1 if the guard changes).
+Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1.
 Additive on the wire: older apps don't show remote folders or remote members (unknown fields), so no `minApp` raise.
 
 # Design decisions

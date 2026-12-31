@@ -16,7 +16,7 @@ task's report comes back as the bot's own message. A run of one of the bot's rou
 | Who talks to it | The user | It gets tasks, one at a time; the user may write to the [thread](#talking-to-a-thread) of the bot's own task |
 | Its result | A message | Its task's report, which the coordinator turns into a message |
 
-How this fits with the chat, groups, locks and the rest: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Design: [the event box](../plans/event-box.md), [bots, projects and threads](../plans/bots-projects-threads.md); why a thread is a bot of its own:
+How this fits with the chat, groups, locks and the rest: [bots, threads and work](../architecture/conversation-runtime.md#bots-threads-and-work). Why it is so: [the event box](../archive/event-box.md), [bots, projects and threads](../archive/bots-projects-threads.md); why a thread is a bot of its own:
 [the first design](../archive/background-tasks-plan-2026-11-15.md). Code: `host/src/chat/work/` (`tasks.rs`: the box, its wire shape and what the bot reads of it;
 `dispatch.rs`: which task a thread takes next; `steer.rs`: first, cut in, stop, drop, retry, start anyway; `update.rs`: new words for a task; `mod.rs`: a
 thread's turn end, the report, host start; `sources.rs`: routine runs as tasks; `thread.rs`: the user's messages to a task's thread;
@@ -47,7 +47,7 @@ JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tas
 ## A thread is a bot of its own inside the host
 
 Everything a running turn touches is keyed by bot id, so a thread is a **thread bot**: a `bots` row with
-`threadOf = <bot id>` and id `thread-<uuid>`, its config copied from its bot when it starts (`computer` and `manageTeam` included, kept in step with
+`threadOf = <bot id>` and id `thread-<uuid>`, its config copied from its bot when it starts (`computer`, `browser` and `manageTeam` included, kept in step with
 the bot's by `work::bot_changed`: the computer lock and the team lock keep the chat and its threads from clashing,
 [computer use](computer-use.md), [team management](bot-collaboration.md#team-management)). It has its own actor, agent process, session, transcript, restart mark, fallback state and compaction
 record. Its memory and instruction snapshot are its bot's (`BotConfig::as_owner`); its `memory` MCP server is its
@@ -134,12 +134,12 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   `add_task` is.
 - `steer_task {task, how, insteadOf?}` → `{taskId, status}`: `first` (a waiting task moves to the front), `start` (it
   begins now), `stop`. It takes no words. Refused under a ceiling, as `add_task` is. A
-  [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)
+  [plan thread](plan-threads.md#the-bots-chat-and-its-plan-threads)
   can only be stopped (an open one too); any other `how` is refused.
 - `send_message({to:"thread:<taskId>", text})` asks the thread's fork, which answers while the work goes on; the task and
   its result stay as they are. It takes no seat, and works once the task ended too. One that has no thread yet has
   nothing to ask: `update_task` gives it words. A thread that is gone is refused (`gone`), and so is one the user
-  started (`users`; a [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) opened from the chat
+  started (`users`; a [plan thread](plan-threads.md#the-bots-chat-and-its-plan-threads) opened from the chat
   aside). The answer comes back by itself, to the bot's fork on their page
   ([asking a thread](conversations.md#task-delivery-and-scheduling)): the bot never waits on a thread. What a thread
   is doing now, `work_status` and `recall_task` show ([phase](#phases-and-whose-move-it-is)).
@@ -165,7 +165,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
 - `work_status {}` → `{tasks: […], talks}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
   A plan thread's row adds `kind: "plan"` (an open one reads `status: "open"`), `planVersion` (its latest saved plan) and `workStarted` (the tasks started
-  from it) ([plan threads](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads)).
+  from it) ([plan threads](plan-threads.md#the-bots-chat-and-its-plan-threads)).
 - `recall_task {task?, query?, before?}` (`work/recall.rs`): the bot looks back at its tasks, ended ones too, from
   its box and the [archive](#older-threads) (tasks that ended in the last 30 days, the newest 200). With `task`: its brief, `usersWords`, `saidSince` (what was said since, by whom and when), whole result,
   `after`, `followedBy`, local times, while it works its [phase](#phases-and-whose-move-it-is) as `work_status` gives it, and a page of 30 of its thread's steps (user, agent, notice, tool and card lines,
@@ -390,7 +390,7 @@ a menu (`setThreadOptions {botId, taskId, mode?, fastMode?, compaction?, follow?
   the threads' agent (`work::follow`), and a change of Fast mode alone there is `applied: "thread"`.
 
 The thread switches at once, as a change of the bot's reaches it (`Cmd::Reconfigure`: a running turn from its next
-tool call where the agent can). Refused: a plan thread (`read_only`; its footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
+tool call where the agent can; else the row's `permissions.waits` says which mode [waits](mode-switch.md)). Refused: a plan thread (`read_only`; its footer reads Read only). Event: `thread_options_set` (`mode`, `fastMode`, `compaction` kind, `follow`,
 `applied`).
 
 ## How a thread's session begins
@@ -500,7 +500,7 @@ thread that still waits comes first (`thread::unheard`).
 
 A thread's Claude session asks its adapter to report the work it runs apart from its turn (`Background::Reported`
 in `agent/bot/launch.rs`: `_meta.jetbrains.air` with `asyncTasks` in `initialize`'s `clientCapabilities._meta`, so
-once for the agent's process; a chat's asks for [its own turns apart](chat-messages.md#turns-the-agent-begins-by-itself) too). The adapter then sends `async_task_*` updates, which the `codync-agent` crate reads as
+once for the agent's process; a chat's asks for [its own turns apart](chat-messages/own-turns.md) too). The adapter then sends `async_task_*` updates, which the `codync-agent` crate reads as
 `Event::Task` (`events/task.rs`): a command sent to the background, a workflow (Claude's `Workflow` tool), a
 monitor, and a turn the agent begins by itself to answer what such work said as it ended. In this mode the adapter
 leaves out what a tool call's later updates said before (`_meta.claudeCode`) and a permission request's kind and
@@ -579,7 +579,7 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
 
 ### Phases and whose move it is
 
-A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../plans/thread-lifecycle-and-mailbox.md)),
+A working task's thread is always in one **phase** (`chat/work/phase.rs`, [plan](../archive/thread-lifecycle-and-mailbox.md)),
 which says whose move it is (`next`). The host derives it each time it is read from the thread's runtime, the first
 that holds: `settling` (saved on the task, `Task::settling`), `awaiting` (`resend`: its turn waits for a usage limit's reset or
 the network; `user`: a card or a sign-in, runtime `needsYou`; `chat`: it waits for its own bot's answer), `turn` (a turn or a compaction runs, or a message waits for one), `background` (work its turn left runs), then `awaiting`
@@ -626,9 +626,8 @@ the threads' `threadMode` where set) is the bot's as it is now (`tasks::approval
 the thread is saved, and a change reaches every thread of the bot at once (`work::bot_changed`, from `Hub::update_bot`,
 under the box's lock so a thread the dispatcher saves meanwhile isn't missed; an [older thread](#older-threads) as it
 comes back, `archive::bring_back`; `align_threads` at host start for one the last process missed). A thread whose turn
-runs switches its session's mode there and then (`Actor::mode_changed`: Claude Code applies it from its next tool call;
-an agent that refuses, or doesn't answer within 10 s, is switched again before its next turn, and the agent is never
-stopped for it); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
+runs switches there and then where its agent can, and else says that the mode waits for its next turn, with *Stop and
+apply now* ([switching mid-turn](mode-switch.md)); what Codync does with what still asks follows the new mode at once. Exceptions, on purpose: a thread the user
 started with approvals of its own, or gave them since in its panel ([its
 permissions](#a-threads-permissions-fast-mode-and-compaction)) (`Setup::approval`, on any of the thread's tasks: work that goes on there has none)
 keeps them; a thread on another agent than the bot's (Thread settings, or a user's thread on another agent) keeps the
@@ -939,7 +938,7 @@ answer it, and its note says so.
 may get a worktree like the bot's own work. It is the user's, not the bot's queue: it takes no seat under
 `maxThreads` and doesn't wait for the bot's own turn (only near the usage limit, on a bot that slows down there, does it wait, one thread at a time),
 and the bot doesn't see it (its box summary, `work_status` and `recall_task` leave it out) or steer it (`update_task`, `steer_task`
-and `send_message` to `thread:<taskId>` refuse it, `users`). A [plan thread](../plans/plan-threads.md#the-bots-chat-and-its-plan-threads) is
+and `send_message` to `thread:<taskId>` refuse it, `users`). A [plan thread](plan-threads.md#the-bots-chat-and-its-plan-threads) is
 the exception: it is the user's too, but it opens from the bot's chat, so the bot sees and talks to it
 (`Task::seen_by_bot`). Its thread opens with that message as the
 user's own (no `from: "host"`), in a session that [begins as any thread's does](#how-a-threads-session-begins) and is
@@ -952,9 +951,9 @@ group, not a thread), with at most 32,000 bytes. `hello` says `startThread: true
 lead bot's `open_plan` card) is a thread the user starts that only reads and plans: no seat (on Details it lists under Threads, apart from the seated ones), its
 a place in its group of the threads list before the group's other threads, under a small Plans label that folds (a chevron; kept per group on the device),
 a plan kept in the host, and work that starts from it only on the user's yes, as the bot's work
-([plan threads](../plans/plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
+([plan threads](plan-threads.md)). Rows carry `kind`, `planDoc`, `started`, `fromPlan`, `hold`, `startCard`, `planOpen` (a plan not started yet stays
 open, in Threads, never done)
-([wire](../plans/plan-threads.md#wire)); `hello.planThreads: true` on a host that has them.
+([wire](plan-threads/host.md#wire)); `hello.planThreads: true` on a host that has them.
 
 **Its files** (`attachments`: upload ids, `hello.threadFiles`): the app uploads them to the bot first (`upload` without
 `taskId`; without a bot, without `botId`, which puts them in the computer's box of threads without a bot), and the
@@ -1126,7 +1125,8 @@ git repository it works in the folder, logged), `here` keeps the folder even in 
 thread. The rest holds whatever the task asks: a routine's run and a request never get one, a task that follows
 another stays in that one's folder, and the bot's own folder never gets one.
 
-- `~/.codync/worktrees/<bot id>/<task id>`, on a new branch `codync/<title in lowercase, dashes>` (`-2`, `-3`… when
+- [Branch and folder names](work/worktree-names.md): a bot may supply `worktreeName` on `add_task`. Otherwise
+  `~/.codync/worktrees/<bot id>/<task id>`, on a new branch `codync/<title in lowercase, dashes>` (`-2`, `-3`… when
   taken), from the commit the thread's folder is on. The thread's agent starts there (in the same place of the
   repository as its folder, when that is a folder inside it), is told so with its task, and starts from a
   brief. Uncommitted changes of the user's checkout aren't in it.
@@ -1185,8 +1185,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   hears the earlier task's brief and report before the task (`work::went_on`), unless a fallback's recap of the
   conversation already told it.
 - **Codync never merges, rebases, resets, forces or deletes a branch that has work on it**, and never touches a
-  worktree it didn't make: what a box says is checked first (the folder is `~/.codync/worktrees/<id>/<id>`, the
-  branch `codync/…`). Git runs with an argument list, never through a shell, each command for at most a minute.
+  worktree it didn't make: what a box says is checked first (the folder is under the bot’s worktree root and
+  follows the naming rules above). Git runs with an argument list, never through a shell, each command for at most a minute.
 - Dev servers, `send_file` and `publish_artifact` of a thread in a worktree start from the worktree.
 
 ### Filling a new worktree
@@ -1299,7 +1299,7 @@ only recalled, never listed.
   member, as any thread's does, and so does a group chat deleted mid-turn, in `Hub::delete_bot`). Absent on an older host: none.
 - Bot: `threadAgent`, `threadFallbacks`, `threadMode`, `threadFastMode` and `threadCompaction` ([Thread
   settings](#thread-settings)), set with `updateBot`. Absent on an older host (the last three before `hello.threadOptions`).
-- Task row: `permissions {mode, own?}`, `fastMode` and `compaction`; changed with `setThreadOptions` ([a thread's
+- Task row: `permissions {mode, own?, waits?}` (`waits`: a [mode picked mid-turn](mode-switch.md)), `fastMode` and `compaction`; changed with `setThreadOptions` ([a thread's
   permissions](#a-threads-permissions-fast-mode-and-compaction)).
 - Bot: `outside: {status, startedAt}`: how the bot stands [outside its chat](#outside-the-chat) (`idle`, `working`,
   `needsYou`, `failed`; `needsInput` and `error` before 2.57.0), where `status` is the chat's alone. Absent on an older host: `status` then.
@@ -1468,8 +1468,8 @@ aliases: the host sends and takes only the new names. What it had stored is read
 
 ## In the apps
 
-The capsule, the bot's Details (Threads, Event box, Later, Routines, Dev servers, Recent), `Threads at once` in its
-Settings and cutting in are specified in [the event box](../plans/event-box.md#in-the-apps) (stage 2). The sheet of every bot's work, the rows' source marks, the `Work · <title>` line on what a thread posts, the worktree setting (now **Worktree mode**, [where a thread works](#where-a-thread-works)) and what follows `bot.outside` are in [as built, clients](../plans/event-box.md#as-built-clients-stages-3-to-8). A task's thread view, the where line on a row and in the thread's header, and the git state in Settings are in [stage 11, as built on the terminal](../plans/event-box.md#as-built-host-and-terminal-stage-11) and [on iPhone, Android and desktop](../plans/event-box.md#as-built-iphone-android-and-desktop-stage-11). A client reads `bot.work` and `bot.maxThreads`; both are
+The capsule, the bot's Details, cutting in, a roster row's line, every bot's work, a thread's page and its keys in the
+terminal: [a bot's work in the apps](work/in-the-apps.md). A client reads `bot.work` and `bot.maxThreads`; both are
 absent on an older host, where the feature doesn't show.
 
 **Outside the limit.** The Details' **Threads** card lists first the live tasks that take a seat (`work[].seat`, the
@@ -1488,7 +1488,7 @@ thread of either kind or a free seat). An older host (before 2.55.0) lends the s
 asks the user (`seat: false` while it asks), so on it that thread moves to the second group while its card waits. The
 split is each client's work sections (`workSections` on the desktop, `WorkSections` in CodyncKit and Android's core,
 `Sections` in the terminal); Return on a group chat's row in the terminal opens the group. Plan threads
-([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
+([plan threads](plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
 apps. A thread opens over or beside where the user is, never on the Threads page
 ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)). Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).
@@ -1608,7 +1608,8 @@ once per run (`host_fell_behind`), never restarted. On Windows, whose clock runs
 wait for the emit lock counts, not blocked workers.
 A nap of the thread that runs long by the wall clock means the computer slept: the wait starts over.
 `CODYNC_WATCHDOG_STALL_SECS` sets the stall and turns the watchdog on outside the service; a debug build with
-`CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`).
+`CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`), and on a Mac is killed instead of aborted: an abort leaves
+a crash report, and macOS shows its "quit unexpectedly" window, at every run.
 
 **Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `quiet`, `card`), `action` (`woke`, `shown`,
 `reminded`, `skipped`) and, when skipped, `reason` (`cooldown`: the watchdog limit, `rests`, `near_limit`: the background brake); a skip is counted once

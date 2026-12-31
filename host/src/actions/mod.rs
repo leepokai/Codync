@@ -1,5 +1,5 @@
 //! Codync's own actions a bot asks for and the user allows on an approval card: starting a dev server, a team change,
-//! a workflow's save, creation or run (`docs/plans/host-handoff-state.md`, stored actions). Each is a row
+//! a workflow's save, creation or run (`docs/architecture/agent-shim/stored-actions.md`). Each is a row
 //! (`Store::insert_action`) holding everything its execution needs, so a card outlives the host that showed it: a press
 //! after a restart still works, an approved action runs once, and the bridge (`codync-host mcp`) asks for the result
 //! of a call whose answer broke off (`awaitAction`).
@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-pub use exec::Kind;
+pub use exec::{Kind, is_request};
 
 /// The host method the bridge asks for a call's result with.
 pub const AWAIT: &str = "awaitAction";
@@ -65,7 +65,7 @@ pub struct Actions(Notify);
 pub enum Gate<'a> {
     /// Unless `source`'s mode asks nothing (`Ceilings::own_action`).
     Own(OwnAction, &'a BotConfig),
-    /// Whatever the mode (a workflow's save or run).
+    /// Whatever the mode (a canvas thread or a remote request).
     Always,
 }
 
@@ -93,7 +93,15 @@ pub async fn ask(hub: &Arc<Hub>, caller: &str, ask: Ask<'_>) -> Result<Value> {
         let how = hub.ceilings.own_action(source);
         crate::analytics::own_action_approval(hub, action, how);
         if how == Approved::Mode {
-            return exec::run(hub, ask.kind, &ask.payload, false).await;
+            let notice = match action {
+                OwnAction::Workflow => Some(crate::workflows::approval_notice(&ask.title, &ask.payload)?),
+                OwnAction::DevServer | OwnAction::Team => None,
+            };
+            let result = exec::run(hub, ask.kind, &ask.payload, false).await?;
+            if let Some(text) = notice.filter(|_| result["ok"] != false) {
+                own_action::notice(hub, caller, &json!({"text": text}));
+            }
+            return Ok(result);
         }
     }
     let posted = post(hub, caller, call, ask)?;
@@ -291,8 +299,9 @@ fn finish(hub: &Hub, row: &ActionRow, done: &Result<Value>, restored: bool) {
         tracing::warn!(action = %row.id, error = format!("{e:#}"), "couldn't record what an action did");
     }
     crate::analytics::stored_action(hub, &row.kind, outcome, restored);
-    // Nobody may wait on it any more, and nobody here ever does on a grant request: the chat says what became of it.
-    if let (true, Err(e)) = (restored || crate::remote_work::requests::is_request(&row.kind), done) {
+    // Nobody may wait on it any more, and nobody here ever does on a request from another computer: the chat says what
+    // became of it.
+    if let (true, Err(e)) = (restored || is_request(&row.kind), done) {
         notice(hub, row, &format!("{e:#}"));
     }
 }
@@ -373,10 +382,10 @@ pub fn turn_stopped(hub: &Hub, bot: &str) {
     }
 }
 
-/// `bot`'s actions waiting on the user, but grant requests, which no turn of its asked for.
+/// `bot`'s actions waiting on the user, but another computer's requests, which no turn of its asked for.
 pub fn pending_of(hub: &Hub, bot: &str) -> Vec<ActionRow> {
     let pending = hub.store.actions_in(ActionState::Pending).unwrap_or_default();
-    pending.into_iter().filter(|row| row.bot == bot && !crate::remote_work::requests::is_request(&row.kind)).collect()
+    pending.into_iter().filter(|row| row.bot == bot && !is_request(&row.kind)).collect()
 }
 
 /// Takes back an action still waiting on its card (`why`: what its caller hears), as a press on Deny would.
@@ -396,9 +405,8 @@ pub fn restore(hub: &Arc<Hub>) -> Resume {
     let [pending, approved, executing] = [ActionState::Pending, ActionState::Approved, ActionState::Executing]
         .map(|state| hub.store.actions_in(state).unwrap_or_default());
     for row in pending {
-        // A grant request waits for its day whatever the host does: no turn holds it.
-        if crate::agent::shim::left_running(&hub.store, &row.bot) || crate::remote_work::requests::is_request(&row.kind)
-        {
+        // A request from another computer waits for its day whatever the host does: no turn holds it.
+        if crate::agent::shim::left_running(&hub.store, &row.bot) || is_request(&row.kind) {
             let hub = hub.clone();
             tokio::spawn(async move { wait(&hub, &row).await });
         } else {

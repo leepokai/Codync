@@ -175,6 +175,7 @@ private sealed class WorkflowPage {
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Text(workflow.title.ifBlank { tr("Workflow") }, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            workflow.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             WorkflowIdLine(workflow.id)
             Text(line, style = Type.footnote, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

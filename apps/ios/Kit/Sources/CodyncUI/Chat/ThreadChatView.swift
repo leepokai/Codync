@@ -357,7 +357,7 @@ struct ThreadChatView: View {
         case .conversation(let e, let link):
             ConversationCapsuleRow(owner: botId, link: link, anchor: e.data.conversationAnchor) { pushedChat = $0 }
         case .talks(let entries):
-            MoreTalks(owner: botId, entries: entries) { pushedChat = $0 }
+            MoreRounds(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns, .steps:
             // Routine lines are written in the bot's chat alone.
             EmptyView()
@@ -413,7 +413,7 @@ struct ThreadChatView: View {
                 BackgroundCapsule(label: label)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            composer(task, queued: queued)
+            BrowserCapsuleSlot(id: task.thread ?? "", name: model.bot(botId)?.name ?? "") { composer(task, queued: queued) }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: task.background.isEmpty)
     }

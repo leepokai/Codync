@@ -245,6 +245,9 @@ pub struct Setup {
     /// `place`); none: the bot's worktree mode decides (`worktree::wanted`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceChoice>,
+    /// Optional project branch proposed by the dispatching agent. Checked by the creating host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree_name: Option<String>,
     /// A folder on another computer it works in with the remote tools (`crate::remote_work::folder`); its thread
     /// still runs here, in `cwd` or the bot's folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1148,7 +1151,14 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
                 planned = task.setup.over(&crate::agent::fallback::threads(cfg));
                 let plan = super::plan_ring::Key::of(&hub.store, &planned);
                 let mode = crate::agent::bot::configured_mode(&hub.store, &planned);
-                Runs { agent: planned.backend.clone(), on: Cow::Borrowed(&planned), plan, fallback: None, mode }
+                Runs {
+                    agent: planned.backend.clone(),
+                    on: Cow::Borrowed(&planned),
+                    plan,
+                    fallback: None,
+                    mode,
+                    mode_waits: Value::Null,
+                }
             };
             keys.push((task_id.clone(), on.plan.clone()));
             let near_limit = wait == Some(Wait::Usage);
@@ -1211,6 +1221,8 @@ pub(super) struct Runs<'a> {
     pub fallback: Option<Value>,
     /// The permission mode it works in on the agent it runs on ([`crate::agent::bot::running_mode`]); none: that agent's default.
     pub mode: Option<String>,
+    /// Another mode was picked since and waits for its next turn ([`crate::agent::bot::mode_waits`]), else null.
+    pub mode_waits: Value,
 }
 
 impl Runs<'_> {
@@ -1223,6 +1235,10 @@ impl Runs<'_> {
         row["permissions"] = json!({"mode": self.mode});
         if own {
             row["permissions"]["own"] = true.into();
+        }
+        // The running turn works in `mode`; the one picked since waits for the next.
+        if !self.mode_waits.is_null() {
+            row["permissions"]["waits"] = self.mode_waits.clone();
         }
         // The rest of its model panel's footer, as it works now.
         row["fastMode"] = self.on.fast_mode.into();
@@ -1244,7 +1260,8 @@ pub(super) fn runs<'a>(hub: &Hub, thread: &'a BotConfig) -> Runs<'a> {
         if step == 0 { Cow::Borrowed(thread) } else { Cow::Owned(crate::agent::fallback::effective(thread, step)) };
     let fallback = (step > 0).then(|| on_fallback(store, thread, &on, step));
     let mode = crate::agent::bot::running_mode(hub, &on);
-    Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on, fallback, mode }
+    let mode_waits = crate::agent::bot::mode_waits(hub, &on);
+    Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on, fallback, mode, mode_waits }
 }
 
 /// Thread `thread` on fallback step `step` (`on`), as its row says it: the step, the head it fell back from, how long
@@ -1979,7 +1996,7 @@ mod tests {
         let session = json!({"modes": {"currentModeId": "workspace", "availableModes": [
             {"id": "workspace", "name": "Default"}, {"id": "agent-full-access", "name": "Full access"}
         ]}});
-        hub.ceilings.note_modes(&on, codync_agent::modes::Modes::from_session(&session, "codex"));
+        hub.ceilings.note_modes(&on, codync_agent::modes::Modes::from_session(&session, "codex"), true);
         assert_eq!(mode(), "workspace", "the session wins over a cached stand-in");
         assert_eq!(hub.store.bot(&thread.id).unwrap().unwrap().config.mode, thread.mode);
         let mut changed = on.clone();
@@ -1990,7 +2007,7 @@ mod tests {
         assert_eq!(hub.ceilings.current_mode(&changed), None);
         // A host override still answers requests even when the session has its own mode.
         changed.mode = Some(codync_agent::modes::APPROVE.into());
-        hub.ceilings.note_modes(&changed, codync_agent::modes::Modes::from_session(&session, "codex"));
+        hub.ceilings.note_modes(&changed, codync_agent::modes::Modes::from_session(&session, "codex"), true);
         assert_eq!(crate::agent::bot::running_mode(&hub, &changed), changed.mode);
         hub.ceilings.forget(&thread.id);
         thread.mode = None;

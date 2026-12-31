@@ -5,7 +5,7 @@
 //! only the rules, and `work_status` as a thread has it. Every working thread of one bot takes part, whoever started it
 //! (the bot, the user, an outside app over MCP, a routine's run); never a plan thread, another bot's thread or a thread
 //! without a bot ([`takes_part`]). A question carries its asker's level (`super::level`), which holds the fork that
-//! answers it (`docs/plans/trust-domains.md`).
+//! answers it (`docs/architecture/permissions.md#message-levels`).
 
 use super::external::StartedBy;
 use super::level as msg_level;
@@ -786,7 +786,7 @@ mod tests {
     async fn cant_hold_refuses_delivery_before_a_turn_starts() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         // Target thread's agent is known to have no modes of its own: refuses with `cant_hold`.
-        hub.ceilings.note_modes(&config(&hub, "thread-1"), None);
+        hub.ceilings.note_modes(&config(&hub, "thread-1"), None, true);
         assert_eq!(refusal(say(&hub, "thread-e", "a")), "cant_hold");
         // Local → local at Allow still goes through even with no modes.
         say(&hub, "thread-2", "a").expect("Allow needs no ceiling");

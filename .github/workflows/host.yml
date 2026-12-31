@@ -45,12 +45,6 @@ jobs:
           workspaces: host
           shared-key: host-test
           save-if: false
-      # Cargo only warns when a patch stops applying (vendor/noq-udp/CODYNC.md).
-      - name: The noq-udp patch applies
-        run: |
-          if grep -q '^\[\[patch.unused\]\]' Cargo.lock || grep -A2 '^name = "noq-udp"' Cargo.lock | grep -q '^source'; then
-            echo 'noq-udp no longer comes from vendor/noq-udp: see vendor/noq-udp/CODYNC.md'; exit 1
-          fi
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
@@ -76,7 +70,8 @@ jobs:
         # macOS only on release pull requests (docs/guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests).
         os: ${{ fromJSON(github.base_ref == 'main' && '["ubuntu-latest","macos-latest","windows-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # A cold macOS build took 28 minutes before the suite, with 605 tests still to go at one hour.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 90 || 60 }}
     defaults:
       run:
         working-directory: host
@@ -93,7 +88,7 @@ jobs:
           workspaces: host
           shared-key: host-test
           save-if: false
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112 # v2.91.5
         with:
           tool: cargo-nextest
       # Linux's formatting and clippy are the lint job's; clippy also reads each OS's own cfg code.
@@ -116,6 +111,13 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           node ../tools/temp-home.mjs cargo nextest run -p codync-sandbox --profile ci
           node ../tools/temp-home.mjs cargo nextest run --test bot_sandbox_e2e --profile ci
+      # The browser a bot gets, downloaded and driven (230 MB). After the step above, which lets Chrome's own sandbox
+      # run on Ubuntu. One at a time: the first test downloads it for the others.
+      - name: A bot's browser, for real
+        shell: bash
+        env:
+          CODYNC_TEST_BROWSER: ${{ runner.temp }}/browser
+        run: node ../tools/temp-home.mjs cargo nextest run -p codync-browser -p codync-host --test real --test browser_e2e --profile ci --test-threads 1
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;
@@ -240,7 +242,7 @@ jobs:
               "dist/codync-host-$platform.tar.gz" --version "v$VERSION" --platform "$platform" --base "$RELEASES"
           done
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           make_latest: false
           files: |
@@ -250,7 +252,7 @@ jobs:
             dist/codync-host-compat.json
       # The update manifests last: the release gate takes a release with all its feeds as fully uploaded.
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           make_latest: false
           files: |
@@ -284,9 +286,29 @@ jobs:
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
           R2: https://86e54cb705d376990d1aad6bbda2c553.r2.cloudflarestorage.com
         run: |
+          set -eo pipefail
+          # Announce before checking the sweep leases. A concurrent sweep either sees this
+          # marker or finishes before we write. A failed upload stays excluded until retried.
+          bucket=codync-releases-dev
+          marker="download/v$VERSION/.host-publishing"
+          aws s3api put-object --endpoint-url "$R2" --bucket "$bucket" --key "$marker"
+          for attempt in $(seq 60); do
+            lease=$(aws s3api list-objects-v2 --endpoint-url "$R2" --bucket "$bucket" --prefix host-sweeps/ \
+              --query 'Contents[].LastModified' --output json | jq -r '(. // []) | max // empty')
+            [[ -z "$lease" ]] && break
+            # Ignore abandoned leases after an hour, beyond a scheduled Worker's wall time.
+            started=$(date -d "$lease" +%s)
+            (( started < $(date +%s) - 3600 )) && break
+            if (( attempt == 60 )); then
+              echo "::error::dev host cleanup still active"
+              exit 1
+            fi
+            sleep 5
+          done
           for dir in "download/v$VERSION" latest/download; do
             for f in codync-host-*.tar.gz codync-host-*.tar.gz.sha256 install.sh codync-host-compat.json \
               codync-host-*.update.json codync-host-*.update.json.sig; do
               aws s3 cp "$f" "s3://codync-releases-dev/$dir/$f" --endpoint-url "$R2" --cache-control no-cache --only-show-errors
             done
           done
+          aws s3api delete-object --endpoint-url "$R2" --bucket "$bucket" --key "$marker"

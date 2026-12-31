@@ -120,7 +120,7 @@ struct CodyncApp: App {
     }
 }
 
-enum AppTab: Hashable { case bots, threads, workflows, settings }
+enum AppTab: Hashable { case bots, threads, workflows, browser, settings }
 
 /// A workflow a notification or link asked to open on the Workflows tab, at one run when `runId` is set, or at one
 /// step run on its own when `stepId` is.
@@ -375,7 +375,7 @@ final class AppStore {
             if storage.id == SharedStore.activeContext.id {
                 // With each computer's box of threads without a bot: the icon badge counts the cards waiting there too.
                 // Its conversations between bots too, for their waiting cards and a notification's name.
-                storage.bots = (roster + (accounts?.plainBoxes ?? []) + (accounts?.conversations ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
+                storage.bots = (roster + (accounts?.plainBoxes ?? []) + (accounts?.conversations ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot.kept) }
                 BotsWidgetFeed.update(roster, scope: storage.id)
                 if let accounts { showIconBadge(accounts) }
             }

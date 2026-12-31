@@ -139,6 +139,8 @@ function GeneralSettings() {
   const [voiceTap, setVoiceTap] = usePref(prefs.voiceShortcutTap)
   const [showInDock, setShowInDock] = useState(true)
   useEffect(() => void window.codync.app.showInDock().then(setShowInDock), [])
+  const [showInMenuBar, setShowInMenuBar] = useState(true)
+  useEffect(() => void window.codync.app.showInMenuBar().then(setShowInMenuBar), [])
   const [launchAtLogin, setLaunchAtLogin] = useState(false)
   useEffect(() => void window.codync.app.launchAtLogin().then(setLaunchAtLogin), [])
   const [level, setLevel] = useState<DeviceLevel>('off')
@@ -244,6 +246,9 @@ function GeneralSettings() {
       </CardSection>
       <CardSection title="System">
         {window.codync.platform === 'darwin' ? <Switch on={showInDock} onChange={(on) => void window.codync.app.setShowInDock(on).then(setShowInDock)}>Show in Dock</Switch> : null}
+        {window.codync.platform === 'darwin' ? (
+          <SwitchRow title="Show in menu bar" detail="Hidden, Codync keeps running. Open the app again to see its window." on={showInMenuBar} onChange={(on) => void window.codync.app.setShowInMenuBar(on).then(setShowInMenuBar)} />
+        ) : null}
         {window.codync.notifications.supported ? (
           <ValueRow
             label="Notifications"

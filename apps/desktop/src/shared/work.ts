@@ -2,6 +2,7 @@
 // number of its threads take tasks from it. The chat shows one capsule above the composer; the bot's Details lists
 // the tasks. A thread is where a task is worked, with its own session (`threads.ts` reads its transcript).
 
+import { modeWaitsOf, type ModeWaits } from './agent-mode.ts'
 import { compactCount } from './compact-count.ts'
 import { parseDot, type Dot } from './dot.ts'
 import { fill } from './fill.ts'
@@ -123,9 +124,9 @@ export interface WorkTask extends PlanFields {
   pinned?: boolean
   /** How its thread is approved: the mode it works in on the agent it runs on (its bot's threads', or that agent's
    * stand-in for it; null: the agent's default), which its model panel changes (`setThreadOptions`); `own` when it keeps
-   * any of its mode, Fast mode and compaction of its own rather than following its bot's threads. Undefined from an
-   * older host. */
-  permissions?: { mode: string | null; own: boolean }
+   * any of its mode, Fast mode and compaction of its own rather than following its bot's threads; `waits` while its
+   * running turn works in `mode` and another one, picked since, waits for the next. Undefined from an older host. */
+  permissions?: { mode: string | null; own: boolean; waits?: ModeWaits }
   /** Its thread's Fast mode and compaction as it works now, the rest of its model panel's footer; undefined from a host
    * before `hello.threadOptions`. */
   fastMode?: boolean
@@ -162,7 +163,7 @@ export interface TaskCard {
   title?: string
 }
 
-/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): a turn runs, work its turn left
+/** What a working task's thread does (docs/features/work.md#phases-and-whose-move-it-is): a turn runs, work its turn left
  * runs in the background (never taken for stuck), it waits on someone, or the host asked it for its report. */
 export type ThreadPhase = 'turn' | 'background' | 'awaiting' | 'settling'
 /** Whom a thread in the `awaiting` phase waits on. */
@@ -432,8 +433,9 @@ function cardOf(raw: unknown): Pick<WorkTask, 'card'> {
 /** A task's `permissions`, left out when absent or malformed (an older host). */
 function permissionsOf(raw: unknown): Pick<WorkTask, 'permissions'> {
   if (!raw || typeof raw !== 'object') return {}
-  const { mode, own } = raw as { mode?: unknown; own?: unknown }
-  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true } }
+  const { mode, own, waits } = raw as { mode?: unknown; own?: unknown; waits?: unknown }
+  const waiting = modeWaitsOf(waits)
+  return { permissions: { mode: typeof mode === 'string' && mode ? mode : null, own: own === true, ...(waiting ? { waits: waiting } : {}) } }
 }
 
 /** A compaction threshold as the host sends it: a named one, or a size in tokens. */

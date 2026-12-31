@@ -53,7 +53,7 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 | `session/prompt` | one user message on stdin under a uuid (`--replay-user-messages` echoes it once read), answered at the first `result` after every message sent for it was read, or, once cancelled, at the first `result` (`stopReason` from `stop_reason` / `subtype`; `usage` from the result's tokens; a failure's category as `data.errorKind`, `authentication_failed` as `-32000`) | `turn/start` (or `thread/compact/start` for `/compact`; a prompt that opens with `/<skill>` also carries that skill as a `skill` input item, as Codex's own picker sends it), answered at `turn/completed` (`usage`: what the thread's token totals grew by; `codexErrorInfo` in snake case as `errorKind`, `unauthorized` as `-32000`) |
 | `_session/steering` | another user message while the turn runs | `turn/steer` |
 | `session/cancel` | control request `interrupt` with `cancel_queued` (steering queued behind the running message is cancelled with it), written after the prompt's message; when its answer lists the prompt's message under `cancelled` (Claude Code still had it queued, so no turn and no `result` will come), the prompt answers `cancelled` at once; one that arrives up to a second before its prompt (each request runs on its own task) answers that prompt `cancelled` | `turn/interrupt`, sent once Codex says the turn started (`turn/started`: before it Codex answers "no active turn", though `turn/start` already gave the id); the same crossing rule. Once the stopped turn ends, the commands it started and left running are ended, not those of earlier turns ([codex.md](../upstream-agents/codex.md)) |
-| `session/set_mode`, `set_model`, `set_config_option` | control requests `set_permission_mode`, `set_model`, `apply_flag_settings` (`effortLevel`, `fastMode`) | kept and sent with the next `turn/start` (`approvalPolicy`, `approvalsReviewer`, `sandboxPolicy`, `model`, `effort`) |
+| `session/set_mode`, `set_model`, `set_config_option` | control requests `set_permission_mode`, `set_model`, `apply_flag_settings` (`effortLevel`, `fastMode`), which the running turn takes too | kept and sent with the next `turn/start` (`approvalPolicy`, `approvalsReviewer`, `sandboxPolicy`, `model`, `effort`), with `serviceTierForTurn` on each turn with a speed override, so a mode picked mid-turn [waits for the next one](../features/mode-switch.md), but for Default and Auto review: `turn/settings/update` changes the running turn's `approvalsReviewer` (`codex/session/mid_turn.rs`), and a mode the running turn doesn't have yet is refused with `errorKind` `mode_next_turn` ([Codex](../features/mode-switch.md#codex)) |
 | `session/request_permission` (to the host) | from `can_use_tool`; leaving plan mode is kind `switch_mode`, "Approve Plan" | from `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval` |
 | `elicitation/create` (to the host) | from an MCP server's `elicitation` | from `mcpServer/elicitation/request` (form mode; any other is declined; Codex's own approval of an MCP tool call, an empty form marked `codex_approval_kind: mcp_tool_call`, is a `session/request_permission` instead, on the running call it is about (`approval.rs`, [which the request doesn't name](../upstream-agents/codex.md)), answered `accept`, `accept` with `persist: session` where offered, `decline` or `cancel`), and each question of `item/tool/requestUserInput` as a one-field choice among its options, asked in turn (a secret one, or one left unanswered, ends the asking: Codex gets the answers it has and goes on without the rest) |
 
@@ -65,7 +65,9 @@ the prompt's answer when that work ended after the turn's last model request beg
 for sure; [work](../features/work.md#background-work-its-agent-reports)). One that crossed a new prompt goes out at its
 own `result`, before that prompt's answer. A client that asks for them apart
 (`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, after the prompt's answer, with
-the background work as it starts and ends, subagents too; `session/cancel` interrupts one as it does a prompt's. A background task Claude Code stops
+the background work as it starts and ends, subagents too; `session/cancel` interrupts one as it does a prompt's. A turn Codex starts with no prompt waiting (towards a goal of
+the thread's) goes out as a `goal` task to a client that asks for either, and `session/cancel` interrupts it too
+(`codex/session/own_turn.rs`; [own turns](../features/chat-messages/own-turns.md)). A background task Claude Code stops
 listing, or every one when it exits, ends `lost`; its compaction
 summary as the compaction's `summary`: the user line the `compact_boundary` names as its kept messages' anchor
 (`compact_metadata.preserved_segment.anchor_uuid`; Claude Code 2.1.345 streams it as a plain synthetic user line), else
@@ -78,7 +80,7 @@ sends that text as the agent's. Codex's command output streams as
 may lack `--replay-user-messages` or protocol v2 requests.
 
 Config option ids are the ones the registry adapters used (`mode`, `model`, `effort`, `fast`; Codex `mode`, `model`,
-`reasoning_effort`; Codex's modes `read-only`, `workspace` "Default", `agent` "Auto review", `agent-full-access`, and `custom`
+`reasoning_effort`, `codex_service_tier`; Codex's modes `read-only`, `workspace` "Default", `agent` "Auto review", `agent-full-access`, and `custom`
 on a thread Codex's config opened in a mode none of them is), so saved bots keep their choices. Switching to a preset
 keeps the sandbox the thread opened with (its writable folders, network) where it is of the same kind; switching back
 to `custom` sends the approval policy, reviewer and sandbox the thread opened with again, so Ask me and the turn after
@@ -124,6 +126,7 @@ So on Windows the adapter reports it, as Claude Code's does (`async_task_*`), to
 background tasks or own turns:
 
 1. It opts in to Codex's experimental methods (`capabilities.experimentalApi`), without which Codex refuses the next.
+   It does so on every system, as changing a running turn's reviewer needs it too.
 2. As a turn ends it asks for `thread/backgroundTerminals/list` in each thread with an unfinished command, a subagent's
    too, and reports each command it hasn't yet as a `shell` task (`Session::report_left_running`, `commands.rs`). A
    thread Codex doesn't answer about within 5 s hides none of the others' and is asked about again at the next turn's end.
@@ -167,6 +170,9 @@ the turn's `agent_reason`.
 - What Codex leaves running, on an `app-server` with a shell (`host/crates/agent/tests/fixtures/codex_shell.py`, on
   Windows too: `shell::python_bin`): the adapter alone in `native/codex/agent.rs`, behind a bot in
   `host/tests/dev_server_e2e/detected.rs`.
+- A mode picked while Codex's turn runs: the pairs Codex takes in `native/codex/session/mid_turn.rs`, the adapter alone in
+  `native/codex/agent.rs`, behind a bot in `host/tests/mode_switch_e2e.rs` (both scripts, on Windows too), and in the
+  desktop app `apps/desktop/e2e/codex-mode-mid-turn.spec.ts` (not on Windows).
 - Real CLIs without a login: point Claude Code at a scripted Anthropic Messages server (`ANTHROPIC_BASE_URL`,
   `ANTHROPIC_API_KEY`) and Codex at a provider of its own in `config.toml` (`wire_api = "responses"`), then drive
   `codync-host agent-native <harness> <cli>` as an ACP client, or a whole `codync-host serve` with a bot on that

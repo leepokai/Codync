@@ -90,7 +90,7 @@ class SSHComputers {
 
   async connectAll() {
     // Before this copy has tunnels of its own, so only leftovers from an earlier copy match.
-    if (this.tunnels.size === 0 && this.tasks.size === 0) await killOrphanTunnels(dataDir)
+    if (this.tunnels.size === 0 && this.tasks.size === 0) await killOrphanTunnels(dataDir, this.profiles.length)
     for (const p of this.profiles) if (!this.tasks.has(p.id) && !this.tunnels.has(p.id)) this.connect(p.id)
   }
 

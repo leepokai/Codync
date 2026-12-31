@@ -1,0 +1,130 @@
+# A bot asked the user to sign in on the page in its own browser: they open it from the chat, take over, type, press the
+# page's button, answer its questions and hand back, and the bot goes on. Then they close the browser. The phone must be
+# paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`:
+#   node tools/maestro-run.mjs --flows bot-browser.yaml
+# maestro-run: setup bot-browser-setup.mjs
+# maestro-run: not in CI: needs a sandbox that was given the browser, which a test's host never downloads.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-browser
+---
+- evalScript: "${output.bot = { name: 'Shopper ' + maestro.platform }}"
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Browser"
+- extendedWaitUntil:
+    visible: ".*127.0.0.1 · Needs you.*"
+    timeout: 20000
+- tapOn: ".*127.0.0.1 · Needs you.*"
+- extendedWaitUntil:
+    visible: ".*Current.*"
+    timeout: 10000
+- assertNotVisible: "Switch account.*"
+- assertVisible: "Close tab"
+- assertVisible: "Close the browser"
+- takeScreenshot: browser-session-details
+- tapOn: "Watch"
+- extendedWaitUntil:
+    visible: "The page in the browser"
+    timeout: 20000
+- assertVisible: "Take over"
+- assertNotVisible: "Hand back"
+- tapOn: "Close"
+- tapOn: "Back"
+- assertVisible: "Switch account.*"
+- assertVisible: ".*[0-9]+ connected.*"
+- tapOn: "Bots"
+- tapOn: "${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: ".*127.0.0.1 · Needs you"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: bot-browser-needs-you
+- tapOn: ".*127.0.0.1 · Needs you"
+- extendedWaitUntil:
+    visible: "The page in the browser"
+    timeout: 20000
+- tapOn: "Take over"
+- extendedWaitUntil:
+    visible: "You have it.*"
+    timeout: 10000
+- tapOn: "Keyboard"
+- assertVisible: "Hide keyboard"
+- inputText: "Ann"
+- tapOn: "Next field"
+- inputText: "Bath"
+- takeScreenshot: bot-browser-typing
+# The address takes the keyboard over from the page; the computer opens web pages only.
+- tapOn: "Web address"
+- eraseText: 40
+- inputText: "ftp://shop"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Only http and https addresses can be opened.*"
+    timeout: 10000
+- takeScreenshot: bot-browser-address
+- tapOn: "Keyboard"
+- extendedWaitUntil:
+    visible: "Hide keyboard"
+    timeout: 10000
+- tapOn: "Hide keyboard"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "The page in the browser"
+- extendedWaitUntil:
+    visible: "Sign in as Ann from Bath?"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: bot-browser-question
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: "Which size?"
+    timeout: 10000
+- tapOn: "Answer"
+- inputText: "Large"
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: bot-browser-prompt
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: "Size Large it is"
+    timeout: 10000
+- assertNotVisible: "Cancel"
+- tapOn: "OK"
+- extendedWaitUntil:
+    notVisible: "Size Large it is"
+    timeout: 10000
+- tapOn: "Hand back"
+- extendedWaitUntil:
+    visible: ".*is using it.*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 1500
+- takeScreenshot: bot-browser-handed-back
+- tapOn: "Close the browser"
+- assertVisible: "Close all tabs.*"
+- takeScreenshot: bot-browser-confirm-close
+# iOS presents a popover dismissed by tapping outside it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "50%,60%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Cancel"
+- assertNotVisible: "Close all tabs.*"
+- tapOn: "Close the browser"
+- tapOn: "Close all tabs"
+- extendedWaitUntil:
+    visible: "The browser is closed."
+    timeout: 10000
+- tapOn: "Close"
+- extendedWaitUntil:
+    visible: "Signed in. Ordering now..*"
+    timeout: 20000
+- assertNotVisible: "Browser · .*"

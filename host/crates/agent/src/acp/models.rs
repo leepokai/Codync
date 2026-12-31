@@ -3,6 +3,7 @@
 //! `cursor/list_available_models`.
 
 use super::{Acp, text};
+use crate::native::codex::config::SPEED;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -58,7 +59,7 @@ async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value, budge
             None
         };
         match answer {
-            Some(Ok(response)) => model["options"] = json!(reasoning_options(&response)),
+            Some(Ok(response)) => model["options"] = json!(session_model_options(&response)),
             Some(Err(error)) => model["optionsError"] = format!("Couldn't load model settings: {error}").into(),
             None => {
                 model["optionsUnread"] = true.into();
@@ -78,14 +79,15 @@ async fn discover_options(acp: &Acp, session: &Value, catalog: &mut Value, budge
     catalog["settingsUnread"] = unread.len().into();
 }
 
-/// Only reasoning belongs here: permission/mode and Fast mode have their own controls.
-fn reasoning_options(session: &Value) -> Vec<Value> {
+/// Model-specific speed and reasoning. Session-wide Fast mode has its own control.
+fn session_model_options(session: &Value) -> Vec<Value> {
     session["configOptions"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|o| {
-            o["category"] == "thought_level"
+            o["id"] == SPEED
+                || o["category"] == "thought_level"
                 || (o["category"] != "mode"
                     && matches!(
                         o["id"].as_str(),
@@ -94,6 +96,10 @@ fn reasoning_options(session: &Value) -> Vec<Value> {
         })
         .filter_map(parse_select_option)
         .map(|mut option| {
+            if option["id"] == SPEED {
+                option["kind"] = "speed".into();
+                return option;
+            }
             option["kind"] = "reasoning".into();
             // "default" is the agent following itself, not a level: clients show a listed level instead.
             if let Some(values) = option["values"].as_array_mut() {
@@ -139,8 +145,11 @@ fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
             } else if let Some(id) = text(&option["value"])
                 && !out.iter().any(|(v, _)| v["id"] == id)
             {
-                let model = json!({"id": id, "name": text(&option["name"]).unwrap_or(id),
+                let mut model = json!({"id": id, "name": text(&option["name"]).unwrap_or(id),
                     "description": text(&option["description"])});
+                if let Some(resolved) = text(&option["resolvedModel"]) {
+                    model["resolvedModel"] = resolved.into();
+                }
                 out.push((model, provider.map(str::to_owned)));
             }
         }
@@ -160,7 +169,7 @@ fn model_catalog(session: &Value, options: &Value, backend: &str) -> Value {
         }
     }
     let mut models = group_by_provider(models, backend);
-    let initial_options = reasoning_options(session);
+    let initial_options = session_model_options(session);
     for model in &mut models {
         let own = model_options(options, model["id"].as_str().unwrap_or_default());
         model["options"] = json!(if options.is_null() { initial_options.clone() } else { own });
@@ -236,8 +245,22 @@ pub fn cursor_variant(model: &str) -> Option<(&str, Vec<(&str, &str)>)> {
     Some((name, params))
 }
 
+/// Find a listed model without replacing a pinned Claude version by its moving alias at launch.
+pub fn listed_model<'a>(catalog: &'a Value, model: Option<&str>, backend: &str) -> Option<&'a Value> {
+    let id = model.or_else(|| catalog["currentModelId"].as_str())?;
+    let models = catalog["models"].as_array()?;
+    models.iter().find(|m| m["id"] == id).or_else(|| match backend {
+        "claude" => models.iter().find(|m| m["resolvedModel"] == id),
+        "cursor" => {
+            let (bare, _) = cursor_variant(id)?;
+            models.iter().find(|m| m["id"] == bare)
+        }
+        _ => None,
+    })
+}
+
 /// Checks that `options` (option id → value) are ones `model` (none: the agent's current default) lists in `catalog`
-/// ([`models`]), as a client's model settings offer them: only reasoning and Cursor's per-model options, never a mode.
+/// ([`models`]), as a client's model settings offer them: reasoning, speed and Cursor's per-model options, never a mode.
 // interface-text-ok: ids no app offers, told to whoever sent them
 pub fn check_options<'a>(
     catalog: &Value,
@@ -364,6 +387,18 @@ mod tests {
     }
 
     #[test]
+    fn a_pinned_claude_model_uses_only_its_advertised_alias() {
+        let session = json!({"configOptions":[{"category":"model","type":"select","id":"model",
+            "options":[{"value":"haiku","resolvedModel":"claude-haiku-5-5"}]}]});
+        let catalog = model_catalog(&session, &Value::Null, "claude");
+        for name in ["haiku", "claude-haiku-5-5"] {
+            assert_eq!(listed_model(&catalog, Some(name), "claude").unwrap()["id"], "haiku");
+        }
+        assert!(listed_model(&catalog, Some("claude-haiku-5-4"), "claude").is_none());
+        assert!(listed_model(&catalog, Some("claude-haiku-5-5"), "pi").is_none());
+    }
+
+    #[test]
     fn options_are_checked_against_their_models_list() {
         let catalog = json!({"currentModelId": "opus", "models": [
             {"id": "opus", "options": [{"id": "effort", "values": [{"id": "low"}, {"id": "high"}]}]},
@@ -382,6 +417,16 @@ mod tests {
         assert!(check_options(&catalog, Some("gpt"), []).is_err(), "an unknown model");
         // A saved Cursor model carries its settings; the list has the bare one.
         assert!(check(Some("opus[effort=low,fast=true]"), "effort", "high").is_ok(), "a saved Cursor model");
+    }
+
+    #[test]
+    fn speed_keeps_standard_and_does_not_become_an_effort_level() {
+        let options = session_model_options(&json!({"configOptions":[{"id":"codex_service_tier","name":"Speed",
+            "type":"select","currentValue":"default","options":[{"value":"default","name":"Standard"},
+            {"value":"priority","name":"Fast"}]}]}));
+        assert_eq!(options[0]["kind"], "speed");
+        assert_eq!(options[0]["values"][0]["id"], "default");
+        assert_eq!(options[0]["values"][1]["id"], "priority");
     }
 
     #[test]

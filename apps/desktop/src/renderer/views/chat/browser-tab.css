@@ -25,7 +25,10 @@
   font-size: var(--text-body);
 }
 .browser-address::placeholder {
-  color: var(--tertiary);
+  color: var(--secondary);
+}
+.browser-address:focus::placeholder {
+  mask-image: none;
 }
 .browser-address[aria-invalid='true'] {
   color: var(--danger);
@@ -61,4 +64,20 @@
 }
 .browser-servers > :first-child {
   padding: 0 var(--space-10) var(--space-2);
+}
+.share-address {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: 75%;
+  background: var(--surface);
+}
+.share-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  justify-content: flex-end;
 }

@@ -120,6 +120,12 @@ extension BotStore {
         perform(replay: true) { try await $0.switchBack(botId, taskId: taskId) }
     }
 
+    /// The mode that waits for `botId`'s next turn (or its task `taskId`'s) applies now (`applyModeNow`). Not replayed:
+    /// by then it may be another turn.
+    public func applyModeNow(_ botId: String, taskId: String? = nil) {
+        perform { try await $0.applyModeNow(botId, taskId: taskId) }
+    }
+
     /// The scheduled resend (`Resend`) of `botId`'s chat doesn't go.
     public func cancelResend(_ botId: String) { perform(replay: true) { try await $0.cancelResend(botId) } }
 
@@ -420,6 +426,74 @@ extension BotStore {
         perform(replay: true) { _ = try await $0.updateBot(d) }
     }
 
+    /// Whether the bot has a browser of its own; the first one on has the computer download it.
+    public func setBrowser(_ bot: Bot, _ browser: Bool) {
+        var d = BotDraft(bot)
+        d.browser = browser
+        bots[bot.id]?.browser = browser
+        perform(replay: true) { _ = try await $0.updateBot(d) }
+    }
+
+    func setBrowserReminders(_ id: String, on: Bool) {
+        perform { try await $0.setBrowserReminders(botId: id, reminders: on) }
+    }
+
+    func setBrowserIdle(_ minutes: Int) {
+        perform { try await $0.setBrowserIdle(minutes: minutes) }
+    }
+
+    /// Tries the browser's download again.
+    public func installBrowser() {
+        perform { try await $0.installBrowser() }
+    }
+
+    /// Deletes what the bot kept in its browser: sign-ins, cookies, downloads.
+    public func deleteBrowserData(_ bot: Bot) {
+        perform { try await $0.deleteBrowserData(botId: bot.id) }
+    }
+
+    /// The tabs chat or thread `id` has open in its bot's browser.
+    func openBrowser(_ id: String) -> BrowserState.Open? { hello?.browser?.open?.first { $0.botId == id } }
+
+    /// Opens a bot's browser for the user, who has it from the start; whether it did.
+    func startBrowser(_ id: String) async -> Bool {
+        await attempt {
+            self.browserGrants[id] = try await $0.openBrowser(botId: id, lease: self.browserGrants[id]?.lease ?? self.interruptedBrowsers[id])
+            self.interruptedBrowsers[id] = nil
+        }
+    }
+
+    /// The user takes the browser over in chat or thread `id`, or gives it back.
+    func controlBrowser(_ id: String, take: Bool, instance: String? = nil) {
+        guard let stream = eventsTask, live != nil else { return }
+        if browserTaking.contains(id) {
+            if !take { browserLeaving.insert(id) }
+            return
+        }
+        let current = browserGrants[id]
+        guard take == (current == nil) else { return }
+        browserTaking.insert(id)
+        Task {
+            let ok = await attempt { client in
+                guard self.eventsTask == stream && self.live != nil else { throw CancellationError() }
+                let reply = try await client.controlBrowser(botId: id, take: take, instance: instance, lease: current?.lease ?? self.interruptedBrowsers[id])
+                self.browserGrants[id] = take ? reply : nil
+                self.interruptedBrowsers[id] = nil
+            }
+            browserTaking.remove(id)
+            if browserLeaving.remove(id) != nil && ok && take { controlBrowser(id, take: false) }
+        }
+    }
+
+    func stopBrowser(_ id: String, rows: [BrowserState.Open]) {
+        let instances = rows.first?.instance == nil ? nil : Dictionary(rows.map { ($0.botId, $0.instance ?? "") }, uniquingKeysWith: { a, _ in a })
+        perform { try await $0.stopBrowser(botId: id, instances: instances) }
+    }
+
+    func closeBrowserTab(_ id: String, instance: String, tab: String) async {
+        await attempt { try await $0.closeBrowserTab(botId: id, instance: instance, tab: tab) }
+    }
+
     /// Whether the bot uses the memory all bots share.
     public func setSharedMemory(_ bot: Bot, _ shared: Bool) {
         var d = BotDraft(bot)
@@ -608,8 +682,9 @@ extension BotStore {
     }
 
     /// Creates a group chat (or opens the one these bots already share) and selects it.
-    public func createGroup(name: String, description: String = "", members: [String]) async throws -> Bot {
-        let group = putHostBot(try await ready().createGroup(GroupDraft(name: name, description: description, members: members)))
+    public func createGroup(name: String, description: String = "", members: [String], remote: [RemoteBot] = []) async throws -> Bot {
+        let draft = GroupDraft(name: name, description: description, members: members, remote: remote.isEmpty ? nil : remote)
+        let group = putHostBot(try await ready().createGroup(draft))
         selection = group.id
         return group
     }

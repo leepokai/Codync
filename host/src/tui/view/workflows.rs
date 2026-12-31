@@ -70,8 +70,14 @@ fn row_state(item: &serde_json::Value) -> String {
 fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
     let t = theme();
     let inner = frame(buf, area, &tr("Workflows"));
-    let title =
-        |item: &serde_json::Value| item["title"].as_str().map_or_else(|| tr("Workflow").into_owned(), str::to_owned);
+    let title = |item: &serde_json::Value| {
+        let mut name = item["title"].as_str().map_or_else(|| tr("Workflow").into_owned(), str::to_owned);
+        if let Some(location) = item.get("location") {
+            name.push_str(" · ");
+            name.push_str(location["project"].as_str().unwrap_or(&tr("This computer")));
+        }
+        name
+    };
     let picked = sheet.list.items.as_ref().and_then(|items| items.get(sheet.list.cursor));
     let cut = picked.filter(|item| w(&title(item)) + 2 + w(&row_state(item)) > usize::from(inner.width)).map(title);
     let keys = "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close";
@@ -112,7 +118,11 @@ fn detail_page(
 ) {
     let t = theme();
     let name = detail.body.as_ref().and_then(|b| b["title"].as_str()).map_or_else(|| tr("Workflow"), Cow::Borrowed);
-    let title = format!("{name} · {}", short_id(&detail.id));
+    let mut title = format!("{name} · {}", short_id(&detail.id));
+    if let Some(location) = detail.body.as_ref().and_then(|item| item.get("location")) {
+        title.push_str(" · ");
+        title.push_str(location["project"].as_str().unwrap_or(&tr("This computer")));
+    }
     let inner = frame(buf, area, &title);
     let running = detail.body.as_ref().and_then(|b| b["running"].as_str()).is_some_and(open_status);
     let rows = detail.graph.as_ref().map(step_rows).unwrap_or_default();

@@ -1,0 +1,70 @@
+# A bot's Browser switch on the phones: on its Computer page it goes on, says why the download failed, offers to try
+# again and goes off; and it is in the bot's Edit profile sheet. A test's host never downloads the browser
+# (`test_host::downloads_the_browser`), so the failure is always there. The phone must already be signed in and paired
+# with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the
+# flow makes its own bot there:
+#   node tools/maestro-run.mjs --flows browser-switch.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - computer-tab
+onFlowComplete:
+  - runScript:
+      file: computer-tab.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: computer-tab.js
+- runFlow:
+    file: subflows/bot-list.yaml
+- tapOn: "Browser"
+- assertVisible: "Switch account.*"
+- assertVisible: ".*[0-9]+ connected.*"
+- takeScreenshot: ${maestro.platform}-browser-header
+- tapOn: "Bots"
+- longPressOn: ${output.bot.name}
+- tapOn: "Edit profile"
+# Near the end of a long page.
+- scrollUntilVisible:
+    element: "Browser.*"
+    centerElement: true
+    timeout: 60000
+- assertNotVisible: "The browser couldn't be downloaded.*"
+- tapOn: "Browser.*"
+- takeScreenshot: ${maestro.platform}-browser-switch-profile
+- tapOn: "Close"
+- tapOn: ${output.bot.name}
+- tapOn: "${output.bot.name}, view details"
+- tapOn: "Computer"
+- scrollUntilVisible:
+    element: "Browser.*"
+- assertNotVisible: "Try again"
+- tapOn: "Browser.*"
+- extendedWaitUntil:
+    visible: "The browser couldn't be downloaded.*"
+    timeout: 10000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Sign-in reminders.*"
+      LAST: "Keep idle tabs for 30 minutes.*"
+# iOS can report the bottom switch before the sheet has scrolled past its rounded edge.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: "50%, 75%"
+          end: "50%, 52%"
+- assertVisible: "Sign-in reminders.*"
+- assertVisible: "Keep idle tabs for 30 minutes.*"
+- takeScreenshot: ${maestro.platform}-browser-preferences
+- scrollUntilVisible:
+    element: "Try again"
+    direction: UP
+- takeScreenshot: ${maestro.platform}-browser-switch-failed
+- tapOn: "Try again"
+- assertVisible: "The browser couldn't be downloaded.*"
+- tapOn: "Browser.*"
+- extendedWaitUntil:
+    notVisible: "The browser couldn't be downloaded.*"
+    timeout: 10000

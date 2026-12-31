@@ -26,7 +26,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The merge commit and the base it was made on: `docs-pages`, `manual-behind` and `pr-size` compare with it.
+          # The merge commit and the base it was made on: `docs-pages`, `docs-plans`, `manual-behind` and `pr-size`
+          # compare with it.
           fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -45,6 +46,7 @@ jobs:
           node tools/repo-lint-test.mjs
           node tools/interface-text-test.mjs
           node tools/docs-pages-test.mjs
+          node tools/docs-plans-test.mjs
           node tools/user-docs-test.mjs
           node tools/pr-size-test.mjs
           node tools/commit-msg-test.mjs

@@ -1,66 +1,90 @@
-//! The `workflow-script` child: one script replay in a process of its own, under a memory cap, so a script can't
-//! hold the host's async runtime or the workflow gate. `run` spawns it from the host; `worker` is the child.
-
+//! A memory-capped child holds a single Boa realm. Each JSON line advances it by one slice.
 use super::limits::{SCRIPT_REPLY_CAP, SCRIPT_WALL};
 use crate::hub::Hub;
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 /// The child's subcommand. `main` dispatches it before the async runtime starts, so the child caps its memory while it
 /// has one thread (#784).
 pub const ARG: &str = "workflow-script";
 
-/// Runs `request` in a new `workflow-script` child and returns its reply.
-pub(super) fn run(request: &WorkerRequest) -> Result<WorkerReply> {
-    let input = serde_json::to_vec(request)?;
-    let exe = std::env::current_exe().context("couldn't find the host to run this script")?;
-    let mut command = std::process::Command::new(exe);
-    command.arg(ARG);
-    let bytes = exchange(command, &input, SCRIPT_WALL)?;
-    serde_json::from_slice(&bytes).context("This workflow's script didn't finish")
+pub(super) struct Process {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
 }
 
-/// Starts `command`, writes `input` to its stdin and returns what it wrote to stdout once it exits within `wall`.
-fn exchange(mut command: std::process::Command, input: &[u8], wall: std::time::Duration) -> Result<Vec<u8>> {
-    use std::io::Write as _;
-    let mut child = command
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .context("couldn't start the workflow script")?;
-    let stdout = child.stdout.take().context("couldn't read the workflow script")?;
-    let reader = std::thread::spawn(move || drain_stdout(stdout));
-    // A child that ends before it has read `input` breaks the pipe: how it ended is the error, not the broken pipe.
-    let written = child.stdin.take().map_or(Ok(()), |mut stdin| stdin.write_all(input));
-    let bytes = finish_child(child, reader, wall)?;
-    written?;
-    Ok(bytes)
-}
-
-fn drain_stdout(mut stdout: std::process::ChildStdout) -> (Vec<u8>, bool) {
-    use std::io::Read as _;
-    let mut bytes = Vec::new();
-    let mut buf = [0u8; 8192];
-    let mut overflow = false;
-    loop {
-        match stdout.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if overflow {
-                    continue;
-                }
-                let room = SCRIPT_REPLY_CAP.saturating_sub(bytes.len());
-                if n > room {
-                    bytes.extend_from_slice(&buf[..room]);
-                    overflow = true;
-                } else {
-                    bytes.extend_from_slice(&buf[..n]);
-                }
-            }
-        }
+impl Process {
+    pub(super) fn start() -> Result<Self> {
+        let mut command = Command::new(std::env::current_exe()?);
+        command.arg(ARG);
+        Self::spawn(command)
     }
-    (bytes, overflow)
+
+    fn spawn(mut command: Command) -> Result<Self> {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("couldn't start the workflow script")?;
+        let input = child.stdin.take().context("missing workflow input")?;
+        let output = BufReader::new(child.stdout.take().context("missing workflow output")?);
+        Ok(Self { child, input, output })
+    }
+
+    pub(super) fn slice(&mut self, request: &WorkerRequest) -> Result<WorkerReply> {
+        let mut bytes = serde_json::to_vec(request)?;
+        bytes.push(b'\n');
+        let result = self.exchange(&bytes, SCRIPT_WALL)?;
+        serde_json::from_slice(&result).context("This workflow's script didn't finish")
+    }
+
+    fn exchange(&mut self, bytes: &[u8], wall: std::time::Duration) -> Result<Vec<u8>> {
+        let Self { child, input, output } = self;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let written = input.write_all(bytes);
+                let mut reply = Vec::new();
+                let read = output.take((SCRIPT_REPLY_CAP + 1) as u64).read_until(b'\n', &mut reply);
+                let _ = tx.send((written, read, reply));
+            });
+            let Ok((written, read, reply)) = rx.recv_timeout(wall) else {
+                let _ = child.kill();
+                return Err(ChildEnd::TimedOut.into());
+            };
+            if reply.len() > SCRIPT_REPLY_CAP {
+                return Err(ChildEnd::TooMuch.into());
+            }
+            if reply.is_empty() || written.is_err() {
+                // EOF can precede the exit status. Give the OS a bounded chance to report the signal.
+                for _ in 0..20 {
+                    if let Some(status) = child.try_wait()? {
+                        if !status.success() {
+                            return Err(ChildEnd::crashed(status).into());
+                        }
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                written?;
+                read?;
+                return Err(ChildEnd::Crashed { signal: None }.into());
+            }
+            read?;
+            Ok(reply)
+        })
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 /// Why the `workflow-script` child gave no reply: the run's error, and `workflow_script_failed`'s `reason`.
@@ -115,41 +139,21 @@ impl std::fmt::Display for ChildEnd {
 
 impl std::error::Error for ChildEnd {}
 
-fn finish_child(
-    mut child: std::process::Child,
-    reader: std::thread::JoinHandle<(Vec<u8>, bool)>,
-    wall: std::time::Duration,
-) -> Result<Vec<u8>> {
-    let started = std::time::Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().context("couldn't watch the workflow script")? {
-            break status;
-        }
-        if started.elapsed() > wall {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            return Err(ChildEnd::TimedOut.into());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
-    let (bytes, overflow) = reader.join().map_err(|_| anyhow::anyhow!("couldn't read the workflow script"))?;
-    if overflow {
-        return Err(ChildEnd::TooMuch.into());
-    }
-    if !status.success() {
-        return Err(ChildEnd::crashed(status).into());
-    }
-    Ok(bytes)
-}
-
-/// Entry point for `codync-host workflow-script`. Caps memory, runs one replay, writes JSON.
 pub fn worker() -> Result<()> {
     cap_memory();
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut std::io::stdin(), &mut bytes)?;
-    let request: WorkerRequest = serde_json::from_slice(&bytes)?;
-    serde_json::to_writer(std::io::stdout(), &super::script_run::answer(request))?;
+    let mut engine = None;
+    let mut output = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let request = serde_json::from_str(&line?)?;
+        let reply = super::script_run::answer(&mut engine, request)
+            .unwrap_or_else(|e| WorkerReply { error: Some(e.to_string()), ..Default::default() });
+        serde_json::to_writer(&mut output, &reply)?;
+        output.write_all(b"\n")?;
+        output.flush()?;
+        if reply.error.is_some() {
+            break;
+        }
+    }
     Ok(())
 }
 
@@ -229,6 +233,7 @@ fn committed() -> u64 {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct WorkerRequest {
+    pub(super) total: Option<i64>,
     pub(super) script: String,
     pub(super) payload: String,
     pub(super) calls: Vec<WorkerCall>,
@@ -236,6 +241,7 @@ pub(super) struct WorkerRequest {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct WorkerCall {
+    pub(super) tokens: i64,
     pub(super) index: i64,
     pub(super) status: String,
     pub(super) output: Option<String>,
@@ -245,6 +251,10 @@ pub(super) struct WorkerCall {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct WorkerFresh {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) worker: Option<super::executor::Request>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) optional: bool,
     pub(super) index: i64,
     pub(super) kind: String,
     pub(super) bot: String,
@@ -257,14 +267,16 @@ pub(super) struct WorkerFresh {
     pub(super) fail: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct WorkerNote {
     pub(super) kind: String,
     pub(super) text: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct WorkerReply {
+    pub(super) cancelled: Vec<i64>,
+    pub(super) pending: bool,
     pub(super) fresh: Vec<WorkerFresh>,
     pub(super) notes: Vec<WorkerNote>,
     pub(super) fatal: Option<String>,
@@ -275,10 +287,22 @@ pub(super) struct WorkerReply {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChildEnd, exchange};
+    use super::{ChildEnd, Process};
+    fn exchange(command: std::process::Command, bytes: &[u8], wall: Duration) -> anyhow::Result<Vec<u8>> {
+        Process::spawn(command)?.exchange(bytes, wall)
+    }
     use std::time::Duration;
 
     const WALL: Duration = Duration::from_secs(30);
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unresponsive_child_is_reaped_at_the_slice_deadline() {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", "exec sleep 30"]);
+        let error = exchange(command, &[], Duration::from_millis(50)).expect_err("deadline");
+        assert_eq!(error.downcast_ref::<ChildEnd>(), Some(&ChildEnd::TimedOut));
+    }
 
     #[test]
     fn a_long_child_reply_is_read_while_it_runs() {
@@ -331,15 +355,16 @@ mod tests {
         let end = error.downcast_ref::<ChildEnd>().copied().expect("a ChildEnd");
         assert_eq!(end.code(), "crashed");
         #[cfg(unix)]
-        assert_eq!(end, ChildEnd::Crashed { signal: Some(6) });
+        assert_eq!(end, ChildEnd::Crashed { signal: Some(libc::SIGKILL) });
     }
 
-    /// Ends itself with SIGABRT on Unix without reading stdin; exits 3 on Windows.
+    /// Ends itself with SIGKILL on Unix without reading stdin; exits 3 on Windows. A signal macOS keeps no crash report
+    /// for: SIGABRT left one, with its "quit unexpectedly" window, at every run.
     fn crasher() -> std::process::Command {
         #[cfg(unix)]
         {
             let mut command = std::process::Command::new("/bin/sh");
-            command.args(["-c", "kill -ABRT $$"]);
+            command.args(["-c", "kill -KILL $$"]);
             command
         }
         #[cfg(windows)]

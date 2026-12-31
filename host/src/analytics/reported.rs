@@ -199,6 +199,8 @@ pub enum Reported {
         /// How many runs the line stands for.
         count: u32,
     },
+    /// A chat's `Created bot …` notice opened the new bot's chat (desktop click, terminal Return).
+    CreatedBotOpened,
     /// A chat's `Planning · …` notice opened its plan thread (desktop click).
     PlanNoticeOpened {
         /// Whether it opened as a tab of the panel beside the chat (else on Threads: it had left the bot's work).
@@ -230,8 +232,21 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         searches: Option<u32>,
     },
+    /// `outcome` alone comes from desktop apps before 2.67.0.
     WindowRecovery {
         outcome: WindowRecoveryOutcome,
+        /// Which of the app's windows crashed.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        window: Option<CrashedWindow>,
+        /// Whole minutes since its page loaded.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        minutes_up: Option<u32>,
+        /// Its page's memory as last read, at most a minute before.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        memory_mb: Option<u32>,
+        /// Nobody was at the computer: locked, or no input for 10 minutes.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        away: Option<bool>,
     },
     /// The desktop chat window sat at its minimum with its page below the floor (#476, #1268); once per run.
     ChatWindowPageShort,
@@ -366,6 +381,7 @@ pub enum Reported {
     /// A save would have overwritten an edit undone while that save was in flight.
     SettingsUndoPreserved,
     IslandCompositionReset,
+    IslandOldReplyLeftOut,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
     MessageCopied {
@@ -375,6 +391,11 @@ pub enum Reported {
     TextMenuUsed {
         action: TextMenuAction,
         outcome: TextMenuOutcome,
+    },
+    /// Another agent's or login's models were looked at in the desktop's model panel of a conversation, and one was picked
+    /// or the panel closed without a change.
+    AgentBrowsed {
+        outcome: AgentBrowse,
     },
     /// A paste into a desktop terminal: whose terminal, and how it ended; never the text.
     TerminalPasted {
@@ -508,6 +529,10 @@ pub enum Reported {
     },
     /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
     RoutineRunsShown {
+        on: bool,
+    },
+    /// Settings → General → System → Show in menu bar was switched on a Mac: off hides the desktop app's icon there.
+    MenuBarIconShown {
         on: bool,
     },
     /// A bot's fallbacks (or its threads') were put in another order in its settings form: how.
@@ -644,6 +669,17 @@ pub enum BubblePlace {
 pub enum WindowRecoveryOutcome {
     Reloaded,
     GaveUp,
+    #[serde(other)]
+    Other,
+}
+
+/// The desktop app's window whose page crashed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrashedWindow {
+    Chat,
+    Island,
+    Pairing,
     #[serde(other)]
     Other,
 }
@@ -942,6 +978,9 @@ pub enum Screen {
     BotComputer,
     /// The details panel's Browser tab (desktop).
     BotBrowser,
+    /// The live view of a bot's own browser.
+    OwnBrowser,
+    BrowserSessions,
     Memory,
     Routines,
     Marketplace,
@@ -1030,6 +1069,16 @@ pub enum TextMenuAction {
 pub enum TextMenuOutcome {
     Done,
     Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// How looking at another agent's models ended (`Reported::AgentBrowsed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentBrowse {
+    Picked,
+    Left,
     #[serde(other)]
     Other,
 }
@@ -1829,6 +1878,7 @@ mod tests {
                 Event::ConversationUnfolded,
             ),
             (json!({"event": "routine_notice_opened", "app": "desktop", "count": 13}), Event::RoutineNoticeOpened),
+            (json!({"event": "created_bot_opened", "app": "desktop"}), Event::CreatedBotOpened),
             (json!({"event": "plan_notice_opened", "app": "desktop", "panel": false}), Event::PlanNoticeOpened),
             (json!({"event": "needs_you_opened", "app": "desktop", "target": "no_card"}), Event::NeedsYouOpened),
             (json!({"event": "voice_call_started", "app": "desktop", "engine": "on_device"}), Event::VoiceCallStarted),
@@ -1857,6 +1907,11 @@ mod tests {
                 Event::ConnectorConnectFinished,
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
+            (
+                json!({"event": "window_recovery", "app": "desktop", "outcome": "reloaded", "window": "island",
+                    "minutes_up": 75, "memory_mb": 3900, "away": true}),
+                Event::WindowRecovery,
+            ),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
             (json!({"event": "chat_window_page_short", "app": "desktop"}), Event::ChatWindowPageShort),
             (
@@ -1899,6 +1954,7 @@ mod tests {
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
             (json!({"event": "settings_undo_preserved", "app": "desktop"}), Event::SettingsUndoPreserved),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
+            (json!({"event": "island_old_reply_left_out", "app": "desktop"}), Event::IslandOldReplyLeftOut),
             (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
             (
                 json!({"event": "text_menu_used", "app": "desktop", "action": "suggestion", "outcome": "done"}),
@@ -1908,6 +1964,7 @@ mod tests {
                 json!({"event": "text_menu_used", "app": "desktop", "action": "select_all", "outcome": "failed"}),
                 Event::TextMenuUsed,
             ),
+            (json!({"event": "agent_browsed", "app": "desktop", "outcome": "left"}), Event::AgentBrowsed),
             (
                 json!({"event": "terminal_pasted", "app": "desktop", "terminal": "setup", "outcome": "ignored"}),
                 Event::TerminalPasted,
@@ -1987,6 +2044,7 @@ mod tests {
                 Event::NotificationsBlocked,
             ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
+            (json!({"event": "menu_bar_icon_shown", "app": "desktop", "on": false}), Event::MenuBarIconShown),
             (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),

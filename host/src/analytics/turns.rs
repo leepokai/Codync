@@ -416,7 +416,7 @@ pub fn network_wait(hub: &Hub, state: NetworkWait) {
     capture(hub, Event::NetworkWait, obj(p));
 }
 
-fn obj(v: Value) -> serde_json::Map<String, Value> {
+pub(super) fn obj(v: Value) -> serde_json::Map<String, Value> {
     match v {
         Value::Object(map) => map,
         _ => serde_json::Map::new(),
@@ -459,6 +459,9 @@ pub enum Carried {
     Move,
     /// A new session after the user switched the bot's model: the conversation so far, told as its own.
     Model,
+    /// A new session in the mode the user picked, which the one before couldn't take: the conversation so far, told as
+    /// its own.
+    Mode,
     /// A session it had before: what happened since it left.
     CatchUp,
     /// A new session after the user rewound the chat: the conversation up to that point, told as its own.
@@ -634,6 +637,12 @@ pub fn session_started(hub: &Hub, agent: &str, kind: SessionKind, start: Session
 pub fn opencode_logins_imported(hub: &Hub, outcome: impl Serialize) {
     let p = json!({"outcome": outcome});
     capture(hub, Event::OpencodeLoginsImported, p.as_object().cloned().unwrap_or_default());
+}
+
+/// `saved_login_settled`: what became of the login set aside while `agent` signed in.
+pub fn saved_login_settled(hub: &Hub, agent: &str, outcome: codync_agent::backends::Settled) {
+    let p = json!({"agent": agent, "outcome": outcome});
+    capture(hub, Event::SavedLoginSettled, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `agent_server_started`: which server an agent with a choice of two started on (`none`: nothing started), and why
@@ -961,6 +970,12 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     if let Some(f) = e.downcast_ref::<Failure>() {
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
+            // Its download from the ACP registry, or Node.js's, failed (#783).
+            FailureKind::InstallFailed if e.chain().any(|cause| cause.downcast_ref::<reqwest::Error>().is_some()) => {
+                "download"
+            }
+            // `agent_build_installed` says at which step.
+            FailureKind::InstallFailed => "install_failed",
             FailureKind::Timeout => "timeout",
             FailureKind::Exited if codync_agent::registry::fast_agent_entry_missing(e) => "fast_agent_entry_missing",
             FailureKind::Exited => "exited",
@@ -999,8 +1014,7 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         if cause.downcast_ref::<std::io::Error>().is_some() {
             return ("io", None);
         }
-        // An HTTP request of the host's own failed while starting the agent: its download from the ACP registry, or
-        // Node.js's (#783).
+        // An HTTP request of the host's own failed while starting the agent.
         if cause.downcast_ref::<reqwest::Error>().is_some() {
             return ("download", None);
         }
@@ -1148,7 +1162,11 @@ mod tests {
         assert_eq!(code(&spawn.expect_err("failed")), ("io", None));
         let request = reqwest::Client::new().get("not a url").build().expect_err("not a url");
         let download = Err::<(), _>(request).context("downloading agent.zip for an-agent");
+        let download = download.context(Failure::new(FailureKind::InstallFailed, "installing an-agent"));
         assert_eq!(code(&download.expect_err("failed")), ("download", None));
+        let checksum = anyhow::anyhow!("download checksum mismatch for an-agent")
+            .context(Failure::new(FailureKind::InstallFailed, "installing an-agent"));
+        assert_eq!(code(&checksum.context("starting")), ("install_failed", None));
         let rpc_error = |code, message: &str, kind: Option<&str>| {
             anyhow::Error::new(RpcError { code, message: message.into(), kind: kind.map(Into::into) })
         };
@@ -1166,7 +1184,7 @@ mod tests {
     #[test]
     fn a_turn_that_didnt_start_names_why() {
         use crate::agent::bot::{StartFailure, StartKind};
-        use crate::agent::fallback::{Reason, reason};
+        use crate::agent::fallback::reason;
         let kind = |e: &anyhow::Error| failure_kind(e).0;
         let mode = StartFailure::error(StartKind::ModeMissing, "Codex doesn't have plan");
         assert_eq!((kind(&mode), reason::of(&mode)), ("mode_missing", None), "the bot's own agent: no fallback");
@@ -1175,7 +1193,7 @@ mod tests {
         assert_eq!(kind(&StartFailure::error(StartKind::NoneStarted, "agent failed to start")), "none_started");
         let option = StartFailure::error(StartKind::OptionRefused, "Couldn't select model o3 with effort=max");
         assert_eq!(kind(&option), "option_refused");
-        assert_eq!(reason::of(&option), Some(Reason::ModelMissing), "the next agent may take it, as before");
+        assert_eq!(serde_json::to_value(reason::of(&option)).unwrap(), "optionRefused");
     }
 
     #[test]

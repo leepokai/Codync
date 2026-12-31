@@ -3,11 +3,13 @@
 // release channel (`host-releases.ts`; on test clouds, a host build under test and its service's environment:
 // docs/guides/cloud-computer-testing.md); the keeper, the same binary under its own system user `codync`, which holds
 // the secrets; and the user Codync's host and agents run as, `codync-agent`, which never has sudo or any group that is
-// root by another name, so its agents can't reach them (docs/plans/codync-cloud.md, "Agents and the host's secrets").
+// root by another name, so its agents can't reach them (docs/features/codync-cloud/agents-and-secrets.md).
 
 import type { Setup } from "../machines/src";
+import { DESKTOP_GUARD_PACKAGES, desktopGuardLines, desktopGuardStart } from "./desktop-guard";
 import { releasesUrl } from "./host-releases";
 import type { Env } from "./index";
+import { writeFile } from "./setup-file";
 
 const URL = /^https?:\/\/[A-Za-z0-9.:[\]_/-]+$/;
 const VAR = /^(CODYNC_[A-Z_]{1,40})=([A-Za-z0-9:/._-]{1,200})$/;
@@ -26,12 +28,6 @@ export function hostEnv(raw: string | undefined): [string, string][] {
 
 /** `Environment=` lines for a systemd unit. */
 const envLines = (vars: [string, string][]) => vars.map(([k, v]) => `Environment=${k}=${v}`);
-
-/** Writes `lines` to `path` as root, or as user `as`: each line is its own `printf` argument, never its format. Every
- * line here is fixed, a checked setting (`VAR`) or the checked release channel (`CHANNEL` in `host-releases.ts`), so
- * none holds a `'`. */
-const writeFile = (path: string, lines: string[], as?: string) =>
-  `printf '%s\\n' ${lines.map((l) => `'${l}'`).join(" ")} | sudo -n ${as ? `-u ${as} ` : ""}tee ${path} >/dev/null`;
 
 /** Where the keeper lives: its state, and its own copy of the binary, which only it may replace (`update`). */
 const KEEPER_DIR = "/var/lib/codync-keeper";
@@ -88,29 +84,6 @@ const asAgent = `sudo -n -u ${AGENT} env HOME="$AH" XDG_RUNTIME_DIR="/run/user/$
 /** The display of the desktop the computer's screen shows (`desktopLines`). */
 const DESKTOP_DISPLAY = ":20";
 
-/** boxd's image has a desktop of its own that boxd's console opens: an xpra session of the provider's user, which has
- * passwordless sudo, on a loopback port that asks for nothing. The agents' user is kept off that port, so it can't type
- * into that desktop; the owner still opens it. Where the firewall can't tell users apart, that desktop is turned off. */
-const PROVIDER_DESKTOP_PORT = 14500;
-const desktopGuard = [
-  "[Unit]",
-  "Description=Keeps the agents off the desktop of the provider",
-  "Before=boxd-desktop.service",
-  "[Service]",
-  "Type=oneshot",
-  "RemainAfterExit=yes",
-  ...["iptables", "ip6tables"].map((t) => `ExecStart=/usr/sbin/${t} -I OUTPUT -o lo -p tcp --dport ${PROVIDER_DESKTOP_PORT} -m owner --uid-owner ${AGENT} -j REJECT`),
-  "[Install]",
-  "WantedBy=multi-user.target",
-];
-const guardLines = [
-  "if systemctl cat boxd-desktop.service >/dev/null 2>&1; then",
-  `  ${writeFile("/etc/systemd/system/codync-desktop-guard.service", desktopGuard)}`,
-  "  sudo -n systemctl daemon-reload",
-  "  sudo -n systemctl enable --now codync-desktop-guard || sudo -n systemctl mask --now boxd-desktop.service",
-  "fi",
-];
-
 /** Makes the agents' user, hands it the binaries (the host, and beside it the screen helper and the computer-use
  * driver it starts) and the claim ticket the provider left in its own user's home, starts its user manager (linger)
  * and installs the host's service there, with `vars` and the desktop's display in its environment. */
@@ -119,7 +92,7 @@ function agentLines(vars: [string, string][]): string[] {
     `AH="$(dirname "$HOME")/${AGENT}"`,
     `id -u ${AGENT} >/dev/null 2>&1 || sudo -n useradd --create-home --home-dir "$AH" --shell /bin/bash --user-group ${AGENT}`,
     `AU="$(id -u ${AGENT})"`,
-    ...guardLines,
+    ...desktopGuardLines(AGENT),
     `sudo -n install -d -o ${AGENT} -g ${AGENT} -m 0700 "$AH/.codync"`,
     `sudo -n install -d -o ${AGENT} -g ${AGENT} -m 0755 "$AH/.local" "$AH/.local/bin"`,
     `sudo -n install -o ${AGENT} -g ${AGENT} -m 0755 "$HOME/.local/bin/codync-host" "$AH/.local/bin/codync-host"`,
@@ -206,6 +179,7 @@ const DESKTOP_PACKAGES = [
   "xclip",
   "at-spi2-core",
   "libgtk-3-bin",
+  ...DESKTOP_GUARD_PACKAGES,
 ];
 
 /** The agents' virtual display, at the size phones and the desktop app see. */
@@ -250,6 +224,7 @@ function desktopLines(): string[] {
   const apt = "sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -qq -o DPkg::Lock::Timeout=300";
   return [
     `if command -v apt-get >/dev/null; then ok=; for _ in 1 2; do ${apt} update && ${apt} install -y --no-install-recommends ${DESKTOP_PACKAGES.join(" ")} >/dev/null && ok=1 && break; sleep 10; done; [ -n "$ok" ] || echo "Codync: the desktop packages didn't install, so this computer's screen stays off" >&2; fi`,
+    desktopGuardStart,
     writeFile(unit("codync-display.service"), displayUnit, AGENT),
     writeFile(unit("codync-desktop.service"), sessionUnit, AGENT),
     `${asAgent} systemctl --user daemon-reload`,

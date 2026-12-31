@@ -72,8 +72,8 @@ can be traced from the events around it:
   terminal UI); crashes are already caught.
 - **Display preferences send nothing.** A device's own look (Settings › Appearance: theme, text
   size, usage icons, agent logos, agent portrait; thinking details) has no outcome or failure to
-  trace, so switching one is not an event. Settings › Chat's Show routine runs is the exception
-  (`routine_runs_shown`): it hides lines from the chats rather than restyling them.
+  trace, so switching one is not an event. Two that hide something rather than restyle it are the exceptions: Settings ›
+  Chat's Show routine runs (`routine_runs_shown`) and the Mac's Show in menu bar (`menu_bar_icon_shown`).
 - **A property that is a number or a word** (`maxThreads`: a count or `unlimited`; `idleCompactionAfter`: minutes or
   `recommended`) has the type Numeric in our PostHog project, so HogQL's `properties.maxThreads` reads the word as
   null. Count the word as the `bot_updated` events whose `fields` name the setting and whose value is null, or read
@@ -187,7 +187,7 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   A host call that failed reports as `HostError` with its method and status
   (`sendMessage · status 403`), never its message. A window whose page crashed loads
   it again (`renderer-recovery.ts`), at most twice in a row before it has stayed up a minute, and
-  says what came of it (`window_recovery`). Not
+  says what came of it and what the page was like (`window_recovery`). Not
   reported: error events that carry no error (the ResizeObserver loop notice), and helpers that
   exited normally or were ended from outside (`clean-exit`, `killed`: logout, shutdown, an update),
   a GPU process that couldn't launch (the app goes on with software rendering) or crashed with
@@ -234,7 +234,7 @@ older hosts still report it as `failed` with `error` `sign_in`/`not_installed`. 
 tracking's own issue alerts (new, reopened, spiking) need a Slack or Discord destination.
 
 Errors traced to a root cause are written up in [investigations](../investigations/README.md);
-ways to record more detail are proposed in [error tracking detail](../plans/error-tracking-detail.md).
+other ways to record more detail, and why not, are in [error tracking detail](../archive/error-tracking-detail.md).
 
 ## Metrics
 

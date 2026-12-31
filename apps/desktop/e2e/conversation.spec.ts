@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { isCut } from '../src/renderer/lib/cut-text.ts'
+import { expectCenteredRecords } from './centered-records.ts'
 import { fixtureCommand } from './fixture-command.ts'
 import { animationsDone, api, attach, openDetails, sandbox, setPref, setViewport, shoot, shownTalks, typeMessage, workBot } from './sandbox.ts'
 import { textProblems } from './screenshots/text-fit.ts'
@@ -55,11 +56,18 @@ test("a request between bots is a row in the sender's chat that opens their conv
     // The receiver was only asked: once it is over its chat has the capsule, named for the sender, behind a quiet line.
     await page.locator('.roster-row', { hasText: receiver }).click()
     const more = page.locator('.transcript .fold-line-toggle')
-    await expect(more).toHaveText('1 more talk')
+    await expect(more).toHaveText('1 more round')
     await expect(more).toHaveAttribute('aria-expanded', 'false')
-    await page.screenshot({ path: test.info().outputPath('more-talks.png'), animations: 'disabled' })
+    await expectCenteredRecords(more)
+    await page.screenshot({ path: test.info().outputPath('more-rounds.png'), animations: 'disabled' })
     await expect(await shownTalks(page.locator('.transcript'), sender)).toHaveText(`${sender}· Review· Answered`)
     await expect(more).toHaveAttribute('aria-expanded', 'true')
+    await expect(more).toHaveText('Collapse 1 round')
+    await expectCenteredRecords(more)
+    await expectCenteredRecords(link)
+    await more.click()
+    await expect(more).toHaveText('1 more round')
+    await expect(link).toBeHidden()
     await page.locator('.roster-row', { hasText: sender }).click()
     // Not a bot of the list.
     await expect(page.locator('.roster-row', { hasText: '⇄' })).toHaveCount(0)

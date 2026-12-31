@@ -1,9 +1,10 @@
 // Self-check for temp-home.mjs: node tools/temp-home-test.mjs
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { tempBase, testEnv } from './temp-home.mjs'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { furnish, tempBase, testEnv } from './temp-home.mjs'
 
 const env = testEnv({ PATH: '/bin', XDG_CONFIG_HOME: '/Users/me/.config', XDG_CACHE_HOME: '/var/cache/x' }, '/tmp/h', '/Users/me', 'darwin')
 assert.equal(env.HOME, '/tmp/h')
@@ -34,6 +35,14 @@ assert.equal(tempBase('c:\\users\\ME\\AppData\\Local\\Temp', 'C:\\Users\\me', 'w
 assert.equal(tempBase('D:\\a\\_temp', 'C:\\Users\\me', 'win32', {}), 'D:\\a\\_temp')
 assert.equal(tempBase('/var/folders/x/T', '/Users/me', 'darwin'), '/var/folders/x/T')
 
+// A Windows home has the folder Chrome makes its sandbox's profile in; the others start empty.
+const bareHome = mkdtempSync(join(tmpdir(), 'codync-furnish-'))
+furnish(bareHome, 'darwin')
+assert.deepEqual(readdirSync(bareHome), [])
+furnish(bareHome, 'win32')
+assert.equal(existsSync(join(bareHome, 'AppData', 'Local')), true)
+rmSync(bareHome, { recursive: true })
+
 // End to end: the command sees a new, empty home that isn't the real one, the guard passes there, and the folder goes.
 const node = process.execPath
 const seen = spawnSync(node, ['tools/temp-home.mjs', node, '--import', './tools/temp-home-guard.mjs', '-e',
@@ -41,7 +50,7 @@ const seen = spawnSync(node, ['tools/temp-home.mjs', node, '--import', './tools/
 assert.equal(seen.status, 0, seen.stderr)
 const { home, files } = JSON.parse(seen.stdout)
 assert.notEqual(home, homedir())
-assert.deepEqual(files, [])
+assert.deepEqual(files, process.platform === 'win32' ? ['AppData'] : [])
 assert.equal(existsSync(home), false, 'the temporary home is deleted afterwards')
 
 // Without the wrapper the guard stops the process loudly.

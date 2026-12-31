@@ -19,7 +19,7 @@ import { driver, sleep } from "./driver.mjs";
 import { turnOf } from "./model.mjs";
 import { stopDaemons, stopHost } from "./processes.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
-import { checkSelection, scenariosOf } from "./selection.mjs";
+import { checkSelection, restartBetween, scenariosOf } from "./selection.mjs";
 
 const REGISTRY = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 // What a provider answers to a missing, expired or revoked API key.
@@ -77,7 +77,7 @@ for (const [id, { backend, version = "-", mode, registry: listed = true, server,
 const table = [
   "| Adapter | Scenario | Accepted | Registry | Result | Detail |",
   "| --- | --- | --- | --- | --- | --- |",
-  ...rows.map((r) => `| ${r.id} | ${r.scenario} | ${r.version} | ${r.now} | ${r.result} | ${(r.detail ?? "").replace(/[|\n]/g, " ").slice(0, 300)} |`),
+  ...rows.map((r) => `| ${r.id} | ${r.scenario} | ${r.version} | ${r.now} | ${r.result} | ${(r.detail ?? "").replace(/[|\n]/g, " ").slice(0, 1200)} |`),
 ].join("\n");
 console.log(table);
 console.log(`\n${Math.round((Date.now() - started) / 1000)} s in all`);
@@ -166,7 +166,11 @@ async function runAgent(backend, mode, scenarios, server, real) {
       if (leftover) throw new Error(`agent processes outlived the host's restart: ${leftover}`);
       await startHost(extra);
     };
-    for (const scenario of scenarios) {
+    for (const [index, scenario] of scenarios.entries()) {
+      if (index && restartBetween(backend, scenarios[index - 1].name, scenario.name)) {
+        console.log("  restarting host between scenarios");
+        await t.restartHost();
+      }
       const at = Date.now();
       const logged = log.length;
       console.log(`  ${scenario.name}`);

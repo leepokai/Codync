@@ -19,7 +19,7 @@ codync-host network create [name] [--network home] [--connector public|private|h
 codync-host network invite [--network home]                                   # prints a one-time invite (1 h)
 codync-host network join '<invite>' [name] [--network …] [--connector …]      # on the other computer
 codync-host network                                                           # every network and who is around
-codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover <code> | leave
+codync-host network peers | promote <computer> | remove <computer> [--cascade] | recover | leave
 ```
 
 `--network` names the network (by name or id) and may be left out while the computer is in only one; for `create`
@@ -29,7 +29,8 @@ The apps show the recovery code once, in a sheet that only "I saved it" closes; 
 apps never fetch it again. An invite shows when it stops working (`networkInvite` → `expiresAt`). Each computer row
 offers only what this computer may do to it: the host says so per row (`canRemove`, `canPromote`, from
 `Role::removes` and `Role::promotes` in the crate) and for this computer (`canInvite` from `Role::invites`,
-`canRecover`), so the apps never work out the role rules themselves.
+`canRecover`), so the apps never work out the role rules themselves. `own` marks the
+user's own computers ([network keys](../reference/remote-relay/network-keys.md)).
 
 The desktop app adds the computers it manages over SSH without a pasted invite: under each network where this
 computer has `canInvite`, it lists every SSH computer whose own view has no network with the same `key`, and
@@ -69,7 +70,8 @@ event. The first ask after the host starts is left to bot listings (`list_bots`)
 
 `create` prints the **recovery code** once: the network's root key, kept on no computer. The connector picks the
 fallback when two computers can't connect directly: iroh's public relays (`public`, the default), the user's own
-`iroh-relay` (a URL), or none (`private`: same network, Tailscale or a VPN). Two computers keep one connection open
+`iroh-relay` (a URL, and then no other: an invite from another relay, or a computer with a different own relay,
+works only over a direct path), or none (`private`: same network, Tailscale or a VPN). Two computers keep one connection open
 and use it both ways, so a computer whose firewall lets in only what it started (Windows by default) still gets
 letters, with any connector ([design](../design/codync-network.md#how-two-computers-reach-each-other)). A computer that moves to another network signs
 where it is again and tells the others, so it stays reachable without a restart. A computer's name defaults to its host
@@ -115,17 +117,8 @@ same members whatever order the entries arrived in.
 | Admin | invite, remove plain members |
 | Member | message, list, block on itself |
 
-A removed computer stays removed; it rejoins only with a new key. `--cascade` also voids every computer it
-admitted (a stolen one). Every computer compares rosters with the others when it starts and every 6 hours, so one
-that was off learns of a removal.
-
-- **Recovery wins.** Only the root removes the current owner, and an owner that a later owner (or the root)
-  removed with `--cascade` removes and promotes no one, whatever time it signs with: a stolen owner can't undo its
-  replacement with backdated entries.
-- **The log stays small.** Every copy keeps only entries that can count: none by a computer the log never let in,
-  no admissions, promotions or removals by plain members, each computer's newest location only (none for a removed
-  one), and at most 256 entries per computer, each within bounds (a name a computer could have, at most 64
-  addresses, 8 KiB in all). So the whole roster always fits in the one frame (1 MiB) a hello carries it in.
+A removed computer stays removed; `--cascade` also voids every computer it admitted (a stolen one). How the signed log decides
+it, removed admins and recovery: [who may do what](codync-network/who-may-do-what.md).
 
 ## Bots across computers
 
@@ -161,7 +154,7 @@ that was off learns of a removal.
   ones within seconds, so letters don't wait on a dead one.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
-  reach a computer in the order they were sent: a new one goes after those still waiting for it. One from a held turn waits only behind others from held turns and
+  reach a computer in the order sent, an answer that ends a request first. One from a held turn waits only behind others from held turns and
   holds up no free one, since a computer on an older version takes none of them until it updates. Stop on a request
   whose letter still waits takes the letter back, so the other computer never starts work nobody waits for; only a
   letter already on its way at that moment, as that computer answers again, may still arrive, and its answer then
@@ -170,8 +163,8 @@ that was off learns of a removal.
   across computers (replies carry it back, one more handoff each), never capped by the network: the bot a chain
   reaches holds its own **Limit conversation rounds** (off by default, `team::limit::rounds` in `remote::requested`,
   [usage brakes](usage-limits.md#usage-brakes)), and refuses a letter past it with the reason. The receiving computer
-  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, the same words twice in
-  10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
+  enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, and
+  [per computer](../design/codync-network.md#how-two-computers-reach-each-other) 100 then one every 15 s, the same words twice in 10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
   computer keeps doing so until it updates.) A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.
@@ -184,7 +177,7 @@ that was off learns of a removal.
   Started with an app's token (`--token`, `CODYNC_MCP_TOKEN`), every tool, the messaging and mailbox ones too, runs
   as that app, on its `app:<id>` rows and its bots ([MCP access](mcp-access.md#levels)). Added by `codync-host network setup` (below).
 - Agents that aren't Codync bots use the same letters: the standalone `codync-network` daemon offers Claude Code
-  sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README. It keeps its own key in
+  sessions (their inbox socket) and Codex threads (`codex queue`), see the crate README and [its socket](codync-network/command-line.md). It keeps its own key in
   `~/.codync-network` (the host's are `~/.codync/network` and `network-…`, one per network), so beside a host it is a computer of its own.
 
 ## Coding agents' sessions
@@ -193,7 +186,7 @@ that was off learns of a removal.
 
 Every one of them can list bots and sessions, send with `send_message` and read its mail with `check_inbox`. They
 differ in how soon a session hears of new mail and whether it keeps its address. "Tried" is what was run with the
-real agent ([evidence](../plans/agent-sessions.md)); the host's own tests (`host/tests/network_e2e.rs`) imitate the
+real agent ([evidence](codync-network/agent-sessions.md)); the host's own tests (`host/tests/network_e2e.rs`) imitate the
 agents' calls and hooks.
 
 | Agent (`kind`) | `network setup` adds | Hears of new mail (macOS, Linux) | Address | Tried with the real agent |
@@ -320,7 +313,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   (`levels`: Allow and Deny, `sessions::LEVELS`); `setNetworkRules` saves any other level on a session as Deny
   (an older rule, or one from the API), so the rest of the list still saves and nothing gets more access. Each session's
   `tier` is its saved `tier`; every client labels `pull`, `turn` and `push`.
-- Not yet: the turn tier for Cursor (its MCP calls carry no session id), Gemini CLI and Antigravity; the push tier for pi and opencode (their MCP calls carry no session id: opencode 1.19.5 sends no `_meta` id), Codex (`codex queue` unverified on an idle thread) and Claude Code on Windows: [plan](../plans/agent-sessions.md).
+- Not yet: the turn tier for Cursor (its MCP calls carry no session id), Gemini CLI and Antigravity; the push tier for pi and opencode (their MCP calls carry no session id: opencode 1.19.5 sends no `_meta` id), Codex (`codex queue` unverified on an idle thread) and Claude Code on Windows: [why](../archive/agent-sessions.md#delivery-tier-per-agent).
 
 ## Who reaches this computer's bots
 
@@ -359,7 +352,7 @@ and nothing new crosses the wire beyond a refusal's reason.
 
 ## Access rules
 
-One table per computer says who may do what here (kv `access_rules`, `host/src/access.rs`; [plan](../plans/cloud-assistant-addresses.md) §3):
+One table per computer says who may do what here (kv `access_rules`, `host/src/access.rs`; [why](../plans/cloud-assistant-addresses.md)):
 rows `{from, to, access}`, the first that matches deciding, within a kind rows naming one sender or agent before `*`
 (another computer's rows keep the user's order).
 
@@ -509,14 +502,13 @@ words ([conclusions](conversations.md#conclusions)).
   a ceiling or a `deny` gets a failed turn in place of the answer, which the conversation still shows.
 - Such a turn calls only the host tools that read or speak to the user in this turn (`chat::team::ceilings`
   `UNDER_CEILING`, checked once for every server at the API against the calling turn, `Ceilings::check_tool`):
-  messages, files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
+  `send_message`, which carries the level on ([permissions](../architecture/permissions.md#host-tools-under-a-ceiling)),
+  files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
   servers and their logs, work, memory). Everything else is refused, and so is any tool added later until
-  it is listed: routines, follow-ups, `send_message` (a turn held by a thread's or a message's level may call it,
-  [permissions](../architecture/permissions.md#host-tools-under-a-ceiling)), new tasks, the bot's name, instructions, skills,
+  it is listed: routines, follow-ups, new tasks, the bot's name, instructions, skills,
   fallbacks and memory, dev servers, and `manage`. What a bot's mode that asks nothing would wave through for work
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
-- A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it
-  up would work on the sender's text as the bot is set.
+- A turn under a ceiling is resumed under it after a host restart (`Inflight::hold`).
 - Such a conversation's session begins as a copy of the bot's own chat, as at `allow`
   ([how a conversation's session begins](bot-collaboration.md#how-a-conversations-session-begins)).
 - `turn_finished` reports the turn's `ceiling`, and `access_rules_changed` how many rows there are of each kind and level.

@@ -8,6 +8,7 @@ use crate::remote_work::Served;
 use crate::remote_work::copy::Does;
 use crate::remote_work::grants::{ANY_BOT, Changed, Grant, Sandbox};
 use crate::remote_work::home::Mixed;
+use crate::store::EntryKind;
 use serde_json::json;
 use std::time::Duration;
 
@@ -66,6 +67,65 @@ pub fn remote_grant_refused(hub: &Hub, why: GrantRefused) {
     capture(hub, Event::RemoteGrantRefused, p.as_object().cloned().unwrap_or_default());
 }
 
+/// A group another of the user's computers owns asked for a turn of a bot here, or one it has came without all its files.
+pub fn group_remote_turn_served(hub: &Hub, outcome: crate::chat::group::across::Served) {
+    let p = json!({"outcome": outcome.as_str()});
+    capture(hub, Event::GroupRemoteTurnServed, p.as_object().cloned().unwrap_or_default());
+}
+
+/// What became of a bot of another computer that the user put in a group here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupMember {
+    Added,
+    Allowed,
+    Declined,
+    /// Its computer couldn't take the question: an older Codync, another account, no such bot.
+    Failed,
+    Removed,
+}
+
+pub fn group_remote_member(hub: &Hub, what: GroupMember) {
+    let what = match what {
+        GroupMember::Added => "added",
+        GroupMember::Allowed => "allowed",
+        GroupMember::Declined => "declined",
+        GroupMember::Failed => "failed",
+        GroupMember::Removed => "removed",
+    };
+    let p = json!({"what": what});
+    capture(hub, Event::GroupRemoteMember, p.as_object().cloned().unwrap_or_default());
+}
+
+/// How the turn of a bot of another computer in a group here ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupTurned {
+    Answered,
+    Passed,
+    Failed,
+    /// Its computer didn't answer, so it got no turn.
+    Away,
+    Limited,
+    Refused,
+    Stopped,
+    /// What came of it once this computer no longer waited.
+    Late,
+}
+
+pub fn group_remote_turn(hub: &Hub, outcome: GroupTurned) {
+    let outcome = match outcome {
+        GroupTurned::Answered => "answered",
+        GroupTurned::Passed => "passed",
+        GroupTurned::Failed => "failed",
+        GroupTurned::Away => "away",
+        GroupTurned::Limited => "limited",
+        GroupTurned::Refused => "refused",
+        GroupTurned::Stopped => "stopped",
+        GroupTurned::Late => "late",
+    };
+    let p = json!({"outcome": outcome});
+    capture(hub, Event::GroupRemoteTurn, p.as_object().cloned().unwrap_or_default());
+}
+
 /// The user turned the sandbox of a bot's commands here off or back on (`allBots`: a computer's `*` grant).
 pub fn remote_sandbox_changed(hub: &Hub, now: Sandbox, all_bots: bool) {
     let p = json!({"sandbox": now.as_str(), "allBots": all_bots});
@@ -114,6 +174,47 @@ fn size_bucket(size: usize) -> &'static str {
         1_048_576..33_554_432 => "<32MB",
         _ => ">=32MB",
     }
+}
+
+/// How reading a group another of the user's computers has went, each time that changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupRead {
+    Ok,
+    OwnerAway,
+    /// Its computer answers no, or nothing this one can read.
+    Failed,
+}
+
+pub fn group_remote_read(hub: &Hub, outcome: GroupRead) {
+    let outcome = match outcome {
+        GroupRead::Ok => "ok",
+        GroupRead::OwnerAway => "owner_away",
+        GroupRead::Failed => "failed",
+    };
+    let p = json!({"outcome": outcome});
+    capture(hub, Event::GroupRemoteRead, p.as_object().cloned().unwrap_or_default());
+}
+
+/// What became of a message written here for a group another of the user's computers has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupPost {
+    Delivered,
+    /// Its computer is away: it waits.
+    Queued,
+    /// The user took it back before it went.
+    Deleted,
+    Refused,
+}
+
+pub fn group_remote_post(hub: &Hub, by: EntryKind, outcome: GroupPost) {
+    let outcome = match outcome {
+        GroupPost::Delivered => "delivered",
+        GroupPost::Queued => "queued",
+        GroupPost::Deleted => "deleted",
+        GroupPost::Refused => "refused",
+    };
+    let p = json!({"from": if by == EntryKind::User { "user" } else { "bot" }, "outcome": outcome});
+    capture(hub, Event::GroupRemotePost, p.as_object().cloned().unwrap_or_default());
 }
 
 #[cfg(test)]

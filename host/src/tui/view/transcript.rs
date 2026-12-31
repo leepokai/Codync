@@ -5,13 +5,13 @@ use ratatui::text::{Line, Span};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, Talks};
+use super::super::app::{App, Bot, Click, Entry, Item, Kind, OwnedBy, Status, Talks};
 use super::super::l10n::{fill, keys, tr};
 use super::super::md::{self, truncate, width as w};
 use super::avatar::{Mood, large};
 use super::buffer::u;
 use super::chat::with_bg;
-use super::conversation::{asks, capsule, led_to_it, more_talks};
+use super::conversation::{asks, capsule, led_to_it, more_rounds};
 use super::permission::{background_line, chosen_line, decision_card, permission_card};
 use super::requests::request_run;
 use super::roster::plain;
@@ -91,6 +91,11 @@ pub(super) fn name_style(color: &str) -> Style {
 pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     let t = theme();
     let mut out = Built { sends_now: app.next_out(&b.id).map(|e| e.id.clone()), ..Built::default() };
+    // Another computer's group shows only while that one can be read.
+    if let Some(why) = b.owned_by.as_ref().and_then(OwnedBy::unreadable) {
+        away(&mut out, b, &why, width);
+        return out;
+    }
     let entries = app.chat(&b.id);
     if entries.is_empty() {
         intro(&mut out, app, b, width);
@@ -103,7 +108,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
                 entry_lines(&mut out, app, b, e, width);
             }
             Item::Conversation(e) => capsule(&mut out, app, &b.id, e, width),
-            Item::Talks(talks) => more_talks(&mut out, talks, width),
+            Item::Talks(talks) => more_rounds(&mut out, talks, width),
             Item::Requests(run) => request_run(&mut out, app, b, &run, width),
             Item::Steps(line) => led_to_it(&mut out, app, &line, width),
             Item::Runs { last, count } => {
@@ -139,6 +144,15 @@ pub(super) fn who_answers() -> Cow<'static, str> {
     )
 }
 
+/// In place of the messages of a group whose computer can't be read now: why.
+fn away(out: &mut Built, b: &Bot, why: &str, width: usize) {
+    let t = theme();
+    out.lines.push(Line::default());
+    out.lines.push(Line::from(vec![Span::raw("  "), Span::styled(b.name.clone(), t.bold)]));
+    let words = [Span::styled(why.to_owned(), t.secondary)];
+    out.lines.extend(md::wrap(&words, width.saturating_sub(1), &[Span::raw("  ")], &[Span::raw("  ")]));
+}
+
 /// An empty chat: who this is and how it works.
 fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
     // A conversation of two bots starts with what one asked: nothing to introduce.
@@ -155,7 +169,7 @@ fn intro(out: &mut Built, app: &App, b: &Bot, width: usize) {
     }
     out.lines.push(Line::from(vec![Span::raw("  "), Span::styled(b.name.clone(), t.bold)]));
     let (meta, hello) = if b.group {
-        let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
+        let names: Vec<String> = b.everyone().map(|m| app.author_name(Some(m))).collect();
         (
             format!("{} · {}", tr("Group chat"), names.join(", ")),
             format!("{} {}", who_answers(), tr("Each bot works in its own folder with its own tools.")),
@@ -233,7 +247,7 @@ pub(super) fn thread_capsule_lines(app: &App, owner: &str, e: &Entry, width: usi
 /// The line of folded talks on a thread's page, as a chat draws one.
 pub(super) fn thread_talks_lines(talks: Talks<'_>, width: usize) -> Vec<Line<'static>> {
     let mut out = Built::default();
-    more_talks(&mut out, talks, width);
+    more_rounds(&mut out, talks, width);
     out.lines
 }
 
@@ -241,7 +255,7 @@ pub(super) fn thread_talks_lines(talks: Talks<'_>, width: usize) -> Vec<Line<'st
 fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
     let t = theme();
     // In a group each reply is its author's; elsewhere the bot's own.
-    let listed = |id: &serde_json::Value| app.bots.get(id.as_str().unwrap_or_default());
+    let listed = |id: &serde_json::Value| app.face(id.as_str().unwrap_or_default());
     // A thread isn't listed: its title in its bot's color (`thread_name`).
     let author =
         if b.group { listed(&e.data["author"]).or_else(|| listed(&e.data["fromThread"]["botId"])) } else { Some(b) };
@@ -253,6 +267,10 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                 Span::styled(format!(" {}", tr("You")), t.secondary.add_modifier(Modifier::BOLD)),
                 Span::styled(format!(" {}", clock(e.created_at)), t.dim),
             ];
+            if let Some(computer) = e.data["fromComputer"].as_str() {
+                let from = fill(&tr("From {computer}"), &[("computer", computer)]);
+                head.push(Span::styled(format!(" · {from}"), t.dim));
+            }
             if e.data["status"] == "cancelled" {
                 head.push(Span::styled(format!(" · {}", tr("Not sent — stopped")), t.red));
             }
@@ -425,7 +443,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                 format!("{} · {}", e.notice_text(), keys("F try again"))
             } else if e.continues() {
                 format!("{} · {}", e.notice_text(), keys("F continue"))
-            } else if e.plan_thread().is_some() {
+            } else if e.plan_thread().is_some() || app.opens_bot(e) {
                 format!("{} · {}", e.notice_text(), keys("↵ open"))
             } else {
                 e.notice_text()
@@ -464,6 +482,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
                 || e.adds_fallback()
                 || e.opens_sandbox()
                 || e.plan_thread().is_some()
+                || app.opens_bot(e)
             {
                 out.messages.push((e.id.clone(), from, out.lines.len()));
             }

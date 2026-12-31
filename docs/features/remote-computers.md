@@ -42,7 +42,7 @@ design](../design/codync-network.md#letters-quiet-by-design).
 
 On a host, `host/src/network/calls.rs` takes each network's incoming calls and routes them by `op` (`Op`); a feature
 adds its ops there and answers them in its own module. `network::calls::ask` makes a call and reports it
-(`remote_call`). The calling computer is known by its network key, never by the name it goes by.
+(`remote_call`, not a wait for news). The calling computer is known by its network key, never by the name it goes by.
 
 | Op | Answered by | Does |
 |---|---|---|
@@ -56,15 +56,15 @@ adds its ops there and answers them in its own module. `network::calls::ask` mak
 | `instructions` | `remote_work::instructions` | a granted folder's `AGENTS.md` / `CLAUDE.md` up to the granted folder, and its skills |
 | `granted` | `remote_work::computers` | the calling computer changed what it lets one of this computer's bots (or `*`) do: this computer asks it again |
 | `screen_tools`, `screen`, `screen_release` | `remote_work::screen` | this computer's screen tools, one of them run, and the caller's turn ended ([below](#another-computers-screen)) |
+| `group_*` | `chat::group::across` | [a group's calls](../plans/remote-computers-and-groups/groups.md), no grant needed |
 
-Every op checks the caller's grant first (`serve.rs`: `grants`, `revoke`, `request`, `granted`, `screen_release` need
+Every other op checks the caller's grant first (`serve.rs`: `grants`, `revoke`, `request`, `granted`, `screen_release` need
 none; `jobs` any; the file ops, `worktree` and `instructions` files; `bash` and `job` shell; `screen_tools` and
 `screen` screen). An op that changes something keeps its answer 10
-minutes by call id, so a retry after a lost connection gets the same answer instead of doing it twice.
+minutes by call id, so a retry doesn't do it twice.
 
-Measured (phase 0, this Mac mini, two nodes direct over loopback, release build): a 100 MB answer in 1.4 s (74 MB/s);
-a 3 MB one well under a second. A request a computer can't read (an older host's view of a call) ends its stream with
-no answer, which the caller shows as "Codync on vps is too old for this".
+Measured (phase 0, one Mac mini, over loopback, release build): a 100 MB answer in 1.4 s.
+A request an older host can't read ends its stream with no answer, which the caller shows as "Codync on vps is too old for this".
 
 ## The grant
 

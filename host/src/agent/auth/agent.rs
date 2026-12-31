@@ -52,7 +52,7 @@ fn auth_candidates(backend: &str, mut candidates: Vec<Candidate>) -> Vec<Candida
 }
 
 /// `candidates` whose start downloads nothing first.
-async fn on_computer(candidates: Vec<Candidate>) -> Vec<Candidate> {
+pub(crate) async fn on_computer(candidates: Vec<Candidate>) -> Vec<Candidate> {
     let mut here = Vec::with_capacity(candidates.len());
     for candidate in candidates {
         if candidate.on_computer().await {
@@ -202,19 +202,32 @@ async fn start_candidates(
 pub async fn authenticate(hub: &crate::hub::Hub, backend: &str, method: &str) -> Result<Value> {
     let store = &hub.store;
     // A saved session makes WorkBuddy log out first, and that logout cancels the login.
-    if backend == "workbuddy" {
+    let aside = if backend == "workbuddy" {
         tokio::task::spawn_blocking(|| backends::move_saved_session_aside("workbuddy"))
             .await
-            .context("couldn't prepare WorkBuddy sign-in")?;
+            .context("couldn't prepare WorkBuddy sign-in")?
+    } else {
+        None
+    };
+    let signed_in = run_sign_in(hub, backend, method).await;
+    if let Some(aside) = aside {
+        let settled = tokio::task::spawn_blocking(|| aside.settle())
+            .await
+            .context("couldn't tidy up after WorkBuddy's sign-in")?;
+        crate::analytics::saved_login_settled(hub, backend, settled);
     }
-    let Started { acp, inbox, report, .. } = start(store, backend).await?;
-    crate::analytics::agent_server_started(hub, backend, report);
-    finish_sign_in(acp, inbox, method).await?;
+    signed_in?;
     // The browser flow finished. Ask the account again; a prompt refusal no longer overrides it.
     // Completing `authenticate` is not itself proof: WorkBuddy still answers the next prompt
     // with "Authentication required" when the account isn't usable.
     backends::clear_prompt_refused(backend);
     check(store, backend).await
+}
+
+async fn run_sign_in(hub: &crate::hub::Hub, backend: &str, method: &str) -> Result<()> {
+    let Started { acp, inbox, report, .. } = start(&hub.store, backend).await?;
+    crate::analytics::agent_server_started(hub, backend, report);
+    finish_sign_in(acp, inbox, method).await
 }
 
 /// Signs account login profile `id` in the way its agent does itself: the first sign-in it offers that it runs on its

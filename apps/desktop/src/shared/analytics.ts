@@ -15,6 +15,8 @@ export type Screen =
   | 'bot_details'
   | 'bot_computer'
   | 'bot_browser'
+  | 'own_browser'
+  | 'browser_sessions'
   | 'side_chat'
   | 'memory'
   | 'routines'
@@ -105,6 +107,15 @@ export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
 /** What came of a window whose page crashed: it loaded again, or crashed too often and stays down. */
 export type WindowRecoveryOutcome = 'reloaded' | 'gave_up'
+/** What a crashed page was like when it went: which window, how long it had been up, its memory as last read (at most a
+ *  minute before) and whether nobody was at the computer. */
+export type CrashedPage = {
+  window: 'chat' | 'island' | 'pairing' | 'other'
+  /** Whole minutes since it loaded; absent for one that never did. */
+  minutes_up?: number
+  memory_mb?: number
+  away: boolean
+}
 /** `silent`: nothing heard past the heartbeat's limit; `wake`: dropped when the computer woke from sleep, in case it was half-open. */
 export type RelaySocketDrop = 'silent' | 'wake'
 /** How the ask before Reach from anywhere turns on ended. */
@@ -169,7 +180,11 @@ export type AnalyticsEvent =
   | { event: 'requests_opened'; count: number }
   /** A routine's line in the chat was opened; `count`: how many runs it stands for. */
   | { event: 'routine_notice_opened'; count: number }
+  /** A manager's `Created bot …` line was clicked, which opens the new bot's chat. */
+  | { event: 'created_bot_opened' }
   | { event: 'routine_runs_shown'; on: boolean }
+  /** The Mac's menu bar icon was shown or hidden (Settings › General › System). */
+  | { event: 'menu_bar_icon_shown'; on: boolean }
   /** A bot's fallbacks (or its threads') were put in another order in its settings form. */
   | { event: 'fallback_reordered'; via: 'drag' | 'keyboard' }
   /** A row of a bot's threads outside its seats was opened: a thread that takes none, or a group chat. */
@@ -203,7 +218,7 @@ export type AnalyticsEvent =
   /** A language's speech model was downloaded, for the first dictation or call in that language (macOS); `cancelled`: nobody waited for it. */
   | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'installed' | 'cancelled'; seconds: number }
   | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'failed'; error: SpeechFailure; seconds: number }
-  | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
+  | ({ event: 'window_recovery'; outcome: WindowRecoveryOutcome } & CrashedPage)
   /** The chat window sat at its minimum with its page below the floor (the composer cut off, #476, #1268): its minimum was
    * measured again. Once per run. */
   | { event: 'chat_window_page_short' }
@@ -235,11 +250,16 @@ export type AnalyticsEvent =
   | { event: 'settings_undo_preserved' }
   /** An IME composition in the notch's message field started over before it ended: a late re-render broke it (#761). */
   | { event: 'island_composition_reset' }
+  /** A bot's turn ended without a message of its own, and the notch's card left out the chat's older one (#588). */
+  | { event: 'island_old_reply_left_out' }
   /** A message's right-click (or hover) Copy: the text selected in it, or the whole message (#758: it ignored the selection). */
   | { event: 'message_copied'; part: 'selection' | 'whole' }
   /** A row of a text field's right-click menu was picked: which, never the text. `failed`: the field was gone, or the
    * dictionary refused the word. */
   | { event: 'text_menu_used'; action: TextMenuAction; outcome: 'done' | 'failed' }
+  /** Another agent's or login's models were looked at in a conversation's model panel: one was picked, or the panel closed
+   * without a change (#1605: looking alone used to switch). */
+  | { event: 'agent_browsed'; outcome: 'picked' | 'left' }
   /** A paste into an agent's setup terminal or the user's shell, never its text. */
   | { event: 'terminal_pasted'; terminal: TerminalKind; outcome: TerminalPasteOutcome }
   /** Linux: the spelling dictionary's download failed (its first failure), or worked on a later try. */

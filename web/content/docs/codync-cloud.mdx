@@ -13,7 +13,7 @@ Setting up the iPhone or Android app for the first time, signed in, you can star
 
 ### Add a machine you already have
 
-On every provider, the name step also lists the machines already in your account there under **Existing on** followed by the provider's name (**Existing on E2B**). **+** adds one as it is, under its own name: Codync wakes it if it sleeps and installs itself there. If a Codync host already runs on it (one another sandbox service installed), its bots move to the new one and its old data folder stays on the machine, untouched. If that old host was in your account, its computer stays there offline: remove it from **Manage computers**. Deleting a cloud computer you added this way only takes it out of Codync; the machine and what's on it stay in your provider account. On Boat, the key needs the `exec` action and must reach the sandbox's environment: the key Codync's steps make has neither, so make another one to add a sandbox of your own.
+On every provider, the name step also lists the machines already in your account there under **Existing on** followed by the provider's name (**Existing on E2B**). **+** adds one as it is, under its own name: Codync wakes it if it sleeps and installs itself there. If a Codync host already runs on it (one another sandbox service installed), its bots move to the new one and its old data folder stays on the machine, untouched. If that old host was in your account, its computer stays there offline: remove it from **Manage computers**. Save your work in the provider's own desktop on the machine first (on InstaBox, the one its **Computer** tab shows): adding the machine can close that desktop and the apps open in it, and you open it again from the provider's site. Deleting a cloud computer you added this way only takes it out of Codync; the machine and what's on it stay in your provider account. On Boat, the key needs the `exec` action and must reach the sandbox's environment: the key Codync's steps make has neither, so make another one to add a sandbox of your own.
 
 ### E2B
 
@@ -34,6 +34,9 @@ Android (**Screen** on the computer in **Manage computers**, or **Computer** in 
 (**Screen** on the computer's heading in the sidebar), or watch it on the **Computer** tab of any of its bots' details, and turn on **Use the computer** for a bot to let it open apps
 and click and type there. The desktop runs as the same user as your bots, without sudo. It isn't the provider's own
 desktop (InstaBox's **Computer** tab shows that one, not this).
+
+Ports 14500 and 5900 to 5999 on a cloud computer are kept for the provider's desktop: a bot can't open something it
+serves there, so have it use another port.
 
 The picture usually reaches you through Cloudflare's TURN service, encrypted end to end (not post-quantum yet, see [How the screen travels](/docs/computer-use#how-the-screen-travels)), at up to 4 Mbps, 30 fps and 1600 pixels on its longest side.
 Cloud computers made before this feature have no desktop; delete and make the cloud computer again to get one.

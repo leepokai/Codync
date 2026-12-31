@@ -44,9 +44,9 @@ pub fn answering(hub: &Hub, chat: &str) -> Option<FromGroup> {
     group_of(hub, &cfg, &hub.runtime(chat).lane?.chat)
 }
 
-/// Group `group`'s setup, when `group` is a group that is still there.
+/// Group `group`'s setup, when `group` is a group that is still there, on this computer.
 pub fn group(store: &Store, group: &str) -> Option<BotConfig> {
-    store.bot(group).ok().flatten().filter(|row| !row.deleted && row.config.is_group()).map(|row| row.config)
+    store.bot(group).ok().flatten().filter(|row| !row.deleted && row.config.is_group_here()).map(|row| row.config)
 }
 
 /// Group `group` as it is now, when it is there with `bot` in it.
@@ -55,9 +55,9 @@ pub fn live(hub: &Hub, group: &str, bot: &str) -> Option<FromGroup> {
     cfg.members.iter().any(|m| m == bot).then_some(FromGroup { id: cfg.id, name: cfg.name })
 }
 
-/// Whether `bot` is a member of group `group`, which is still there.
+/// Whether `bot`, of this computer or another, is a member of group `group`, which is still there.
 pub fn has_member(store: &Store, group: &str, bot: &str) -> bool {
-    self::group(store, group).is_some_and(|cfg| cfg.members.iter().any(|m| m == bot))
+    self::group(store, group).is_some_and(|cfg| cfg.sides().any(|m| m == bot))
 }
 
 /// [`has_member`], from the hub.

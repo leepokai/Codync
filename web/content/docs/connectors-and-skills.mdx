@@ -71,7 +71,7 @@ A bot can search the registry and ask you to connect something. The request show
 - **Connect an app:** the card shows the app's name and logo (such as Gmail or Slack). Press **Connect** to sign in to it through Composio (see [Apps through Composio](/docs/connectors-and-skills#apps-through-composio)); the card then says **Connected**.
 - **Provide a secret:** the card names the connector and the field the bot needs. Type the value (or a 1Password `op://` reference) and press **Connect**. The value goes to that connector, is saved on the computer, and never appears in the conversation or reaches the bot.
 
-The cards themselves hold no credentials. You can answer them in the iPhone app, the desktop app, or the terminal UI (pick the card and press ↵). A request can be answered for 24 hours; after that, ask the bot for a new one.
+The cards themselves hold no credentials. You can answer them in the iPhone app, the desktop app, or the terminal UI (pick the card and press ↵). A request can be answered for 24 hours; after that, ask the bot for a new one. If you remove a connector, the requests that were waiting for it, including one to install it, close and read **Cancelled**. If you want it after all, ask the bot for a new request.
 
 ## Where credentials are kept
 
@@ -101,6 +101,8 @@ On a Codex bot, a connector named like an MCP server in your own Codex config (f
 What that agent already brings is on its own page, not the bot's. For an agent with login profiles (Claude Code, Codex…), open **Extensions → Login profiles** and look under **Brought in by default** on that agent's card; on a phone, the **Login profiles** row in the agent's sheet opens the same lists. For any other agent, open **Extensions → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. **Skills** lists at most 200 from each folder the agent keeps skills in.
 
 Claude Code and Codex also show an **MCP servers** card there, in place of the Connectors row: the servers that one login brings, since another account brings other ones (Claude Code's `claude.ai` connectors, Codex's ChatGPT apps). Pick a login in the card's title row (it starts on the default login; opened from a bot's model panel or settings, on that bot's login). The account's servers come first, then the ones from your own setup, each marked *Connected*, *Needs authentication*, *Failed* (tap it for the reason) or *Not checked*. Reading them takes a few seconds, so the card shows the last result at once and **Refresh** reads again. In the terminal, the same lists open from **What the agent brings** on the agent's sign-in sheet; ←/→ picks the login and `r` reads again.
+
+This list shows what the login brings, even when a bot skips those servers. To change that for one bot, open [Connectors and skills in bot settings](/docs/bots#connectors-and-skills) and turn off **Use the agent's MCP servers**. The note under the switch explains what the selected agent may still load.
 
 ## Skills
 

@@ -17,9 +17,31 @@ use boa_interner::Interner;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
+/// Match a return against the approved canvas, never against the last agent to finish.
+/// Canvas-generated scripts have node hints. A handwritten script draws nodes in source order.
+pub(crate) fn returned_agents(script: &str, graph: &Graph) -> Vec<String> {
+    let Ok(super::parse::Kind::Static(steps)) = super::parse::inspect(script).map(|s| s.kind) else {
+        return Vec::new();
+    };
+    let nodes: Vec<_> = graph.nodes.iter().filter(|n| n.kind != NodeKind::Trigger && !n.kind.is_annotation()).collect();
+    steps
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.returned && s.kind == NodeKind::Agent)
+        .filter_map(|(i, step)| {
+            let node = match &step.hint {
+                Some(id) => nodes.iter().copied().find(|n| &n.id == id)?,
+                None => *nodes.get(i)?,
+            };
+            (node.kind == step.kind && node.fields == step.fields).then(|| node.id.clone())
+        })
+        .collect()
+}
+
 pub struct Step {
     /// The step's id on the canvas, from its `// @node` comment.
     hint: Option<String>,
+    returned: bool,
     kind: NodeKind,
     fields: Map<String, Value>,
     inputs: Vec<Input>,
@@ -141,8 +163,25 @@ impl Draw<'_> {
                 }
                 Statement::If(condition) => self.condition(block, condition)?,
                 Statement::Return(returned) => {
-                    if let Some(call @ Expression::Await(_)) = returned.target() {
-                        self.call(block, call)?;
+                    match returned.target() {
+                        Some(call @ Expression::Await(_)) => {
+                            let at = self.call(block, call)?;
+                            self.steps[at].returned = true;
+                        }
+                        Some(value) if string_lit(value, self.interner).as_deref() != Some("") => {
+                            let reads = self.read(block, value)?;
+                            let [lines] = reads.as_slice() else { return None };
+                            for line in lines {
+                                if let Input::Text(at) = *line {
+                                    // A value computed before this branch would also exist on its other side.
+                                    if block.side.is_some_and(|condition| at <= condition) {
+                                        return None;
+                                    }
+                                    self.steps[at].returned = true;
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                     (block.after, block.handed) = (After::Sides, Vec::new());
                     return Some(());
@@ -196,10 +235,8 @@ impl Draw<'_> {
         let Expression::Call(call) = wait.target() else { return None };
         let Expression::Identifier(function) = call.function() else { return None };
         match (text(self.interner, function.sym()).as_str(), call.args()) {
-            ("agent", [bot, given, options @ ..])
-                if options.len() < 2 && options.iter().all(|options| self.label_only(options)) =>
-            {
-                let bot = string_lit(bot, self.interner)?;
+            ("agent", [given, options]) if self.drawable_options(options) => {
+                let bot = super::parse::agent_bot(options, self.interner).ok()?;
                 let Said { words, reads } = self.said(block, given)?;
                 let fields = field_map(&[("botId", json_str(&bot)), ("task", json_str(&words))]);
                 self.record(block, NodeKind::Agent, fields, reads)
@@ -218,10 +255,21 @@ impl Draw<'_> {
         }
     }
 
-    fn label_only(&self, options: &Expression) -> bool {
+    fn drawable_options(&self, options: &Expression) -> bool {
         let Expression::ObjectLiteral(options) = options else { return false };
-        let [PropertyDefinition::Property(key, _)] = options.properties() else { return false };
-        key_text(key, self.interner) == Some("label")
+        // Graph steps always fail the run. An optional agent must stay in JavaScript.
+        let mut required = false;
+        for property in options.properties() {
+            let PropertyDefinition::Property(key, value) = property else { return false };
+            match key_text(key, self.interner) {
+                Some("bot" | "label") => {}
+                Some("required") => {
+                    required = super::parse::literal_json(value, self.interner) == Some(Value::Bool(true));
+                }
+                _ => return false,
+            }
+        }
+        required
     }
 
     fn output(&self, block: &Block, options: &Expression) -> Option<(Map<String, Value>, Vec<Text>)> {
@@ -233,7 +281,8 @@ impl Draw<'_> {
             let key = key_text(key, self.interner)?;
             match key {
                 "text" => reads = Some(self.named(block, value)?),
-                "target" | "botId" => {
+                "target" | "bot" => {
+                    let key = if key == "bot" { "botId" } else { key };
                     fields.insert(key.to_owned(), json_str(&string_lit(value, self.interner)?));
                 }
                 _ => return None,
@@ -426,7 +475,7 @@ impl Draw<'_> {
     }
 
     fn add(&mut self, kind: NodeKind, fields: Map<String, Value>, inputs: Vec<Input>) -> usize {
-        self.steps.push(Step { hint: self.hints.next().cloned(), kind, fields, inputs });
+        self.steps.push(Step { returned: false, hint: self.hints.next().cloned(), kind, fields, inputs });
         self.steps.len() - 1
     }
 }

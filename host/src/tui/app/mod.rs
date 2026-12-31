@@ -1,6 +1,7 @@
 //! TUI state and everything that changes it: host events, keys, mouse, replies.
 
 mod analytics;
+mod apply_mode;
 mod auto_order;
 mod auto_resend;
 mod bot;
@@ -15,6 +16,7 @@ mod find;
 mod folder_trust;
 mod forms;
 mod group_form;
+mod groups_across;
 mod idle;
 mod input;
 mod kofi;
@@ -53,6 +55,7 @@ pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, press
 pub use chat_items::{Item, Lead, Shows, Steps, Talks, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
+pub use groups_across::{OwnedBy, Reach, RemoteBot};
 pub use idle::{IdleChoices, IdlePart};
 pub use kofi::KofiSheet;
 pub(in crate::tui) use kofi::URL as KOFI_URL;
@@ -138,6 +141,8 @@ pub struct App {
     pub entries: HashMap<String, BTreeMap<i64, Entry>>,
     pub usage: Value,
     pub screen: Value,
+    /// The browser its bots can get; null from an older host.
+    pub browser: Value,
     /// This computer's network (`networkView`'s shape); null on hosts without one.
     pub network: Value,
     /// The computer's installs, running on their own or just ended (`agentSetups`).
@@ -244,6 +249,13 @@ pub struct App {
     /// Permission cards whose answer is on its way, with the chosen option.
     pub answering: HashMap<String, String>,
     history_done: HashSet<String>,
+    /// Groups another computer has whose newest messages are to be read.
+    to_read: HashSet<String>,
+    /// Those being read, with the places of the messages that came or changed since they were asked for.
+    news: HashMap<String, HashSet<i64>>,
+    /// A group here can take in bots of the user's other computers (`hello.groupsAcross`), and those it can.
+    groups_across: bool,
+    elsewhere: Vec<RemoteBot>,
     /// The `since` the current events connection requested.
     stream_since: i64,
     /// Per bot, the lowest seq of its loaded main chat when this connection's catch-up began
@@ -317,6 +329,7 @@ impl App {
             entries: HashMap::new(),
             usage: Value::Null,
             screen: Value::Null,
+            browser: Value::Null,
             network: Value::Null,
             agent_setups: vec![],
             cloud: Value::Null,
@@ -375,6 +388,10 @@ impl App {
             history_busy: HashSet::new(),
             answering: HashMap::new(),
             history_done: HashSet::new(),
+            to_read: HashSet::new(),
+            news: HashMap::new(),
+            groups_across: false,
+            elsewhere: vec![],
             stream_since: 0,
             floors: HashMap::new(),
             hint: None,
@@ -496,7 +513,11 @@ impl App {
     pub fn author_name(&self, id: Option<&str>) -> String {
         id.and_then(|id| {
             let peer = || self.bots.values().filter_map(|b| b.peer.as_ref()).find(|(p, _)| p == id);
-            self.bots.get(id).map(|b| b.name.clone()).or_else(|| peer().map(|(_, name)| name.clone()))
+            self.face(id)
+                .map(|b| b.name.clone())
+                .or_else(|| peer().map(|(_, name)| name.clone()))
+                // One of another computer that left the group: its address says who it was.
+                .or_else(|| id.contains('@').then(|| id.to_owned()))
         })
         .unwrap_or_else(|| tr("A deleted bot").into_owned())
     }
@@ -600,6 +621,7 @@ impl App {
         if self.chat_top && self.chat_visible() {
             self.load_history();
         }
+        self.read_group();
         self.refresh_shown_thread_pr();
     }
 

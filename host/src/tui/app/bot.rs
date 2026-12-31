@@ -51,6 +51,8 @@ pub struct Bot {
     pub cwd: String,
     pub managed_workspace: bool,
     pub running_mode: Option<String>,
+    /// The running turn works in `running_mode` while the picked `mode` waits for the next one.
+    pub mode_waits: Option<super::permissions::ModeWaits>,
     /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
     /// agent's default.
     pub mode: Option<String>,
@@ -78,6 +80,8 @@ pub struct Bot {
     /// Its own notification level; `None`: each device's.
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
+    /// It has a browser of its own.
+    pub browser: bool,
     /// It creates bots and changes any bot's setup (`chat::manage`); `None` from a host without it.
     pub manage_team: Option<bool>,
     /// `None`: the host has no per-bot network switches.
@@ -177,6 +181,10 @@ pub struct Bot {
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
+    /// Its bots of other computers.
+    pub remote_members: Vec<super::RemoteBot>,
+    /// The computer that has this group, when it isn't this one.
+    pub owned_by: Option<super::OwnedBy>,
     /// Where the running turn talks: a chat (`None` = its own).
     pub working_chat: Option<String>,
     /// Its event box: the working tasks, then the waiting in the order they will be taken, then those ended in the
@@ -197,6 +205,7 @@ pub struct Bot {
     pub pause_near_limit: Option<Brake>,
     /// The agent's own session messaging allowed (`agentMessaging`); `None` for an agent with none Codync can close.
     pub agent_messaging: Option<bool>,
+    pub harness_mcp: Option<bool>,
     /// Its limits on runaway work (`limits`): those the host has (a group's too); empty from a host before them.
     pub limits: BTreeMap<LimitKey, Limit>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
@@ -401,6 +410,7 @@ impl Bot {
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
             running_mode: v["runningMode"].as_str().map(str::to_owned),
+            mode_waits: super::permissions::ModeWaits::parse(&v["modeWaits"]),
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]
@@ -422,6 +432,7 @@ impl Bot {
             notify: v["notify"].as_bool().unwrap_or(true),
             notification_level: serde_json::from_value(v["notificationLevel"].clone()).ok(),
             computer: v["computer"].as_bool().unwrap_or(false),
+            browser: v["browser"].as_bool().unwrap_or(false),
             manage_team: v["manageTeam"].as_bool(),
             offered_to_network: v["offeredToNetwork"].as_bool(),
             reachable_by_assistants: v["reachableByAssistants"].as_bool(),
@@ -502,6 +513,8 @@ impl Bot {
                 .zip(v["conversation"]["peer"]["name"].as_str())
                 .map(|(id, name)| (id.to_owned(), name.to_owned())),
             members: strs(&v["members"]),
+            remote_members: super::RemoteBot::all(&v["remoteMembers"]),
+            owned_by: super::OwnedBy::parse(&v["ownedBy"]),
             working_chat: v["workingChat"].as_str().map(str::to_owned),
             work: WorkTask::list(&v["work"]),
             max_threads: work::Threads::parse(v.get("maxThreads")),
@@ -510,6 +523,7 @@ impl Bot {
             slow_near_limit: Brake::parse(v, "slowNearLimit"),
             pause_near_limit: Brake::parse(v, "pauseNearLimit"),
             agent_messaging: v["agentMessaging"].as_bool(),
+            harness_mcp: v["harnessMcp"].as_bool(),
             limits: parse_limits(&v["limits"]),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,

@@ -232,6 +232,11 @@ public struct WorkflowLastRun: Decodable, Hashable, Sendable {
     public var endedAt: Int64?
 }
 
+public struct WorkflowLocation: Decodable, Hashable, Sendable {
+    public var project: String?
+    public var file: String
+}
+
 public struct WorkflowSummary: Decodable, Identifiable, Hashable, Sendable {
     public var id: String
     public var title: String
@@ -239,6 +244,7 @@ public struct WorkflowSummary: Decodable, Identifiable, Hashable, Sendable {
     public var updatedAt: Int64
     public var running: String?
     public var lastRun: WorkflowLastRun?
+    public var location: WorkflowLocation?
 
     /// Open runs first, then most recently updated.
     public static func listOrder(_ items: [WorkflowSummary]) -> [WorkflowSummary] {
@@ -267,6 +273,7 @@ public struct WorkflowDetail: Decodable, Identifiable, Hashable, Sendable {
     public var updatedAt: Int64
     public var running: String?
     public var lastRun: WorkflowLastRun?
+    public var location: WorkflowLocation?
     public var graph: WorkflowGraph
 }
 

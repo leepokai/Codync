@@ -345,7 +345,7 @@ in Limits, adjustable (the project's rule for brakes). The rounds counted here a
 | Usage brake (`pauseNearLimit`) | `team/limit.rs` | Limits, off, 90 % | keep: usage, not rounds |
 | `waitingRequests`, `waitingTasks`, `routineQueue`, `waitingFollowUps`, `followUpChain`, `watchdogWakes` | | Limits, off | keep: queues and the bot's own wake-ups |
 | Session wake-ups | `network/sessions.rs:33` | Network page, off | keep: protects someone's coding agent session |
-| Burst 5, refill 2 min, repeat window | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
+| Burst 5, refill 2 min, repeat window; 100 per computer, refill 15 s | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
 | `TURN_WAIT` | `chat/rounds/mod.rs` | hard-coded | keep: who speaks next while a turn takes over ten minutes; it isn't stopped |
 | `assistant::MAX_RUNNING` 16, `MAX_LIVE` 8 | | hard-coded | keep: capacity |
 
@@ -412,7 +412,7 @@ can't draw a fade: it shows the first lines with `o · Show more` and `o` unfold
   name.
 - **How it stands**: **Waiting for you** with the amber orb while a card waits in the conversation, **Waiting** with the
   thinking orb, **Answered**, **Nothing to add**, **Failed** (danger, with a warning mark), **Stopped**, and **Done** for
-  work, which stands as its task does.
+  work. A task capsule shows **Waiting for you** while its report page has an open card, even after completion.
 - **Level, only below Allow** (decided 2026-12-22): Auto (`checkmark.shield`) and Ask (`hand.raised`) are a symbol and a
   word in `secondary`, the word alone in the terminal, since they mean something is held back. It is the stricter of the
   round's and of what it brought. Allow is the normal level: it is never written out, here, in the conversation's header
@@ -460,6 +460,7 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 | `chat/rounds/ask.rs` | Asking somebody, how a question ends, and who hears it |
 | `chat/rounds/turn.rs` | A side's turn from being due to its end, and what its agent left running |
 | `chat/rounds/opening.rs` | What a fork reads |
+| `chat/rounds/away.rs`, `opening/elsewhere.rs` | [Turns on another computer](../plans/remote-computers-and-groups/groups.md) |
 | `chat/rounds/settle.rs` | A round's end, Stop, and what `report_conclusion` keeps |
 | `chat/rounds/restart.rs` | What the next host takes up, and the sweep |
 | `store/rounds.rs` | The two tables, one transaction for each step |

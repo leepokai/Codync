@@ -19,13 +19,13 @@ its selected host.
 - Headless Linux: provide a session D-Bus and unlocked Secret Service for the
   service user. An unavailable keyring gives an actionable error. There is no
   plaintext, kernel-keyring-only or automatic ephemeral fallback.
-- A [Codync Cloud](../plans/codync-cloud.md) computer has no keyring and no vault of its own: its secrets live in
+- A [Codync Cloud](codync-cloud.md) computer has no keyring and no vault of its own: its secrets live in
   its keeper (`host/src/keeper/`), a separate process under its own system user, sealed with a key Codync's Cloudflare Worker
   hands only to that keeper and that never touches the disk. The host and its agents (another user, without sudo) use
   most of them through the keeper's local proxy without reading them; the ones a process has to receive (website
   logins, the 1Password token, stdio connectors' environment, unproxied agent variables, and a remote connector's URL,
   a token in its query or user part included) stay readable by the agents:
-  [Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets).
+  [agents and secrets](codync-cloud/agents-and-secrets.md).
 - Disposable hosts only (tests and [worktree sandboxes](../guides/dev-app/worktree-sandboxes.md)): a Dev build
   with `CODYNC_VAULT=folder` keeps the key in `<data dir>/vault.key`, protected by file permissions alone.
   A production build ignores the switch.
@@ -200,7 +200,8 @@ correct credentials and retry. Current clients offer no way to cancel a request
 cancelled request rejects submissions. A password, login, connector or app request nobody
 answers in 24 hours is marked `expired` (`market::requests::watch_age`, checked at host start
 and every ten minutes; `connection_request_expired`), so it stops counting as a card that waits
-on the user and clients show it as Expired.
+on the user and clients show it as Expired. Removing its connector
+[cancels it](../design/notification-dots.md#cards-that-wait-on-you).
 
 The host posts one more kind itself, `agent` (`market/agent_sign_in.rs`): when a bot's
 own agent (Claude Code…) refuses a turn because it needs signing in, the chat gets a

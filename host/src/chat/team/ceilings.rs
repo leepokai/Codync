@@ -61,8 +61,8 @@ pub struct Hold {
     /// (`accessLimit`). Apart from `own`, which is also Ask where Auto has no sandbox to run in: that is about this
     /// thread's agent, not about what the words may ask of another.
     pub said: Access,
-    /// The levels of other parties' messages the turn handles (docs/plans/trust-domains.md): what it sends on carries
-    /// it, so a message never reaches further than its sender could.
+    /// The levels of other parties' messages the turn handles (docs/architecture/permissions.md#message-levels): what
+    /// it sends on carries it, so a message never reaches further than its sender could.
     pub carried: Access,
     /// This computer's own row (`access::local_level`), for a message from another of its bots or threads: it holds the
     /// turn that handles the message and nothing that turn sends on, which the row holds again where it applies.
@@ -143,6 +143,8 @@ impl Hold {
 struct SessionModes {
     agent: String,
     wanted: Option<String>,
+    /// Whether the session was put in the wanted mode, so what it reports is what the bot works in.
+    settled: bool,
     modes: Option<Modes>,
 }
 
@@ -181,18 +183,19 @@ impl Ceilings {
         self.modes.locked().remove(bot);
     }
 
-    /// Records the modes `bot`'s running session listed (`None` when it opened with none).
-    pub fn note_modes(&self, bot: &BotConfig, modes: Option<Modes>) {
-        let session = SessionModes { agent: agent_key(bot), wanted: bot.mode.clone(), modes };
+    /// Records the modes `bot`'s running session listed (`None` when it opened with none). `settled`: it was put in the
+    /// bot's mode.
+    pub fn note_modes(&self, bot: &BotConfig, modes: Option<Modes>, settled: bool) {
+        let session = SessionModes { agent: agent_key(bot), wanted: bot.mode.clone(), settled, modes };
         self.modes.locked().insert(bot.id.clone(), session);
     }
 
-    /// Only the matching agent and login can report the mode of a chat or thread.
+    /// Only the matching agent and login can report the mode of a chat or thread, from a session in the bot's mode.
     pub fn current_mode(&self, bot: &BotConfig) -> Option<String> {
         let key = agent_key(bot);
         let noted = self.modes.locked();
         let session = noted.get(&bot.id)?;
-        if session.agent != key || session.wanted != bot.mode {
+        if session.agent != key || session.wanted != bot.mode || !session.settled {
             return None;
         }
         session.modes.as_ref()?.current_catalog_id()
@@ -450,7 +453,7 @@ mod tests {
         // Unknown modes: allowed until the session reports them.
         assert!(ceilings.can_hold(&store, &bot, Access::Ask));
         // Session opened with no modes: cannot hold Ask or Auto, still holds Allow.
-        ceilings.note_modes(&bot, None);
+        ceilings.note_modes(&bot, None, true);
         assert!(!ceilings.can_hold(&store, &bot, Access::Ask));
         assert!(!ceilings.can_hold(&store, &bot, Access::Auto));
         assert!(ceilings.can_hold(&store, &bot, Access::Allow));
@@ -463,7 +466,7 @@ mod tests {
             &json!({"modes": {"availableModes": [{"id": "default", "name": "Default"}, {"id": "bypassPermissions", "name": "Bypass"}]}}),
             "claude",
         );
-        ceilings.note_modes(&bot, modes);
+        ceilings.note_modes(&bot, modes, true);
         assert!(ceilings.can_hold(&store, &bot, Access::Ask));
         assert!(ceilings.can_hold(&store, &bot, Access::Auto));
         // Session with only bypass: cannot hold Ask or Auto.
@@ -471,7 +474,7 @@ mod tests {
             &json!({"modes": {"availableModes": [{"id": "bypassPermissions", "name": "Bypass"}]}}),
             "claude",
         );
-        ceilings.note_modes(&bot, only_bypass);
+        ceilings.note_modes(&bot, only_bypass, true);
         assert!(!ceilings.can_hold(&store, &bot, Access::Ask));
         ceilings.forget("t1");
         assert!(ceilings.can_hold(&store, &bot, Access::Ask), "forgotten modes are unknown again");

@@ -45,8 +45,7 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
   [security updates](#security-updates) come at once.
 - **Not covered**: the Swift packages pinned in `apps/project.yml` (Clerk, WebRTC; Dependabot can't read XcodeGen
   specs) and the command-line tools we download by version (Maestro, the security scanners, …), which
-  [a script of ours checks](dependency-updates/tools.md); the Rust toolchain files, Node and Java versions in CI, and
-  `host/vendor/` (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
+  [a script of ours checks](dependency-updates/tools.md); the Rust toolchain files, and Node and Java versions in CI. `cloud/machines` and `apps/desktop/src` have no dependencies.
 - **`/apps/screen-linux`** builds on `host/crates/computer` and `host/crates/screen-protocol`, which Dependabot reads
   without the host's workspace above them: both write their lints and dependencies out instead of inheriting them
   (`screen-linux-crates-stand-alone` in `tools/repo-lint.mjs`).
@@ -58,8 +57,8 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 ## Security updates
 
 Dependabot security updates are on (*Settings → Advanced Security → Dependabot security updates*): when a Dependabot
-alert has a fixed version, Dependabot opens a pull request for it right away, outside the weekly schedule and with no
-cooldown. GitHub always opens these on the default branch, `main`: `target-branch: dev` applies to version updates
+alert has a fixed version it can install, Dependabot opens a pull request for it right away, outside the weekly schedule
+and with no cooldown; [when it can't](dependency-updates/alerts.md), it opens nothing. GitHub always opens these on the default branch, `main`: `target-branch: dev` applies to version updates
 only, and for a security update of a folder with a `target-branch` the folder's other options (`commit-message`,
 `groups`) don't apply either, so its title is Dependabot's own (`Bump <package> from <a> to <b> in /<folder>`).
 
@@ -130,8 +129,9 @@ on `main` is one the `to-dev` job didn't move: move it by hand first):
    pull request, as is anything that must move with it: WebRTC is pinned in both `apps/ios/Kit/Package.swift` and
    `apps/project.yml` (then `xcodegen generate --spec apps/project.yml`; `tools/check-pins.py` fails until they
    agree), a Swift package with a plugin we reviewed needs it [read again](#package-plugins), the two
-   `rust-toolchain.toml` files move together. Another open Dependabot pull request that only works on
-   top of this major (tailwind-merge 3 supports only Tailwind 4) is folded into this one: its bump goes on this
+   `rust-toolchain.toml` files move together. Dependabot's `bun.lock` drops the `"libc"` of Linux packages (every time
+   so far): put back each one `dev` has, then `npx -y bun@1 install --frozen-lockfile` must pass. Another open
+   Dependabot pull request that only works on top of this major (tailwind-merge 3 supports only Tailwind 4) is folded into this one: its bump goes on this
    branch, the body says it supersedes that pull request, and that one is closed with a link to this one once it
    merges. Fix what the bump breaks; never pin an old version to dodge a migration.
 5. **Version bump**: when the update reaches shipped code (`apps/`, `host/`, `packaging/`) and the version equals the
@@ -222,6 +222,10 @@ GitHub's runners does. If it doesn't, the archive stops at `Validate plug-in` an
   `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
   (`web/lint/config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
   the overrides and that comment in the same pull request.
+- **TypeScript 7 in `apps/desktop`.** `npm run typecheck` runs 7, installed as `typescript-7`. `typescript` itself is
+  Microsoft's `@typescript/typescript6` (the 6 API under that name), because typescript-eslint accepts nothing from
+  6.1 on and `tools/interface-text.mjs` and some tests use that API. When both support the new API, `typescript` is 7
+  again and the alias goes.
 - **TypeScript 7 in `web/`.** Next builds with the TypeScript 7 CLI. Its ESLint config still
   loads the TypeScript 6 compiler API through typescript-eslint. `npm run lint` installs
   the locked tools in `web/lint` so they resolve that API. When eslint-config-next,

@@ -9,17 +9,7 @@ impl Hub {
     /// A group is busy while members of it work in it: the status and activity of the one that does, or, of several at
     /// once, who they are, waiting for the user when one of them does.
     pub fn group_runtime(&self, group: &BotConfig) -> Runtime {
-        let busy: Vec<(&String, Runtime)> = {
-            let runtime = self.runtime.locked();
-            // Its members answer it from their group chats there.
-            let here = |r: &Runtime| r.status != BotStatus::Idle && r.lane.as_ref().is_some_and(|l| l.chat == group.id);
-            group
-                .members
-                .iter()
-                .filter_map(|m| Some((m, runtime.get(&crate::chat::group::chats::id(&group.id, m))?.clone())))
-                .filter(|(_, r): &(_, Runtime)| here(r))
-                .collect()
-        };
+        let busy = self.busy_in(group);
         let names: Vec<String> = busy.iter().map(|(member, _)| self.bot_name(member)).collect();
         let since = busy.iter().filter_map(|(_, r)| r.started_at).min();
         let several = busy.len() > 1;
@@ -35,6 +25,23 @@ impl Hub {
             r.agent_step = None;
         }
         r
+    }
+
+    /// The names of the members that work in `group` now.
+    pub fn who_works(&self, group: &BotConfig) -> String {
+        let names: Vec<String> = self.busy_in(group).iter().map(|(member, _)| self.bot_name(member)).collect();
+        names.join(", ")
+    }
+
+    fn busy_in<'a>(&self, group: &'a BotConfig) -> Vec<(&'a String, Runtime)> {
+        let runtime = self.runtime.locked();
+        // Its members answer it from their group chats there.
+        let here = |r: &Runtime| r.status != BotStatus::Idle && r.lane.as_ref().is_some_and(|l| l.chat == group.id);
+        group
+            .sides()
+            .filter_map(|m| Some((m, runtime.get(&crate::chat::group::chats::id(&group.id, m))?.clone())))
+            .filter(|(_, r): &(_, Runtime)| here(r))
+            .collect()
     }
 
     /// Takes bot `id` out of every group it was in; what it said there stays. Its conversations with one other side
@@ -53,13 +60,18 @@ impl Hub {
                     Some(mut row) if row.config.members.iter().any(|m| m == id) => {
                         row.config.members.retain(|m| m != id);
                         self.store.save_bot(&row.config)?;
-                        true
+                        Some(row.config)
                     }
-                    _ => false,
+                    _ => None,
                 }
             };
-            if left {
+            if let Some(row) = left {
                 crate::chat::group::chats::forget(self, &group, id);
+                if crate::chat::group::across::is_left_empty(&self.store, &group) {
+                    self.delete_bot(&group)?;
+                    continue;
+                }
+                crate::chat::group::across::writing::left(self, &row);
                 self.emit_bot(&group);
             }
         }

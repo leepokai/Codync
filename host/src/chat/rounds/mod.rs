@@ -14,6 +14,7 @@
 //! goes on from there ([`restore`]). The user's own limits on a group hold there too ([`limits`]).
 
 mod ask;
+mod away;
 mod cards;
 mod limits;
 mod opening;
@@ -32,10 +33,11 @@ pub use ask::count_waiting;
 pub(in crate::chat) use ask::tell;
 pub(in crate::chat) use ask::told_at;
 pub use ask::{
-    Ask, End, Heard, Post, WaitsFor, ask, ask_each, asked_for_nothing, asked_of, end, gone, heard, post, task_over,
-    waiting, waits, work_over,
+    Ask, End, Heard, Post, Progress, WaitsFor, ask, ask_each, asked_for_nothing, asked_of, end, gone, heard, post,
+    progress, task_over, waiting, waits, work_over,
 };
 pub(crate) use ask::{answer, answered_in_words, answering, end_after, open_questions, refused, takes_long, took};
+pub use away::let_side_go;
 pub use cards::{choose, place as card_place, put_up, take_down};
 pub use opening::PAGE;
 pub use restart::{restore, sweep, waited_for};
@@ -201,6 +203,8 @@ struct Speaking {
     apart: bool,
     /// What it handles, once its prompt is made.
     handles: Option<Handled>,
+    /// Ends it, where it runs on another computer ([`away`]).
+    stop: Option<Arc<tokio::sync::Notify>>,
 }
 
 /// What a turn handles.
@@ -411,6 +415,10 @@ impl Rounds {
         self.locked().held = true;
     }
 
+    pub fn is_held(&self) -> bool {
+        self.locked().held
+    }
+
     fn wait(&self) -> Duration {
         *self.wait.locked()
     }
@@ -444,7 +452,6 @@ impl Rounds {
     }
 
     /// Whether `side` has a turn under way or coming on `page`.
-    #[cfg(test)]
     pub fn has_turn(&self, page: &str, side: &str) -> bool {
         let pages = self.locked();
         let page = pages.all.get(page);
@@ -496,6 +503,7 @@ impl Rounds {
                     question: due.question.clone(),
                     apart: due.apart.is_some(),
                     handles: None,
+                    stop: None,
                 });
                 (token, due)
             })
@@ -655,11 +663,11 @@ fn opened_by(hub: &Hub, round: &Round, by: &str) {
 /// The user writes `data` on `page`: the message, in the round it opens or joins, with who answers it ([`panel`]) and
 /// their turns, one of which reads it as the answer to a card of its that waits there. They speak once [`user_wrote`]
 /// says so.
-pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<Entry> {
+pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value, elsewhere: Option<&Levels>) -> anyhow::Result<Entry> {
     let mut pages = hub.rounds.locked();
     let asked = panel::Asked::of(hub, page, data)?;
     let (id, round, opened, panel) = hub.change_rounds(|c| {
-        let (mut round, opened) = c.join(&page.id, USER, &Levels::default())?;
+        let (mut round, opened) = c.join(&page.id, USER, elsewhere.unwrap_or(&Levels::default()))?;
         let id = c.add(&Lane::main(&page.id), EntryKind::User, c.max_turn(&page.id)? + 1, data)?;
         let panel = asked.panel(id.clone(), c.last_seq(&page.id)?);
         round.panels.push(panel.clone());
@@ -670,7 +678,12 @@ pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<En
     let entry = hub.store.entry(&id).ok_or_else(|| anyhow!("couldn't save the message"))?;
     let waits = !pages.page(&page.id).speaking.is_empty();
     for due in panel::due(&panel) {
-        let answers = cards::typed(hub, (&page.id, round.n), (&due.side, panel.seats.len() > 1), &entry, waits);
+        let beside = panel.seats.len() > 1;
+        let answers = if elsewhere.is_none() {
+            cards::typed(hub, (&page.id, round.n), (&due.side, beside), &entry, waits)
+        } else {
+            None
+        };
         let due = match answers {
             Some(card) => due.reading(card),
             None => due,
@@ -691,6 +704,12 @@ pub fn user_wrote(hub: &Hub, page: &BotConfig) {
         analytics::capture(hub, Event::ConversationMessaged, serde_json::Map::new());
     }
     go(hub, &mut hub.rounds.locked(), &page.id);
+}
+
+/// Let the same side session machinery that reads task reports read a run.
+pub(crate) fn workflow(hub: &Hub, home: &str, page: &str, run: &str) -> bool {
+    let due = Due::new(home, Cause::Workflow(run.to_owned()), None);
+    wake(hub, page, &Levels::of_others(codync_network::Access::Ask), due)
 }
 
 /// `report`, on work `side` handed out from `page`, comes back to its fork there. False when it can't ([`wake`]): its

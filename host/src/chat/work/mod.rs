@@ -1,5 +1,5 @@
 //! Work a bot does away from its chat, so the chat keeps answering
-//! ([the box](../../../../docs/plans/event-box.md), [threads](../../../../docs/features/work.md)).
+//! ([work](../../../../docs/features/work.md)).
 //!
 //! What the bot should work on is a **task** in its box ([`tasks`]). A **thread** works tasks, one at a time: a
 //! **thread bot**, a `bots` row of its own (`BotConfig::thread_of`) copied from its bot, with its own actor, agent
@@ -84,8 +84,10 @@ pub use tools::thread_may;
 pub use tools::{SEND, TOOLS, acting_as, call, chat_owner, own_thread, refuse_chat_only, tools};
 pub use update::by_app;
 pub use watch::{look_prompt, tried};
+pub(crate) use worktree::for_step as workflow_checkout;
 pub use worktree::{
-    Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
+    Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree,
+    settle as settle_worktree, usable as usable_worktree,
 };
 
 use crate::LockExt;
@@ -140,7 +142,8 @@ pub struct Report {
     /// What the user wrote to its thread since its last report, word for word: not the thread's words.
     #[serde(default)]
     pub told: Vec<String>,
-    /// The carried level of the turn that wrote this report (`docs/plans/trust-domains.md`): none for this computer's.
+    /// The carried level of the turn that wrote this report (`docs/architecture/permissions.md#message-levels`): none
+    /// for this computer's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level: Option<crate::access::Level>,
     /// True when a finished task was reopened, failed to start, and therefore stayed done with its earlier result:
@@ -399,8 +402,10 @@ pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
 /// box).
 fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
+    thread.browser = cfg.browser;
     thread.manage_team = cfg.manage_team;
     thread.agent_messaging = cfg.agent_messaging;
+    thread.harness_mcp = cfg.harness_mcp;
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
@@ -536,7 +541,8 @@ fn align_threads(hub: &Hub) {
             if moved && !was.plan {
                 analytics::thread_fallbacks_stale(hub, &was.backend);
             }
-            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction, c.idle_choice(), c.cache_warming);
+            let rest =
+                |c: &BotConfig| (c.computer, c.browser, c.manage_team, c.compaction, c.idle_choice(), c.cache_warming);
             (stale || moved || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
@@ -566,6 +572,12 @@ pub fn owner(store: &Store, id: &str) -> String {
 /// The actor that waits on an approval card's answer: the thread that raised it, else in a group the member's group
 /// chat there (`chat::group::chats`), as a side's on its page, else the chat's own.
 pub fn card_actor(card: &Entry) -> String {
+    if let Some(actor) = card.data["workflowActor"].as_str()
+        && card.kind == "permission"
+        && card.data["workflowStepId"].is_string()
+    {
+        return actor.to_owned();
+    }
     if let Some((page, side)) = rounds::card_place(&card.data) {
         return chats::id(page, side);
     }
@@ -631,9 +643,9 @@ pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
 pub fn task_remote(
     store: &Store,
     cfg: &BotConfig,
-) -> Option<(String, String, crate::remote_work::folder::RemoteFolder)> {
+) -> Option<(String, String, Option<String>, crate::remote_work::folder::RemoteFolder)> {
     let task = task_of(store, cfg)?;
-    Some((task.id, task.title, task.setup.remote?))
+    Some((task.id, task.title, task.setup.worktree_name, task.setup.remote?))
 }
 
 /// Keeps what became of thread `cfg`'s folder on another computer (the worktree made there).
@@ -651,6 +663,9 @@ pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
 pub fn worktree_project(store: &Store, cfg: &BotConfig) -> Option<String> {
     if !cfg.is_thread() || !is_worktree(&cfg.cwd) {
         return None;
+    }
+    if let Some(step) = cfg.id.strip_prefix("thread-workflow-") {
+        return crate::workflows::isolation::source(store, step, &cfg.cwd);
     }
     task_of(store, cfg)?.worktree?.source
 }
@@ -2078,12 +2093,26 @@ mod tests {
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
-        let allowed = BotConfig { agent_messaging: true, ..cfg };
+        let allowed = BotConfig { agent_messaging: true, harness_mcp: false, ..cfg };
         hub.store.save_bot(&allowed).expect("saved");
         bot_changed(&hub, &allowed);
         let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
         // One switch for every session of the bot's, so they keep one tool list and share Claude's prompt cache.
         assert!(row.agent_messaging);
+        assert!(!row.harness_mcp);
+    }
+
+    /// A thread whose row missed its bot's browser switch (a save that failed) takes it at the next host start.
+    #[test]
+    fn a_thread_that_missed_its_bots_browser_switch_takes_it_at_host_start() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { browser: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), browser: false, ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        align_threads(&hub);
+        assert!(hub.store.bot("thread-1").expect("read").expect("a thread").config.browser);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use super::{
     After, AgentSwitch, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart, MAX_THREADS,
     Overlay, Runs, SHAPES, Scope, Threads, Toggle, cycle, merge_toggles, pressed,
 };
+use crate::tui::l10n::{fill, tr};
 use crate::tui::manage::Page;
 
 impl App {
@@ -21,12 +22,17 @@ impl App {
     pub(in crate::tui) fn edit_bot_of(&mut self, id: &str) {
         // A conversation has no settings of its own.
         let Some(b) = self.bots.get(id).filter(|b| !b.conversation).cloned() else { return };
+        // A group another computer has is changed there.
+        if let Some(owner) = &b.owned_by {
+            self.flash(&fill(&tr("This group is on {computer}: change it there."), &[("computer", &owner.computer)]));
+            return;
+        }
         if b.group {
             self.overlays.push(Overlay::Group(GroupForm {
                 group_id: Some(b.id.clone()),
                 name: Editor::with(&b.name),
                 about: Editor::with(&b.description),
-                members: b.members.clone(),
+                members: b.everyone().map(str::to_owned).collect(),
                 limits: b
                     .limits
                     .iter()
@@ -38,6 +44,7 @@ impl App {
                 error: None,
                 saving: false,
             }));
+            self.load_elsewhere();
             return;
         }
         self.refresh_sandbox(&b.id);
@@ -64,6 +71,7 @@ impl App {
             slow_near_limit: b.slow_near_limit,
             pause_near_limit: b.pause_near_limit,
             agent_messaging: b.agent_messaging,
+            harness_mcp: b.harness_mcp,
             limits: b
                 .limits
                 .iter()
@@ -79,6 +87,7 @@ impl App {
             notify: b.notify,
             notification_level: b.notification_level,
             computer: b.computer,
+            browser: b.browser,
             manage_team: b.manage_team,
             offered_to_network: b.offered_to_network,
             reachable_by_assistants: b.reachable_by_assistants,
@@ -260,6 +269,7 @@ impl App {
                         | Field::PauseNearLimit
                         | Field::Limit(_)
                         | Field::AgentMessaging
+                        | Field::HarnessMcp
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::ProjectSettings
@@ -271,6 +281,7 @@ impl App {
                         | Field::Notify
                         | Field::NotifyLevel
                         | Field::Computer
+                        | Field::Browser
                         | Field::Team
                         | Field::Network
                         | Field::Assistants
@@ -353,8 +364,10 @@ impl App {
                     Field::Computer => {
                         f.computer = !f.computer && !crate::tui::view::computer_access::impossible(&self.screen);
                     }
+                    Field::Browser => f.browser = !f.browser && crate::tui::view::browser::supported(&self.browser),
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
                     Field::AgentMessaging => f.agent_messaging = f.agent_messaging.map(|on| !on),
+                    Field::HarnessMcp => f.harness_mcp = f.harness_mcp.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
                     Field::Assistants => f.reachable_by_assistants = f.reachable_by_assistants.map(|on| !on),
                     Field::Color if !space => f.color = cycle(f.color, d, COLORS.len()),
@@ -474,6 +487,7 @@ impl Form {
             "notify": self.notify,
             "notificationLevel": self.notification_level,
             "computer": self.computer,
+            "browser": self.browser,
             "manageTeam": self.manage_team.unwrap_or_default(),
             "offeredToNetwork": self.offered_to_network.unwrap_or(true),
             "reachableByAssistants": self.reachable_by_assistants.unwrap_or(true),
@@ -487,6 +501,9 @@ impl Form {
             "connectors": self.connectors.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
             "skills": self.skills.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
         });
+        if let Some(keep) = self.harness_mcp {
+            body["harnessMcp"] = keep.into();
+        }
         // Only to a host with projects; it never gets a folder or the old switch, which it would read as a project and
         // as a mode.
         if let (Some(projects), Some(fields)) = (&self.projects, body.as_object_mut()) {
@@ -601,6 +618,27 @@ mod tests {
             f.field = FIELDS.iter().position(|x| *x == Field::Computer).expect("the field");
             let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
             assert_eq!(f.computer, after);
+        }
+    }
+
+    #[tokio::test]
+    async fn agent_mcp_is_omitted_on_old_hosts_and_changes_independently_of_connectors() {
+        let mut app = test_app();
+        for bot in
+            [json!({"id": "b", "backend": "claude"}), json!({"id": "b", "backend": "claude", "harnessMcp": true})]
+        {
+            app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+            app.selected = Some("b".into());
+            app.edit_bot();
+            let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+            assert_eq!(app.field_shown(&f, Field::HarnessMcp), bot.get("harnessMcp").is_some());
+            if f.harness_mcp.is_none() {
+                assert!(f.body().get("harnessMcp").is_none());
+                continue;
+            }
+            f.field = FIELDS.iter().position(|x| *x == Field::HarnessMcp).expect("the field");
+            let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
+            assert_eq!(f.changes(), json!({"harnessMcp": false}));
         }
     }
 

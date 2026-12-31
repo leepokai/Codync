@@ -32,6 +32,7 @@ pub enum Msg {
 #[derive(Clone)]
 pub enum After {
     Nothing,
+    BrowserDetails(String),
     /// `markRead` for this chat or thread (its id): failed, it is sent again after a pause.
     Read(String),
     /// A permission card's answer arrived (or couldn't).
@@ -58,6 +59,10 @@ pub enum After {
     ThreadKeep,
     CredentialsReset,
     History(String),
+    /// The newest messages of a group another computer has.
+    GroupRead(String),
+    /// The bots of other computers a group can take in.
+    GroupBots,
     Dirs(String),
     WorkspaceSelected(String),
     Pairing,
@@ -310,6 +315,11 @@ impl Entry {
         (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
+    /// The bot a manager's `Created bot …` notice tells of, by its id.
+    pub(super) fn created_bot(&self) -> Option<&str> {
+        (self.kind == Kind::Notice).then(|| self.data["createdBotId"].as_str()).flatten()
+    }
+
     /// Whether it is a capsule (docs/design/ui-conventions.md#conversation-capsule): one round of a conversation, or
     /// work handed out.
     pub fn capsule(&self) -> bool {
@@ -392,9 +402,10 @@ impl Entry {
             .flatten()
     }
 
-    /// A message of the user's waiting for its turn: it shows above the composer, not in the chat.
+    /// A message waiting for its turn, the user's or one that waits for the computer that has its group: it shows above
+    /// the composer, not in the chat.
     pub fn queued(&self) -> bool {
-        self.kind == Kind::User && self.data["status"] == "queued"
+        (self.kind == Kind::User && self.data["status"] == "queued") || self.undelivered()
     }
 
     /// Whether no list shows it: a queued message the user took back (`unqueue`), or an option pressed on a choice card
@@ -408,12 +419,12 @@ impl Entry {
         self.kind == Kind::Decision && !self.data[decision::ANSWER_WAITS].is_null()
     }
 
-    /// Another computer's bot asking to use this computer (a `remoteGrant` stored action's card, `actionKind`): it
-    /// reads Allow / Decline, answered with `a` / `d`.
+    /// Something that lasts between computers (a stored action's card, `actionKind`): another one's bot using this
+    /// computer, or a bot here taking part in another one's group. It reads Allow / Decline, answered with `a` / `d`.
     pub fn is_grant_request(&self) -> bool {
         use crate::actions::Kind as Action;
         self.kind == Kind::Permission
-            && self.data["actionKind"].as_str().and_then(Action::parse) == Some(Action::RemoteGrant)
+            && self.data["actionKind"].as_str().and_then(Action::parse).is_some_and(Action::is_elsewheres)
     }
 
     /// Approval options in the apps' order: allow once, allow always, reject once, reject always.

@@ -1,6 +1,6 @@
 // Codync Cloud: cloud computers Codync runs for a signed-in user on their own provider accounts (a few per account,
-// each on the provider the user picks), with the keys they gave it (docs/plans/codync-cloud.md; the keys' routes are in
-// `cloud-credentials.ts`). The Worker creates the
+// each on the provider the user picks), with the keys they gave it (docs/features/codync-cloud.md; the keys'
+// routes are in `cloud-credentials.ts`). The Worker creates the
 // machine with a one-time claim ticket on its disk (in the create call, or once it runs: `setUp`); the host claims
 // itself on first boot (`hostClaim`) and then shows up in the account's computers like any other. Its host-facing
 // routes (sleep, updates) are in `cloud-host.ts`.

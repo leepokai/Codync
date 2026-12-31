@@ -6,6 +6,7 @@
 //! only said to be there ([`Past`]).
 
 mod asked;
+mod elsewhere;
 
 use crate::access::stricter;
 use crate::chat::group::{self, HISTORY_LINES, MESSAGE_IDS, PASS, REACTIONS, WITHHELD, chats};
@@ -14,7 +15,7 @@ use crate::chat::{memory, work};
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag, note};
 use crate::store::rounds::records::{CARRIED, stands};
-use crate::store::rounds::{Cause, Concluded, Levels, Panel, Question, Reason, Round, SideState, State};
+use crate::store::rounds::{Back, Cause, Concluded, Levels, Panel, Question, Reason, Round, SideState, State};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::Result;
 use codync_agent::acp::truncate;
@@ -132,6 +133,8 @@ pub(super) struct Told<'a> {
     pub state: &'a SideState,
     /// What the turn is part of answering.
     pub question: Option<&'a Question>,
+    /// The user's messages it answers.
+    pub words: &'a [String],
     /// The user's words are what it is for: they may be about anything that was said there.
     pub for_user: bool,
     /// Its session is new: it has read nothing of this.
@@ -218,8 +221,9 @@ fn held_by(rounds: &[Round], e: &Entry) -> Levels {
 
 /// The prompt of a turn of `told`'s side for `lead`, held to `hold` and by what it `brings` before the messages it reads
 /// there.
-pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut brings: Levels) -> Result<Words> {
+pub(super) fn said(hub: &Hub, told: &Told<'_>, lead_for: &Lead<'_>, hold: Hold, mut brings: Levels) -> Result<Words> {
     let Told { talk, round, me, state, question, for_user, .. } = *told;
+    let elsewhere = talk.remote(&me.id).is_some();
     let whole = told.whole || !state.opened;
     let lane = Lane::main(&talk.id);
     let after = if whole { 0 } else { state.read };
@@ -240,8 +244,9 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
         // Its session has what it said itself, and what the turn is for is said once, below.
         let mine = e.data["author"] == me.id.as_str();
         let reads = if mine { whole } else { !(closed && e.data["author"].is_string()) };
-        reads && !lead.says(e)
+        reads && (elsewhere || !lead_for.says(e))
     });
+    let (lines, before) = if elsewhere { elsewhere::with_asked(hub, told, lines, before) } else { (lines, before) };
     let acts_as = conversation::threads_act_as(hub, talk, &me.id);
     let rounds = hub.store.rounds_over(&talk.id, HISTORY_LINES)?;
     // What was said in this round is read whole, with what it quotes, and all of that holds the turn.
@@ -268,12 +273,32 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
     let carries = carries.unwrap_or_default();
     let mut past = Past { hold, goes_to, carries, read: Levels::default(), left_out: false };
 
-    let lead = lead.words(hub, talk, me, hold);
+    let lead = lead_for.words(hub, talk, me, hold);
     let name = work::side_name(&hub.store, me);
     // Only the user is left where the other side is gone.
     let with = conversation::other_side(hub, talk, me).unwrap_or_else(|| "the user".to_owned());
     let mut out = Vec::new();
     let taking_part = taking_part(hub, talk, me);
+    let answers = lines.iter().rev().find(|e| e.kind == EntryKind::User.as_str());
+    let answers: Vec<String> = answers.map(|e| e.id.clone()).into_iter().collect();
+    if elsewhere {
+        let prompt = elsewhere::data(hub, told, &lines, before, &rounds, &mut past);
+        brings.join(&past.read);
+        let hold = hold.joined(Hold::message(past.read.strictest()));
+        let left_out = past.left_out;
+        return Ok(Words { prompt, lead, shown, hold, brings, left_out, whole, answers, told: taking_part });
+    }
+    if let Some(question) = question.filter(|question| matches!(question.back, Back::Group { .. })) {
+        // What was said is in the group on the computer it is on, and comes with the question.
+        let words = whole.then(|| team::question_prompt(hub, question, hold.access()));
+        out.extend(whole.then(|| elsewhere::how(&name)));
+        out.extend(chats::work(hub, me, &talk.id));
+        out.extend(words.filter(|words| !lead.contains(words)));
+        out.push(lead.clone());
+        out.push(format!("It's your turn, {name}."));
+        let prompt = out.join("\n\n");
+        return Ok(Words { prompt, lead, shown, hold, brings, left_out: false, whole, answers, told: taking_part });
+    }
     if whole {
         out.push(opening(talk, me, (&name, &with), &taking_part));
         let last = rounds.len().saturating_sub(usize::try_from(CARRIED).unwrap_or(usize::MAX));
@@ -313,7 +338,6 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
     out.push(room.to_string());
     out.extend(after);
     out.push(format!("It's your turn, {name}."));
-    let user = lines.iter().rev().find(|e| e.kind == EntryKind::User.as_str());
     Ok(Words {
         prompt: out.join("\n\n"),
         lead,
@@ -322,7 +346,7 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
         brings,
         left_out: past.left_out,
         whole,
-        answers: user.map(|e| e.id.clone()).into_iter().collect(),
+        answers,
         told: taking_part,
     })
 }
@@ -331,7 +355,11 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold, mut 
 fn taking_part(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> BTreeMap<String, String> {
     let mut all = BTreeMap::new();
     if let Some(peer) = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()) {
-        all.insert(peer.id.clone(), format!("{}, not one of the bots here: bot:{}", peer.name, peer.id));
+        let line = match peer.rule.as_ref() {
+            Some(rule) if group::across::is_group(rule) => format!("the group {}", peer.name),
+            _ => format!("{}, not one of the bots here: bot:{}", peer.name, peer.id),
+        };
+        all.insert(peer.id.clone(), line);
     }
     for side in talk.members.iter().filter(|m| **m != me.id) {
         let Some(row) = hub.store.bot(side).ok().flatten() else { continue };
@@ -354,6 +382,11 @@ fn taking_part(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> BTreeMap<String, 
             }
         };
         all.insert(side.clone(), line);
+    }
+    for member in talk.others().filter(|member| member.id != me.id) {
+        let about = if member.about.is_empty() { String::new() } else { format!(" ({})", member.about) };
+        let line = format!("{}, a bot of another of the user's computers{about}: bot:{}", member.named(), member.id);
+        all.insert(member.id.clone(), line);
     }
     all
 }
@@ -392,8 +425,8 @@ fn opening(talk: &BotConfig, me: &BotConfig, (name, with): (&str, &str), others:
         format!("- {name} (you)"),
     ];
     // In the page's own order, which the user set.
-    let ids = talk.members.iter().filter(|id| others.contains_key(*id));
-    let outside = others.keys().filter(|id| !talk.members.contains(*id));
+    let ids = talk.sides().filter(|id| others.contains_key(*id));
+    let outside = others.keys().filter(|id| !talk.sides().any(|side| side == *id));
     out.extend(outside.chain(ids).filter_map(|id| others.get(id)).map(|line| format!("- {line}")));
     out.push("- the user".to_owned());
     out.push(String::new());
@@ -503,7 +536,7 @@ impl Lead<'_> {
         };
         match self {
             Self::User(panel) => {
-                let others_here = talk.members.iter().any(|m| *m != me.id);
+                let others_here = talk.sides().any(|m| *m != me.id);
                 asked::lead(*panel, &me.id, others_here, |id| conversation::seen(hub, talk, me, id))
             }
             Self::Asked(question) => team::question_prompt(hub, question, hold.access()),

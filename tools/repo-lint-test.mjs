@@ -352,6 +352,14 @@ try {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-first-tap') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
+  // A link waits for the started app's page: iOS gives up on an app that hasn't taken it in 10 seconds.
+  const opened = '- openLink:\n    link: app://page\n    optional: true\n'
+  const waited = '- extendedWaitUntil:\n    visible: "Home"\n    timeout: 60000\n'
+  for (const [flow, flagged] of [[start + opened, true], ['- launchApp\n- openLink: app://page\n', true], [start + waited + opened, false],
+    [`${start}- runFlow:\n    file: subflows/open-link.yaml\n`, false], [waited + opened, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-first-link') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
   // The rating window comes up after a few sends on the phone, so a flow that sends keeps it away when it starts the app.
   const app = (platform, more = '') => `      - launchApp:\n          appId: com.pokai.Codync.${platform}.dev\n${more}`
   const off = '          arguments:\n            "-reviewInvitationOff": true\n'
@@ -359,6 +367,16 @@ try {
     [`${app('ios', off)}${app('android')}- tapOn: "Send"\n`, false], [`${app('ios')}- tapOn: "Send feedback"\n`, false]]) {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-rating-window') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
+  // Centering a row of a bot's details can leave it behind the iPhone's pinned tabs, so a flow brings it up with
+  // show-rows.yaml; a scroll back up, another page and one after the details are closed or left pass.
+  const details = '- tapOn: "${output.bot.name}, view details"\n- tapOn: "Settings"\n'
+  const centered = (more = '') => `- scrollUntilVisible:\n    element: "Shared folders"\n${more}    centerElement: true\n- tapOn: "Shared folders"\n`
+  for (const [flow, flagged] of [[details + centered(), true], [`${details}- runFlow:\n    commands:\n${centered().replace(/^(?=.)/gm, '      ')}`, true],
+    [details + centered('    direction: UP\n'), false], [`${details}- tapOn: "Close details"\n${centered()}`, false], [`${details}- runFlow: subflows/bot-list.yaml\n${centered()}`, false],
+    [`- tapOn: "Settings"\n${centered()}`, false], [`${details}- scrollUntilVisible:\n    element: "A"\n${centered('    direction: UP\n')}`, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-centered-row') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
@@ -410,6 +428,14 @@ try {
     git('rm', '-q', '--cached', file)
     rmSync(join(repo, file))
   }
+  // PowerShell with an encoded command, in what users install only.
+  const encoded = `run('powershell', ['-Encoded${'Command'}', script])\n`
+  write('docs/x.ts', encoded)
+  check(!names().includes('encoded-powershell'), `lets other files name it: ${names()}`)
+  rmSync(join(repo, 'docs/x.ts'))
+  write('apps/desktop/src/main/x.ts', encoded)
+  check(names().includes('encoded-powershell'), `flags an encoded PowerShell command: ${names()}`)
+  rmSync(join(repo, 'apps/desktop/src/main/x.ts'))
   // Images and videos: only in the asset folders of media-policy.json, under its size limit.
   write('docs/shot.png', 'x')
   check(names().includes('committed-media'), `flags a screenshot: ${names()}`)

@@ -4,7 +4,9 @@
 //! what came of it ([`rested`]).
 
 use super::ask::{self, End, Heard};
-use super::{Busy, Coming, Due, Handled, Left, Page, Pages, Speaking, Turn, cards, go, opening, panel, settle, watch};
+use super::{
+    Busy, Coming, Due, Handled, Left, Page, Pages, Speaking, Turn, away, cards, go, opening, panel, settle, watch,
+};
 use crate::access::stricter;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -79,7 +81,7 @@ impl Turn {
             Cause::User => TurnKind::Room,
             Cause::Choice(_) if self.question.is_none() => TurnKind::Room,
             Cause::Question | Cause::Answers | Cause::Choice(_) => TurnKind::Exchange,
-            Cause::Report(_) | Cause::Background => TurnKind::Report,
+            Cause::Report(_) | Cause::Workflow(_) | Cause::Background => TurnKind::Report,
             Cause::FollowUp(_) => TurnKind::FollowUp,
             Cause::Watchdog(_) => TurnKind::Watchdog,
         };
@@ -102,6 +104,11 @@ impl Turn {
 /// leaves nobody waiting.
 pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) {
     let begun = due.left.is_some();
+    let talk = conversation::get(&hub.store, &page);
+    if let Some(member) = talk.as_ref().and_then(|talk| talk.remote(&due.side)) {
+        let ran = away::take(&hub, &page, member, token, &due).await;
+        return over(&hub, &page, token, &due, begun, ran);
+    }
     let ends = match due.left.take() {
         Some(Left::Running(_, ends)) => Ok(ends),
         left => hand_over(&hub, &page, token, &due, left.is_some()),
@@ -161,6 +168,9 @@ fn hand_over(hub: &Arc<Hub>, page: &str, token: u64, due: &Due, cut_off: bool) -
 
 /// `side` of `talk` as it is set up now.
 fn side_of(hub: &Hub, talk: &BotConfig, side: &str) -> Result<BotConfig> {
+    if let Some(member) = talk.remote(side) {
+        return Ok(member.as_side());
+    }
     let row = hub.store.bot(side)?.filter(|row| !row.deleted && talk.members.iter().any(|m| m == side));
     Ok(row.ok_or_else(|| anyhow!("no longer in the conversation"))?.config)
 }
@@ -213,6 +223,7 @@ pub(super) fn let_go(hub: &Hub, page: &str, side: &str, why: &Cause, question: O
         | Cause::Answers
         | Cause::FollowUp(_)
         | Cause::Choice(_)
+        | Cause::Workflow(_)
         | Cause::Watchdog(_)
         | Cause::Background => {}
     }
@@ -289,7 +300,9 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let for_user = is_for_user(&of.why, question.is_some());
     let whole = afresh || !session || for_user && state.left_out;
     let until = of.reads_to(hub);
-    let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole, until };
+    let words = &of.words.clone();
+    let told =
+        opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, words, for_user, whole, until };
     // What its question's words carry holds this round too: those said there are in its own levels.
     let mut brings =
         question.filter(|q| q.round != round.n || q.place() != page).map(|q| q.asked.clone()).unwrap_or_default();
@@ -327,6 +340,12 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 of.owed = asked_at_home(&read, &replies, hops);
             }
             (opening::Lead::Answers { replies, question }, hops, hold)
+        }
+        Cause::Workflow(run) => {
+            let Some(prompt) = crate::workflows::results::prompt(hub, run, side)? else { return Ok(Ready::Over) };
+            of.about = Some(format!("workflow-{run}"));
+            brings.join(&Levels::of_others(Access::Ask));
+            (opening::Lead::Work { prompt, question: None }, 0, Hold::FREE)
         }
         Cause::Report(reports) => {
             *reports = work::unread(&hub.store, side, reports);
@@ -410,8 +429,18 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let question = question.as_ref().filter(|q| q.waits());
     let for_user = is_for_user(&of.why, question.is_some());
     let until = of.reads_to(hub);
-    let told =
-        opening::Told { talk: &talk, round: &round, me: &me, state: &state, question, for_user, whole: true, until };
+    let words = &of.words.clone();
+    let told = opening::Told {
+        talk: &talk,
+        round: &round,
+        me: &me,
+        state: &state,
+        question,
+        words,
+        for_user,
+        whole: true,
+        until,
+    };
     let lead = turn.asked.lead.clone().unwrap_or_default();
     let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold, of.brings.clone())?;
     of.reads(hub, &told, said.brings, said.left_out);
@@ -562,7 +591,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let (mut told, mut has_looks) = (result.is_ok(), false);
     let talk = conversation::get(&hub.store, page);
     let in_group = talk.as_ref().is_some_and(conversation::is_group);
-    let there = talk.as_ref().map(|talk| talk.members.clone()).unwrap_or_default();
+    let there: Vec<String> = talk.iter().flat_map(BotConfig::sides).cloned().collect();
     let stands = stands(hub, side, turn, result, &open, left);
     let speaks = said.is_some() || of.reacted;
     let mut seated = Seated::default();
@@ -773,6 +802,7 @@ pub fn own_turn(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
             question: question.clone(),
             apart: false,
             handles,
+            stop: None,
         });
         let about = round.side(side).turn.and_then(|left| left.about);
         let told = round.side(side).told;
@@ -935,6 +965,7 @@ pub fn taken_over(hub: &Hub, page: &str, side: &str) -> Option<GroupTurn> {
         question: running.question.clone(),
         apart: due.apart.is_some(),
         handles,
+        stop: None,
     });
     // It has the floor already: whatever else is due waits for it.
     on.due.push_front(Due { left: Some(Left::Running(token, ends)), ..due });

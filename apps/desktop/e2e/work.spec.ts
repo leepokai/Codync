@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isCut } from '../src/renderer/lib/cut-text.ts'
+import { expectCenteredRecords } from './centered-records.ts'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, claudeStatusline, jsonLines, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, shownTalks, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
@@ -13,7 +14,7 @@ const threadPrompts = (botId: string, title: string) =>
   jsonLines<{ session: string; text: string }>(join(sandbox().home, 'bots', botId, 'workspace', 'prompts.jsonl'))
     .filter((p) => p.text.includes('<task_brief ') && p.text.includes(`"${title}"`))
 
-// The event box (docs/plans/event-box.md) on the scripted agent host/tests/fixtures/work_agent.py:
+// The event box (docs/features/work.md) on the scripted agent host/tests/fixtures/work_agent.py:
 //   - A message line `ADD <title>|<brief>` in the bot's chat adds a task (reply `Added: {"taskId":…}`); titles are
 //     unique. Any message that is no command is answered `reply: <its last line>`.
 //   - The brief decides what the task's thread does. `HOLD:<name>`: it works until it is stopped (or a file
@@ -31,7 +32,7 @@ const HOLD = 'HOLD:e2e'
 const ASKS = 'Run the tests'
 
 interface Task { id: string; title: string; status: string; model?: { id: string | null; options: Record<string, string> }; permissions?: { mode?: string | null; own?: boolean } }
-interface BotState { status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; agentMessaging?: boolean | null; work: Task[] }
+interface BotState { harnessMcp?: boolean; status: string; maxThreads: number | null; slowNearLimit?: boolean; pauseNearLimit?: boolean; pauseNearLimitPercent?: number; limits?: Record<string, { on: boolean; at: number }>; agentMessaging?: boolean | null; work: Task[] }
 
 /** The bot as the host has it: an update that changes nothing answers with the bot. */
 const botState = async (page: Page, botId: string) => (await api<{ bot: BotState }>(page, 'updateBot', { id: botId })).bot
@@ -312,6 +313,8 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model-2')
     await page.keyboard.press('Escape')
     await expect(thread.locator('.conversation-capsule')).toHaveText(name)
+    await expectCenteredRecords(thread.locator('.conversation-capsule'))
+    await shoot(thread.locator('.transcript-content'), test.info().outputPath('single-records.png'))
     await expect(thread.locator('.work-thread-told')).toHaveCount(0)
     await expect(thread.locator('.transcript')).not.toContainText(HOLD)
     await expect(thread.getByRole('textbox', { name: 'Message this thread' })).toBeVisible()
@@ -1007,6 +1010,10 @@ test("grouped by bot, the threads without a bot are one No bot group, whose + st
   // It picks a grouping in the list's menu, which the sandbox keeps after the run.
   const restorePrefs = await keepPrefs(page, ['threadsGroup'])
   try {
+    // Pick a scripted agent before opening the form on a fresh sandbox.
+    if (process.platform !== 'win32') {
+      await api(page, 'startThread', { text: `Grouping setup ${Date.now()}`, setup: { backend: 'devin', loginProfile: '' } })
+    }
     await openPage(page, 'Threads')
     await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
     const start = page.locator('.new-thread')
@@ -1242,6 +1249,27 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
   }
 })
 
+test("a bot can drop the agent's MCP servers and restore them", async () => {
+  const { browser, page } = await attach()
+  const id = await openBot(page, `MCP e2e ${Date.now()}`, 1, 'claude')
+  try {
+    const toggle = (await openDetails(page, 'Settings')).getByRole('switch').filter({ hasText: "Use the agent's MCP servers" })
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await toggle.click()
+    await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(false)
+    await expect(toggle).toContainText('Claude Code skips account connectors')
+    await shoot(toggle, 'test-results/agent-mcp.png')
+    await api(page, 'updateBot', { id, backend: 'codex' })
+    await expect(toggle).toContainText('Codex disables entire plugins')
+    await toggle.click()
+    await expect.poll(async () => (await botState(page, id)).harnessMcp).toBe(true)
+    await expect(toggle).not.toContainText('Codex disables entire plugins')
+  } finally {
+    await cleanUp(page, id)
+    await browser.close()
+  }
+})
+
 test("the agent's own session messaging is a closed switch, last in Work without you, only for an agent Codync can close it for", async () => {
   const { browser, page } = await attach()
   const name = `Claude messaging e2e ${Date.now()}`
@@ -1396,6 +1424,8 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Audit the repo'))
     await expect(thread.locator('.conversation-capsule')).toHaveText([name, name])
+    await expectCenteredRecords(thread.locator('.conversation-capsule'))
+    await shoot(thread.locator('.transcript-content'), test.info().outputPath('consecutive-records.png'))
     await expect(thread.locator('.work-thread-quote', { hasText: 'and the tests' })).toHaveCount(0)
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
     await closeThread(details)

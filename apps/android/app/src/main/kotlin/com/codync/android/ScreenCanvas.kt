@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -62,11 +63,9 @@ import kotlin.math.hypot
     keyboard: Boolean, armed: List<String>, onArmed: (List<String>) -> Unit, onZoomed: (Boolean) -> Unit, resetToken: Int,
     modifier: Modifier = Modifier) {
     val density = LocalDensity.current.density
-    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val control = remember(session) { ScreenControl(session::send) }
     var frame by remember(session) { mutableStateOf(control.videoFrame) }
-    var composing by remember { mutableStateOf(false) }
     val zoomed by rememberUpdatedState(onZoomed)
     val viewRequest = remember { object { var job: Job? = null } }
     SideEffect {
@@ -89,7 +88,7 @@ import kotlin.math.hypot
             }
         }
     }
-    LaunchedEffect(control, display) { control.setDisplay(display) }
+    LaunchedEffect(control, display) { control.setDisplay(ScreenSize(display.width, display.height)) }
     LaunchedEffect(control, session.streamCrop) { control.setStreamRegion(session.streamCrop) }
     var handledReset by remember { mutableIntStateOf(resetToken) }
     LaunchedEffect(resetToken) { if (resetToken != handledReset) { handledReset = resetToken; control.resetZoom() } }
@@ -97,22 +96,29 @@ import kotlin.math.hypot
     Box(modifier.fillMaxSize().background(Palette.black).clipToBounds()
         .onSizeChanged { control.setViewSize(ScreenSize(it.width / density.toDouble(), it.height / density.toDouble())) }) {
         ScreenVideo(session, frame, Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().pointerInput(control) {
-            screenGestures(control) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
-        })
-        // Hidden while idle; while an IME composes, the field shows above the bottom edge so its marked text is visible.
-        AndroidView({ context ->
-            KeyProxyField(context).apply {
-                // The keyboard is its own window: its keys count as touching the app.
-                onText = { AppTouches.touched(); control.typed(it) }
-                onKey = { key, modifiers -> AppTouches.touched(); control.pressKey(key, modifiers) }
-                onComposingChanged = { composing = it }
-                post { requestFocus() }
-            }
-        }, if (composing) Modifier.align(Alignment.BottomCenter).padding(Space.s16).widthIn(min = 80.dp).heightIn(min = 40.dp)
-            else Modifier.align(Alignment.TopStart).size(1.dp)) { field ->
-            field.showsSoftKeyboard = keyboard
+        CanvasInput(control, keyboard)
+    }
+}
+
+/** The touches and keys over a picture that [control] lays out: the screen's video, or a browser's page ([BrowserCanvas]). */
+@Composable internal fun BoxScope.CanvasInput(control: ScreenControl, keyboard: Boolean) {
+    val haptics = LocalHapticFeedback.current
+    var composing by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize().pointerInput(control) {
+        screenGestures(control) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    })
+    // Hidden while idle; while an IME composes, the field shows above the bottom edge so its marked text is visible.
+    AndroidView({ context ->
+        KeyProxyField(context).apply {
+            // The keyboard is its own window: its keys count as touching the app.
+            onText = { AppTouches.touched(); control.typed(it) }
+            onKey = { key, modifiers -> AppTouches.touched(); control.pressKey(key, modifiers) }
+            onComposingChanged = { composing = it }
+            post { requestFocus() }
         }
+    }, if (composing) Modifier.align(Alignment.BottomCenter).padding(Space.s16).widthIn(min = 80.dp).heightIn(min = 40.dp)
+        else Modifier.align(Alignment.TopStart).size(1.dp)) { field ->
+        field.showsSoftKeyboard = keyboard
     }
 }
 
@@ -180,7 +186,7 @@ private suspend fun PointerInputScope.screenGestures(control: ScreenControl, hap
                         if (finger == null || !finger.pressed) return@awaitEachGesture
                         velocity.addPosition(finger.uptimeMillis, finger.position)
                         val v = velocity.calculateVelocity()
-                        control.onePan(point(finger.position - last), hypot(v.x, v.y) / density.toDouble())
+                        control.onePan(point(finger.position - last), hypot(v.x, v.y) / density.toDouble(), point(finger.position))
                         last = finger.position
                     }
                     Gesture.Press -> {

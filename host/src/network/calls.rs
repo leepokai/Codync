@@ -7,14 +7,15 @@
 //! the bot's address name there, which this computer can't check: each op decides what the caller may.
 
 use super::{Slot, split_computer};
+use crate::chat::group::across;
 use crate::hub::Hub;
 use codync_network::{Call, CallError, Caller, Calling, Frame, IncomingCall, Peer};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// What another computer may ask this one to do, as the wire names it. Every op but `grants` answers a bot of the
-/// calling computer only as far as this computer's grant for it allows (`remote_work`).
+/// What another computer may ask this one to do, as the wire names it. Every op but `grants` and the groups' answers a
+/// bot of the calling computer only as far as this computer's grant for it allows (`remote_work`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     /// What this computer lets the calling bot do here, and whether its screen can be used.
@@ -49,10 +50,12 @@ pub enum Op {
     ScreenTools,
     Screen,
     ScreenRelease,
+    /// A group with a bot of this computer in it asks for that bot (`chat::group::across`).
+    Group(across::Op),
 }
 
 impl Op {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 32] = [
         Self::Grants,
         Self::Revoke,
         Self::Read,
@@ -74,6 +77,17 @@ impl Op {
         Self::ScreenTools,
         Self::Screen,
         Self::ScreenRelease,
+        Self::Group(across::Op::Join),
+        Self::Group(across::Op::Turn),
+        Self::Group(across::Op::Wait),
+        Self::Group(across::Op::Stop),
+        Self::Group(across::Op::Left),
+        Self::Group(across::Op::Follow),
+        Self::Group(across::Op::History),
+        Self::Group(across::Op::Seen),
+        Self::Group(across::Op::Post),
+        Self::Group(across::Op::File),
+        Self::Group(across::Op::Act),
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -99,7 +113,13 @@ impl Op {
             Self::ScreenTools => "screen_tools",
             Self::Screen => "screen",
             Self::ScreenRelease => "screen_release",
+            Self::Group(op) => op.as_str(),
         }
+    }
+
+    /// Whether it waits for news and is asked again on end: such calls say nothing of how the feature is used.
+    const fn polls(self) -> bool {
+        matches!(self, Self::Group(across::Op::Wait | across::Op::Follow | across::Op::File))
     }
 
     pub(crate) fn parse(op: &str) -> Option<Self> {
@@ -176,7 +196,10 @@ async fn route(hub: Arc<Hub>, incoming: Incoming) {
         }
         return;
     };
-    crate::remote_work::serve(&hub, op, incoming).await;
+    match op {
+        Op::Group(op) => across::serve(&hub, op, incoming).await,
+        _ => crate::remote_work::serve(&hub, op, incoming).await,
+    }
 }
 
 /// The other computer called `name` (any case) in `slot`'s network.
@@ -284,7 +307,9 @@ pub async fn ask(hub: &Hub, computer: &str, ask: Ask) -> Result<(Value, Vec<u8>)
         (Err(lost), Err(CallOutcome::Timeout))
     };
     let size = answer.as_ref().map_or(0, |(_, data)| data.len());
-    crate::analytics::remote_call(hub, op, outcome, started.elapsed(), size);
+    if !op.polls() {
+        crate::analytics::remote_call(hub, op, outcome, started.elapsed(), size);
+    }
     answer
 }
 

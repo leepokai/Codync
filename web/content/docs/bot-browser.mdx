@@ -1,0 +1,98 @@
+A bot can have a web browser of its own: it opens pages, reads them, fills in forms, clicks, takes screenshots, and downloads and uploads files. It's a separate Chrome that only that bot uses. Your own browser, with your sign-ins and history, is never touched.
+
+It works with every agent Codync runs. It is off until you turn it on.
+
+## Turn it on
+
+1. Open the bot's details and choose **Computer**. A new bot starts with it off, so create the bot first.
+2. Turn on **Browser**.
+
+The first time on a computer, Codync downloads the browser there, about 230 MB, and shows how far it is. It takes about 400 MB of disk once unpacked. All bots of that computer share the program, each with its own sign-ins, so later bots have it at once.
+
+The switch is also under **Activity** when you choose **Edit profile** for the bot in the list. In the terminal UI, press `O` on the bot for its **Computer** page, then `b` with the bot's own computer selected.
+
+When the download fails, the reason is shown below the switch, with **Try again** beside it (`t` in the terminal UI).
+
+Then ask the bot for something on the web, such as "Look up the opening hours on their site" or "Download last month's invoice into this folder".
+
+## Share a preview address
+
+In the desktop side panel, open **Browser** and load a page. Choose **Share address**, then an online computer’s bot or active thread. Check the exact link and destination before choosing **Open in new tab**. Cancel leaves the bot alone. A site that blocks the preview can still open in the bot’s browser.
+
+Only the address shown goes to that computer. Query parameters and fragments are removed, so some links may need a fresh sign-in. A path may still grant access. A localhost address points to the receiving computer. The bot uses its own cookies. Phones and the terminal have no private preview to share from.
+
+## Find an open browser
+
+Choose **Browser** in the desktop sidebar or on your phone. On desktop, click the globe again to hide or show the list while watching a session. On your phone, the number under **Browser** shows how many computers are connected. Tap your avatar to switch accounts. Under the computer name, choose a bot’s chat or thread. You can check the site names, current tab and time since the last activity. **Refresh** updates these details. Selecting a tab in the list leaves the bot on its current page. If installation failed, choose **Try again** under the computer name.
+
+Choose **Close tab** to close the selected page after handing back control. The power button closes all tabs for that bot, including its threads. Check the conversations listed before confirming. If the list changes, refresh it and try again. Older computers may only show the selected name and lack the single-tab action.
+
+In the terminal, press `Z` and select a conversation. Press Enter to inspect, `x` to close its first (current) tab or `c` to review closing all tabs. Press `t` to retry a failed download.
+
+Choose **Watch** to see the live page. Choose **Take over** to sign in here. All browser activity for this bot pauses, including other threads. Closing the manager leaves the bot paused. Return to the same conversation on the same device to **Hand back**. On an older host, take over from the chat instead. If a computer is offline, reconnect before opening its pages. An older host may offer the live page without tab details.
+
+In the terminal, press `Z` to list browsers on the connected computer. Use the arrow keys and Enter for details, then Esc to go back. To see the page itself, use a phone or desktop.
+
+## Watch it and take over
+
+While the bot has its browser open, a line above the message box shows the site it's on, in the bot's chat or in the thread that uses it. Click or tap it to see the page as the bot works.
+
+Some steps are yours, such as signing in or proving you're human. The bot then asks you with a card in the conversation, and the line says **Needs you**.
+
+1. Open the line above the message box.
+2. Choose **Take over**. The bot waits from here on.
+3. Do the step yourself. On the desktop, click and type on the page. On a phone, tap to click, drag to scroll, pinch to zoom in, and open the keyboard with its button; the button beside it goes to the page's next field.
+4. Choose **Hand back**. The bot goes on by itself.
+
+Closing the viewer opened from chat hands the browser back too. Another device can watch but cannot type or take over while you have control. If you leave it for five minutes without looking, it goes back to the bot by itself. Switching to another app on your phone, to copy a code for example, is fine.
+
+What you type goes straight to the page, over the same encrypted connection as your chats. It isn't put in the chat, and the bot can't see the page while you have it. Password fields are emptied before the bot gets the browser back.
+
+To sign in before the bot needs it, open the bot's **Computer** page and choose the globe, **Open the browser**. The power button in the view closes the browser; the sign-ins stay.
+
+The terminal UI shows the line with the site, but not the page. On the bot's **Computer** page, `c` closes it. Hand back on the device that took over.
+
+## What it keeps
+
+- **Sign-ins and cookies stay** when the browser closes, when Codync restarts, and when you turn the switch off. They belong to that one bot: another bot doesn't have them. The bot's chat and its [threads](/docs/conversations#work) share them, each with tabs of its own.
+- **Delete browser data**, the bin below the switch on the **Computer** page (`d` in the terminal UI), signs the bot out of every site and deletes its cookies and downloads. It's there only while the switch is on, so turn **Browser** on first if it's off. Deleting the bot does the same.
+- **Keep idle tabs for 30 minutes** changes the default of ten minutes for every bot on this computer. Watching a page keeps it open. Looking at the session list does not.
+- **Sign-in reminders** controls notifications for this bot and its threads. Turn it off to keep requests in the chat without a push. Both switches are under **Browser** on the **Computer** page (`i` for idle time and `r` for reminders in the terminal).
+
+## What it can't do yet
+
+- **A page that asks something the moment it opens in a new tab**, in a small box with **OK** or **Cancel**, stops the bot: it can't answer that box. Open the line above the message box, take over and answer it yourself, then hand back.
+
+## Safety
+
+- **The bot's permissions apply.** Each step in the browser is an action the bot's agent asks about or allows by itself, as its [Permissions](/docs/bots#permissions) say.
+- **What a page says is not an instruction.** Codync marks page text as coming from the web, and tells the bot not to do what a page asks. No such mark is perfect, so keep an eye on a bot that is signed in somewhere that matters.
+- **No passwords.** The bot is told never to type one. Don't send one in the chat: take over and type it on the page. To be sure no script the bot ran is still on the page, open the sign-in page yourself with the address bar.
+- **Files:** pages can't open files of the computer. The bot can upload and save only files its own [sandbox](/docs/bots) lets it reach, up to 500 MB each.
+- **A bot whose sandbox limits its network** gets no browser, since the browser would go around the limit. The bot is told why.
+- **Other programs on the computer** can't connect to the browser the way they could to a Chrome started for automation: Codync opens no debugging port. On Windows this protection is weaker: another program there could still send commands to a bot's open browser.
+
+## Linux
+
+Chrome needs a few system libraries. On a desktop they are there; on a server some may be missing, and the switch says so. On Ubuntu 24.04:
+
+```sh
+sudo apt install libnss3 libatk-bridge2.0-0t64 libcups2t64 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2t64
+```
+
+Chrome also protects the computer from web pages with a sandbox of its own, and Codync never turns that off. Ubuntu 23.10 and later block it for programs they don't know. When the switch says that Chrome's own protection can't run, allow it for this browser. Save this as `/etc/apparmor.d/codync-browser`:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+profile codync-browser @{HOME}/.codync/browser/app/*/chrome-linux*/chrome flags=(unconfined) {
+  userns,
+}
+```
+
+Then run `sudo apparmor_parser -r /etc/apparmor.d/codync-browser` and choose **Try again**. Chrome's protection doesn't work for the root user either: run Codync as a normal user.
+
+## Windows on ARM
+
+The bot gets the x64 build of the browser there, which Windows runs in translation. We haven't tried it on such a computer yet.

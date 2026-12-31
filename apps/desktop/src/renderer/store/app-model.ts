@@ -194,27 +194,24 @@ export class AppModel extends Observable {
 
   /** Every computer's visible bots, computer by computer, each in its roster order. */
   get roster(): RosterItem[] {
-    return this.botsOnEveryComputer((store) => store.roster)
+    return this.botsOf(this.computers, (store) => store.roster)
   }
 
   /** Every computer's conversations between bots. */
   get conversations(): RosterItem[] {
-    return this.botsOnEveryComputer((store) => store.conversations)
+    return this.botsOf(this.computers, (store) => store.conversations)
   }
 
   /** Every computer's box of threads without a bot, where one started. */
   get plainBoxes(): RosterItem[] {
-    return this.botsOnEveryComputer((store) => (store.plainBox ? [store.plainBox] : []))
+    return this.botsOf(this.computers, (store) => (store.plainBox ? [store.plainBox] : []))
   }
 
-  private botsOnEveryComputer(bots: (store: BotStore) => Bot[]): RosterItem[] {
-    const items: RosterItem[] = []
-    for (const computer of this.computers) {
-      const store = this.stores.get(computer.id)
-      if (!store) continue
-      for (const bot of bots(store)) items.push(rosterItem(store, bot))
-    }
-    return items
+  /** The bots `pick` takes of each of `computers`. A group another of them has shows once, as that one has it. */
+  botsOf(computers: Computer[], pick: (store: BotStore) => Bot[]): RosterItem[] {
+    const stores = computers.map((computer) => this.stores.get(computer.id)).filter((store) => store !== undefined)
+    const isRepeated = ({ ownedBy }: Bot) => !!ownedBy && stores.some((store) => store.bots.has(ownedBy.group))
+    return stores.flatMap((store) => pick(store).filter((bot) => !isRepeated(bot)).map((bot) => rosterItem(store, bot)))
   }
 
   select(ref: BotRef | null) {

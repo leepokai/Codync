@@ -1,17 +1,19 @@
 import { Action } from '../../components/Primitives'
 import type { Bot } from '@shared/models'
 import { useEffect, useRef, useState } from 'react'
-import { RowLabel, Switch } from '../../components/Controls'
+import { Reveal, RowLabel, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { fill } from '@shared/fill'
+import { browserNote } from '../../lib/browser-state'
 import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
 import { screenAvailable, screenHolder, screenNotice } from '../../lib/screen-state'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import type { BotStore } from '../../store/bot-store'
 import { useApp, useStore } from '../../store/context'
+import { BrowserLine } from '../bots/BrowserLine'
 import { ComputerBadge } from '../ComputerBadge'
 import { OtherComputers } from './OtherComputers'
 import { Notice, ScreenPrompt, type ScreenPromptKind } from '../screen/ScreenNotice'
@@ -19,9 +21,9 @@ import { usePauseWhenIdle } from '../screen/use-idle-pause'
 import { screenComputer, useScreenSession, useVideo, useViewSize, useWindowShown } from '../screen/use-screen-session'
 import './computer-tab.css'
 
-/** The computer the bot lives on: how it is, a live look at its screen (watch the bot, click to take over), and whether
- * the bot may use it; then the user's other computers it may work on. This computer's own screen is right here, so it
- * has no picture. */
+/** The computer the bot lives on: how it is, a live look at its screen (watch the bot, click to take over), whether
+ * the bot may use it and whether it has a browser of its own; then the user's other computers it may work on. This
+ * computer's own screen is right here, so it has no picture. */
 export function ComputerTab({ bot }: { bot: Bot }) {
   const tr = useTr()
   const app = useApp()
@@ -38,6 +40,7 @@ export function ComputerTab({ bot }: { bot: Bot }) {
         {store !== app.local ? <ScreenPreview store={store} bot={bot} /> : null}
       </div>
       <ComputerUse bot={bot} />
+      <OwnBrowser bot={bot} />
       <OtherComputers bot={bot} />
     </>
   )
@@ -97,6 +100,43 @@ function ComputerUse({ bot }: { bot: Bot }) {
       <HStack as="span" align="stretch" className="details-switch-control">
         <Switch label="Use the computer" on={bot.computer} disabled={store.isOffline || (!bot.computer && computerUseImpossible(screen))} onChange={(on) => store.setComputer(bot, on)} />
       </HStack>
+    </div>
+  )
+}
+
+/** Whether this bot has a browser of its own, with how its download goes and what the bot keeps in it. */
+function OwnBrowser({ bot }: { bot: Bot }) {
+  const tr = useTr()
+  const store = useStore()
+  const browser = store.browser
+  if (!browser) return null
+  return (
+    <div className="outlined-card">
+      <div className="details-switch">
+        <RowLabel grow label="Browser" detail={browserNote(browser, tr)} />
+        <HStack as="span" align="stretch" className="details-switch-control">
+          <Switch label="Browser" on={bot.browser} disabled={store.isOffline || (!bot.browser && !browser.supported)} onChange={(on) => store.setBrowser(bot, on)} />
+        </HStack>
+      </div>
+      <Reveal show={bot.browser}>
+        <BrowserLine bot={bot} browser={browser} opens className="computer-tab-browser-line" />
+        {browser.preferences && <>
+          <div className="details-switch">
+            <RowLabel grow label="Sign-in reminders" />
+            <HStack as="span" align="stretch" className="details-switch-control">
+              <Switch label="Sign-in reminders" on={!browser.preferences.mutedBots.includes(bot.id)} disabled={store.isOffline}
+                onChange={(reminders) => store.setBrowserPreference({ botId: bot.id, reminders })} />
+            </HStack>
+          </div>
+          <div className="details-switch">
+            <RowLabel grow label="Keep idle tabs for 30 minutes" detail="Applies to all bots on this computer. When off, idle tabs close after 10 minutes." />
+            <HStack as="span" align="stretch" className="details-switch-control">
+              <Switch label="Keep idle tabs for 30 minutes" on={browser.preferences.idleMinutes === 30} disabled={store.isOffline}
+                onChange={(on) => store.setBrowserPreference({ idleMinutes: on ? 30 : 10 })} />
+            </HStack>
+          </div>
+        </>}
+      </Reveal>
     </div>
   )
 }

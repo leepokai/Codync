@@ -5,7 +5,7 @@ description: Read before you test Codync Cloud, in a worktree or on the persiste
 # Testing cloud computers (Codync Cloud)
 
 Codync Cloud runs a computer for a signed-in user on their own provider account, with the key they give it (Boat or
-InstaBox; [plan](../plans/codync-cloud.md)).
+InstaBox; [how it works](../features/codync-cloud.md)).
 Testing it touches real machines, a `cloud/` Cloudflare Worker and accounts, so it runs on two levels, like the rest of the
 project ([Dev app isolation](dev-app.md)):
 
@@ -75,7 +75,7 @@ A fake phone (`test/e2e/phone.ts`) walks: no computer without a key → the user
 create → first boot → self-claim → access without a code → chat → idle
 sleep → a mailbox message wakes it → an app that needs a newer host updates it first → the owner updates it to the
 latest release from the phone → delete. Results so far:
-[Boat trial log](../plans/codync-cloud-boat-trial.md).
+[Boat trial log](../archive/codync-cloud-providers/boat-trial.md).
 
 ### InstaBox
 
@@ -108,7 +108,7 @@ between two wakes: the cloud wakes one computer at most once a minute (`WAKE_DEB
 ### The keeper and the agents' user
 
 A machine set up by this branch runs the host and its agents as `codync-agent` and the keeper as the system user
-`codync`; the provider's own `user` keeps its sudo ([Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets)).
+`codync`; the provider's own `user` keeps its sudo ([agents and secrets](../features/codync-cloud/agents-and-secrets.md)).
 Check on the machine (InstaBox `exec` and `boat exec` run as `user`, so test the agents' side with
 `sudo -u codync-agent …`): `systemctl is-active codync-keeper`; as `codync-agent`, `sudo -n true` asks for a password,
 `id` shows no group but its own, `ls /var/lib/codync-keeper` and (Boat) `cat /opt/ascii-agent/.env` are refused, and
@@ -131,12 +131,14 @@ Cloud hidden:
 - Desktop: `CODYNC_CLOUD_URL=<url> CODYNC_DEVICE_CERT_KEY=<certPub> npm run dev -- --cloud` in the worktree (its
   sandbox host, signed in to its Clerk test account; a development build takes the local `http://127.0.0.1` cloud, a
   release build only HTTPS).
-- Android: `adb reverse tcp:<port> tcp:<port>` on its own emulator, built with `-PcodyncCloudUrl=<url>` together with
+- Android (Linux, Windows; [not on a Mac](test-stack/android-in-the-cloud.md#flows-ci-cant-run)): `adb reverse tcp:<port> tcp:<port>` on its own emulator, built with `-PcodyncCloudUrl=<url>` together with
   `-PcodyncClerkPublishableKey=<dev pk_test>` and `-PcodyncPushRelayUrl=<relay>` (the build refuses one override alone).
 - Sign in with a Clerk test address (`anything+clerk_test@example.com`, code `424242`; the instance asks for a
   password at sign-up, so the test hook sets a random one): no mail, no personal account. The iPhone app's debug
-  build signs it in at launch with `SIMCTL_CHILD_CODYNC_TEST_SIGN_IN=<address>`, creating it the first time; it
-  stays signed in on that simulator.
+  build signs up a **new** address at launch with `SIMCTL_CHILD_CODYNC_TEST_SIGN_IN=<address>`; it stays signed in on
+  that simulator. An address that already has an account fails with "That email address is taken": the development
+  instance has email-code sign-in off. Take another address, or sign in to the sandbox's test account with
+  [`npm run phone-account -- --ios`](dev-app/worktree-sandboxes.md).
 
 Set `CODYNC_STACK_PORT` to keep the URL stable across runs. Ctrl-C deletes the machines.
 

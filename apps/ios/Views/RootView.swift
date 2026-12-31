@@ -8,7 +8,8 @@ struct RootView: View {
     @Environment(AccountStore.self) private var accounts
     @Environment(AccountSession.self) private var account
     @AppStorage("onboardingCompleted") private var onboardingCompleted = false
-    /// Chose to go on without signing in (docs/plans/optional-sign-in.md); signing in or starting over ends it.
+    /// Chose to go on without signing in (docs/architecture/connections/sign-in-and-pairing.md); signing in or starting
+    /// over ends it.
     @AppStorage("withoutAccount") private var withoutAccount = false
     /// The Bots tab's computers left out, its section order and layout, which the Threads tab follows.
     @AppStorage("hiddenComputers") private var hiddenComputers = ""
@@ -155,7 +156,7 @@ struct RootView: View {
                                             merged: botsByComputer ? nil : mergedOrder)
         // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
         let shown = ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown
-        let botsDot = accounts.roster.filter { shown.contains($0.ref.computerId) }.highestDot(\.bot.dot)
+        let botsDot = accounts.roster(of: Set(shown)).highestDot(\.bot.dot)
         let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
         return TabView(selection: Bindable(app).tab) {
             Tab(L10n.tr("Bots"), image: "bot", value: AppTab.bots) {
@@ -180,6 +181,14 @@ struct RootView: View {
             Tab(L10n.tr("Workflows"), image: "workflow", value: AppTab.workflows) {
                 WorkflowsTab()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+            }
+            Tab(L10n.tr("Browser"), systemImage: "globe", value: AppTab.browser) {
+                NavigationStack {
+                    BrowserManager()
+                        .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
+                        .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
             Tab(L10n.tr("Settings"), systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()
@@ -206,6 +215,7 @@ struct RootView: View {
         case .bots: .bots
         case .threads: .allWork
         case .workflows: .workflows
+        case .browser: .browserSessions
         case .settings: .settings
         }
     }

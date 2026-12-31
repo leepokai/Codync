@@ -138,7 +138,7 @@ $r | ConvertTo-Json -Depth 12
 ## Agents
 
 - *Install* in the agent sheet runs the CLI's native installer. Agents whose ACP adapter comes from
-  npm (Claude, Codex, Gemini, Qwen, …) need Node.js: without one on the VM, Marketplace shows *Add
+  npm (Claude, Codex, Gemini, Qwen, …) need Node.js: without one on the VM, Extensions shows *Add
   Node.js*, which puts Codync's own copy in `%USERPROFILE%\.codync\node` (see
   [agent setup](../features/marketplace.md)). To test the computer's own Node instead,
   `winget install OpenJS.NodeJS` (the VM has Node 24, ARM64).

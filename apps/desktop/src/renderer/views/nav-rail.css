@@ -81,7 +81,7 @@
   .update-badge { animation: none; }
 }
 
-/* A page that fills the window beside the rail (Computers, Network, Marketplace, Usage, Settings). */
+/* A page that fills the window beside the rail (Computers, Network, Extensions, Usage, Settings). */
 .app-page {
   flex: 1;
   min-width: 0;

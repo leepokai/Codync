@@ -70,7 +70,7 @@ fn save(store: &Store, c: &Config) -> Result<()> {
 }
 
 fn config(store: &Store) -> Result<Config> {
-    load(store)?.ok_or_else(|| anyhow!("Set up Composio in Marketplace first."))
+    load(store)?.ok_or_else(|| anyhow!("Set up Composio in Extensions first."))
 }
 
 /// Cached connected apps (possibly stale; `refresh` updates them).

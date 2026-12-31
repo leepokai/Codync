@@ -358,14 +358,14 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
 
         <PluginToggles
           title="Connectors"
-          empty="No connectors yet. Add GitHub, Linear, Notion and more from Marketplace."
+          empty="No connectors yet. Add GitHub, Linear, Notion and more from Extensions."
           items={connectors.map((c) => ({ id: c.id, name: c.name, detail: c.command ?? c.url ?? '' }))}
           selection={draft.connectors ?? []}
           onChange={(ids) => set('connectors', ids)}
         />
         <PluginToggles
           title="Skills"
-          empty="No skills yet. Get some from Marketplace, or write your own."
+          empty="No skills yet. Get some from Extensions, or write your own."
           items={skills.map((s) => ({ id: s.id, name: s.name, detail: '' }))}
           selection={draft.skills ?? []}
           onChange={(ids) => set('skills', ids)}

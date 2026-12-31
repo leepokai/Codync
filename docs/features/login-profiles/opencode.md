@@ -41,7 +41,7 @@ Both on a stand-in for the CLI, `host/tests/fixtures/sign_in_opencode.py`, on ma
 
 - `host/tests/opencode_sign_in_e2e.rs`: three accounts sign in while the user's own OpenCode holds the port, a check
   leaves the port free, an account holding 20 logins is signed in, and a service left in a slot ends with the next start.
-- `apps/desktop/e2e/opencode-logins.spec.ts`: three accounts are added and signed in from Marketplace, then a bot moves
+- `apps/desktop/e2e/opencode-logins.spec.ts`: three accounts are added and signed in from Extensions, then a bot moves
   to the third from its model panel, with the other two as its fallbacks.
 
 A sign-in's end is counted by `agent_setup_finished`, with `loginProfile` for an account's

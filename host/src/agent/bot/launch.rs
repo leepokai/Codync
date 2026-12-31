@@ -108,6 +108,18 @@ pub(super) fn has_own_command(cfg: &BotConfig) -> bool {
     cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty())
 }
 
+/// A switch can ask for permission before a turn can show the card. As for an unanswered session open,
+/// stop the stuck agent so it cannot apply a late switch after the host has moved on.
+async fn model_request(acp: &Acp, method: &str, params: Value) -> Result<Value> {
+    const LIMIT: Duration = Duration::from_secs(30);
+    if let Ok(result) = tokio::time::timeout(LIMIT, acp.request(method, params)).await {
+        return result;
+    }
+    acp.kill().await;
+    let message = format!("the agent didn't answer {method} within {}s", LIMIT.as_secs());
+    Err(acp::Failure::error(acp::FailureKind::Timeout, message))
+}
+
 /// Switches a session (`session/new`, `session/load` or `session/resume` answered `res`) to the bot's
 /// chosen model, then sets that model's options (effort, fast…). Returns the answer holding
 /// the session's config options now: a model can change them.
@@ -115,7 +127,7 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
     let selected = cfg.model.as_deref().filter(|m| !m.is_empty());
     let (model, options) = model_choice(res, selected.unwrap_or("Default"), &cfg.model_options);
     let set = |id: &str, value: &str| {
-        acp.request("session/set_config_option", json!({"sessionId": sid, "configId": id, "value": value}))
+        model_request(acp, "session/set_config_option", json!({"sessionId": sid, "configId": id, "value": value}))
     };
     let mut current = res.clone();
     if selected.is_some() {
@@ -125,7 +137,7 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
                 current = answer;
             }
         } else {
-            acp.request("session/set_model", json!({"sessionId": sid, "modelId": model}))
+            model_request(acp, "session/set_model", json!({"sessionId": sid, "modelId": model}))
                 .await
                 .map_err(|e| model_error(model, e))?;
         }
@@ -413,6 +425,40 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_model_switch_waiting_for_permission_before_the_turn_cannot_block_the_bot() {
+        use crate::agent::bot::select_or_default;
+        use codync_agent::acp::{Failure, FailureKind};
+        use tokio::time::{pause, resume, timeout};
+
+        crate::agent::init_runtime();
+        let root = env!("CARGO_MANIFEST_DIR");
+        let fixture = std::path::Path::new(root).join("tests/fixtures/model_permission_agent.py");
+        let mut cfg = crate::chat::calls::context::tests::bot("switch", "Switch", root);
+        cfg.model = Some("wanted".into());
+        let listed =
+            json!({"configOptions": [{"id":"model","category":"model","type":"select","options":[{"value":"old"}]}]});
+        for (session, method) in [(json!({}), "session/set_model"), (listed, "session/set_config_option")] {
+            let (acp, mut inbox) = Acp::spawn(&codync_agent::shell::python(&fixture), root, &[]).unwrap();
+            let select = select_or_default(&acp, &session, "s1", &cfg, true);
+            tokio::pin!(select);
+            let asked = tokio::select! {
+                result = &mut select => panic!("selection ended before the question: {result:?}"),
+                request = inbox.recv() => request,
+            };
+            let Some(Incoming::Request(question)) = asked else { panic!("expected a permission request") };
+            assert_eq!(question.id(), method);
+            assert!(question.permission().is_some());
+            // No turn can show this card until selection finishes.
+            pause();
+            let result = timeout(Duration::from_secs(60), select).await;
+            resume();
+            acp.kill().await;
+            let error = result.expect("model selection still blocked").expect_err("must not switch to the default");
+            assert_eq!(error.downcast_ref::<Failure>().unwrap().kind, FailureKind::Timeout);
+        }
+    }
 
     /// Only the agent's own refusal is a model it won't take: a request that timed out or whose agent quit keeps its
     /// kind, so the model isn't read as one the agent dropped.

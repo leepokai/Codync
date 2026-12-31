@@ -75,10 +75,8 @@ impl Actor {
             // A side's chat for a page works for that page alone: the page's Stop is its Stop, which ends whatever it
             // does (the work a card it raised goes on with too) and marks what waited as cancelled.
             Cmd::CancelGroup => self.stop().await,
-            // The user stopped the running turn: what comes until it has ended takes nothing up again either.
-            Cmd::Records if self.turn.is_some() && self.is_stopped() && self.active_workflow.is_none() => {
-                self.stop_records();
-            }
+            // The user stopped the chat: what comes until its turn has ended takes nothing up again either.
+            Cmd::Records if self.stopped_chat && self.turn.is_some() => self.stop_records(),
             Cmd::Records => {
                 if !self.queue.iter().any(|q| matches!(q, Queued::Records)) {
                     self.enqueue(Queued::Records, done_tx).await;
@@ -399,6 +397,7 @@ impl Actor {
         // What came of the bot's talks and work is news the user still wants, with the next turn they start.
         self.stop_records();
         self.cancel_turn().await;
+        self.stopped_chat = self.turn.is_some();
         // A thread whose task waited for a sign-in has no turn to cancel: it no longer needs the user, and its box is
         // looked over again (its task stopped or gave way, so the thread ends).
         if waited
@@ -1087,24 +1086,36 @@ pub(super) mod turbo_tests {
     }
 
     /// #1792: a report that comes while the turn the user stopped is still ending takes the chat up no more than one
-    /// that waited, and its next turn reads it.
+    /// that waited, and its next turn reads it. A new session ends the turn alone: the report starts one there.
     #[tokio::test]
     async fn a_report_that_comes_while_a_stopped_turn_ends_begins_no_turn() {
         crate::agent::init_runtime();
-        let dir = fixture_dir("late-report");
-        let cfg = turbo_cfg("late-report", &dir, None, false);
-        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
-        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        let lane = fixture.actor.lane.clone();
-        fixture.actor.start_turn(lane, &["m1".into()], "work", false, &done_tx).await.expect("the turn starts");
-        fixture.actor.stop().await;
-        brings(&fixture.actor, Access::Allow);
-        fixture.actor.on_cmd(Cmd::Records, &done_tx).await;
-        finish(&mut fixture, &done_tx, &mut done_rx).await;
-        let actor = &fixture.actor;
-        assert!(actor.turn.is_none() && actor.queue.is_empty(), "the Stop holds");
-        let left = crate::chat::team::conclusion::take(&actor.hub, &actor.cfg.id).expect("its next turn reads it");
-        assert!(left.prompt.contains("It builds.") && !left.wakes, "{}", left.prompt);
+        let stop = || Cmd::Stop { seen: i64::MAX };
+        // `opens`: the turn has no session yet.
+        for (ends, opens, begins) in [(stop(), false, false), (stop(), true, false), (Cmd::NewSession, false, true)] {
+            let dir = fixture_dir("late-report");
+            let cfg = turbo_cfg("late-report", &dir, None, false);
+            let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+            let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+            let lane = fixture.actor.lane.clone();
+            fixture.actor.start_turn(lane, &["m1".into()], "work", false, &done_tx).await.expect("the turn starts");
+            if opens {
+                fixture.actor.turn_session = None;
+            }
+            fixture.actor.on_cmd(ends, &done_tx).await;
+            brings(&fixture.actor, Access::Allow);
+            fixture.actor.on_cmd(Cmd::Records, &done_tx).await;
+            let waits = fixture.actor.queue.iter().any(|queued| matches!(queued, Queued::Records));
+            assert_eq!(waits, begins, "what it starts a turn with");
+            if !begins {
+                finish(&mut fixture, &done_tx, &mut done_rx).await;
+                assert!(fixture.actor.turn.is_none() && fixture.actor.queue.is_empty(), "the Stop holds");
+            }
+            let actor = &fixture.actor;
+            let left = crate::chat::team::conclusion::take(&actor.hub, &actor.cfg.id).expect("a turn can read it");
+            assert!(left.prompt.contains("It builds.") && left.wakes == begins, "{}", left.prompt);
+            fixture.release_search_path();
+        }
     }
 
     /// Records are read once an agent has them, the bot's own or, with that one out of usage, the next in its list: a

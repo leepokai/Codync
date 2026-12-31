@@ -19,15 +19,16 @@ onFlowComplete:
     file: stop-late.js
     env:
       SEND: "HOLD"
+# Its words show as its reply once the turn has ended, so never for a stopped one.
 - extendedWaitUntil:
-    visible: "Working on it"
+    visible: "Writing a reply….*"
     timeout: 60000
 - tapOn: "Stop"
 # The agent has 15 seconds to end by itself.
 - extendedWaitUntil:
     visible: "Stopped."
     timeout: 40000
-- assertNotVisible: ".*here is more of it.*"
+- assertNotVisible: "Working on it.*"
 - assertNotVisible: "Write notes.md"
 - assertNotVisible: "Stop"
 - waitForAnimationToEnd

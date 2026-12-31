@@ -23,7 +23,8 @@ test('nothing a stopped bot still says or asks for comes into its chat', async (
     botId = bot.id
     await rosterRow(page, name).click()
     await typeMessage(page, 'HOLD')
-    await expect(replies).toHaveText(/Working on it/, { timeout: 30_000 })
+    // Its words show as its reply once the turn has ended, so never for a stopped one.
+    await expect(chat).toContainText('Writing a reply…', { timeout: 20_000 })
 
     await stop.click()
     // It asks last, so all it said before has come to the host by then. Nobody was asked: a card would wait for a press.
@@ -31,15 +32,14 @@ test('nothing a stopped bot still says or asks for comes into its chat', async (
     writeFileSync(join(bot.cwd, 'end-now'), '')
     await expect(chat).toContainText('Stopped.')
     await expect(stop).toHaveCount(0)
-    await expect(replies).toHaveCount(1)
-    await expect(chat).not.toContainText('here is more of it')
+    await expect(replies).toHaveCount(0)
     await expect(chat.locator('.permission-card')).toHaveCount(0)
     await expect(rosterRow(page, name)).not.toContainText('Needs approval')
     await animationsDone(chat)
     await page.screenshot({ path: test.info().outputPath('stop-late.png') })
 
     await typeMessage(page, 'and now?')
-    await expect(replies.last()).toHaveText(/Got it/, { timeout: 30_000 })
+    await expect(replies).toHaveText([/Got it/], { timeout: 30_000 })
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

@@ -21,7 +21,7 @@ Nothing its agent still says, asks for or calls goes anywhere (`host/src/agent/b
 | A choice card, a file, an artifact | It is refused too |
 | A report of the bot's talks or work | It waits ([below](#what-waited)) |
 
-The same holds for any turn that is told to end for good: by *Send now*, a rewind, or the Stop of a workflow's run. A turn that stops only to go on, with a [new permission setting](../mode-switch.md) or after [a long silence](silent-turns.md#the-ways-out), is still the turn the user wants: only its requests for approval are turned down.
+All but the last row holds for any turn that is told to end for good: by *Send now*, a new session, a rewind, or the Stop of a workflow's run. A turn that stops only to go on, with a [new permission setting](../mode-switch.md) or after [a long silence](silent-turns.md#the-ways-out), is still the turn the user wants: only its requests for approval are turned down.
 
 Codync can't hold back what the agent does without it: a command that already runs, its own tools where its mode doesn't ask, and the tools of MCP servers it reaches itself, the project's or a connector's.
 
@@ -31,7 +31,7 @@ Once the turn has ended, what the agent runs on in the background may not messag
 
 A report that waited as the user pressed Stop, or that comes until the turn has ended, begins no turn, also after a host restart. It is marked `stopped` in its record ([how a home reads it](../conversations/records.md#how-a-home-reads-it)), and so is what the stopped turn itself was reading, for a host that stops before that turn is over. Its capsule is in the chat with its dot, and the bot reads it with its next turn of any kind, most often the user's next message.
 
-One that comes once the turn has ended wakes the chat as it always does. Its task went on because the user let it, and nothing else would tell them how it ended.
+One that comes once the turn has ended wakes the chat as it always does. Its task went on because the user let it, and nothing else would tell them how it ended. After *Send now*, a new session or a rewind it wakes the chat at any time: those end the running turn, not what the chat does.
 
 ## What is counted
 

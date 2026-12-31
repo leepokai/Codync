@@ -264,6 +264,7 @@ fn at_rest(
         open_card: None,
         asked_in_vain: false,
         stop_requested: false,
+        stopped_chat: false,
         stopped_for_message: false,
         stopped_to: None,
         goes_on: None,
@@ -792,6 +793,10 @@ struct Actor {
     asked_in_vain: bool,
     #[handoff(live = "a stop the agent hasn't answered ties it to the host and unmarks the turn (`Tie::Cancel`)")]
     stop_requested: bool,
+    /// The user pressed Stop in the chat, so what comes of the bot's work until the turn has ended waits too
+    /// (`after_stop`). A new session, a rewind or *Send now* stops the running turn alone.
+    #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
+    stopped_chat: bool,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
     /// line drawn under it.
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
@@ -1443,6 +1448,7 @@ for line in sys.stdin:
             open_card: None,
             asked_in_vain: false,
             stop_requested: false,
+            stopped_chat: false,
             stopped_for_message: false,
             stopped_to: None,
             goes_on: None,

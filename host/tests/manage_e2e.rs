@@ -125,15 +125,14 @@ async fn a_card_ends_when_its_turn_stops_or_its_call_is_dropped() {
     let card = |title: &'static str| move |e: &Value| e["kind"] == "permission" && e["data"]["title"] == title;
     let named = |sync: &Value, name: &str| sync["bots"].as_array().unwrap().iter().any(|b| b["name"] == name);
 
-    // The user stops the turn: the card is cancelled and the tool refused.
+    // The user stops the turn: the card is cancelled and the tool refused. What the agent says of that comes too late.
     host.call("send", json!({"botId": lead, "text": "MANAGE create_bot {\"name\": \"Stopped\"}"})).await;
     let stopped = wait(&host, &lead, card("Create bot: Stopped")).await;
     host.call("stop", json!({"botId": lead})).await;
     wait(&host, &lead, |e| e["id"] == stopped["id"] && e["data"]["status"] == "cancelled").await;
-    wait(&host, &lead, |e| {
-        e["kind"] == "agent" && e["data"]["text"].as_str().is_some_and(|t| t.starts_with("Refused: "))
-    })
-    .await;
+    wait(&host, &lead, |e| e["kind"] == "notice" && e["data"]["text"] == "Stopped.").await;
+    let history = host.call("history", json!({"botId": lead})).await;
+    assert!(!history.to_string().contains("Refused: "), "{history}");
 
     // The agent cancels the call (its tool timeout): the card expires and the bot works on.
     host.call("send", json!({"botId": lead, "text": "BLOCK"})).await;
@@ -158,6 +157,7 @@ async fn a_card_ends_when_its_turn_stops_or_its_call_is_dropped() {
     send(json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
         "params": {"name": "create_bot", "arguments": {"name": "Abandoned"}}}));
     let abandoned = wait(&host, &lead, card("Create bot: Abandoned")).await;
+    assert_eq!(host.log(&lead, "sessions.jsonl").len(), 1, "the refusal ended the stopped turn, not its agent's end");
     send(json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 7}}));
     wait(&host, &lead, |e| e["id"] == abandoned["id"] && e["data"]["status"] == "expired").await;
     let sync = host.snapshot().await;

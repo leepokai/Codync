@@ -614,6 +614,7 @@ impl Actor {
         self.announce = None;
         self.first_prompt = None;
         self.stop_requested = false;
+        self.stopped_chat = false;
         self.stopped_for_message = false;
         self.cancel_deadline = None;
         self.heard = Instant::now();

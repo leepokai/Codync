@@ -14,6 +14,7 @@ mod hooks;
 pub(crate) mod isolation;
 mod limits;
 mod model;
+pub(crate) mod native;
 pub use model::RunStatus;
 mod outline;
 pub(crate) mod results;

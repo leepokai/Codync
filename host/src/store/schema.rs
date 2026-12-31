@@ -592,6 +592,7 @@ impl Store {
                 rev INTEGER NOT NULL, kind TEXT NOT NULL, turn INTEGER NOT NULL, data TEXT NOT NULL,
                 created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);",
         )?;
+        c.execute_batch(crate::workflows::native::TABLES)?;
         c.execute_batch(crate::workflows::definitions::TABLES)?;
         c.execute_batch(crate::workflows::definitions::location::TABLES)?;
         c.execute_batch(super::archive::TABLES)?;

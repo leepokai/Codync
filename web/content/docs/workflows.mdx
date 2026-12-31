@@ -10,6 +10,10 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
+Claude Code controls runs started with its own Workflow tool. The Workflows screen doesn’t list those runs yet.
+The host keeps the reported task title, steps, models and statuses locally with the bot. It leaves prompt and
+output previews out of these records. Deleting the bot also deletes its records.
+
 ## Call another workflow
 
 Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.

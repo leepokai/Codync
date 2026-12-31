@@ -61,6 +61,16 @@ export function WorkflowReview({ workflow, roster, close, started }: {
       setError(reason instanceof Error ? reason.message : String(reason))
     } finally { setBusy(false) }
   }
+  const approvalDisabled = !review || busy || settings
+  const labelCounts = new Map<string, number>()
+  for (const { bot, label } of review?.steps ?? []) {
+    if (!bot && !label) {
+      // An unnamed agent makes step overrides ambiguous for the whole workflow.
+      labelCounts.clear()
+      break
+    }
+    if (label) labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1)
+  }
   return (
     <Dialog open title={workflow.title} actions={[]} cancel={null} onClose={() => { if (!busy) close() }} cardClassName="workflow-script-dialog">
       <VStack gap={12} className="workflow-review">
@@ -79,7 +89,7 @@ export function WorkflowReview({ workflow, roster, close, started }: {
         {review?.steps.map(({ label, bot, chain }, i) => (
           <HStack key={i} gap={8}>
             <Text grow>{[label, bot, chain.map(item => [item.harness, item.model].filter(Boolean).join(' · ')).join(' → ')].filter(Boolean).join(' · ')}</Text>
-            {!bot && label && review.steps.filter(s => s.label === label).length === 1 && review.steps.every(s => s.bot || s.label)
+            {!bot && label && labelCounts.get(label) === 1
               ? <ChoicePicker selection={body.overrides.steps[label]?.id ?? ''} options={choices} onChange={id => override(label, id)} /> : null}
           </HStack>
         ))}
@@ -90,8 +100,8 @@ export function WorkflowReview({ workflow, roster, close, started }: {
         {error ? <Text tone="danger">{tr(error)}</Text> : null}
         <HStack gap={8}>
           <Button kind="secondary" disabled={busy} onClick={close}>Cancel</Button>
-          <Button kind="secondary" disabled={!review || busy || settings} onClick={() => void start(false)}>Allow once</Button>
-          <Button disabled={!review || busy || settings} onClick={() => void start(true)}>Always allow this version</Button>
+          <Button kind="secondary" disabled={approvalDisabled} onClick={() => void start(false)}>Allow once</Button>
+          <Button disabled={approvalDisabled} onClick={() => void start(true)}>Always allow this version</Button>
         </HStack>
       </VStack>
     </Dialog>

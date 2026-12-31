@@ -87,11 +87,11 @@ struct TextRuler: Equatable {
     private var widePages: [CGFloat] = []
     private var turns = 0
 
-    /// Reads what the windows of `scene` show now, with the text at the size `text`.
-    init(_ scene: UIWindowScene, text: UIContentSizeCategory) {
+    /// Reads what `windows` show now, with the text at the size `text`.
+    init(_ windows: [UIWindow], text: UIContentSizeCategory) {
         self.text = text
         body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: text))
-        let windows = scene.windows.filter { !$0.isHidden }
+        let windows = windows.filter { !$0.isHidden }
         width = windows.map(\.bounds.width).min() ?? 0
         for window in windows {
             walk(window.layer, Place())
@@ -126,22 +126,26 @@ private extension TextRuler {
                                 words: words, endsEarly: label?.endsEarly == true && label?.isHint == false))
         }
         var place = outer
-        if layer.masksToBounds || layer.mask != nil { cut(&place, by: layer, whole, turn) }
+        cut(&place, by: layer, whole, turn)
         for below in layer.sublayers ?? [] { walk(below, place) }
     }
 
-    /// Only what is in `layer` shows of what lies in it, unless it scrolls or fades out there.
+    /// Only what is in `layer` shows of what lies in it when it clips, unless it scrolls or fades out there. One that
+    /// doesn't clip scrolls all the same (`scrollClipDisabled`).
     mutating func cut(_ place: inout Place, by layer: CALayer, _ whole: Box, _ turn: Int) {
+        let clips = layer.masksToBounds || layer.mask != nil
         var (across, down) = (false, layer.mask != nil)
         if let scroller = layer.delegate as? UIScrollView {
             across = scroller.contentSize.width > scroller.bounds.width + Self.slack
-            down = !across || scroller.contentSize.height > scroller.bounds.height + Self.slack
+            down = scroller.contentSize.height > scroller.bounds.height + Self.slack
+            guard clips || across || down else { return }
+            down = down || !across
             place.scrollers.append(turn)
             if across, scroller.alwaysBounceVertical, !scroller.alwaysBounceHorizontal { widePages.append(scroller.contentSize.width - scroller.bounds.width) }
         }
-        let free = Box.everywhere
-        place.view = Box(left: across ? free.left : max(place.view.left, whole.left), top: down ? free.top : max(place.view.top, whole.top),
-                         right: across ? free.right : min(place.view.right, whole.right), bottom: down ? free.bottom : min(place.view.bottom, whole.bottom))
+        let (edge, free) = (clips ? whole.cut(to: place.view) : place.view, Box.everywhere)
+        place.view = Box(left: across ? free.left : edge.left, top: down ? free.top : edge.top,
+                         right: across ? free.right : edge.right, bottom: down ? free.bottom : edge.bottom)
     }
 
     mutating func name(_ element: NSObject, depth: Int = 0) {

@@ -152,8 +152,8 @@ work.
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-CI runs both on every pull request and push to `dev` that touches the app or the
-host (`.github/workflows/android-e2e.yml`): the instrumented suite through
+CI runs both on every pull request that touches the app or the host, and every
+night on `dev` (`.github/workflows/android-e2e.yml`): the instrumented suite through
 `am instrument` (`tools/ci-android-instrumented.sh`), with the `Live*` suites
 and the tests `tools/ci-android-instrumented-skip.txt` lists skipped, and every Maestro flow CI can run on six emulators
 ([phones in CI](../../docs/guides/test-stack/phones-in-ci.md)).

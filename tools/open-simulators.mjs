@@ -115,7 +115,7 @@ export function inUse({ udid, name, shown }) {
   if (!lookedAfter && idleTime()) lookAfter(udid, name)
 }
 
-/** Takes out a simulator that was deleted. */
+/** Takes out a simulator that somebody stopped or deleted; what looked after it ends. */
 export const forget = (udid) => process.env.CI || once((db) => db.prepare('DELETE FROM simulators WHERE udid = ?').run(udid))
 
 /**
@@ -198,7 +198,8 @@ function look(udid, idle, gone) {
     if (run) noteUse(db, udid)
     return found && { ...found, run }
   })
-  if (!row || row.shown) return true
+  // Opened again meanwhile, it has another process that looks after it.
+  if (!row || row.shown || row.watcher !== process.pid) return true
   if (row.run) return false
   const seen = seenIn(processes(), row)
   const used = seen.busy ? Date.now() : Math.max(row.used, seen.used)

@@ -179,9 +179,17 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
   test('one process looks after a simulator: it runs out of no checkout, outlasts who asked for it and ends with the simulator', async () => {
     const mac = lab()
     const long = { CODYNC_SIMULATOR_IDLE_MINUTES: '0.2' }
+    const watcherOf = (one) => until(() => mac.row(one).watcher, { ...patience, what: 'its watcher' })
+    const args = (pid) => spawnSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
     mac.tool(['start', 'a'], long)
-    const { watcher } = await until(() => mac.row(mac.a).watcher && mac.row(mac.a), { ...patience, what: 'its watcher' })
-    const runs = () => spawnSync('ps', ['-o', 'args=', '-p', String(watcher)], { encoding: 'utf8' }).stdout.trim()
+    const first = await watcherOf(mac.a)
+    mac.tool(['stop', 'a'], long)
+    assert.equal(mac.row(mac.a), undefined, 'whoever stopped it needs no word of it')
+    // Opened again before the first one has looked: that one leaves it to the new one.
+    mac.tool(['start', 'a'], long)
+    const watcher = await watcherOf(mac.a)
+    await until(() => !args(first), { ...patience, what: 'the end of the first' })
+    const runs = () => args(watcher)
     assert.match(runs(), new RegExp(`${mac.a.serial}.*Codync a$`))
     assert.ok(!runs().includes(root), 'its command line names no file of the checkout, where the clean-up of a task looks')
     mac.tool(['start', 'a'], long)

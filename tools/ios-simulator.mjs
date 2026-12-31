@@ -47,7 +47,10 @@ function startSimulator(simulator, { window = false, env = {}, without = [] } = 
 function stopSimulator(simulator) {
   mustBeOurs(iosSimulator, simulator)
   const running = named(simulator).filter(runs)
-  for (const { udid } of running) xcrun(['simctl', 'shutdown', udid])
+  for (const { udid } of running) {
+    xcrun(['simctl', 'shutdown', udid])
+    forget(udid)
+  }
   return running.length > 0
 }
 

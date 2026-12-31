@@ -29,6 +29,8 @@ By hand, only the start of a command counts, so that a forgotten `log stream` do
 
 `tools/maestro-run.mjs` opens it once the run has its turn, not while it waits; so do `npm run phone-account -- --ios` and an Xcode test. Otherwise `node tools/ios-simulator.mjs start` does.
 
+A flow run then begins about half a minute later than on one that is open: the simulator is up within 3 seconds, and Maestro takes 27 to 37 seconds to reach it for the first time, against 7 (measured on the Mac mini on 2026-12-31, three and two runs). That is why it isn't shut down right after each test.
+
 Claude Code's hook refuses a `simctl` command that asks something of one, and says when and why it was shut down and what opens it: simctl's own errors don't, and a screenshot waits a minute first ("Timeout waiting for screen surfaces"). Without the hook, `node tools/ios-simulator.mjs serial` says the same.
 
 ## How it works

@@ -4480,6 +4480,42 @@ async fn a_finished_thread_answers_from_a_fork_even_when_all_seats_are_taken() {
     task(&host, &bot, "Occupied", "done").await;
 }
 
+/// A thread's work ends while its side session still answers its bot: the worktree both work in stays until it has, though
+/// nothing was changed there, and whatever another thread does meanwhile.
+#[tokio::test]
+async fn a_thread_that_ended_answers_its_bot_from_its_worktree_before_that_goes() {
+    let host = Host::start().await;
+    let (bot, dir) = project_bot(&host, 2).await;
+    if !git_repo(&dir) {
+        return;
+    }
+    host.reply(&bot, "ADD Dig|HOLD:dig|place=worktree").await;
+    let dig = in_worktree(&host, &bot, "Dig").await;
+    let folder = PathBuf::from(dig["worktree"]["path"].as_str().expect("a path"));
+    let heard = |words: &str| {
+        let prompts = logged(&folder, "prompts.jsonl");
+        prompts.into_iter().find(|p| p["text"].as_str().is_some_and(|text| text.contains(words)))
+    };
+    let release = |name: &str| std::fs::write(folder.join(format!("release-{name}")), "").expect("released");
+    host.reply(&bot, "TELL Dig|status please HOLD:own").await;
+    wait("its side session's prompt", async || heard("status please HOLD:own")).await;
+
+    release("dig");
+    let done = task(&host, &bot, "Dig", "done").await;
+    host.reply(&bot, "ADD Elsewhere|x").await;
+    task(&host, &bot, "Elsewhere", "done").await;
+    assert!(folder.exists(), "its side session still answers there");
+    release("own");
+    let talk = conversation_of(&host, &done).await;
+    let answer = |e: &Value| e["data"]["text"] == "Heard thread: status please HOLD:own";
+    wait("its answer", async || history(&host, &talk).await.into_iter().find(answer)).await;
+    // Windows can't remove a folder a process is still in.
+    if !cfg!(windows) {
+        wait("its worktree is removed", async || (!folder.exists()).then_some(())).await;
+    }
+    assert!(relayed_for(&host, &bot, "Dig").await.contains("It worked in a git worktree of its own"));
+}
+
 #[tokio::test]
 async fn a_fork_answer_never_joins_a_reopened_thread_or_replays_after_restart() {
     let mut host = Host::start().await;

@@ -16,8 +16,9 @@ const EVERY: Duration = Duration::from_hours(1);
 /// Why a task whose thread is gone, and that already started again once, didn't finish.
 pub const LOST: &str = "its agent stopped without finishing";
 
-/// Sets `bot`'s next look, or none once its box holds nothing waiting or working and keeps no worktree the user may
-/// still merge. Called after every dispatcher pass, so the hour counts from the last time anything happened.
+/// Sets `bot`'s next look, or none once its box holds nothing waiting or working and no worktree that is still in use or
+/// that the user may still merge. Called after every dispatcher pass, so the hour counts from the last time anything
+/// happened.
 pub(super) fn arm(hub: &Arc<Hub>, bot: &str) {
     let mut sweeps = hub.work.sweeps.locked();
     if let Some(old) = sweeps.remove(bot) {
@@ -66,7 +67,7 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             .filter_map(|thread| {
                 tracing::warn!(bot, thread, "a thread stopped without ending its task");
                 super::phase::invalid(hub, thread, "sweep");
-                end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
+                end_claimed(hub, tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
             })
             .collect::<Vec<_>>();
         Ok((failed, kept))

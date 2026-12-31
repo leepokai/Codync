@@ -6,7 +6,7 @@
 use common::git::{git_repo, hold_git};
 use common::host::Host;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// How long a step of these flows may take at most.
@@ -487,45 +487,118 @@ async fn the_end_of_a_threads_work_leaves_what_the_app_that_started_it_asked() {
     assert_eq!((&answer["status"], &answer["reply"]), (&json!("completed"), &json!("reply: PAUSE:own")), "{answer}");
 }
 
-/// The worktree a thread worked in goes with its end when nothing was done there: the thread still answers the app that
-/// started it, from the project's folder, also when asked before that worktree went.
+/// A thread an app started that works in a worktree of its own.
+struct InWorktree {
+    host: Host,
+    bot: String,
+    token: String,
+    project: PathBuf,
+    worktree: PathBuf,
+    thread: Value,
+    id: String,
+}
+
+impl InWorktree {
+    /// One at work on `work`. None where git isn't installed.
+    async fn start(work: &str) -> Option<Self> {
+        let host = Host::start().await;
+        // Outside the host's own folder, which is never an app's to work in.
+        let project = std::env::temp_dir().join(format!("codync-app-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&project).expect("create the test folder");
+        if !git_repo(&project) {
+            return None;
+        }
+        let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+        host.call("updateBot", json!({"id": bot, "projects": [project]})).await;
+        let (token, _) = app(&host, "AppX", "allow").await;
+        let args = json!({"message": work, "botId": bot, "approval": "allow", "folder": project, "place": "worktree"});
+        let (thread, id) = launched(&host, &token, args).await;
+        let working = task(&host, &bot, &id, |t| t["worktree"].is_object()).await;
+        let worktree = PathBuf::from(working["worktree"]["path"].as_str().expect("a path"));
+        common::eventually("its agent works", FLOW, async || worktree.join("prompts.jsonl").exists()).await;
+        Some(Self { host, bot, token, project, worktree, thread, id })
+    }
+
+    fn release(&self, name: &str) {
+        std::fs::write(self.worktree.join(name), "").expect("released");
+    }
+
+    async fn ended(&self, status: &str) {
+        task(&self.host, &self.bot, &self.id, |t| t["status"] == status).await;
+    }
+
+    /// The app asks it something that its side session answers once `release-own` is there: the request, once that is at
+    /// it in the worktree.
+    async fn asked_there(&self) -> Value {
+        let request = asked(&self.host, &self.token, &self.thread, "PAUSE:own").await;
+        let there = async || last_heard(&self.worktree, "PAUSE:own");
+        common::eventually("its side session answers in its worktree", FLOW, there).await;
+        request
+    }
+
+    /// Its work is over and changed nothing in its worktree, which stays until its side session answered `request` there,
+    /// whatever another thread does meanwhile. What the app asks next is answered from the project's folder.
+    async fn answers_before_its_worktree_goes(self, request: Value) {
+        let elsewhere = json!({"message": "Elsewhere", "botId": self.bot, "approval": "allow", "place": "here"});
+        let (_, other) = launched(&self.host, &self.token, elsewhere).await;
+        task(&self.host, &self.bot, &other, |t| t["status"] == "done").await;
+        assert!(self.worktree.exists(), "its side session still answers there");
+        self.release("release-own");
+        let answer = reply(&self.host, &self.token, &request).await;
+        assert_eq!(
+            (&answer["status"], &answer["reply"]),
+            (&json!("completed"), &json!("reply: PAUSE:own")),
+            "{answer}"
+        );
+
+        // Windows can't remove a folder a process is still in: there it may stay, and the next answer come from it.
+        if !cfg!(windows) {
+            common::eventually("its worktree is removed", FLOW, async || !self.worktree.exists()).await;
+        }
+        answered(&self.host, &self.token, &self.thread, "and now?").await;
+        assert!(last_heard(&self.project, "and now?") || cfg!(windows), "it works in the project's folder");
+        let _ = std::fs::remove_dir_all(self.project);
+    }
+}
+
+/// Whether what an agent that works in `folder` heard last holds `question`.
+fn last_heard(folder: &Path, question: &str) -> bool {
+    let last = common::json_lines(&folder.join("prompts.jsonl")).pop();
+    last.is_some_and(|prompt| prompt["text"].as_str().is_some_and(|text| text.contains(question)))
+}
+
+/// The worktree a thread worked in goes with its end when nothing was done there, but not while its side session still
+/// answers there what the app that started it asked before that end.
 #[tokio::test]
-async fn an_apps_own_thread_answers_it_after_its_worktree_was_removed() {
-    let host = Host::start().await;
-    // Outside the host's own folder, which is never an app's to work in.
-    let project = std::env::temp_dir().join(format!("codync-app-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&project).expect("create the test folder");
-    if !git_repo(&project) {
-        return;
-    }
-    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "projects": [project]})).await;
-    let (token, _) = app(&host, "AppX", "allow").await;
-    let work = json!({"message": "Look HOLD:look", "botId": bot, "approval": "allow", "folder": project,
-        "place": "worktree"});
-    let (thread, id) = launched(&host, &token, work).await;
-    let working = task(&host, &bot, &id, |t| t["worktree"].is_object()).await;
-    let worktree = PathBuf::from(working["worktree"]["path"].as_str().expect("a path"));
-    let release = |name: &str| std::fs::write(worktree.join(name), "").expect("released");
-    hold_git(&project, &worktree);
-    release("release-look");
-    task(&host, &bot, &id, |t| t["status"] == "done").await;
-    // Its worktree is still being looked over.
-    let early = asked(&host, &token, &thread, "which files?").await;
-    release("release-git");
-    let answer = reply(&host, &token, &early).await;
-    assert_eq!(answer["status"], "completed", "{answer}");
-    // Windows can't remove a folder a process is still in: the worktree may stay there, and it answers from that.
-    if !cfg!(windows) {
-        common::eventually("its worktree is removed", FLOW, async || !worktree.exists()).await;
-    }
-    answered(&host, &token, &thread, "and why?").await;
-    let there = common::json_lines(&project.join("prompts.jsonl"));
-    for question in ["which files?", "and why?"] {
-        let there = there.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains(question)));
-        assert!(there || cfg!(windows), "{question}: its side session works in the project's folder");
-    }
-    let _ = std::fs::remove_dir_all(project);
+async fn an_answer_under_way_as_an_apps_thread_ends_keeps_its_worktree() {
+    let Some(on) = InWorktree::start("Look HOLD:look").await else { return };
+    let request = on.asked_there().await;
+    on.release("release-look");
+    on.ended("done").await;
+    on.answers_before_its_worktree_goes(request).await;
+}
+
+/// The same for what the app asks while that worktree is being looked over.
+#[tokio::test]
+async fn an_app_asks_its_own_thread_while_its_worktree_is_looked_over() {
+    let Some(on) = InWorktree::start("Look HOLD:look").await else { return };
+    hold_git(&on.project, &on.worktree);
+    on.release("release-look");
+    on.ended("done").await;
+    let request = on.asked_there().await;
+    on.release("release-git");
+    on.answers_before_its_worktree_goes(request).await;
+}
+
+/// The same for a thread the user stopped, asked before its agent has ended its turn.
+#[tokio::test]
+async fn an_app_asks_its_own_thread_while_its_agent_still_stops_in_its_worktree() {
+    let Some(on) = InWorktree::start("Dig HOLD:never FINISH:step").await else { return };
+    on.host.call("stopWork", json!({"botId": on.bot, "taskId": on.id})).await;
+    on.ended("stopped").await;
+    let request = on.asked_there().await;
+    on.release("release-step");
+    on.answers_before_its_worktree_goes(request).await;
 }
 
 #[tokio::test]

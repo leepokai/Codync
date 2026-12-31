@@ -147,7 +147,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test` | Node and npm; CI uses Node 24 |
 | Apple speech | `swift test --package-path apps/speech-apple` ([and the rest](../features/on-device-speech/checking.md)) | macOS |
 | iOS app | `xcodegen generate --spec apps/project.yml`, then the build in [iOS app](#ios-app) | Xcode; `brew install xcodegen` |
-| iOS lint | `cd apps/ios && swiftlint lint --strict` | `brew install swiftlint`; rules in [lint rules](clean-code/lint-rules.md) |
+| iOS lint | `node tools/swiftlint/run.mjs` | Xcode, or Docker on Linux: [its rules](clean-code/lint-rules.md#the-iphones-ui-rules) |
 | Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev. Ours run [in the cloud](test-stack/in-the-cloud.md): `node tools/cloud-tests.mjs --gradle all` | JDK 21, Android SDK 37.2 (`platforms;android-37.2`) |
 | Android lint | `node tools/cloud-tests.mjs --gradle :app:detekt` (`cd apps/android && ./gradlew :app:detekt`) | JDK 21 |
 | Repository lint | `node tools/repo-lint.mjs` | Node; rules no language linter reaches: [lint rules](clean-code/lint-rules.md) |

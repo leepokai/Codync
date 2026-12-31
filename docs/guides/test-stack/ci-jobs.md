@@ -88,7 +88,7 @@ A failure isn't the change's when the same test, build or lint fails with the sa
 | An Android flow or instrumented test | Run that one there: `gh workflow run android-e2e.yml --ref dev -f flows=<flow>.yaml`, or `-f instrumented=<Class>#<method>`. It prints the run's address: `node tools/cloud-tests.mjs --run <its number>` waits for it, about 12 minutes, and brings back the screens. `computer-choice-empty.yaml` can't be named: only a whole run (no `-f`) and the nightly have it |
 | An agent's scenario (`agent-upstream`) | Run it there: `gh workflow run agent-upstream.yml --ref dev -f only=<backend> -f scenario=<name>` |
 | A desktop spec, an iPhone flow | Last night's run of `desktop-e2e.yml` or `ios-e2e-nightly.yml`, which GitHub lists under `main`: `gh run list --workflow <file> --event schedule --limit 3` |
-| A test of the host, the desktop app, `cloud/` or the tools; the host's or the desktop app's lint | Run it in a worktree of `dev`, a test by its name |
+| A test of the host, the desktop app, `cloud/` or the tools; the host's, the desktop app's or the iPhone's lint | Run it in a worktree of `dev`, a test by its name |
 | One of those builds, *Repository lint*, Android's lint or a unit test of it | The newest runs on `dev`: `gh run list --branch dev --event push --limit 20`. An empty list, or one whose newest run is days old, is GitHub answering late, not `dev` passing: ask again (five of eight answers on 2026-12-31) |
 
 ## macOS only on release pull requests
@@ -101,7 +101,7 @@ macOS runners are scarce (five at once, queues of an hour or more) and [after-co
 - `release-desktop.yml`: the `macos` job (signing and notarizing the Mac app) runs on tags, manual runs and release PRs into `main`, never on a PR into `dev`.
 - `desktop-e2e.yml`: the host and the shards run on `ubuntu-24.04` for a PR into `dev` and on macOS for a release PR, the nightly and manual runs (Windows beside them: [Windows in CI](desktop.md#windows-in-ci)). A Linux run has no System Events, so its specs that need it skip there, and so does `window-recovery.spec.ts`, which fails on Linux (the app doesn't come back from a crashed page): open bugs, caught on macOS only until fixed.
 
-A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and also requires the [Prove check](#the-prove-check) on a `fix:` PR into `dev`, and the iPhone's checks and the [upstream agent check](upstream-agents.md) into `main` (`RELEASE_CHECKS`).
+A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and also requires, into `dev`, the [Prove check](#the-prove-check) on a `fix:` PR and the iPhone's lint on one that changes its Swift ([on Linux](../clean-code/lint-rules.md#the-iphones-ui-rules), `PATH_CHECKS`), and the iPhone's checks and the [upstream agent check](upstream-agents.md) into `main` (`RELEASE_CHECKS`).
 
 ### Accepted: the iPhone's unit tests don't hold a pull request into dev
 

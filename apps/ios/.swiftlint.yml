@@ -1,5 +1,6 @@
-# The iPhone app's UI rules from CLAUDE.md as checks (docs/design/ui-conventions.md), so an agent
-# learns them from the error instead of remembering them. Only these rules run.
+# The iPhone app's UI rules from apps/AGENTS.md as checks (docs/design/ui-conventions.md), so an agent
+# learns them from the error instead of remembering them. Only these rules run, by tools/swiftlint/run.mjs:
+# a new one needs a line that breaks it in tools/swiftlint/samples.swift.
 only_rules:
   - custom_rules
 included:
@@ -98,7 +99,7 @@ custom_rules:
     name: Combine observation
     regex: '\bimport\s+Combine\b|\b(ObservableObject|Published|StateObject|ObservedObject|EnvironmentObject)\b'
     match_kinds: [identifier, typeidentifier, attribute.builtin, attribute.id, keyword]
-    message: "Use @Observable with @State / @Environment, and async/await or AsyncSequence instead of Combine (Swift 6 rules in CLAUDE.md)."
+    message: "Use @Observable with @State / @Environment, and async/await or AsyncSequence instead of Combine (Swift 6 rules in apps/AGENTS.md)."
     severity: error
   system_navigation_bar:
     name: System navigation bar or toolbar

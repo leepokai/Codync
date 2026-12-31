@@ -93,6 +93,7 @@ SECURITY = ".github/workflows/security.yml"
 # What isn't here, and why: docs/guides/dependency-updates/tools.md#command-line-tools-we-download.
 TOOLS = (
     Tool("mobile-dev-inc/Maestro", "tools/maestro.json", r'"version": "([\d.]+)"', "cli-"),
+    Tool("realm/SwiftLint", "tools/swiftlint/pins.json", r'"version": "([\d.]+)"'),
     Tool("gitleaks/gitleaks", SECURITY, r"/gitleaks/releases/download/v([\d.]+)/"),
     Tool("rhysd/actionlint", SECURITY, r"/actionlint/releases/download/v([\d.]+)/"),
     Tool("google/osv-scanner", SECURITY, r"/osv-scanner/releases/download/v([\d.]+)/"),

@@ -54,8 +54,9 @@ diff has had its security check (docs/guides/security-check.md), and approves fo
 the PR's head is SHA.
 A pull request into main (a release) also needs the iPhone's macOS checks, which pull requests into dev never run,
 and the upstream agent check on every agent (RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
-likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
-its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
+likewise needs its Prove check (.github/workflows/prove.yml), and one that changes a file PATH_CHECKS names needs that
+check. `proven` says Prove saw the PR's tests fail without its fix (never for a PR that edits the check itself,
+PROVE_PATHS); --require-proven isn't ready without it.
 `pictures` lists the platforms whose screens a pull request into dev changes with nobody having said why yet
 (docs/guides/after-code-change.md#ui-screenshots). It never holds the merge: most changes are meant, and someone looks.
 `infra_failing` names the failing checks (and their job ids) whose job stopped downloading or installing, before its tests ran (kind()):
@@ -161,6 +162,9 @@ FAILED = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILU
 # checks are named "<job> · <i> of <n>" (SHARD): it has passed once each of its n shards has.
 RELEASE_CHECKS = (("iOS Kit", "test"), ("iOS e2e", "iPhone simulator"), ("iOS e2e", "iphone-reconnect"),
                   ("agent-upstream", "check"), ("agent-upstream", "cursor"))
+# (workflow, job) of a check a pull request into dev needs once it changes a file one of these fnmatch globs names. The
+# workflow's own `paths` hold them all: the gate would wait for good for a check that never starts.
+PATH_CHECKS = {("iOS lint", "swiftlint"): ("apps/ios/*.swift", "apps/ios/.swiftlint.yml")}
 SHARD = re.compile(r"^(.+) · \d+ of (\d+)$")
 # A `fix:` title, whose Prove check must pass (prove.yml's own condition).
 FIX = re.compile(r"(?i)^fix(\(|:|!:)")
@@ -583,11 +587,14 @@ def passed(rollup):
             if c.get("__typename") == "CheckRun" and c.get("conclusion") == "SUCCESS"}
 
 
-def missing(rollup, base, title=""):
-    """The checks a pull request into `base` needs that haven't passed yet ("workflow / job")."""
+def missing(rollup, base, title="", changed=()):
+    """The checks a pull request into `base` needs that haven't passed yet ("workflow / job"), by its title and the files
+    it `changed`."""
     done = passed(rollup)
     if base != "main":
-        return ["Prove / prove"] if FIX.match(title) and ("Prove", "prove") not in done else []
+        needs = [("Prove", "prove")] if FIX.match(title) else []
+        needs += [check for check, globs in PATH_CHECKS.items() if any(fnmatch.fnmatchcase(p, g) for p in changed for g in globs)]
+        return [f"{w} / {j}" for w, j in needs if (w, j) not in done]
     runs = [c for c in rollup if c.get("__typename") == "CheckRun"]
     shards = {(c.get("workflowName"), m[1]): int(m[2]) for c in runs if (m := SHARD.match(c.get("name") or ""))}
     names = [(w, [f"{j} · {i} of {shards[w, j]}" for i in range(1, shards[w, j] + 1)] if (w, j) in shards else [j])
@@ -701,7 +708,9 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
     s = {"pr": pr, "head": head, "head_moved": bool(expected) and head != expected, "mergeable": view["mergeable"],
          "ci": checks, "failing": failing, "failing_jobs": failing_jobs(view["statusCheckRollup"], failing), "infra_failing": infra_failing(view["statusCheckRollup"], failing),
          "earlier_failures": earlier_failures(runs, final_runs), "flaky": earlier_failures(runs, final_runs, flaky=True),
-         "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"]),
+         # Not a deleted file, nor the old path of a moved one: neither can break a rule, nor surely starts its check.
+         "missing": missing(view["statusCheckRollup"], view["baseRefName"], view["title"],
+                            [f["filename"] for f in files if f.get("status") != "removed"]),
          "title_problems": title_problems(view["title"], view["baseRefName"]),
          "base_problem": base_problem(view["baseRefName"], since, rebased),
          "proven": proven(view["statusCheckRollup"], paths), "require_proven": require_proven, "require_score": require_score,

@@ -49,6 +49,15 @@ for lines in ("machine: [1, 2, 3, 4]\n    runs-on: ubuntu-latest", "MACHINE: ${{
 # `changed` runs wherever the whole suite waits for the final run, or a push would show none of its host tests.
 deferrable = re.search(r"DEFERRABLE: \$\{\{ (.+) \}\}\n", (workflows / "final-run.yml").read_text())[1]
 assert f"if: inputs.since || github.event.action != 'labeled' && {deferrable}\n" in host, "host.yml's `changed` and final-run.yml's DEFERRABLE differ"
+# A machine whose tests are skipped passes, so only the pick's word may skip a step after it.
+steps = re.split(r"^      - ", re.search(r"^  changed:\n.*?^  \w+:\n", host, re.M | re.S)[0], flags=re.M)[1:]
+said = ('        run: |\n          needed=$(python3 tools/host-tests.py --since "$SINCE" --machine "$MACHINE" --needed)\n'
+        '          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"\n')
+pick = next((n for n, step in enumerate(steps) if "id: pick\n" in step and step.endswith(said)), None)
+assert pick is not None, "no step of host.yml's `changed` says whether the machine is needed"
+conditions = [re.findall(r"^ *if: (.+)", step, re.M) for step in steps[pick:]]
+assert conditions == [[]] + [["steps.pick.outputs.needed == 'true'"]] * len(conditions[1:]), f"host.yml's `changed` may skip its tests: {conditions}"
+assert 'run: python3 tools/host-tests.py --since "$SINCE" --machine "$MACHINE"\n' in steps[-1], "host.yml's `changed` runs no tests"
 
 # A Mac tests what a branch changed of the code only macOS runs, and a push from it needs a pass of that; the cloud tests the rest.
 UNIX = """use std::io;

@@ -32,6 +32,9 @@ struct DrawerSwipe: UIGestureRecognizerRepresentable {
 
     /// Whose a swipe is: the drawer's, or something's under the finger.
     @MainActor final class Judge: NSObject, UIGestureRecognizerDelegate {
+        /// From this close to the screen's edge a swipe is the drawer's, however far what is under it is scrolled along.
+        private static let edge: CGFloat = 24
+
         private let drawer: Drawer
         var enabled = false
         private weak var touched: UIView?
@@ -62,7 +65,7 @@ struct DrawerSwipe: UIGestureRecognizerRepresentable {
                 switch here {
                 case let pages as UINavigationController: return pages.viewControllers.count < 2
                 case let scroller as UIScrollView where scroller.contentSize.width > scroller.bounds.width + 1:
-                    if scroller.contentOffset.x > 1, start > 24 { return false }
+                    if scroller.contentOffset.x > 1, start > Self.edge { return false }
                 case is UISlider: return false
                 case is UITextInput where here.isFirstResponder: return false
                 default: break

@@ -50,7 +50,7 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
 - A tab's dot stands at its icon's top-right corner in a ring of 2 in the page's color, which keeps it clear of the
   glyph ([the row of tabs](ui-conventions/phone-navigation.md#the-row-of-tabs)). VoiceOver and TalkBack say its meaning
   after the tab's name.
-- A bot's chat has white and amber; red is for threads (a chat's failed turn says so in its row's preview line, in
+- A bot's chat has white and amber; red is for threads (a chat's failed turn says so under its bot's name, in
   danger ink).
 - Stopping a thread of one's own isn't news: it ends without a red dot.
 
@@ -117,7 +117,8 @@ sign-in and another holds the task's message, that one.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' Extensions tab has the
-  amber dot while a workflow's run on any computer waits for an approval, and so has the [card](ui-conventions/phone-navigation.md#extensions) it is behind.
+  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#extensions),
+  or the badge that picks the computer while the run is on another one.
 - **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
   has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on Extensions too, where the
   Bots tab then speaks for that one alone. So each dot leads to where its bot is one tap away.

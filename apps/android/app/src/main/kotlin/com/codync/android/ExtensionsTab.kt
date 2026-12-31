@@ -61,7 +61,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
     val back = { go(place.copy(page = ExtensionsPage.Cards)) }
     val several = states.size > 1
     val picker: @Composable () -> Unit = {
-        if (state != null && several) ComputerPicker(states, state, Modifier.size(HEADER_BUTTON).glass(Capsule())) { id ->
+        if (state != null && several) ComputerPicker(states, state, Modifier.size(HEADER_BUTTON).glass(Capsule()), AppState::runWaits) { id ->
             // On its list, not on the workflow a link left it on.
             accounts.store(id)?.showWorkflow(null)
             go(place.copy(computer = id))

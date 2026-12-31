@@ -1,0 +1,42 @@
+import CodyncKit
+import SwiftUI
+
+public extension EnvironmentValues {
+    /// How far the row of tabs reaches over the end of a page it stands on.
+    @Entry var tabRowRoom: CGFloat = 0
+}
+
+public extension View {
+    /// A page the row of tabs stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's
+    /// own `box`. Every page of a stack carries it, one pushed by another page too: put on the stack, none of its pages has the
+    /// room.
+    func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())) }
+}
+
+private struct OverTabRow<Box: View>: ViewModifier {
+    let box: Box
+    @Environment(\.tabRowRoom) private var room
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                AccessBanners()
+                box
+                Color.clear.frame(height: room)
+            }
+            .frame(maxWidth: .infinity)
+            .background(alignment: .bottom) { ground }
+        }
+    }
+
+    /// The page ends in its own color under the row, and fades into it over the row (behind the lower half of a box there), so
+    /// nothing runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
+    private var ground: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [Palette.background.opacity(0), Palette.background], startPoint: .top, endPoint: .bottom)
+                .frame(height: Space.s32)
+            Palette.background.frame(height: room).background(Palette.background, ignoresSafeAreaEdges: .bottom)
+        }
+        .allowsHitTesting(false)
+    }
+}

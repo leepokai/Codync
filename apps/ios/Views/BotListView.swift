@@ -646,3 +646,23 @@ private struct RowQuestions: ViewModifier {
             .environment(store)
     }
 }
+
+/// What a bot's row asks before the bot is deleted or its agent starts over. The system points its card at the view that
+/// asks: at the row, not at the list.
+private struct RowQuestions: ViewModifier {
+    let item: RosterItem
+    let store: BotStore
+    @Binding var deleting: BotReference?
+    @Binding var restarting: BotReference?
+
+    func body(content: Content) -> some View {
+        content
+            .deleteBotConfirmation(Binding(get: { deleting == item.ref ? item.bot : nil }, set: { if $0 == nil { deleting = nil } }))
+            .confirmation("Start a new session?",
+                          isPresented: Binding(get: { restarting == item.ref }, set: { if !$0 { restarting = nil } }),
+                          message: "The conversation stays here, but the agent starts with a fresh context.") {
+                [DialogAction("New session") { store.newSession(item.bot.id) }]
+            }
+            .environment(store)
+    }
+}

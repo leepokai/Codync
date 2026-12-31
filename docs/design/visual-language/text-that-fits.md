@@ -70,4 +70,4 @@ as large as the width.
   the repository's `text-fit` on the phones and clippy in the terminal ([rules](../../guides/clean-code/lint-rules.md)).
   Each finding names what to use instead. An exception says why where it stands.
 - **How it comes out**: every pictured screen is measured with long names, in narrow windows, large text and the languages
-  with the longest words, in CI: [text that fits](../../guides/ui-screenshots.md#text-that-fits), with what that can't see.
+  with the longest words, in CI for desktop and Android and manually in English on iPhone: [text that fits](../../guides/ui-screenshots.md#text-that-fits), with what that can't see.

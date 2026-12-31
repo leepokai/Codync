@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,7 +124,6 @@ private class RosterBlock(private val context: Context, val key: String, private
         OpenHiddenSections.save(context, openHidden)
         Analytics.capture(AnalyticsEvent.HiddenSectionToggled(open = scope in openHidden))
     }
-    var pins by remember { mutableStateOf(0) }
     // The search field is open, and what it finds bots by. It has the whole screen, and ends with the drawer.
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -232,10 +232,9 @@ private class RosterBlock(private val context: Context, val key: String, private
         RosterScope(roster.shown(id, hiddenItems(listOf(state))) { MergedBot(id, it) }, roster, menuSections(state.bots), state.supportsSections,
             rosterActions(roster) { listOfNotNull(accounts.store(id)) })
     }).associateBy { it.block.scope }
-    // Read again whenever the list shows: another page pins too.
-    val workflows = remember(pins, ordered, LocalTabShown.current) {
+    val workflows by remember(ordered) { derivedStateOf {
         ordered.flatMap { state -> pinnedWorkflows(context, state).map { ListLine.Workflow(state.computer.id, it) } }
-    }
+    } }
     val search = query.trim()
     val blocks = scopes.values.map { it.block }
     val now = when {
@@ -283,7 +282,7 @@ private class RosterBlock(private val context: Context, val key: String, private
                 when (line) {
                     ListLine.Pinned -> RosterLabel("Pinned", Modifier.animateItem())
                     is ListLine.Workflow -> Box(Modifier.animateItem().contextActions(onClick = { leave { accounts.focusWorkflows(line.computer, line.workflow.id) } }) {
-                        listOf(MenuItem("Unpin", icon = "pin.slash") { WorkflowPins.toggle(context, line.computer, line.workflow.id); pins++ })
+                        listOf(MenuItem("Unpin", icon = "pin.slash") { WorkflowPins.toggle(context, line.computer, line.workflow.id) })
                     }) { PinnedWorkflowRow(line.workflow) }
                     is ListLine.Heading -> ComputerHeading(owners.getValue(line.computer), computerReorder, line.dot,
                         folded = movingComputer || line.computer in collapsed, stale = app.isStale(owners.getValue(line.computer).state, states)) {

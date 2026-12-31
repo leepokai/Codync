@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// A bot in the drawer's list. What it says beside its name is only what goes on now: the chat behind it has the rest.
+/// A bot in the drawer's list. What it says under its name is only what goes on now: the chat behind it has the rest.
 public struct BotRow: View {
     let bot: Bot
     /// The agent whose logo marks the avatar, if any.
@@ -59,8 +59,8 @@ public struct BotRow: View {
         .opacity(model.isUnreachable ? 0.45 : 1)
     }
 
-    /// The most pressing thing (`Bot.rosterLine`): what needs the user, the chat's own activity, or its work in the
-    /// background.
+    /// The most pressing thing (`Bot.rosterLine`): what needs the user, the chat's own activity, its work in the
+    /// background, or that its last turn failed.
     @ViewBuilder private var now: some View {
         switch bot.rosterLine {
         case _ where bot.ownedBy?.reach == .away:
@@ -70,7 +70,8 @@ public struct BotRow: View {
         case .work:
             let work = WorkSections(bot.work)
             if work.working.isEmpty { Text(work.counts()).foregroundStyle(Palette.secondary) } else { working(work.counts()) }
-        case .lastMessage: EmptyView()
+        case .failed: Text(L10n.tr("Something went wrong")).foregroundStyle(Palette.danger)
+        case nil: EmptyView()
         }
     }
 

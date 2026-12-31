@@ -187,7 +187,7 @@ private const val BOT_LIST = "Bot list"
                         AppTab.Extensions -> bots.firstOrNull { it.isIn(own) }?.bot?.dot
                     }
                     val threadDot = threadsDot(threads) { it.bot }.takeIf { tab != AppTab.Threads }
-                    val extensionsDot = NotificationDot.NeedsYou.takeIf { tab != AppTab.Extensions && plain.any { state -> state.workflows.any { it.needsYou } } }
+                    val extensionsDot = NotificationDot.NeedsYou.takeIf { tab != AppTab.Extensions && plain.any(AppState::runWaits) }
                     // In the boxes that draw each icon as large as the iPhone's: Material's keep more room around the drawing.
                     TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", 26.dp, dot = tabDot(botsDot)),
                         TabItem(AppTab.Threads, "Threads", "checklist", 26.dp, "checklist.bold", tabDot(threadDot)),

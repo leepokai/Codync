@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,12 @@ import com.kyant.shapes.RoundedRectangle
 
 /** The mark at the start of a drawer's row. */
 private val MARK = 34.dp
+
+private val BotLineKind.color: Color @Composable get() = when (this) {
+    BotLineKind.NeedsYou -> Palette.attention
+    BotLineKind.Working, BotLineKind.Waiting -> Palette.secondary
+    BotLineKind.Failed -> Palette.danger
+}
 
 /**
  * A row of the drawer (iOS `DrawerRow`): a [mark], a name with what belongs [beside] it, what goes on [now] under them, and a
@@ -46,8 +53,7 @@ private val MARK = 34.dp
             }
             if (now != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 if (now.kind == BotLineKind.Working) ThinkingOrb(size = 13.dp, color = Palette.secondary)
-                Text(now.text, style = Type.footnote, color = if (now.kind == BotLineKind.NeedsYou) Palette.attention else Palette.secondary,
-                    maxLines = lines, overflow = TextOverflow.Ellipsis)
+                Text(now.text, style = Type.footnote, color = now.kind.color, maxLines = lines, overflow = TextOverflow.Ellipsis)
             }
         }
         dot?.let { NotificationDotView(it) }

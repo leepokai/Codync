@@ -81,7 +81,7 @@ The job `codync-host / lint for Windows` holds the whole host against clippy a s
 **Decision (2026-12-31): Windows' clippy runs on Linux, on each push, in a job of its own, and no longer on Windows at the final gate.**
 
 - **Why**: from 16 to 31 December 2026 it stopped 12 commits whose clippy on Linux had passed. The last four came after Windows was left to the final run (2026-12-20), and each cost one more pass of the outer loop. On Linux all 12 are refused too, and the commits that fixed them pass (run 52930233277).
-- **What it costs**: three minutes of one Linux machine a push: clippy 2.6 minutes, the C compiler for Windows a quarter of one (medians of those 24 checks).
+- **What it costs**: four minutes of one Linux machine a push (3.6 to 4.5 in its first three runs). Clippy alone took 2.6 (the median of 36 checks), and up to 3.9 on the older machines GitHub gives; leaving out incremental files or debug info saved at most 20 seconds.
 - **Why a job of its own**: as a step of `lint` it would have been the last thing the push waited for in 13 of 52 pushes, by more than a minute in 8.
 - **Why without a cache**: one would save 75 seconds and take 145 MB of the repository's 10 GB, which are full.
 - **Why not on Windows as well**: it would hold the same code against the same rules. The tests at the final gate still compile and link all of it there. Code for `target_env = "msvc"` alone would go unread here; the host has none.

@@ -53,7 +53,7 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
-  # The code only Windows compiles, which the job above never sees: clippy again, for Windows' GNU target. Three minutes
+  # The code only Windows compiles, which the job above never sees: clippy again, for Windows' GNU target. Four minutes
   # on Linux, beside the other jobs, instead of an error at the final run
   # (docs/guides/test-stack/host-tests.md#windows-errors-on-every-push).
   lint-windows:

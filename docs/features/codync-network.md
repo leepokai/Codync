@@ -295,7 +295,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   again until the hour's count frees up, or it reads them with `check_inbox` itself (`wake_limited` once per held letter). Never for a bot's agent (`CODYNC_BOT`). Its tier is `push` from its first wait; a tier only rises.
 - A Codync bot's agent runs with `CODYNC_BOT` set, so a user-scope `codync` server it loads refuses its calls
   (the bot has its team tools).
-- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`) and `kind`, with `named` on `registered` (whether the client named itself) ([catalog](../reference/analytics-events.md)).
+- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`, `acked`, `redelivered`, `reply_lost`) and `kind`, with `named` on `registered` (whether the client named itself) ([catalog](../reference/analytics-events.md)).
 - **In the apps** (`networkView`'s `sessions`, `Sessions::listed`): the sessions not temporary and seen in the last
   week or named by a rule, each with its address, title, kind and logo (`registry`), tier, last call (`seen`) and
   `state`: `working`/`idle` where its agent says (Claude Code's registry, unless the process it names is gone),

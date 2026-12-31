@@ -359,6 +359,18 @@ impl Adoptions {
                 }
             }
         }
+        let workflows = kept
+            .iter()
+            .flat_map(|(bot, k)| {
+                k.background
+                    .iter()
+                    .filter(|task| task.kind == crate::hub::BackgroundKind::Workflow)
+                    .map(move |task| (bot.as_str(), task.id.as_str()))
+            })
+            .collect();
+        if let Err(e) = crate::workflows::native::recover(store, &workflows) {
+            tracing::warn!(error = format!("{e:#}"), "could not close interrupted native runs");
+        }
         let named: HashSet<PathBuf> = kept.values().map(|k| k.socket.clone()).collect();
         let sockets = codync_agent::shim::sockets(&dir());
         let orphans: Vec<PathBuf> = sockets.into_iter().filter(|socket| !named.contains(socket)).collect();
@@ -371,6 +383,7 @@ impl Adoptions {
             let left: Vec<(String, Kept)> = unclaimed.agents.locked().drain().collect();
             unclaimed.sides.send_replace(HashSet::new());
             for (bot, kept) in left {
+                crate::workflows::native::finish(&hub, &bot, &kept.background, codync_agent::events::TaskEnd::Lost);
                 forget(&hub.store, &bot);
                 report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
                 // Its calls and requests end with the agent.

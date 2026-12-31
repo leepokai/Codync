@@ -231,12 +231,16 @@ pub fn needs_sign_in(e: &anyhow::Error) -> bool {
     if e.chain().filter_map(|c| c.downcast_ref::<Failure>()).any(|f| f.kind == FailureKind::NotSetUp) {
         return false;
     }
-    let says_auth = |text: &str| text.to_lowercase().contains("auth");
     match e.chain().find_map(|c| c.downcast_ref::<RpcError>()) {
         Some(r) if r.kind.is_some() => signed_out(r),
         Some(r) => r.code == AUTH_REQUIRED || says_auth(&r.message) || says_auth(&e.to_string()),
         None => says_auth(&e.to_string()),
     }
+}
+
+/// Whether an error's words are about signing in.
+fn says_auth(text: &str) -> bool {
+    text.to_lowercase().contains("auth")
 }
 
 /// Whether an agent's error answer says it is signed out: ACP's code, or an adapter's category for it (the Agent

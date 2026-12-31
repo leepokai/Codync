@@ -35,6 +35,8 @@ It must never launch this flow, even if its instructions mention the skill.
 5. Record the caller, workflow ID, revision and returned run ID. End the turn to wait
    for the result. Match its run ID, terminal status, step count and output to the
    request. Check the actual diff, HEAD, test evidence and any PR before continuing.
+   When `truncated` is true, treat the output as a preview. Verify any missing
+   evidence in the worktree before continuing.
    On refusal, interruption, missing evidence or a failed step, report the exact
    blocker. Never launch a second run to find out what happened to the first.
    Complete only the remaining authorized work in the original thread.

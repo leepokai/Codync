@@ -1,10 +1,12 @@
 # Opens `CARD` (Workflows, Browser, Network or Extensions) from the Extensions tab, once the app shows its tabs (up to a
-# minute: a busy phone is slow to start). By the card's id: the tab and a page say Extensions too.
+# minute: a busy phone is slow to start). By their ids: the tab, a card and its page can share a name.
 appId: com.pokai.Codync.ios.dev
 ---
 - extendedWaitUntil:
-    visible: "Extensions.*"
+    visible:
+      id: "tab-extensions"
     timeout: 60000
-- tapOn: "Extensions.*"
+- tapOn:
+    id: "tab-extensions"
 - tapOn:
     id: "card-${CARD.toLowerCase()}"

@@ -59,7 +59,8 @@ private val TAB_WIDTH = 86.dp
         Box(Modifier.offset { IntOffset(under.roundToPx(), 0) }.size(TAB_WIDTH, TAB_ROW_HEIGHT), contentAlignment = Alignment.Center) {
             Box(Modifier.size(64.dp, 40.dp).clip(Capsule()).background(Palette.fieldStrong))
         }
-        Row(Modifier.selectableGroup()) {
+        // A card and a page can have a tab's name, so flows find a tab by its id.
+        Row(Modifier.selectableGroup().semantics { testTagsAsResourceId = true }) {
             for (tab in tabs) TabPlace(tab, tab.value == selection) { select(tab.value) }
         }
     }
@@ -68,8 +69,8 @@ private val TAB_WIDTH = 86.dp
 /** The name is the icon's and the dot says itself: TalkBack reads both as one tab. */
 @Composable private fun TabPlace(tab: TabItem<*>, chosen: Boolean, select: () -> Unit) {
     val (source, pressed) = rememberPress()
-    Box(Modifier.size(TAB_WIDTH, TAB_ROW_HEIGHT).selectable(chosen, source, null, role = Role.Tab, onClick = select).pressScale(pressed),
-        contentAlignment = Alignment.Center) {
+    Box(Modifier.testTag("tab-${tab.value}".lowercase()).size(TAB_WIDTH, TAB_ROW_HEIGHT)
+        .selectable(chosen, source, null, role = Role.Tab, onClick = select).pressScale(pressed), contentAlignment = Alignment.Center) {
         Box {
             Symbol(if (chosen) tab.chosen else tab.symbol, size = tab.size, tint = if (chosen) Palette.text else Palette.secondary,
                 contentDescription = tr(tab.title))

@@ -28,6 +28,8 @@ struct TabRow: View {
                 Button { choose(tab) } label: { icon(tab) }
                     .buttonStyle(PressScale())
                     .accessibilityLabel(L10n.tr(tab.title))
+                    // A card and a page can have a tab's name, so flows find a tab by its id.
+                    .accessibilityIdentifier("tab-\(tab)")
                     .accessibilityValue(dots[tab].map { L10n.tr($0.label) } ?? "")
                     .accessibilityAddTraits(tab == app.tab ? .isSelected : [])
                     .accessibilityShowsLargeContentViewer { Label { Text(L10n.tr(tab.title)) } icon: { tab.symbol(chosen: true) } }

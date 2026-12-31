@@ -13,7 +13,7 @@ use std::time::Duration;
 /// How long one git command may take.
 const LIMIT: Duration = Duration::from_mins(1);
 
-/// Why a worktree inside another keeps that one's folder.
+/// Why a worktree inside another keeps that one's folder; the `reason` of `worktree_held_by_nested`.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum Why {
@@ -27,19 +27,6 @@ pub(super) enum Why {
     Agent,
     /// What is in it, or who works there, couldn't be told.
     Unread,
-}
-
-impl Why {
-    /// `worktree_held_by_nested`'s `reason`.
-    pub fn reason(self) -> &'static str {
-        match self {
-            Self::Changes => "changes",
-            Self::Commits => "commits",
-            Self::Locked => "locked",
-            Self::Agent => "agent",
-            Self::Unread => "unread",
-        }
-    }
 }
 
 /// The worktree inside another, at `path`, that keeps that one's folder.

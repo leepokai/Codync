@@ -530,6 +530,11 @@ def remove_worktree(wt, main, procs):
         git(main, "branch", "-D", branch)
 
 
+def try_remove(r, wt, main, procs):
+    """[`remove_worktree`] as a step of the run `r`: whether it went (in a dry run, would go)."""
+    return r.do(f"remove worktree {wt['path']} and its branch {wt['branch']}", lambda: remove_worktree(wt, main, procs))
+
+
 def worktree_facts(wt, procs, live, base):
     """What [`worktree_verdict`] decides on, read from the worktree `wt` (an entry of [`parse_worktrees`])."""
     path = wt["path"]
@@ -561,19 +566,18 @@ def clean_worktrees(r, main, args, procs):
             continue  # git's record of a folder that is gone: `git worktree prune` below
         if wt["prunable"] or not (path / ".git").exists():
             continue  # no checkout any more: `half_removed` below
+        staying.append(path)  # until it went
         try:
             facts = {**worktree_facts(wt, procs, live, base), "holds": next((p for p in staying if path in p.parents), None)}
         except Exception as error:  # noqa: BLE001 — what it can't read stays
             r.fail(f"kept {path}", error)
-            staying.append(path)
             continue
         reason = worktree_verdict(facts, args.idle_hours)
         if reason:
             print(f"keep {path} ({wt['branch'] or 'detached'}): {reason}")
-            staying.append(path)
             continue
-        if not r.do(f"remove worktree {path} and its branch {wt['branch']}", lambda wt=wt: remove_worktree(wt, main, procs)):
-            staying.append(path)
+        if try_remove(r, wt, main, procs):
+            staying.remove(path)
     for folder in [f for f in half_removed(roots, live, main / ".git") if picked(f, args)]:
         inside = checkout_in(folder)
         if inside:
@@ -990,7 +994,7 @@ def after_merge_step(path, main):
         if "wait" in verdicts:
             return "wait"
         for wt in going:
-            if not r.do(f"remove worktree {wt['path']} and its branch {wt['branch']}", lambda wt=wt: remove_worktree(wt, main, procs)):
+            if not try_remove(r, wt, main, procs):
                 break
         outcome = "removed"
     after_removal(r, main)

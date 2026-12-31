@@ -292,8 +292,8 @@ fn ours(worktree: &Worktree) -> bool {
 /// Whether `worktree` is still there to work in (one being looked over too: `dispatch` holds work back until that
 /// is done), and a checkout: what a removal cut short left, kept for a worktree inside it, is none.
 pub fn usable(worktree: &Worktree) -> bool {
-    let checkout = || Path::new(&worktree.path).join(".git").exists();
-    worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir() && checkout()
+    let path = Path::new(&worktree.path);
+    worktree.left.there() && ours(worktree) && Path::new(&worktree.cwd).is_dir() && path.join(".git").exists()
 }
 
 /// Whether `worktree`, held for the work that follows its task, was removed meanwhile (by its thread, as the
@@ -476,12 +476,13 @@ async fn look_over(
 /// or that another inside it holds (`worktree_held_by_nested`), each with its reason. Which one holds it.
 fn stays(hub: Option<&Hub>, path: &str, error: &anyhow::Error) -> Option<Held> {
     use crate::analytics::{Event, capture};
+    use serde_json::json;
     tracing::warn!(path, error = format!("{error:#}"), "left a thread's worktree as it is");
     let held = error.downcast_ref::<Held>().cloned();
-    let failed = error.downcast_ref::<NotRemoved>().map(|failed| (Event::WorktreeRemoveFailed, failed.reason()));
-    let counted = held.as_ref().map(|held| (Event::WorktreeHeldByNested, held.why.reason())).or(failed);
+    let failed = error.downcast_ref::<NotRemoved>().map(|failed| (Event::WorktreeRemoveFailed, json!(failed.reason())));
+    let counted = held.as_ref().map(|held| (Event::WorktreeHeldByNested, json!(held.why))).or(failed);
     if let Some((hub, (event, reason))) = hub.zip(counted) {
-        capture(hub, event, serde_json::Map::from_iter([("reason".to_owned(), reason.into())]));
+        capture(hub, event, serde_json::Map::from_iter([("reason".to_owned(), reason)]));
     }
     held
 }
@@ -1215,8 +1216,7 @@ mod tests {
         std::fs::write(repo.join(".git/info/exclude"), ".claude/worktrees/\n").expect("ignored");
         let outer = create(&repo.to_string_lossy(), bot, &task(), title, None).await.expect("a worktree");
         let inner = Path::new(&outer.path).join(".claude/worktrees/inner");
-        let branch = format!("inner-{}", outer.branch.replace('/', "-"));
-        let add = ["worktree", "add", "-q", "-b", &branch, ".claude/worktrees/inner"];
+        let add = ["worktree", "add", "-q", "-b", "inner", ".claude/worktrees/inner"];
         crate::git::run(Path::new(&outer.path), &add, LIMIT).await.expect("one inside it");
         (outer, inner)
     }
@@ -1240,7 +1240,7 @@ mod tests {
         crate::git::run(&inner, &COMMIT_ALL, LIMIT).await.expect("a commit");
         assert_eq!(settle(None, &outer).await, Left::Removed, "nothing would be lost any more");
         assert!(!Path::new(&outer.path).exists());
-        let kept = crate::git::run(&repo, &["show", "inner-codync-holds-a-change:new_test.rs"], LIMIT).await;
+        let kept = crate::git::run(&repo, &["show", "inner:new_test.rs"], LIMIT).await;
         assert_eq!(kept.expect("its branch keeps its commits"), "x");
         let _ = std::fs::remove_dir_all(repo);
     }

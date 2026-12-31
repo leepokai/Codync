@@ -65,7 +65,7 @@ public struct WorkflowsView: View {
             WorkflowSummaryLine(workflow: workflow, onCard: true)
         }
         .buttonStyle(.plain)
-        .contextActions { [pinItem(workflow)] }
+        .contextActions { workflow.id.hasPrefix("claude:") ? [] : [pinItem(workflow)] }
     }
 
     private func pinItem(_ workflow: WorkflowSummary) -> MenuItem {

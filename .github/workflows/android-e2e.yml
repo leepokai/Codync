@@ -23,6 +23,8 @@ on:
       - "!tools/maestro*-test.mjs"
       - "tools/pinned-tool.mjs"
       - "tools/android-emulator.mjs"
+      - "tools/open-simulators.mjs"
+      - "tools/queue-db.mjs"
       - "tools/sandbox-phones.mjs"
       - "tools/test-phone.mjs"
       - "tools/work-queue.mjs"

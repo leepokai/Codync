@@ -119,6 +119,9 @@ sign-in and another holds the task's message, that one.
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' Extensions tab has the
   amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#extensions),
   or the badge that picks the computer while the run is on another one.
+- **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
+  has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on Extensions too, where the
+  Bots tab then speaks for that one alone. So each dot leads to where its bot is one tap away.
 - **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the
   threads the user started in it; else the highest status mark the group's rows show (failed or stopped, then
   working; a row that needs the user with its status shown is under **Needs you**, not in a group), which by default means only the user's own working threads (a spinner); with **Show bot

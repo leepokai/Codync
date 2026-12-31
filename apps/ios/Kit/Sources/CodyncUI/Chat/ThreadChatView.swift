@@ -148,6 +148,7 @@ public struct ThreadChatView: View {
             .background(Palette.background)
             .pageEnd(onRow: tabs != nil, readsBack: tabs?.readsBack) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
+            .overlay(alignment: .top) { if showsDetails { CallBarSlot() } }
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar { header(task) } trailing: {
                 if tabs != nil { Button(L10n.tr("New thread"), systemImage: "plus") { startThread?() }.disabled(startThread == nil) }

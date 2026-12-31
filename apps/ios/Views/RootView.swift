@@ -156,6 +156,7 @@ struct RootView: View {
                 Tab(value: AppTab.extensions) { ExtensionsTab(others: others).toolbar(.hidden, for: .tabBar) }
             }
             .withTabRow(dots: dots(bots: bots, threads: threads), choose: choose)
+            .environment(\.openBot) { app.show($0) }
         }
         .tracked(app.tab == .extensions ? .screenViewed(.extensions) : nil)
         .createsBots()

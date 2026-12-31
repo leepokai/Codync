@@ -146,6 +146,7 @@ private data class BrowserPlace(val computer: String, val conversation: String)
             IconButton("Refresh", "arrow.clockwise") { revision++ }
             IconButton("Watch", "eye") { watching = true }
         }
+        CallBarSlot(Modifier.padding(vertical = Space.s4))
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Space.s20, end = Space.s20, top = Space.s8, bottom = bottomInset),
             verticalArrangement = Arrangement.spacedBy(Space.s12)) { BrowserTabs(store, row, details, failed) { revision++ } }
     }

@@ -224,7 +224,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         }
         ThreadHeader(bot, task, state, showsWhere = !talks, tabs, back, start, actions, showWords = { showingWords = true },
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), openThread = openThread)
-        if (tabs != null) Box(Modifier.padding(top = headerBottom + Space.s4)) { tabs.notices() }
+        if (tabs != null) Column(Modifier.padding(top = headerBottom + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) { tabs.notices(); CallBarSlot() }
         Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .overPageEnd(tabs?.onRow == true)) {
             ThreadFooter(bot, task, pr, state, store, talks, queued, online, showPlan = { planShown = PlanOpen(null) }) { confirming = true }

@@ -33,7 +33,7 @@ enum Reconnect {
 }
 
 /// What carries a call's audio: on-device speech (default) or a realtime model on the user's own key.
-/// `CallView` only talks to this; nothing on the host changes.
+/// `Call` only talks to this; nothing on the host changes.
 @MainActor
 protocol VoiceEngine: AnyObject, Observable {
     var searchResult: CallSearchResult? { get }
@@ -195,7 +195,7 @@ enum VoiceSettings {
         return text.applyingTransform(StringTransform("Hans-Hant"), reverse: false) ?? text
     }
 
-    /// What a call's engine is built from (`CallView.begin`): a different one picked mid-call takes over the call.
+    /// What a call's engine is built from (`Call.begin`): a different one picked mid-call takes over the call.
     static func engineChoice(_ provider: VoiceProvider?) -> String {
         guard let provider else { return "device \(UserDefaults.standard.string(forKey: OnDeviceEngine.languageKey) ?? "")" }
         return isSpeechMode(provider)

@@ -1,0 +1,56 @@
+# A call goes on wherever the phone is turned to (docs/features/voice-call.md): its bar is on the other tabs and on a page
+# over their first ones too, and the bot on it leads back to its chat. The iPhone's call waits for a speech model that never
+# comes (`-speechStandIn download`, SpeechStandIn.swift), so nothing is heard. An Android emulator has no speech model, which
+# ends a call as it starts: Android's is `LayoutTest.aCallGoesOnWithItsBarOnEveryPageAndItsBotLeadsBackToTheirChat`.
+# The phone must already be signed in or paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); run it apart from `welcome`, whose clearState undoes the pairing:
+#   node tools/maestro-run.mjs --flows call-across-tabs.yaml
+# maestro-run: -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - call
+onFlowComplete:
+  - runScript:
+      file: dictation-send.js
+      env:
+        CLEANUP: "true"
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runScript: dictation-send.js
+      # No Live Activities, as in `on-device-speech.yaml`: a minute after one ends iOS starts the app again.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          permissions:
+            microphone: allow
+          arguments:
+            "-reviewInvitationOff": true
+            "-liveActivitiesEnabled": "<false/>"
+            "-speechStandIn": "download"
+      - runFlow:
+          file: subflows/show-bots.yaml
+          env:
+            ROW: "${output.bot.name}"
+      - tapOn: ${output.bot.name}
+      - tapOn: "Call"
+      - extendedWaitUntil:
+          visible: "End call"
+          timeout: 20000
+      # One call at a time.
+      - assertNotVisible: "Call"
+      - tapOn: "Extensions(, .*)?"
+      - assertVisible: "End call"
+      - tapOn: "Workflows(, .*)?"
+      - assertVisible: "End call"
+      - takeScreenshot: call-across-tabs
+      - tapOn: "Threads(, .*)?"
+      - assertVisible: "End call"
+      - tapOn:
+          id: "call-bot"
+      - assertVisible: "Ask ${output.bot.name}"
+      - tapOn: "End call"
+      - extendedWaitUntil:
+          visible: "Call"
+          timeout: 10000

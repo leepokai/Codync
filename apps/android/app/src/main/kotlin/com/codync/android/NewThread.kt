@@ -130,7 +130,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
             ScrollEdge(Edge.Top, top + 56.dp)
             TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
             Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading() }
-            Box(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4)) { tabs.notices() }
+            Column(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) { tabs.notices(); CallBarSlot() }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overPageEnd(tabs.onRow)) {
                 BoxPillRow {
                     NewThreadWho(bot, offered, plains, choice, ::choose)

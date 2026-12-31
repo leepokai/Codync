@@ -28,8 +28,8 @@ public extension View {
     }
 
     /// A page the row stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's own
-    /// `box`. Every page of a stack carries it, one pushed by another page too: put on the stack, none of its pages has the
-    /// room.
+    /// `box`, and of a call's bar at its top. Every page of a stack carries it, one pushed by another page too: put on the
+    /// stack, none of its pages has the room.
     func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View {
         pageEnd {
             VStack(spacing: 0) {
@@ -37,6 +37,7 @@ public extension View {
                 box()
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { CallBarSlot() }
     }
 }
 

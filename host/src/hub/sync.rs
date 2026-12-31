@@ -192,7 +192,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("codync-speed-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(&dir.join("t.db")).unwrap();
-        let bot = json!({"id":"c","name":"c","backend":"codex","cwd":"/tmp"});
+        let bot = json!({"id":"c","name":"c","backend":"codex","cwd":"/nowhere"});
         store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
         let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
         assert_eq!(hub.bot_value_for_test("c")["fastModeSupport"], "unsupported");
@@ -206,7 +206,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(&dir.join("t.db")).unwrap();
         for (id, backend) in [("c", "claude"), ("g", "gemini")] {
-            let bot = json!({"id": id, "name": id, "backend": backend, "cwd": "/tmp", "compaction": 300_000});
+            let bot = json!({"id": id, "name": id, "backend": backend, "cwd": "/nowhere", "compaction": 300_000});
             store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
         }
         let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
@@ -241,7 +241,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("codync-waiting-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        let bot = json!({"id": "b", "name": "b", "backend": "claude", "cwd": "/tmp"});
+        let bot = json!({"id": "b", "name": "b", "backend": "claude", "cwd": "/nowhere"});
         store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
         let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
         let card = || hub.add_entry(&Lane::main("b"), EntryKind::Permission, 1, &json!({"status": "pending"})).unwrap();

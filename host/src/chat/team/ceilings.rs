@@ -448,7 +448,8 @@ mod tests {
     fn can_hold_refuses_agents_known_to_lack_a_careful_mode() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("store");
         let bot: BotConfig =
-            serde_json::from_value(json!({"id": "t1", "name": "T", "backend": "custom", "cwd": "/tmp"})).expect("bot");
+            serde_json::from_value(json!({"id": "t1", "name": "T", "backend": "custom", "cwd": "/nowhere"}))
+                .expect("bot");
         let ceilings = Ceilings::default();
         // Unknown modes: allowed until the session reports them.
         assert!(ceilings.can_hold(&store, &bot, Access::Ask));

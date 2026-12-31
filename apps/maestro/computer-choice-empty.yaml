@@ -9,18 +9,7 @@ appId: com.pokai.Codync.ios.dev
 tags:
   - computer-choice-empty
 ---
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - extendedWaitUntil:
     visible: "Install Codync.*"
     timeout: 20000

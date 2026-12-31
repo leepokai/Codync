@@ -77,7 +77,12 @@ impl Project {
     pub(super) fn read(&self, tx: &Transaction<'_>, id: &str) -> Result<Definition> {
         let digest = approved(tx, id)?.context("review this project's workflow first")?;
         let data = bytes(&self.folder(tx)?, &self.file)?;
-        ensure!(stamp(&self.root, &self.file, &data)? == digest, "This workflow was edited somewhere else");
+        let current = stamp(&self.root, &self.file, &data)?;
+        if current != digest {
+            // Earlier references approved only the bytes. Upgrade once, never after an edit.
+            ensure!(digest_of(&data) == digest, "This workflow was edited somewhere else");
+            tx.execute("UPDATE workflow_files SET digest=?2 WHERE workflow_id=?1", params![id, current])?;
+        }
         Ok(Definition { script: String::from_utf8(data)?, graph: layout(tx, id)?, source: "script".into() })
     }
 

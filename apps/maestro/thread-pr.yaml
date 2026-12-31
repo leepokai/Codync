@@ -1,6 +1,6 @@
 # A thread tied to a pull request, on the phones: once its thread writes the link (the host looks it up with the
-# computer's own `gh`), the thread's header shows the pull request beside Details (`thread-pr`: its state's glyph
-# alone; its label names the number and state), as its row on Threads does, and a tap opens it in the browser. The phone must already be
+# computer's own `gh`), the thread shows the pull request over its message box (`thread-pr`: its state's glyph and its
+# number; its label names the state too), as its row on Threads does, and a tap opens it in the browser. The phone must already be
 # signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), whose computer
 # has `gh` signed in; the flow makes its own bot there:
 #   node tools/maestro-run.mjs --flows thread-pr.yaml
@@ -15,21 +15,8 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: thread-pr.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
     visible: ".*${output.bot.task}.*"
     timeout: 20000

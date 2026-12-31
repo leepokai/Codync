@@ -20,7 +20,7 @@ Both offer the same controls:
 | **Automatically check for updates** | The daily check. |
 | **Automatically download and install** | Downloads releases on its own and installs them when Codync is idle. |
 
-While a release is available, an **Update** button also appears in the chat window's sidebar. One click downloads it (a ring shows the progress, and Codync stays usable) and restarts into it.
+While a release is available, an **Update** button also appears in the bar of icons at the left of the window, above **Settings**. One click downloads it (a ring shows the progress, and Codync stays usable) and restarts into it.
 
 A finished download never quits the app by itself. Automatic installation waits until no Codync window is in front, you haven't used the keyboard or mouse for ten minutes, and the restart would interrupt no bot ([what an update waits for](#what-an-update-waits-for)). A downloaded update also installs when you quit Codync. On macOS and Windows, quitting the app also stops its bundled host ([Quitting Codync stops it](/docs/troubleshooting#quitting-codync-stops-it)).
 
@@ -30,14 +30,14 @@ On macOS and Windows, updating the app also updates this computer's host: the ap
 
 ## What an update waits for
 
-On macOS and Linux, a bot's agent keeps running while Codync restarts: a bot that's working keeps working, in a [group chat](/docs/groups) too, and the new version carries on with its reply. An update doesn't wait for it.
+On macOS and Linux, a bot's agent keeps running while Codync restarts: a bot or thread that's working keeps working, in a [group chat](/docs/groups) too, and the new version carries on with its reply. So does one that went on by itself, for example when a command it left running in the background ended. An update doesn't wait for it.
 
 It waits only for work the restart would interrupt:
 
 - A step of a [workflow](/docs/workflows).
 - A [plan thread](/docs/conversations#plan-threads) that's working.
 - A thread that waits for your answer or for a sign-in. One that waits for a usage limit to reset holds an update up too, though it would go on afterwards.
-- A reply the agent starts by itself, for example when a command it left running in the background ends, or while it [keeps working towards a goal](/docs/conversations#approval-cards).
+- Kilo or DeepSeek Harness while it [keeps working towards a goal](/docs/conversations#approval-cards) by itself.
 - A bot whose [network is limited](/docs/bots#sandbox), and on Linux a bot or thread in the **Codync sandbox**, while it works.
 - An install or a sign-in that's running.
 
@@ -47,7 +47,7 @@ When you ask for an update meanwhile, Codync says which bot or thread is in the 
 
 An update doesn't wait for what a bot left running in the background between replies, such as a long command. Where a restart would interrupt the bot's replies, it stops that work too.
 
-On macOS and Windows, **Restart to update** and the sidebar's **Update** button don't wait: you chose the moment, so they restart Codync even when that interrupts such work.
+On macOS and Windows, **Restart to update** and the **Update** button above **Settings** don't wait: you chose the moment, so they restart Codync even when that interrupts such work.
 
 ## The host on its own
 

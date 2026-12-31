@@ -1,0 +1,45 @@
+# A workflow pinned on the bot list opens its own page of the Extensions tab, with the list and the cards under it: Back
+# leads to each in turn. The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own workflow there:
+#   node tools/maestro-run.mjs --flows workflow-pinned.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - workflows
+onFlowComplete:
+  - runScript:
+      file: workflows.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: workflows.js
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
+- extendedWaitUntil:
+    visible: ".*${output.workflow.title}.*"
+    timeout: 20000
+- longPressOn: ".*${output.workflow.title}.*"
+- tapOn: "Pin"
+- tapOn: "Bots"
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: ".*${output.workflow.title}.*"
+- takeScreenshot: ${maestro.platform}-workflow-pinned
+- tapOn: ".*${output.workflow.title}.*"
+- extendedWaitUntil:
+    visible: "Run history"
+    timeout: 20000
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "Hold a workflow to pin it on the bot list."
+    timeout: 10000
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 10000
+- assertNotVisible: "Hold a workflow to pin it on the bot list."
+- takeScreenshot: ${maestro.platform}-workflow-pinned-cards

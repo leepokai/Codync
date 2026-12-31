@@ -85,6 +85,9 @@ internal fun AppStore.openCard(botId: String, task: WorkTask) {
     mutableState.update { it.copy(cardRequest = botId to task) }
 }
 
+/** Opens [bot]'s chat, at the card its [task] waits on when it needs the user. */
+internal fun AppStore.openChat(bot: Bot, task: WorkTask) = if (task.asksInChat) openCard(bot.id, task) else openBot(bot.id)
+
 /** Once, counting whether the chat [found] the card. */
 internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {
     if (state.value.cardRequest?.first != botId) return false
@@ -265,16 +268,38 @@ private suspend fun AppStore.fetchHistoryPage(id: String, before: Long): Boolean
         mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
         return false
     }
-    val response = ready().call("history", buildJsonObject { put("botId", id); put("beforeSeq", before); put("limit", 100) })
+    val response = ready().call("history", buildJsonObject { put("botId", id); put("beforeSeq", before); put("limit", MirrorDatabase.HISTORY_PAGE) })
     val entries = response.jsonObject.getValue("entries").jsonArray.map { Entry.decode(it.jsonObject) }
     withContext(Dispatchers.IO) {
         mirror.receive(entries)
-        if (entries.size < 100) mirror.finishHistory(id)
+        if (entries.size < MirrorDatabase.HISTORY_PAGE) mirror.finishHistory(id)
     }
     // The reader may have gone to another chat while the computer answered: its rows are kept, but nothing here is theirs now.
-    if (entries.size < 100 && state.value.selectedBot == id) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
+    if (entries.size < MirrorDatabase.HISTORY_PAGE && state.value.selectedBot == id) mutableState.update { it.copy(historyEnd = it.historyEnd + (id to HistoryEnd.Complete)) }
     return entries.isNotEmpty()
 }
+
+/** Reads the newest messages of the group [id], which another computer has, as [owner] says it stands: this phone keeps none
+ *  on disk, and more may have been said there than the catch-up holds. While that one can't be read, what waits for it, or
+ *  what it refused, is all there is. */
+internal fun AppStore.readGroup(id: String, owner: GroupOwner) = action("group:$id:${owner.reach}") {
+    val mirror = requireNotNull(database)
+    val asked = withContext(Dispatchers.IO) { mirror.revision() }
+    val page = entriesOf(hostCall("history", buildJsonObject { put("botId", id); put("beforeSeq", Long.MAX_VALUE); put("limit", MirrorDatabase.HISTORY_PAGE) }))
+    // It stands otherwise by now: it is read again for that.
+    if (state.value.bots.firstOrNull { it.id == id }?.ownedBy?.reach != owner.reach) return@action
+    if (!owner.isHere) {
+        withContext(Dispatchers.IO) { mirror.receive(page) }
+        return@action refresh()
+    }
+    withContext(Dispatchers.IO) { mirror.replaceGroup(id, page, since = asked) }
+    mutableState.update { it.copy(historyEnd = if (page.size < MirrorDatabase.HISTORY_PAGE) it.historyEnd + (id to HistoryEnd.Complete) else it.historyEnd - id) }
+    refresh()
+}
+
+/** The bots of the user's other computers that a group here can take in; none on a computer that takes none. */
+internal suspend fun AppStore.groupCandidates(): List<RemoteBot> =
+    if (!state.value.groupsAcross) emptyList() else groupCandidates(hostCall("groupBots", JsonObject(emptyMap()), 20_000))
 
 /** The earlier row pages only once it is actually on screen, and only when that page would move the chat. */
 internal fun pageEarlier(

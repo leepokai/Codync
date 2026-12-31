@@ -433,7 +433,7 @@ mod tests {
 
     fn setup(id: &str) -> (Arc<Hub>, BotConfig) {
         let hub = super::super::context::tests::hub();
-        let cfg = super::super::context::tests::bot(id, "Mika", "/tmp");
+        let cfg = super::super::context::tests::bot(id, "Mika", "/nowhere");
         hub.store.save_bot(&cfg).unwrap();
         (hub, cfg)
     }

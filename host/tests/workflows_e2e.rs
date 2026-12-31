@@ -1,5 +1,8 @@
 //! Workflow create, save, conflict and a run that does not need an agent.
 
+#[path = "workflows_e2e/project_thread.rs"]
+mod project_thread;
+
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -346,7 +349,7 @@ async fn wait_status(host: &common::host::Host, run_id: &str, status: &str) -> V
 }
 
 #[tokio::test]
-async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
+async fn a_migrated_canvas_runs_after_restart_and_shares_only_run_metadata() {
     let mut host = common::host::Host::start().await;
     let owner = host.bot("Owner", "echo").await;
     let other = host.bot("Other", "echo").await;
@@ -374,10 +377,10 @@ async fn a_bots_migrated_canvas_runs_after_restart_and_stays_private() {
     assert!(!host.home.join("bots").join(&owner).join("workflows").exists());
     assert!(std::fs::read_to_string(&path).unwrap().contains("export const meta"));
     assert_eq!(host.call("workflow", json!({"id":id})).await["workflow"]["graph"], created["workflow"]["graph"]);
-    assert_eq!(
-        host.call("workflowCall", json!({"botId":other,"name":"list_workflows","arguments":{}})).await["workflows"],
-        json!([])
-    );
+    let listed = host.call("workflowCall", json!({"botId":other,"name":"list_workflows","arguments":{}})).await;
+    assert_eq!(listed["workflows"][0]["id"], id);
+    assert_eq!(listed["workflows"][0]["runOnly"], true);
+    assert!(listed["workflows"][0].get("lastRun").is_none());
     let own = host.call("workflowCall", json!({"botId":owner,"name":"list_workflows","arguments":{}})).await;
     assert_eq!(own["workflows"][0]["id"], id);
     host.restart(|_| {}).await;
@@ -936,6 +939,7 @@ return await agent("Check the file", {bot:"BOT",required:true});"#
     let started = host.call("startWorkflowRun", json!({"id":id,"requestId":"private"})).await;
     let done = wait_done(&host, started["run"]["id"].as_str().unwrap()).await;
     let agent = done["run"]["steps"].as_array().unwrap().iter().find(|s| s["kind"] == "agent").unwrap();
+    assert_eq!(agent["supportsActivity"], true);
     assert_eq!(agent["output"], "separate answered", "{done}");
     let step = &agent["id"];
     host.restart(|_| {}).await;
@@ -1034,7 +1038,15 @@ async fn a_completed_workflow_returns_after_restart_through_the_starting_chats_f
     let home = bot["bot"]["id"].as_str().unwrap();
     let script = r#"export const meta = {name:"Report"}
 return args.answer;"#;
-    let made = host.call("createWorkflow", json!({"title":"Report","script":script})).await;
+    // Only a bot running its own workflow uses a conversation fork.
+    host.call("updateBot", json!({"id":home,"mode":"bypassPermissions"})).await;
+    let made = host
+        .call(
+            "workflowCall",
+            json!({"botId":home,"name":"save_workflow",
+        "arguments":{"title":"Report","script":script}}),
+        )
+        .await;
     let id = &made["workflow"]["id"];
     let started = host
         .call(
@@ -1244,6 +1256,43 @@ return budget.total === null && budget.remaining() === Infinity ? String(budget.
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "0", "{done}");
     assert_eq!(done["run"]["budget"], json!({"total":null,"spent":0,"incomplete":true}));
+}
+
+#[tokio::test]
+async fn previewing_script_branches_does_not_save_or_run_them() {
+    let host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Review" }
+const step = async (label) => { await agent("Check", {label:label}) }
+await step("Plan")
+if (args.input) {
+    await approval("Ship " + args.input)
+    await step("Ship")
+} else {
+    await step("Keep")
+}
+return "done""#;
+    let created = host.call("createWorkflow", json!({"title":"Review","script":script})).await;
+    let id = &created["workflow"]["id"];
+    let detail = host.call("workflow", json!({"id":id})).await;
+    let workflow = &detail["workflow"];
+    assert_eq!(workflow["script"], script);
+    assert_eq!(workflow["revision"], 1);
+    assert_eq!(workflow["graph"]["nodes"].as_array().unwrap().len(), 1);
+    let preview = &workflow["preview"];
+    let nodes = preview["nodes"].as_array().expect("preview nodes");
+    assert_eq!(nodes.len(), 7);
+    assert_eq!(nodes[1]["fields"]["label"], "Plan");
+    assert_eq!(nodes[3]["fields"]["sourceLine"], 5);
+    assert_eq!(nodes[3]["fields"]["label"], "Ship …");
+    let edges = preview["edges"].as_array().unwrap();
+    for (side, index) in [("yes", 3), ("no", 5)] {
+        assert!(
+            edges.iter().any(|e| e["from"] == nodes[2]["id"] && e["branch"] == side && e["to"] == nodes[index]["id"]),
+            "{edges:?}"
+        );
+    }
+    assert_eq!(edges.iter().filter(|e| e["to"] == nodes[6]["id"]).count(), 2);
+    assert_eq!(host.call("workflowRuns", json!({"id":id,"limit":1})).await["runs"], json!([]));
 }
 
 #[tokio::test]

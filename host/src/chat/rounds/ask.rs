@@ -518,12 +518,19 @@ fn ended(hub: &Hub, question: &Question) {
     count(hub, question);
 }
 
-/// `question_ended`: how, why, and whether work was left behind it for a while.
+/// `question_ended`: how, why, whether work was left behind it for a while, and whether it was [`of_ended_work`].
 fn count(hub: &Hub, question: &Question) {
     let properties = json!({
         "state": question.state, "reason": question.reason, "underWay": question.under_way.is_some(),
+        "endedThread": of_ended_work(hub, question),
     });
     analytics::capture(hub, Event::QuestionEnded, properties.as_object().cloned().unwrap_or_default());
+}
+
+/// Whether whoever has a thread work asked it `question`, and that work is over by now.
+pub(super) fn of_ended_work(hub: &Hub, question: &Question) -> bool {
+    question.via == Via::OwnThread
+        && hub.store.bot(&question.recipient).ok().flatten().is_some_and(|row| !work::works_on(&hub.store, &row.config))
 }
 
 /// Nobody has a turn left to take for `question`, which still waits: for work, or an answer that waits for work. A fork
@@ -948,6 +955,14 @@ pub fn waiting(hub: &Hub) -> HashMap<String, Vec<WaitsFor>> {
             all.entry(thread).or_default().push(if own { WaitsFor::ItsBot } else { WaitsFor::Another });
         }
     }
+    match hub.store.workflow_waiters() {
+        Ok(homes) => {
+            for home in homes {
+                all.entry(home).or_default().push(WaitsFor::Another);
+            }
+        }
+        Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list workflow waiters"),
+    }
     all
 }
 
@@ -966,6 +981,7 @@ pub fn waits(hub: &Hub, thread: &str) -> bool {
 pub fn task_over(hub: &Hub, thread: &str) {
     let _pages = hub.rounds.locked();
     let over = hub.change_rounds(|c| {
+        c.detach_workflows(thread)?;
         for mut question in c.open_questions()? {
             if question.waiter.as_deref() == Some(thread) {
                 question.waiter = None;
@@ -995,11 +1011,17 @@ pub fn asked_for_nothing(hub: &Hub, thread: &str, until: i64) {
     }
 }
 
-/// What others asked `thread` up to `until` (ms) and it hasn't answered: its task is over. Its own bot's
-/// questions stand: its fork answers those after the work ended too.
+/// What `id`, a bot or a thread, was asked and hasn't answered.
+pub fn unanswered(hub: &Hub, id: &str) -> Vec<Question> {
+    open_questions(hub).into_iter().filter(|q| q.waits() && q.recipient == id).collect()
+}
+
+/// What others asked `thread` up to `until` (ms) and it hasn't answered: its task is over. The questions of whoever has
+/// it work stand, its bot's or the outside party's that started it: its fork answers those after the work ended too.
 pub fn asked_of(hub: &Hub, thread: &str, until: i64) -> Vec<Question> {
-    let asked = |q: &Question| q.waits() && q.recipient == thread && q.via != Via::OwnThread && q.asked_at <= until;
-    open_questions(hub).into_iter().filter(asked).collect()
+    let mut asked = unanswered(hub, thread);
+    asked.retain(|q| q.via != Via::OwnThread && q.asked_at <= until);
+    asked
 }
 
 /// `id`, a page, a bot or a thread, is about to be deleted: what waits there, or for it, ends.
@@ -1007,7 +1029,7 @@ pub fn gone(hub: &Hub, id: &str) {
     if conversation::get(&hub.store, id).is_some() {
         return settle::stop(hub, id);
     }
-    for question in open_questions(hub).into_iter().filter(|q| q.waits() && q.recipient == id) {
+    for question in unanswered(hub, id) {
         end(hub, &question.id, &End::cut(&question, Reason::Stopped));
     }
 }

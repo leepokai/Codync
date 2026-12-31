@@ -1,9 +1,10 @@
-import { Action, TextInput } from '../../components/Primitives'
+import { Action, TextArea, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import { fill } from '@shared/fill'
 import { byComputer, memberLine, type RemoteBot } from '@shared/groups-across'
 import type { Limit } from '@shared/limits'
 import { isGroup, type Bot } from '@shared/models'
+import { oneLine } from '@shared/one-line'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -16,7 +17,7 @@ import { useStore } from '../../store/context'
 import { DeleteBotDialog } from './DeleteBotDialog'
 import { errorText } from './drafts'
 import { GroupLimitsSection } from './Limits'
-import { AutoTextArea, CloudNote } from './parts'
+import { CloudNote } from './parts'
 import { useGroupBots } from './use-group-bots'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
@@ -29,7 +30,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
   const tr = useTr()
   const store = useStore()
   const dismiss = useDismiss()
-  const [name, setName] = useState(group.name)
+  const [name, setName] = useState(() => oneLine(group.name))
   const [about, setAbout] = useState(group.description)
   const [members, setMembers] = useState<string[]>(group.members)
   const [remote, setRemote] = useState<RemoteBot[]>(group.remoteMembers)
@@ -84,8 +85,8 @@ export function GroupEditorView({ group }: { group: Bot }) {
         <div className="group-form">
           <div className="group-identity">
             <GroupAvatar members={[...picked, ...remote.map(asBot)]} size={84} />
-            <TextInput className="group-name" value={name} placeholder={defaultName} aria-label={tr('Name')} onChange={(e) => setName(e.target.value)} />
-            <AutoTextArea className="group-about" value={about} placeholder="What this group works on" minRows={1} maxRows={4} onChange={setAbout} />
+            <NameField name={name} prompt={defaultName} onChange={setName} />
+            <TextArea className="group-about" rows={1} value={about} placeholder={tr('What this group works on')} onChange={(e) => setAbout(e.target.value)} />
           </div>
           <VStack>
             <div className="group-section-title">{tr('Members')}</div>
@@ -174,5 +175,33 @@ export function GroupEditorView({ group }: { group: Bot }) {
         onClose={() => setConfirmDelete(null)}
       />
     </SheetPage>
+  )
+}
+
+/** A group's name, whole however long: the field wraps, but what it holds is one line, and Return ends the typing. */
+function NameField({ name, prompt, onChange }: { name: string; prompt: string; onChange: (name: string) => void }) {
+  const tr = useTr()
+  return (
+    <TextArea
+      className="group-name"
+      rows={1}
+      value={name}
+      placeholder={prompt}
+      aria-label={tr('Name')}
+      onChange={(e) => onChange(oneLine(e.target.value))}
+      onPaste={(e) => {
+        const text = e.clipboardData.getData('text/plain')
+        const line = oneLine(text)
+        if (line === text) return
+        // Put in the way typing would, so the caret stays after it and Undo takes it back.
+        e.preventDefault()
+        document.execCommand('insertText', false, line)
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+        e.preventDefault()
+        e.currentTarget.blur()
+      }}
+    />
   )
 }

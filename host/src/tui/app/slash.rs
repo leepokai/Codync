@@ -333,8 +333,12 @@ impl App {
         built_in.into_iter().chain(rest).collect()
     }
 
-    /// `bot`'s skills (a group's: its members') and its agent's commands, but for those named like one of `built_in`.
+    /// `bot`'s skills (a group's: its members') and its agent's commands, but for those named like one of `built_in`. None in
+    /// a group another computer has, which runs no command from here.
     fn chat_commands(&self, bot: &Bot, built_in: &[SlashCommand]) -> Vec<SlashCommand> {
+        if bot.owned_by.is_some() {
+            return Vec::new();
+        }
         let bots = self.reached(bot);
         let skills = self.plugins.1.iter().filter_map(|s| {
             let id = s["id"].as_str()?;
@@ -512,6 +516,21 @@ mod tests {
         app.drafts.insert("b".into(), super::Editor::with("/side"));
         let side = app.slash_commands().into_iter().find(|c| c.name == "side").expect("listed");
         assert_eq!(side.detail, "Ask one question about the chat so far, read only, without a new turn");
+    }
+
+    #[tokio::test]
+    async fn a_group_another_computer_has_offers_none_of_its_bots_skills() {
+        let offered = |group: &serde_json::Value| {
+            let mut app = app_with(group);
+            let ada = Bot::parse(&json!({"id": "a", "name": "Ada", "skills": ["pdf"]})).expect("a bot parses");
+            app.bots.insert("a".into(), ada);
+            app.drafts.insert("b".into(), super::Editor::with("/"));
+            names(&app)
+        };
+        let mut crew = json!({"id": "b", "name": "Crew", "kind": "group", "members": ["a"]});
+        assert_eq!(offered(&crew), ["pdf"]);
+        crew["ownedBy"] = json!({"computer": "laptop", "reach": "here", "group": "g"});
+        assert_eq!(offered(&crew), Vec::<String>::new());
     }
 
     #[tokio::test]

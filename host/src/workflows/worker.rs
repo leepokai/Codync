@@ -40,7 +40,7 @@ pub(super) fn declared(requests: &[Request], call: &WorkerFresh) -> bool {
 #[derive(Serialize, Deserialize)]
 struct Binding {
     #[serde(default)]
-    branch: String,
+    branch: Option<String>,
     #[serde(default)]
     children: String,
     #[serde(default)]
@@ -50,6 +50,21 @@ struct Binding {
     starter: String,
     settings: String,
     overrides: Overrides,
+}
+
+impl Binding {
+    fn pin_branch(&mut self, store: &Store, id: &str, raw: &str, branch: String) -> Result<()> {
+        if let Some(saved) = &self.branch {
+            ensure!(*saved == branch, "review the workflow branch again");
+        } else {
+            self.branch = Some(branch);
+            ensure!(
+                store.kv_replace(&key(id), raw, &serde_json::to_string(self)?)?,
+                "review this workflow's starter again"
+            );
+        }
+        Ok(())
+    }
 }
 
 fn fingerprint(cfg: &BotConfig) -> Result<String> {
@@ -105,7 +120,11 @@ impl Overrides {
             ensure!(
                 !key.trim().is_empty()
                     && key.chars().count() <= 80
-                    && requests.iter().filter(|r| r.bot.is_none() && r.label.as_ref() == Some(key)).count() == 1
+                    && requests
+                        .iter()
+                        .filter(|r| r.bot.is_none() && !r.repeated_label_in_call && r.label.as_ref() == Some(key))
+                        .count()
+                        == 1
                     && requests.iter().filter(|r| r.bot.is_none()).all(|r| r.label.is_some()),
                 "review step labels before applying an override"
             );
@@ -157,7 +176,7 @@ pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<
     let overrides = Overrides::checked(picks, &requests)?;
     let types = super::agent_type::read(&cfg, &file, &requests)?;
     let binding = Binding {
-        branch: composition::branch(&file)?,
+        branch: Some(composition::branch(&file)?),
         children: composition::fingerprint(&children)?,
         types: super::agent_type::digest(&types)?,
         overrides,
@@ -188,14 +207,14 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
     }
     let store = &hub.store;
     let raw = store.kv_read(&key(id))?.context("choose a workflow starter first")?;
-    let binding: Binding = serde_json::from_str(&raw)?;
+    let mut binding: Binding = serde_json::from_str(&raw)?;
     ensure!(
         summary["revision"] == binding.revision && file(store, id)? == binding.file,
         "review this workflow's starter again"
     );
     let cfg = executor::starter(store, &binding.starter)?;
     ensure!(fingerprint(&cfg)? == binding.settings, "review this workflow's starter again");
-    ensure!(binding.branch == composition::branch(&binding.file)?, "review the workflow branch again");
+    let branch = composition::branch(&binding.file)?;
     let children = composition::resolve(store, id, &cfg, &binding.file, src).and_then(|children| {
         ensure!(binding.children == composition::fingerprint(&children)?, "review changed nested workflows");
         Ok(children)
@@ -221,6 +240,7 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
         let chosen = super::agent_type::model(&types, binding.overrides.apply(request).0)?;
         executor::resolve(store, &chosen, Some(&cfg), &names)?;
     }
+    binding.pin_branch(store, id, &raw, branch)?;
     Ok(Some(serde_json::to_string(&Plan { children, types, binding, names })?))
 }
 
@@ -381,9 +401,24 @@ pub(super) fn reap(hub: &Hub) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_legacy_starter_pins_its_first_branch_without_overwriting_a_newer_choice() {
+        let store = Store::open(":memory:".as_ref()).unwrap();
+        let raw = r#"{"revision":1,"file":"a.js","starter":"a","settings":"s","overrides":{}}"#;
+        store.kv_set(&key("a"), raw).unwrap();
+        let legacy = || serde_json::from_str::<Binding>(raw).unwrap();
+        legacy().pin_branch(&store, "a", raw, String::new()).unwrap();
+        let pinned = store.kv_read(&key("a")).unwrap().unwrap();
+        let mut saved: Binding = serde_json::from_str(&pinned).unwrap();
+        assert_eq!(saved.branch.as_deref(), Some(""));
+        assert!(saved.pin_branch(&store, "a", &pinned, "dev".into()).is_err());
+        assert!(legacy().pin_branch(&store, "a", raw, "dev".into()).is_err());
+        assert_eq!(store.kv_read(&key("a")).unwrap(), Some(pinned));
+    }
     #[test]
     fn linked_workflows_never_fall_back_to_an_unrelated_checkout() {
-        let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/tmp");
+        let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/nowhere");
         let base = dunce::canonicalize(std::env::temp_dir()).unwrap();
         let one = base.parent().unwrap();
         let two = base.join("..").join(base.file_name().unwrap());
@@ -397,7 +432,7 @@ mod tests {
 
     #[test]
     fn expanding_access_requires_review_but_renaming_does_not() {
-        let mut cfg = crate::chat::calls::context::tests::bot("owner", "Starter", "/tmp");
+        let mut cfg = crate::chat::calls::context::tests::bot("owner", "Starter", "/nowhere");
         let approved = fingerprint(&cfg).unwrap();
         cfg.name = "Renamed".into();
         assert_eq!(fingerprint(&cfg).unwrap(), approved);
@@ -411,8 +446,21 @@ mod tests {
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
         cfg.harness_mcp = true;
         assert_eq!(fingerprint(&cfg).unwrap(), approved);
-        cfg.shared_folders.insert("extra".into(), vec!["/tmp".into()]);
+        cfg.shared_folders.insert("extra".into(), vec!["/nowhere".into()]);
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
+    }
+
+    #[test]
+    fn conditional_models_share_one_step_label_but_separate_calls_do_not() {
+        let settings = json!({"steps":{"verify":{"id":"codex"}}});
+        let call = r#"await agent("check",{label:"verify", ...(args.fast ? {model:"sonnet"} : {model:"opus"})})"#;
+        let script = format!("export const meta={{name:'Test'}}\n{call}");
+        let requests = crate::workflows::script::requests(&script).unwrap();
+        assert_eq!(requests.len(), 2);
+        let picks = Overrides::checked(Some(&settings), &requests).unwrap();
+        assert!(requests.iter().all(|r| picks.apply(r).1 == Some("step")));
+        let repeated = crate::workflows::script::requests(&format!("{script}\n{call}")).unwrap();
+        assert!(Overrides::checked(Some(&settings), &repeated).is_err());
     }
 
     #[test]

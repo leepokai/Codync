@@ -552,7 +552,8 @@ pub enum Via {
     ToBot,
     /// `send_message` to another thread of the box (`work::asks`), or from outside to one.
     ToThread,
-    /// `send_message` from a bot to its own thread, whose work goes on, or ended.
+    /// `send_message` to a thread from whoever has it work, its bot or the outside party that started it: that work goes
+    /// on, or ended.
     OwnThread,
 }
 
@@ -862,9 +863,17 @@ impl Store {
         open_questions(&self.db.locked())
     }
 
-    /// Whether `thread`'s task waits for the answer to a question.
+    /// A workflow returns to its initiating chat. A task keeps its place until delivery.
+    pub fn workflow_waiters(&self) -> Result<Vec<String>> {
+        let db = self.db.locked();
+        let mut stmt = db.prepare("SELECT DISTINCT home FROM workflow_returns")?;
+        Ok(stmt.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Whether a question or workflow still owes this thread an answer.
     pub fn has_waiter(&self, thread: &str) -> Result<bool> {
-        let sql = "SELECT EXISTS(SELECT 1 FROM questions WHERE open = 1 AND json_extract(data, '$.waiter') = ?1)";
+        let sql = "SELECT EXISTS(SELECT 1 FROM questions WHERE open = 1 AND json_extract(data, '$.waiter') = ?1)
+            OR EXISTS(SELECT 1 FROM workflow_returns WHERE home=?1)";
         Ok(self.db.locked().query_row(sql, [thread], |r| r.get(0))?)
     }
 

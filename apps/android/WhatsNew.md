@@ -9,6 +9,20 @@ tools/play-submit.py reads the released version's section; a version without one
 as they are, else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.67.0
+### zh-Hant
+- 在瀏覽器切換帳號、查看連線電腦、接手 Bot 分頁，或單獨關閉分頁。關閉整個瀏覽器前可查看受影響的對話。
+- 依電腦設定瀏覽器閒置時間，或關閉個別 Bot 的登入提醒。
+- 關閉 MCP 伺服器後，設定會顯示所選 Agent 的限制。Bot 也能依專案慣例命名工作樹。
+- 回覆中可切換權限、選擇 Codex 速度，或停止 Agent 為目標自行繼續的回合。
+- 工作流程會顯示儲存位置，聊天中可查看自動儲存的觸發條件與待核准的報告。
+### en-US
+- Switch accounts in Browser, take over a bot tab or close it. Check affected chats before closing the browser.
+- Set idle time per computer or mute a bot’s sign-in reminders.
+- See agent limits when MCP servers are off. Let bots name worktrees.
+- Change permissions mid-reply, choose Codex speed or stop a goal.
+- See workflow locations, triggers and pending approvals.
+
 ## 2.66.1
 ### zh-Hant
 - 打開配對連結，或用相機 App 掃描電腦的配對碼時，現在會先詢問再配對。

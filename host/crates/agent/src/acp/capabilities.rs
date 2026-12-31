@@ -78,8 +78,7 @@ impl Capabilities {
     /// An OpenCode older than 2 retries a model call its provider refused forever (a used-up free quota, a bad key), so
     /// such a turn never ends (anomalyco/opencode#41848); 2.x returns the error at once.
     pub fn never_ends_refused_turns(&self) -> bool {
-        self.is_opencode()
-            && self.version.as_deref().and_then(|v| semver::Version::parse(v).ok()).is_some_and(|v| v.major < 2)
+        self.is_opencode() && self.version.as_deref().is_some_and(outdated_opencode)
     }
 
     /// OpenCode 2.x drops the app's MCP servers from its sessions once it has been idle a while (#508).
@@ -108,6 +107,11 @@ impl Capabilities {
     fn is_opencode(&self) -> bool {
         self.name.as_deref() == Some("OpenCode")
     }
+}
+
+/// Whether OpenCode `version` is before 2, which [never ends a refused turn](Capabilities::never_ends_refused_turns).
+pub(crate) fn outdated_opencode(version: &str) -> bool {
+    semver::Version::parse(version).is_ok_and(|v| v.major < 2)
 }
 
 /// Whether `method` opens a session.

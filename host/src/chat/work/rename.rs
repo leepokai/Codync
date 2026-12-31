@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn a_thread_takes_its_new_name_on_one_line() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         put(&hub, &json!({"id": "t1", "title": "Fix it", "brief": "b", "status": "done", "order": 1, "createdAt": 1}));
         rename(&hub, "b1", "t1", "  Ship the\n login  fix ").expect("renamed");
         assert_eq!(title(&hub, "t1"), "Ship the login fix");
@@ -149,7 +149,7 @@ mod tests {
     #[test]
     fn an_empty_or_long_name_is_refused_and_a_routines_run_is_renamed_too() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         put(&hub, &json!({"id": "t1", "title": "Fix it", "brief": "b", "status": "done", "order": 1, "createdAt": 1}));
         put(
             &hub,
@@ -168,8 +168,8 @@ mod tests {
     #[tokio::test]
     async fn a_title_follows_the_work_until_the_user_gives_one() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         put(
             &hub,
@@ -198,7 +198,7 @@ mod tests {
     #[test]
     fn a_refused_rename_leaves_an_archived_task_in_the_archive_and_a_good_one_brings_it_back() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let ended = crate::store::now_ms() - 10 * 24 * 60 * 60 * 1000;
         put(
             &hub,

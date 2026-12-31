@@ -8,6 +8,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedFiles } from './after-code-change/plan.mjs'
+import { savesCache } from './ci-caches.mjs'
 import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { docsPlans } from './docs-plans.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
@@ -16,6 +17,7 @@ import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
 import { phoneTextFit } from './phone-text-fit.mjs'
 import { GUIDE as SIZE_GUIDE, prSize, sizeNote } from './pr-size.mjs'
+import { tmpFolder } from './tmp-folder.mjs'
 import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
@@ -80,6 +82,11 @@ export const CHECKS = [
     message: 'Give Claude Code a prompt in a file (`launch::files`, `--append-system-prompt-file`), never as an argument: Windows starts no `.cmd` with a line break in one and no command line past 32,767 characters (docs/architecture/native-adapters.md#launch-files).',
   },
   {
+    name: 'tmp-folder',
+    run: (src) => tmpFolder(src),
+    message: 'Windows has no `/tmp`, so what counts on it passes on macOS and Linux and fails in the final run. In a test, a folder that has to be there is `folder()` (`crate::chat::calls::context::tests`; in a crate `std::env::temp_dir()`), and one nothing looks for is `/nowhere`, which no system has. Code for macOS and Linux alone may use it: `#[cfg(unix)]` (docs/guides/test-stack/host-tests.md#a-tests-folder).',
+  },
+  {
     name: 'screen-linux-crates-stand-alone',
     pattern: '^[^#]*workspace[[:space:]]*=[[:space:]]*true',
     paths: ['host/crates/computer/Cargo.toml', 'host/crates/screen-protocol/Cargo.toml'],
@@ -122,17 +129,27 @@ export const CHECKS = [
   {
     name: 'maestro-first-tap',
     run: (src) => maestroFirstAfterStart(src, /^\s*-\s+tapOn:.*\$\{/),
-    message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, or give the tap an `extendedWaitUntil` with a timeout of 60000. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack/flaky.md).',
+    message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, `subflows/show-bots.yaml` waits for the row its `ROW` names. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack/flaky.md).',
+  },
+  {
+    name: 'maestro-own-start',
+    run: (src) => maestroOwnStart(src),
+    message: 'A Maestro flow starts the app with `runFlow: subflows/start-app.yaml`, or with `subflows/bot-list.yaml`, which waits for its bot too; it has a `launchApp` of its own only to give the app arguments, permissions or a state. How the app starts and where it lands is written once (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
   },
   {
     name: 'maestro-rating-window',
     run: (src) => maestroRatingWindow(src),
-    message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/bot-list.yaml` starts it so (docs/features/review-invitation.md#testing).',
+    message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/start-app.yaml` starts it so (docs/features/review-invitation.md#testing).',
   },
   {
     name: 'maestro-centered-row',
     run: (src) => maestroCenteredRows(src),
     message: 'A Maestro flow scrolls down to a row of a bot\'s details with `runFlow: subflows/show-rows.yaml` (FIRST and LAST), not with `centerElement: true`: on the iPhone centering swipes on by 60% of the screen and can leave the row behind the page\'s pinned tabs, where the tap hits the tabs. Which rows it hits changes with the page\'s length (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
+  },
+  {
+    name: 'maestro-typed-letters',
+    run: (src) => maestroTypedLetters(src),
+    message: 'Make the tag of digits, `String(Math.random()).slice(2, 6)`: Android\'s keyboard takes random letters a flow types for a misspelled word (`f6qy` became `F6qy`, `io` became `so`), and the flow then looks for a name nothing has.',
   },
   {
     name: 'package-checks-off',
@@ -163,6 +180,11 @@ export const CHECKS = [
     message: 'Tell agents to wait for CI with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>` (one run: `--run <id> --watch`), rerunning the `rerun=` command it prints on exit 2: `gh pr checks --watch`, `gh run watch`, a bare `gh event listen`, a `sleep` of 30 s or more and the gate\'s old `--wait` wake the model for nothing (docs/guides/clean-code.md#waiting-for-ci). A line that must name one (the rule itself) says why with `watch-ok:` on it or the line above.',
   },
   {
+    name: 'cache-read-only',
+    run: (src) => savesCache(src),
+    message: "A CI job reads caches and saves none: one a pull request saves helps no other run and pushes the shared ones out of the repository's 10 GB. `Swatinem/rust-cache` gets `save-if: false` and the `shared-key` of one rust-cache.yml saves, `setup-gradle` gets `cache-read-only: true`, `setup-uv` gets `enable-cache: false`, any other setup action no `cache:` (npm installs as fast without), and `actions/cache` becomes `actions/cache/restore`. What is worth sharing is saved in rust-cache.yml (docs/guides/test-stack/ci-caches.md#adding-one).",
+  },
+  {
     name: 'long-wait',
     run: (src) => unexcused(src, LONG_WAIT, WAIT_RULE_PATHS, 'watch-ok:'),
     message: 'Tell agents to run what may take longer than 4 minutes as `python3 tools/run-long.py --limit <seconds> -- \'<command>\'`, not under `timeout <seconds>` in the foreground: the wait outlives a workflow step\'s 5-minute prompt cache, and tools/hooks/bash-guard.mjs refuses it (docs/guides/clean-code.md#waiting-for-anything-else).',
@@ -181,6 +203,11 @@ export const CHECKS = [
     name: 'no-claude-md',
     run: (src) => src.list(['CLAUDE.md', '**/CLAUDE.md']),
     message: 'Write agent rules in AGENTS.md, not CLAUDE.md: Claude Code and Codex both read AGENTS.md, and a CLAUDE.md in a folder makes Claude Code ignore the AGENTS.md beside it (AGENTS.md, keeping this file short).',
+  },
+  {
+    name: 'skill-copies',
+    run: (src) => skillCopies(src),
+    message: 'The ChatGPT app copies each skill of `.claude/skills` into `.agents/skills` of every checkout it knows, where an untracked copy keeps a finished worktree from being cleaned up. A skill for Claude Code alone gets a line `/.agents/skills/<name>/` in `.gitignore`; a skill of ours in `.agents/skills`, once added to git, has none, or git would leave its files out without a word (docs/guides/dev-app/cleaning-up.md#copies-other-apps-make).',
   },
   {
     name: 'agent-brands',
@@ -458,7 +485,7 @@ const suppressWithoutReason = (src) => {
 
 /** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
 const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-*.mjs', 'tools/android-emulator.mjs',
-  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/phone-stand-ins.mjs', 'tools/test-phone.mjs', 'tools/until.mjs',
+  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/phone-stand-ins.mjs', 'tools/open-simulators*.mjs', 'tools/test-phone.mjs', 'tools/until.mjs',
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`
@@ -544,13 +571,30 @@ const maestroFirstAfterStart = (src, wrong) => src.list(['apps/maestro/**/*.yaml
   let started = false
   return src.read(file).split('\n').flatMap((line, i) => {
     // Another subflow looks at the screen itself; a `runFlow` with its own commands, or a script, doesn't.
-    if (/^\s*(-\s+runFlow|file):\s*\S+\.yaml/.test(line)) started = false
+    const subflow = line.match(/^\s*(?:-\s+runFlow|file):\s*(\S+)\.yaml/)?.[1]
+    // start-app.yaml starts the app and waits for nothing.
+    if (subflow) started = /\bstart-app$/.test(subflow)
     const command = line.match(/^\s*-\s+(\w+)/)?.[1]
     if (command === 'launchApp') started = true
     if (!started || !command || ['launchApp', 'runFlow', 'runScript', 'evalScript'].includes(command)) return []
     started = false
     return wrong.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
   })
+})
+
+/** The lines of a start that does no more than start-app.yaml: `launchApp` stops the app first by itself. */
+const MAESTRO_PLAIN_START = /^\s*(#.*|appId:.*|stopApp: true|arguments:|"-reviewInvitationOff": true)?$/
+
+/** A start of the app that gives it nothing of its own, outside the shared step for that. The two phones' starts stand
+ * one after the other, and either may be the one with the arguments. */
+const maestroOwnStart = (src) => src.list(['apps/maestro/**/*.yaml']).filter((file) => !file.endsWith('/start-app.yaml')).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  const starts = lines.flatMap((line, i) => {
+    const start = line.match(/^(\s*-\s+)launchApp\b/)
+    return start ? [{ i, plain: under(lines, i, start[1].length).every((l) => MAESTRO_PLAIN_START.test(l)) }] : []
+  })
+  return starts.filter((_, k) => starts.slice(Math.max(k - 1, 0), k + 2).every(({ plain }) => plain))
+    .map(({ i }) => `${file}:${i + 1}:${lines[i].trim()}`)
 })
 
 /** A start of the iPhone app that lets the rating window come up, in a flow that sends from the message box. */
@@ -572,7 +616,7 @@ const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
   let inDetails = false
   return lines.flatMap((line, i) => {
     if (/^\s*(-\s+tapOn|text):.*, view details/.test(line)) inDetails = true
-    else if (/^\s*(-\s+tapOn|text):.*Close details|^\s*(-\s+runFlow|file):.*bot-list\.yaml|^\s*-\s+launchApp\b/.test(line)) inDetails = false
+    else if (/^\s*(-\s+tapOn|text):.*Close details|^\s*(-\s+runFlow|file):.*(bot-list|start-app)\.yaml|^\s*-\s+launchApp\b/.test(line)) inDetails = false
     const start = line.match(/^(\s*-\s+)scrollUntilVisible:/)
     if (!inDetails || !start) return []
     const block = under(lines, i, start[1].length)
@@ -580,6 +624,22 @@ const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
     return centered ? [`${file}:${i + 1}:${(block.find((b) => /^\s*element:/.test(b)) ?? line).trim()}`] : []
   })
 })
+
+/** A tag of random letters in a script of a flow that types what its scripts make: its own, or the setup its header names. */
+const maestroTypedLetters = (src) => {
+  // A commit may change only the flow, a script of it or a shared step.
+  if (!src.list(['apps/maestro/**']).length) return []
+  const scripts = new Set(src.tree(['apps/maestro/**/*.js', 'apps/maestro/**/*.mjs']))
+  const flows = src.readAll(src.tree(['apps/maestro/**/*.yaml']))
+  // What a shared step types comes from the flow: `inputText: ${TEXT}` in the step, `TEXT: ${output.tag}` in the flow.
+  const given = flows.flatMap(({ text }) => [...text.matchAll(/^\s*-\s+inputText:.*\$\{([A-Z_]+)\}/gm)].map(([, name]) => name))
+  const typed = new RegExp(`^\\s*(${['-\\s+inputText', ...new Set(given)].join('|')}):.*\\$\\{`, 'm')
+  return flows.filter(({ text }) => typed.test(text)).flatMap(({ file, text }) => {
+    const setup = text.match(/^# maestro-run: setup (\S+)/m)?.[1]
+    return [file.replace(/\.yaml$/, '.js'), `${dirname(file)}/${setup}`].filter((script) => scripts.has(script)).flatMap((script) =>
+      src.read(script).split('\n').flatMap((line, i) => (line.includes('.toString(36)') ? [`${script}:${i + 1}:${line.trim()}`] : [])))
+  })
+}
 
 /** The tool tests and fixtures: the ones that build scratch repositories. */
 const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']
@@ -621,6 +681,21 @@ const agentFileSizes = (src) =>
     return bytes > limit ? [`${files.join(' + ')}: ${bytes} bytes (limit ${limit})`] : []
   })
 
+const skillCopies = (src) => {
+  const files = src.list(['.claude/skills/*/**', '.agents/skills/*/**'])
+  if (!files.length) return []
+  // The names of the skills that are folders in `root`; a link to the other agent's folder is a file to git.
+  const skillsIn = (root) => [...new Set(files.filter((file) => file.startsWith(root)).map((file) => file.split('/')[2]))]
+  const lines = src.exists('.gitignore') ? src.read('.gitignore').split(/\r?\n/) : []
+  const ignored = (name) => lines.includes(`/.agents/skills/${name}/`)
+  return [
+    // A skill of ours is one git tracks: on the disk the app's copy of a new skill is there as well.
+    ...skillsIn('.claude/skills/').filter((name) => !ignored(name) && !src.tracked(`.agents/skills/${name}/SKILL.md`))
+      .map((name) => `.gitignore: /.agents/skills/${name}/ is missing`),
+    ...skillsIn('.agents/skills/').filter(ignored).map((name) => `.gitignore: /.agents/skills/${name}/ is a skill of ours`),
+  ]
+}
+
 /** What the checks read: the working tree, or with `staged` the index and only the files the commit changes. `base` is
  * the commit the change starts from, for the checks that compare with it, `description` its pull request's and `branch` the
  * branch that comes from. */
@@ -645,6 +720,7 @@ const source = (cwd, staged, base, description, branch) => {
       return false
     }
   }
+  const tracked = (file) => git(['ls-files', '--', file]).trim() !== ''
   const merging = staged && git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], { emptyOnNoMatch: true }) !== ''
   /** The files matching `paths` the commit changes; in a merge only those that differ from both sides. */
   const changed = (paths) => {
@@ -697,19 +773,22 @@ const source = (cwd, staged, base, description, branch) => {
       date: () => git(['show', '-s', '--format=%cs', base]).trim(),
     },
     /**
-     * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. A `-P` pattern
-     * runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the character U+00E2, not
-     * a byte.
+     * `git grep -n -E` output lines; tracked and new files, or the staged changed files from the index. The locale is
+     * the pattern's, never the shell's, which has none under launchd: there `[’']` would match half a character. A `-P`
+     * pattern runs in the C locale: under a UTF-8 one git turns on PCRE's UTF mode, where `\xE2` is the character U+00E2,
+     * not a byte.
      */
     grep(pattern, paths, extra = [], syntax = '-E') {
-      const options = { emptyOnNoMatch: true, env: syntax === '-P' ? { LC_ALL: 'C' } : undefined }
+      const options = { emptyOnNoMatch: true, env: { LC_ALL: syntax === '-P' ? 'C' : 'C.UTF-8' } }
       if (!staged) return lines(git(['grep', '--untracked', '-n', ...extra, syntax, pattern, '--', ...paths], options))
       const files = changed(paths)
       if (!files.length) return []
       return lines(git(['--literal-pathspecs', 'grep', '--cached', '-n', ...extra, syntax, pattern, '--', ...files], options))
     },
     /** Whether `file` is in the working tree, or in the index when staged. */
-    exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),
+    exists: (file) => (staged ? tracked(file) : existsSync(join(cwd, file))),
+    /** Whether `file` is in the index, whatever is on the disk. */
+    tracked,
     /** A file's text, from the index when staged. */
     read(file) {
       // Several rules read the same flow, and each read of the index starts a git.

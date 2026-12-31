@@ -136,7 +136,9 @@ Steps 3 to 5 are for issues, and for [a pull request merged itself](issue-pr-rev
 3. **Prove it on `dev`.** In a worktree from `origin/dev`, show that the problem is really there; what the author
    wrote or pictured is no proof. Reproduce it the way a user meets it, with a failing test below the UI or on the real
    apps. Not reproduced: stop and reply. An issue's fix is written right here, keeping the reproduction as a regression
-   test. Failures dev's CI already has, read once for the batch, count as preexisting without more proof. A problem in
+   test. Failures dev's CI already has, read once for the batch, count as preexisting without more proof. No end-to-end or
+   host test runs when a change lands on `dev`, so before one that fails counts against the change, it is
+   [looked up or run there](test-stack/ci-jobs.md#shown-to-fail-on-dev-too). A problem in
    how an agent behaves is reproduced with that agent's latest CLI against the mocked model, in CI: the
    `agent-upstream` workflow dispatched on the branch, never an agent CLI installed on this Mac for it
    ([real agents](test-stack/real-agents.md)).

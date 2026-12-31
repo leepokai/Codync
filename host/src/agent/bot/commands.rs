@@ -346,7 +346,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("codync-agent-commands-{}.db", uuid::Uuid::new_v4()));
         let store = Store::open(&path).expect("temp store");
         let cfg: BotConfig = serde_json::from_value(json!({
-            "id": "b", "name": "Bot", "backend": "claude", "cwd": "/tmp", "skills": ["release"],
+            "id": "b", "name": "Bot", "backend": "claude", "cwd": "/nowhere", "skills": ["release"],
         }))
         .expect("valid bot");
         let commands = ["review", "fast", "release", "servers"].map(|name| AgentCommand {
@@ -518,7 +518,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("codync-agent-sources-{}.db", uuid::Uuid::new_v4()));
         let store = Store::open(&path).expect("temp store");
         let cfg: BotConfig =
-            serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "claude", "cwd": "/tmp"}))
+            serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "claude", "cwd": "/nowhere"}))
                 .expect("valid bot");
         // As an older host saved it: no `source`.
         let old = json!({"agent": "claude", "commands": [

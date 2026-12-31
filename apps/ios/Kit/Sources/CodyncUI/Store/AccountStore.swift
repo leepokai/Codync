@@ -114,11 +114,14 @@ public final class AccountStore {
     // MARK: derived
 
     /// Every computer's visible bots, computer by computer, each in its roster order.
-    public var roster: [RosterItem] {
-        computers.flatMap { computer -> [RosterItem] in
-            guard let store = stores[computer.id] else { return [] }
-            return store.roster.map {
-                RosterItem(ref: BotReference(accountId: accountId, computerId: computer.id, botId: $0.id), bot: $0, computer: store.computer)
+    public var roster: [RosterItem] { roster(of: Set(computers.map(\.id))) }
+
+    /// The visible bots of the computers in `shown`. A group another of them has shows once, as that one has it.
+    public func roster(of shown: Set<ComputerID>) -> [RosterItem] {
+        let listed = computers.filter { shown.contains($0.id) }.compactMap { stores[$0.id] }
+        return listed.flatMap { store in
+            store.roster.filter { !listed.repeats($0) }.map {
+                RosterItem(ref: BotReference(accountId: accountId, computerId: store.computer.id, botId: $0.id), bot: $0, computer: store.computer)
             }
         }
     }

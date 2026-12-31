@@ -10,7 +10,7 @@ Every Usage screen can list the agents that can report on this computer, each wi
 - **A choice wins over the default:** `setUsageShown {id, shown}` saves `usage.shown.<id>` in the host's kv and answers with the new `usage`.
 - **One order per computer:** `setUsageOrder {ids}` saves `usage.order`, and the host sorts `services` and `providers` by it, so every Usage screen, the menu bar and the terminal UI follow. The notch island's list and the widgets' headline stay tightest first, and the widgets' other rows follow the order. An agent the order doesn't name follows the others in `READERS` order. The switches and the order live behind one button on each Usage screen; in the terminal, `J` and `K` move a row in the chooser.
 - **Reading follows the list:** an agent nobody runs or asked for is never started, and its saved login is never read. One that becomes wanted (a new bot's, one just turned on) is read right away instead of at the next five-minute poll, through `Hub::usage_wake`.
-- **Hidden isn't unread:** an agent a bot still runs keeps being read while hidden, because work (`usage::above`, `usage::background_waits`) and fallbacks (`rest::reset_time`) go by its limits. `hub.usage` holds every reading; the apps get `Usage::visible()`, and a thread's header ring ([a thread's header](work.md#a-threads-header)) none of a hidden agent either.
+- **Hidden isn't unread:** an agent a bot still runs keeps being read while hidden, because work (`usage::above`, `usage::background_waits`) and fallbacks (`rest::reset_time`) go by its limits. `hub.usage` holds every reading; the apps get `Usage::visible()`, and a thread's plan reading ([a thread's header](work.md#a-threads-header)) none of a hidden agent either.
 - **Listed:** wanted, holding a reading, its CLI installed (`backends::installed`), or something to read without the CLI (`Reader::found_without_cli`: Cursor's saved login, a JetBrains IDE's quota file).
 
 On the wire, `usage` gains `services: [{id, name, shown, registry?}]` next to `providers`, which leaves out the hidden agents. A host older than the chooser sends no `services`, and the apps then show no switches. A shown agent with no reading says **No reading yet**: signed out, or nothing to report. Providers and services carry the agent's ACP `registry` id when it has one, and clients draw its logo by `registry ?? id`.
@@ -89,8 +89,8 @@ at, At most, Every) unfolds under it. A host without a brake sends no field for 
 brakes the host has. Last in Work without you, **Allow the agent's own session messaging** (`agentMessaging`, a flat
 field, off by default) is a switch with no number, shown only for an agent that has its own messaging between
 sessions Codync can close (`null` otherwise): [bot
-collaboration](bot-collaboration.md#the-agents-own-session-messaging). The group editor has the same card with the group's two limits; the Network page (phones: the
-Network sheet) has one with the session wake-up limit.
+collaboration](bot-collaboration.md#the-agents-own-session-messaging). The group editor has the same card with the group's two limits; the Network page, on
+the phones too, has one with the session wake-up limit.
 
 Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `store::BRAKE_PERCENTS`, `BRAKE_STEP`):
 
@@ -152,7 +152,7 @@ Other input from outside this computer doesn't reach the brakes' queues: a bot w
 under its network rule's ceiling (`team::ceilings`), which refuses `add_task` and `follow_up`; its `send_message` to `bot:<id>`
 carries the level on ([ceilings](codync-network.md#ceilings-auto-and-ask)). The
 host-wide cap of 64 waiting bot requests is gone: only this computer's own bots fill that queue, and each one's
-**Limit waiting requests to bots** covers it. A thread's header ring still turns amber past 75% (`usage::ring`'s
+**Limit waiting requests to bots** covers it. The ring in a thread's header on the desktop still turns amber past 75% (`usage::ring`'s
 `NEAR_PERCENT`): a look, not a brake.
 
 ## Readers

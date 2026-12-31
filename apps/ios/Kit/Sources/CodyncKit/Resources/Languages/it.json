@@ -1,4 +1,8 @@
 {
+  "Determined at runtime": "Determinato durante l’esecuzione",
+  "Return": "Restituisci",
+  "Phase": "Fase",
+  "On error": "In caso di errore",
   "Claude Code skips account connectors. Built-in tools may remain.": "Claude Code ignora i connettori dell’account. Alcuni strumenti integrati potrebbero restare disponibili.",
   "Codex disables entire plugins, including their other features.": "Codex disattiva i plugin con tutte le loro funzioni.",
   "Copilot plugins can still load MCP servers.": "I plugin di Copilot possono ancora caricare server MCP.",
@@ -407,6 +411,7 @@
   "This computer left the account of whoever asked.": "Questo computer ha lasciato l'account di chi ha chiesto.",
   "This login was signed in through the Antigravity registry build, which `agy` can't read. Sign it in again.": "Questo accesso è stato effettuato con la versione di Antigravity del registro e `agy` non può leggerlo. Accedi di nuovo.",
   "The provider {provider} refused the request. Its key in OpenCode is missing or wrong, or doesn't allow the model {model}.": "Il provider {provider} ha rifiutato la richiesta. La sua chiave in OpenCode manca, è errata o non consente il modello {model}.",
+  "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot.": "La richiesta al provider {provider} non è riuscita. Le sue impostazioni in OpenCode leggono {variables}, che gli agenti avviati da Codync non hanno, anche se il tuo terminale lo ha. In «Profili di accesso», nelle Estensioni, scegli «Aggiungi chiave API» per OpenCode, importa il valore dalla tua shell di login, poi scegli quel profilo di accesso per questo bot.",
   "Claude Code refused {request}: {error}": "Claude Code ha rifiutato {request}: {error}",
   "The Claude Code session has ended.": "La sessione di Claude Code è terminata.",
   "The Claude Code session has ended: {reason}": "La sessione di Claude Code è terminata: {reason}",
@@ -449,6 +454,7 @@
   "Couldn't select model {model}: {error}": "Impossibile selezionare il modello {model}: {error}",
   "Couldn't select model {model} with {option}={value}: {error}": "Impossibile selezionare il modello {model} con {option}={value}: {error}",
   "{agent} no longer offers {model}, the model set here, so this works on {agent}'s default model now. Pick another under Model.": "{agent} non offre più {model}, il modello impostato qui, quindi ora viene usato il modello predefinito di {agent}. Scegline un altro in Modello.",
+  "{agent} doesn't have {model} in this chat: the project {project} sets it up in its own agent settings, which the chat doesn't use. Turn on “Use the project's agent settings in the chat” in this bot's settings, then set the model again. Until then this works on the agent's default model.": "{agent} non ha {model} in questa chat: il progetto {project} lo configura nelle proprie impostazioni agente, che la chat non usa. Attiva «Usa le impostazioni agente del progetto nella chat» nelle impostazioni di questo bot, poi imposta di nuovo il modello. Fino ad allora viene usato il modello predefinito dell'agente.",
   "{agent} can't run Turbo here, the mode this bot works in; it runs this bot as {mode} instead.": "{agent} non può usare qui Turbo, la modalità in cui lavora questo bot; lo esegue invece in modalità {mode}.",
   "{agent} doesn't have {wanted}, the mode this bot works in; it runs this bot as {mode} instead.": "{agent} non ha {wanted}, la modalità in cui lavora questo bot; lo esegue invece in modalità {mode}.",
   "{agent} doesn't have {wanted}, the mode this bot works in, so this turn didn't start. Pick another under Permissions (Auto carries over to every agent that has one).": "{agent} non ha {wanted}, la modalità in cui lavora questo bot, quindi questo turno non è iniziato. Scegline un'altra in Autorizzazioni («Auto» vale per tutti gli agenti che ce l'hanno).",
@@ -1703,7 +1709,6 @@
   "Expand": "Espandi",
   "Expanded": "Espanso",
   "Extensions": "Estensioni",
-  "Extensions moved to each computer": "Estensioni spostate su ogni computer",
   "Extensions sections": "Sezioni delle estensioni",
   "Extensions: agents, connectors, skills…": "Estensioni: agenti, connettori, skill…",
   "Factory Droid - AI coding agent powered by Factory AI": "Factory Droid - agente di coding AI basato su Factory AI",
@@ -3747,6 +3752,7 @@
   "From the ACP registry. Codync downloads it the first time it runs.": "Dal registro ACP. Codync lo scarica al primo avvio.",
   "Codync runs the CLI's own ACP mode.": "Codync esegue la modalità ACP propria della CLI.",
   "Codync runs the ACP build, which uses this CLI.": "Codync esegue la build ACP, che usa questa CLI.",
+  "Codync runs the ACP build in place of this CLI until you update the CLI. Plugins made for this CLI may not work there.": "Codync esegue la build ACP al posto di questa CLI finché non aggiorni la CLI. I plugin creati per questa CLI potrebbero non funzionare lì.",
   "Brought in by default": "Incluso per impostazione predefinita",
   "Build this workflow by talking": "Crea questo workflow parlando",
   "What should this workflow do?": "Cosa deve fare questo workflow?",
@@ -4532,5 +4538,8 @@
   "Taken over": "Controllo assunto",
   "The browser isn't open.": "Il browser non è aperto.",
   "Only http and https addresses can be opened": "Si possono aprire solo indirizzi http e https",
-  "Next field": "Campo successivo"
+  "Next field": "Campo successivo",
+  "{count} open": "Aperti: {count}",
+  "{online} of {count} online": "{online} di {count} online",
+  "No network yet": "Ancora nessuna rete"
 }

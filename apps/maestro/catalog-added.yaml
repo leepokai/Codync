@@ -6,29 +6,16 @@
 #   node tools/maestro-run.mjs --flows catalog-added.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
-  - extensions
+  - marketplace
 ---
 - runScript: catalog-added.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - runFlow:
     file: subflows/open-link.yaml
     env:
       FROM: ".*Filter conversations.*"
       LINK: codync-dev://plugins
-      EXPECT: "Extensions"
+      EXPECT: "Credentials"
 - tapOn: "Skills"
 - tapOn: "Search agents, connectors and skills"
 - inputText: ${output.skill}
@@ -42,7 +29,7 @@ tags:
 - extendedWaitUntil:
     notVisible: "Remove ${output.skill}"
     timeout: 10000
-- tapOn: "Back"
+- runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
     visible: ${output.skill}
     timeout: 10000

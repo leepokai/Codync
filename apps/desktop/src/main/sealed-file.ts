@@ -37,8 +37,8 @@ async function discard(path: string, kind: SecretKind, reason: SecretNotKept) {
   report(kind, reason)
   try {
     await fs.rm(path, { force: true })
-  } catch (error) {
-    console.error(`could not delete ${described[kind]}`, error)
+  } catch {
+    console.error(`could not delete ${described[kind]}`)
   }
 }
 
@@ -48,7 +48,7 @@ export async function readSealed(path: string, kind: SecretKind): Promise<string
   try {
     sealed = await fs.readFile(path)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`could not read ${described[kind]}`, error)
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') report(kind, 'read_failed')
     return null
   }
   if (!(await safeStorage.isAsyncEncryptionAvailable()) || sharedKey(sealed)) {
@@ -61,17 +61,17 @@ export async function readSealed(path: string, kind: SecretKind): Promise<string
   } catch (error) {
     // The key is held back for this run (a Keychain prompt denied, a locked keyring): the copy stays for the next one.
     if (error instanceof Error && error.message.includes('temporarily unavailable')) {
-      console.error(`could not unseal ${described[kind]} in this run`, error)
+      console.error(`could not unseal ${described[kind]} in this run`)
       report(kind, 'no_encryption')
       return null
     }
     // Not sealed with this install's key: one an older version wrote in the clear, or a key that has changed.
-    console.error(`could not unseal ${described[kind]}, deleting it`, error)
+    console.error(`could not unseal ${described[kind]}, deleting it`)
     await discard(path, kind, 'unreadable')
     return null
   }
   // Sealed with an older key: sealed again with the current one; the secret still counts if that fails.
-  if (unsealed.shouldReEncrypt) await writeSealed(path, unsealed.result, kind).catch((error: unknown) => console.error(`could not reseal ${described[kind]}`, error))
+  if (unsealed.shouldReEncrypt) await writeSealed(path, unsealed.result, kind).catch(() => console.error(`could not reseal ${described[kind]}`))
   return unsealed.result
 }
 
@@ -81,8 +81,8 @@ export async function writeSealed(path: string, text: string, kind: SecretKind) 
     return discard(path, kind, 'no_encryption')
   }
   // Sealing fails while the OS holds its key back (a Keychain prompt denied): the secret then lasts this run only.
-  const data = await safeStorage.encryptStringAsync(text).catch((error: unknown) => {
-    console.error(`could not seal ${described[kind]}`, error)
+  const data = await safeStorage.encryptStringAsync(text).catch(() => {
+    console.error(`could not seal ${described[kind]}`)
     return null
   })
   if (!data || sharedKey(data)) return discard(path, kind, 'no_encryption')

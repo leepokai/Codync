@@ -287,10 +287,13 @@ pub fn watch_rests(hub: &std::sync::Arc<Hub>) {
     });
 }
 
-/// `login`'s rest is over (it answered, the user asked for it again, it's signed in): bots that use it show it.
-pub fn end_rest(hub: &Hub, login: &str) {
-    if rest::clear(&hub.store, login) {
-        tell_bots(hub, login);
+/// The agent `on` runs answered, or the user asked for it again: its login's rest is over, and its model's there. Bots
+/// that use it show it.
+pub fn end_rest(hub: &Hub, on: &BotConfig) {
+    let (login, model) = (login::of(on), rest::model_key(&on.backend, on.model.as_deref()));
+    let model_rested = rest::clear_model(&hub.store, &login, &model);
+    if rest::clear(&hub.store, &login) || model_rested {
+        tell_bots(hub, &login);
     }
 }
 
@@ -301,7 +304,8 @@ pub fn end_rest(hub: &Hub, login: &str) {
 /// (`given_keys`); one that only waits for a limit doesn't (`resend::signed_in`).
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     for login in rest::signed_out(&hub.store, backend, login_profile) {
-        end_rest(hub, &login);
+        rest::clear(&hub.store, &login);
+        tell_bots(hub, &login);
     }
     let on_login = |l: &str| login::backend_of(l) == backend && login::login_profile(l) == login_profile;
     resend::signed_in(hub, on_login);

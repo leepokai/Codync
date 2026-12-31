@@ -1,11 +1,5 @@
 package com.codync.android
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +35,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentBackend
 import com.codync.android.core.MarketConnector
@@ -52,26 +48,24 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Extensions (iOS `MarketplaceView`): Agents, Login profiles, Connectors and Skills, one at a time, each a lazy list; the connectors
- * load more from the registry as their end comes into view. Installing happens on the computer; each bot turns
- * connectors and skills on in its settings.
+ * Marketplace, a page of the Extensions tab (iOS `MarketplaceView`): what the computer has and its credentials, then Agents, Login
+ * profiles, Connectors and Skills, one at a time, each a lazy list; the connectors load more from the registry as their end comes
+ * into view. Installing happens on the computer; each bot turns connectors and skills on in its settings.
  */
-@Composable internal fun MarketplaceView(state: AppState, store: AppStore) {
+@Composable internal fun MarketplaceView(state: AppState, store: AppStore, bottomInset: Dp, header: @Composable () -> Unit) {
     var showInstalled by remember { mutableStateOf(false) }
     // Out here, as on iOS: the page leaves composition while Installed shows, and comes back on the same section and search.
     val search = remember { mutableStateOf("") }
-    val section = remember { mutableStateOf(ExtensionSection.Agents) }
-    AnimatedContent(showInstalled, transitionSpec = {
-        (slideInHorizontally(Motion.layoutOffset) { if (targetState) it else -it } + fadeIn(Motion.fade())) togetherWith
-            (slideOutHorizontally(Motion.layoutOffset) { if (targetState) -it else it } + fadeOut(Motion.fade()))
-    }, label = "Extensions") { installed ->
-        if (installed) InstalledView(state, store) { showInstalled = false } else MarketplacePage(state, store, search, section) { showInstalled = true }
+    val section = remember { mutableStateOf(MarketplaceSection.Agents) }
+    val back = { showInstalled = false }
+    NavStack(listOfNotNull("page", "installed".takeIf { showInstalled }), key = { it }, pop = back) { page ->
+        if (page == "installed") InstalledView(state, store, bottomInset, back)
+        else HeaderStage(bottomInset, header) { room -> MarketplacePage(state, store, search, section, room) { showInstalled = true } }
     }
 }
 
-@Composable private fun MarketplacePage(state: AppState, store: AppStore, searchState: MutableState<String>, sectionState: MutableState<ExtensionSection>,
-    showInstalled: () -> Unit) {
-    val dismiss = LocalDismissModal.current
+@Composable private fun MarketplacePage(state: AppState, store: AppStore, searchState: MutableState<String>, sectionState: MutableState<MarketplaceSection>,
+    room: PaddingValues, showInstalled: () -> Unit) {
     val scope = rememberCoroutineScope()
     var search by searchState
     val connectors = remember(store) {
@@ -91,7 +85,7 @@ import kotlinx.coroutines.launch
     var section by sectionState
     val query = search.trim()
     fun submit() { scope.launch { connectors.load(query) } }
-    LaunchedEffect(Unit) { store.refreshPlugins(); store.refreshBackends() }
+    LaunchedEffect(Unit) { store.refreshPlugins(quiet = true); store.refreshBackends(quiet = true) }
     LaunchedEffect(Unit) { connectors.load(query) }
     LaunchedEffect(Unit) {
         try { skills = store.marketSkills() }
@@ -103,24 +97,22 @@ import kotlinx.coroutines.launch
     val agents = backends.filter { it.available || it.installed || it.curated }.filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val needsNode = backends.any { it.needsNode }
-    val pinned = section == ExtensionSection.Connectors || section == ExtensionSection.Skills ||
-        (section == ExtensionSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
-    // Each section opens at its top.
-    val listState = remember(section) { LazyListState() }
+    val pinned = section == MarketplaceSection.Connectors || section == MarketplaceSection.Skills ||
+        (section == MarketplaceSection.Agents && (needsNode || state.setupNotices.isNotEmpty()))
     @Composable fun Pins() {
-        if (section == ExtensionSection.Agents) SetupNotices(state, store) { b ->
+        if (section == MarketplaceSection.Agents) SetupNotices(state, store) { b ->
             if (b != null) { agent = AgentTarget(b, opensInstall = true) } else { addingNode = true }
         }
-        if (section == ExtensionSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
-        if (section == ExtensionSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New", own = true,
+        if (section == MarketplaceSection.Agents && needsNode) NodeNotice(state) { addingNode = true }
+        if (section == MarketplaceSection.Connectors) MarketRow("Custom connector", "Any MCP server: a command or a URL", added = false, addLabel = "New", own = true,
             icon = { TileIcon("point.3.connected.trianglepath.dotted") }) { addingConnector = true }
-        if (section == ExtensionSection.Skills) MarketRow("Your own skill", "Write instructions a bot can follow", added = false, addLabel = "New", own = true,
+        if (section == MarketplaceSection.Skills) MarketRow("Your own skill", "Write instructions a bot can follow", added = false, addLabel = "New", own = true,
             icon = { TileIcon("square.and.pencil") }) { writingSkill = true }
     }
     /** The open section's list as lazy items, two agent tiles to a row, so a long list composes only the rows near view. */
     fun LazyListScope.lists() {
         when (section) {
-            ExtensionSection.Agents -> if (agents.isEmpty()) item {
+            MarketplaceSection.Agents -> if (agents.isEmpty()) item {
                 Text(if (query.isEmpty()) tr("No agents yet.") else tr("No agents match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(agents.chunked(2)) { row ->
                 Row(Modifier.padding(bottom = Space.s6), horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
@@ -129,7 +121,7 @@ import kotlinx.coroutines.launch
                 }
             }
             // One item: each agent's card keeps its state (a browser sign-in under way) while the list scrolls.
-            ExtensionSection.Logins -> item {
+            MarketplaceSection.Logins -> item {
                 val shown = agents.filter { it.loginProfiles != null && (it.installed || it.available) }
                 if (shown.isEmpty()) Text(if (query.isEmpty()) tr("No agent here takes login profiles yet.") else tr("No agents match “{query}”.").replace("{query}", query),
                     style = Type.body, color = Palette.secondary)
@@ -138,7 +130,7 @@ import kotlinx.coroutines.launch
                     for (backend in shown) key(backend.id) { AgentLogins(backend, state, store, openSetup = { agent = AgentTarget(backend) }) }
                 }
             }
-            ExtensionSection.Connectors -> when {
+            MarketplaceSection.Connectors -> when {
                 connectors.loading -> item { SkeletonRows() }
                 connectors.items.items.isEmpty() && !connectors.hasMore -> item {
                     Text(if (query.isEmpty()) tr("Couldn't load connectors.") else tr("No connectors match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
@@ -154,7 +146,7 @@ import kotlinx.coroutines.launch
                     connectors.cursor?.let { cursor -> item { LoadMoreRow(cursor, connectors.error != null) { connectors.loadMore() } } }
                 }
             }
-            ExtensionSection.Skills -> if (loadingSkills) item { SkeletonRows() }
+            MarketplaceSection.Skills -> if (loadingSkills) item { SkeletonRows() }
             else if (query.isNotEmpty() && shownSkills.isEmpty()) item {
                 Text(tr("No skills match “{query}”.").replace("{query}", query), style = Type.body, color = Palette.secondary)
             } else items(shownSkills, key = { it.source }) { s ->
@@ -178,38 +170,46 @@ import kotlinx.coroutines.launch
     @Composable fun Foot() {
         (error ?: connectors.error)?.let { Text(tr(it), style = Type.footnote, color = Palette.danger) }
     }
-    Box(Modifier.fillMaxSize().background(Palette.background)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val wide = maxWidth >= 760.dp
-            val side = if (wide) Space.s32 else Space.s20
-            Column(Modifier.fillMaxSize().padding(vertical = Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s20)) {
-                Header(state, Modifier.padding(horizontal = side), showInstalled) { showCredentials = true }
-                SearchBox(search, { search = it }, Modifier.padding(horizontal = side), ::submit) { search = ""; submit() }
-                if (wide) Row(Modifier.weight(1f).padding(horizontal = side), horizontalArrangement = Arrangement.spacedBy(Space.s20)) {
-                    ExtensionRail(section) { section = it }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
-                        SourceLine()
-                        Pins()
-                        ScrollEdges(listState, Modifier.weight(1f)) {
-                            LazyColumn(Modifier.fillMaxSize(), listState, verticalArrangement = Arrangement.spacedBy(Space.s4)) { lists() }
+    @Composable fun Top() {
+        Here(state, showInstalled) { showCredentials = true }
+        SearchBox(search, { search = it }, ::submit) { search = ""; submit() }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Over the keyboard: agents and skills are found while the search is typed.
+        val page = Modifier.fillMaxSize().imePadding()
+        // The sections stand beside their list where there is room for that, under the card and the search too.
+        if (maxWidth >= 760.dp && maxHeight >= 600.dp) Column(page.padding(start = Space.s32, top = room.calculateTopPadding(), end = Space.s32),
+            verticalArrangement = Arrangement.spacedBy(Space.s20)) {
+            Top()
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(Space.s20)) {
+                SectionRail(section) { section = it }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+                    SourceLine()
+                    Pins()
+                    // Each section opens at its top.
+                    val listState = remember(section) { LazyListState() }
+                    ScrollEdges(listState, Modifier.weight(1f)) {
+                        LazyColumn(Modifier.fillMaxSize(), listState, PaddingValues(bottom = room.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+                            lists()
+                            item { Foot() }
                         }
-                        Foot()
                     }
-                } else ScrollEdges(listState, Modifier.weight(1f)) { LazyColumn(Modifier.fillMaxSize(), listState, contentPadding = PaddingValues(horizontal = side), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
-                    item {
-                        Column(Modifier.padding(bottom = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-                            TabChoice(section, ExtensionSection.entries.map { it to it.title }, { section = it })
-                            SourceLine()
-                        }
-                    }
-                    if (pinned) item { Column(Modifier.padding(bottom = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s12)) { Pins() } }
-                    lists()
-                    item { Foot() }
-                } }
+                }
             }
+        } else LazyColumn(page, contentPadding = room, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
+            item {
+                Column(Modifier.padding(bottom = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s20)) {
+                    Top()
+                    Column(verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+                        TabChoice(section, MarketplaceSection.entries.map { it to it.title }, { section = it })
+                        SourceLine()
+                    }
+                }
+            }
+            if (pinned) item { Column(Modifier.padding(bottom = Space.s12), verticalArrangement = Arrangement.spacedBy(Space.s12)) { Pins() } }
+            lists()
+            item { Foot() }
         }
-        // The sheet's own close, over the page.
-        Box(Modifier.align(Alignment.TopEnd).padding(Space.s8)) { IconButton("Close", "xmark", action = dismiss) }
     }
     CodyncSheet(viewingConnector, { viewingConnector = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Extensions) { submit() } }
     CodyncSheet(showCredentials, { showCredentials = false }) { CredentialsView(state, store) }
@@ -223,55 +223,40 @@ import kotlinx.coroutines.launch
 /** The agent sheet Extensions shows; [opensInstall]: on its install's progress (a notice). */
 private data class AgentTarget(val backend: AgentBackend, val opensInstall: Boolean = false)
 
-/** The computer it all lives on, credentials beside the title, and the way to what's installed. */
-@Composable private fun Header(state: AppState, modifier: Modifier, showInstalled: () -> Unit, showCredentials: () -> Unit) {
+/** What the computer has already, and the keys kept there. */
+@Composable private fun Here(state: AppState, showInstalled: () -> Unit, showCredentials: () -> Unit) {
     val connectors = state.plugins?.connectors.orEmpty()
     val skills = state.plugins?.skills.orEmpty()
     val count = connectors.size + skills.size
-    Column(modifier.padding(top = Space.s32), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
-            ComputerBadge(state.hello?.text("device"), 32.dp, state.computer.color)
-            WordsRow(Modifier.weight(1f), gap = Space.s10, words = {
-                Column {
-                    Text(tr("Extensions"), style = Type.title2.semibold, color = Palette.text)
-                    Text(state.hostName, style = Type.subheadline, color = Palette.secondary, maxLines = 1)
-                }
-            }) {
-                // Beside the title, in the room left of Close, so the list can fill the screen.
-                SecondaryButton(showCredentials) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-                        Symbol("lock.shield", size = 18.dp, tint = Palette.text)
-                        Text(tr("Credentials"))
+    CardSection {
+        if (count > 0) row(showInstalled) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(-Space.s8)) {
+                    for (c in connectors.take(3)) ServiceLogo(null, c.name, c.registryName, 26.dp)
+                    repeat(minOf(skills.size, maxOf(0, 3 - connectors.size))) {
+                        Box(Modifier.size(26.dp)) { SkillGlyph() }
                     }
                 }
-            }
-        }
-        if (count > 0) Row(Modifier.plainButton(action = showInstalled), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(-Space.s8)) {
-                for (c in connectors.take(3)) ServiceLogo(null, c.name, c.registryName, 26.dp)
-                repeat(minOf(skills.size, maxOf(0, 3 - connectors.size))) {
-                    Box(Modifier.size(26.dp)) { SkillGlyph() }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+                    Text(tr("{count} installed").replace("{count}", "$count"), style = Type.body, color = Palette.text)
+                    Text(tr("Connectors & skills"), style = Type.footnote, color = Palette.secondary)
                 }
+                Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-                Text(tr("{count} installed").replace("{count}", "$count"), style = Type.body, color = Palette.secondary)
-                Text(tr("Connectors & skills"), style = Type.caption, color = Palette.secondary)
-            }
-            Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
         }
+        row(showCredentials) { RowLabel("Credentials", "lock.shield", chevron = true) }
     }
 }
 
-@Composable private fun SearchBox(text: String, onChange: (String) -> Unit, modifier: Modifier, submit: () -> Unit, clear: () -> Unit) {
+@Composable private fun SearchBox(text: String, onChange: (String) -> Unit, submit: () -> Unit, clear: () -> Unit) {
     val clearSearch = tr("Clear search")
     // Search closes the keyboard, as Return does on iOS, so the results aren't left under it.
     val keyboard = LocalSoftwareKeyboardController.current
-    Row(modifier.fillMaxWidth().height(38.dp).clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = Space.s14),
+    Row(Modifier.fillMaxWidth().height(38.dp).clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = Space.s14),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Symbol("magnifyingglass", size = 18.dp, tint = Palette.secondary)
         PlainTextField(text, onChange, Modifier.weight(1f), "Search agents, connectors and skills", singleLine = true,
-            imeAction = ImeAction.Search, actions = KeyboardActions(onSearch = { keyboard?.hide(); submit() }))
+            keyboard = plainKeyboard(ImeAction.Search), actions = KeyboardActions(onSearch = { keyboard?.hide(); submit() }))
         if (text.isNotEmpty()) Box(Modifier.plainButton(action = clear).semantics { contentDescription = clearSearch }) {
             Symbol("xmark.circle.fill", size = 18.dp, tint = Palette.tertiary)
         }

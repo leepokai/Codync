@@ -22,7 +22,6 @@ pub mod modes;
 pub mod native;
 pub mod network;
 pub mod node;
-#[cfg(feature = "usage")]
 pub mod opencode;
 pub mod own_memory;
 pub mod own_sandbox;

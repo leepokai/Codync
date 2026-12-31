@@ -4,7 +4,7 @@ import { alertAnalyticsKind } from '@shared/alerts'
 import type { WindowCommand } from '@shared/ipc'
 import { isSSHConnecting, showsChat as shouldShowChat } from '@shared/ssh-startup'
 import { sidebarMinWidth } from '@shared/chat-layout'
-import { draftOf, isGroup, type Bot, type BotDraft } from '@shared/models'
+import { draftOf, isGroup, type Bot } from '@shared/models'
 import { isLive, type WorkTask } from '@shared/work'
 import { CharacterAvatar } from '../components/Avatar'
 import { Button, IconButton, ResizeHandle } from '../components/Controls'
@@ -29,7 +29,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenBot, OpenExtensions, OpenNetwork, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenMarketplace, OpenNetwork, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -38,8 +38,9 @@ import { queueVoiceKey } from './chat/voice-shortcut-keys'
 import { NewBotView, NewGroupView } from './bots/NewBotView'
 import { ImportBotsSheet } from './bots/ImportBotsView'
 import { BotEditorView } from './bots/BotEditorView'
+import { GroupEditorView } from './bots/GroupEditorView'
 import { DeleteBotDialog } from './bots/DeleteBotDialog'
-import type { ExtensionFocus } from './marketplace/market-models'
+import type { MarketplaceFocus } from './marketplace/market-models'
 import { MarketplaceView } from './marketplace/MarketplaceView'
 import { ScreenViewer } from './screen/ScreenViewer'
 import { SignInCodeDialog } from './marketplace/ConnectorSheets'
@@ -220,10 +221,9 @@ interface BotTarget {
   store: BotStore
 }
 
-interface EditTarget {
+/** A bot or a group chat whose editor is open. Each opening has its own `id`, so its form starts over. */
+interface EditTarget extends BotTarget {
   id: string
-  draft: BotDraft
-  store: BotStore
 }
 
 /** A new bot or group chat being made, and the computer it goes to. */
@@ -253,6 +253,7 @@ function ChatSplitView() {
   const [context, setContext] = useState<{ items: MenuItem[]; x: number; y: number } | null>(null)
   const [naming, setNaming] = useState<Naming | null>(null)
   const [editing, setEditing] = useState<EditTarget | null>(null)
+  const [editingGroup, setEditingGroup] = useState<EditTarget | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<BotTarget | null>(null)
   const [newSessionBot, setNewSessionBot] = useState<BotTarget | null>(null)
   const [page, setPage] = useState<AppPage>('bots')
@@ -263,7 +264,7 @@ function ChatSplitView() {
     setPage('settings')
   }, [])
   // The computer whose Extensions show, once one was asked for by name (its heading in the roster, the page's picker).
-  const [extensionsOf, setExtensionsOf] = useState<string | null>(null)
+  const [marketplaceOf, setMarketplaceOf] = useState<string | null>(null)
   // The computer whose workflows show, once one was asked for by name (its heading or a pin in the roster), and the workflow to open there.
   const [workflowsOf, setWorkflowsOf] = useState<string | null>(null)
   const [workflowFocus, setWorkflowFocus] = useState<WorkflowFocus | null>(null)
@@ -306,7 +307,7 @@ function ChatSplitView() {
   const railDots = {
     bots: chatsDot(visibleRoster.map((i) => i.bot)),
     threads: threadsDot(threadRoster.flatMap((of) => of.bot.work)),
-    extensions: stores.some((s) => s.setupNotices.some((n) => n.state === 'failed')) ? 'failed' as const : null,
+    marketplace: stores.some((s) => s.setupNotices.some((n) => n.state === 'failed')) ? 'failed' as const : null,
   }
   /** The thread `threadId` of the bot `ref` names (a key), on the Threads page: a clicked alert of a thread's. Looked
    * for among the threads the list has (its older ones too), else in the bot's work on a computer the list hides. */
@@ -365,11 +366,11 @@ function ChatSplitView() {
     setPage('workflows')
   }
   // A new object each time, so opening the same tab again still turns Extensions to it.
-  const [extensionsFocus, setExtensionsFocus] = useState<ExtensionFocus | null>(null)
-  const openExtensions = (computerId: string, focus?: ExtensionFocus) => {
-    setExtensionsOf(computerId)
-    setExtensionsFocus(focus ? { ...focus } : null)
-    setPage('extensions')
+  const [marketplaceFocus, setMarketplaceFocus] = useState<MarketplaceFocus | null>(null)
+  const openMarketplace = (computerId: string, focus?: MarketplaceFocus) => {
+    setMarketplaceOf(computerId)
+    setMarketplaceFocus(focus ? { ...focus } : null)
+    setPage('marketplace')
   }
   const openNetwork = () => setPage('network')
 
@@ -421,7 +422,7 @@ function ChatSplitView() {
     } else if (target === 'plugins') {
       if (!app.local) return
       debugOpened.current = true
-      openExtensions(app.local.computer.id)
+      openMarketplace(app.local.computer.id)
     } else if (target === 'computers') {
       debugOpened.current = true
       setPage('computers')
@@ -445,15 +446,17 @@ function ChatSplitView() {
   // The header's + on Workflows: the computers listed that take a new workflow, picked from a menu when there are several.
   const workflowHomes = shownStores.filter(canOpenWorkflows)
   const newWorkflowItems = (): MenuItem[] => workflowHomes.map((s) => ({ title: s.hostName, verbatim: true, icon: computerSymbol(s.computer.device), action: () => newWorkflow(s.computer.id) }))
-  const extensionsStore = (extensionsOf ? app.store(extensionsOf) : null) ?? selectedStore ?? app.local ?? onlineStores[0] ?? null
-  const extensionsChoice = computerChoice(onlineStores, extensionsStore?.computer.id, setExtensionsOf)
+  const marketplaceStore = (marketplaceOf ? app.store(marketplaceOf) : null) ?? selectedStore ?? app.local ?? onlineStores[0] ?? null
+  const marketplaceChoice = computerChoice(onlineStores, marketplaceStore?.computer.id, setMarketplaceOf)
 
   const deleteItems = (bot: Bot, store: BotStore): MenuItem[] =>
     offersDelete(bot, store) ? [{ title: 'Delete', icon: 'trash', destructive: true, action: () => setConfirmDelete({ bot, store }) }] : []
+  // A group has an editor of its own: its name, what it's for and who's in it.
+  const edit = (bot: Bot, store: BotStore) => (isGroup(bot) ? setEditingGroup : setEditing)({ id: crypto.randomUUID(), bot, store })
   const sharedBotActions = (bot: Bot, store: BotStore): MenuItem[] => [
     { title: 'Mark as Read', icon: 'bell.badge', action: () => store.markAllRead(bot.id) },
     // A group another computer has is changed there.
-    ...(bot.ownedBy ? [] : [{ title: 'Edit Profile…', icon: 'square.and.pencil', action: () => setEditing({ id: crypto.randomUUID(), draft: draftOf(bot), store }) }]),
+    ...(bot.ownedBy ? [] : [{ title: 'Edit Profile…', icon: 'square.and.pencil', action: () => edit(bot, store) }]),
     { title: 'Copy conversation ID', icon: 'square.on.square', action: () => window.codync.app.copy(bot.id) },
     // A group has no agent session of its own.
     ...(isGroup(bot) ? [] : [{ title: 'New session', icon: 'arrow.counterclockwise', action: () => setNewSessionBot({ bot, store }) }]),
@@ -623,7 +626,7 @@ function ChatSplitView() {
   useListFlip(sidebar, page, page === 'threads' ? `${threadsGroup}/${threadsByActivity}/${botStatus}` : `${botsByComputer}/${botsByStatus}/${byActivity}`)
   const settingsPages: Partial<Record<AppPage, SettingsPage>> = { computers: 'computers', network: 'network', usage: 'usage', settings: settingsPage }
   return (
-    <OpenExtensions.Provider value={openExtensions}>
+    <OpenMarketplace.Provider value={openMarketplace}>
     <OpenBot.Provider value={openBot}>
     <OpenNetwork.Provider value={openNetwork}>
     <div className={`split ${context ? 'covered' : ''}`}>
@@ -661,7 +664,7 @@ function ChatSplitView() {
                       const items = sectionHeaderItems(section, store, setNaming, (to) => roster.renameSection(store, section, to))
                       if (items.length) setContext({ items, x, y })
                     }}
-                    openExtensions={openExtensions}
+                    openMarketplace={openMarketplace}
                     openWorkflows={openWorkflows} />
                   {visibleRoster.length === 0 && !roster.grouped && mismatchStores.length === 0 && !roster.hasHidden ? (
                     <div className="roster-empty">
@@ -682,7 +685,7 @@ function ChatSplitView() {
                     pick={setPicked}
                     start={startThread}
                     openChat={(ref) => { app.select(ref); setPage('bots') }}
-                    editBot={(of) => setEditing({ id: crypto.randomUUID(), draft: draftOf(of.bot), store: of.store })}
+                    editBot={(of) => edit(of.bot, of.store)}
                   />
                 </div>
               )}
@@ -734,11 +737,11 @@ function ChatSplitView() {
       ) : listed ? null : (
         <main className="app-page">
           <div className="app-page-drag drag" />
-          {page !== 'extensions' ? (
+          {page !== 'marketplace' ? (
             <SettingsView page={settingsPages[page] ?? settingsPage} setPage={setSettingsPage} />
-          ) : extensionsStore ? (
-            <StoreContext.Provider value={extensionsStore}>
-              <MarketplaceView key={extensionsStore.computer.id} computer={extensionsChoice} focus={extensionsFocus} />
+          ) : marketplaceStore ? (
+            <StoreContext.Provider value={marketplaceStore}>
+              <MarketplaceView key={marketplaceStore.computer.id} computer={marketplaceChoice} focus={marketplaceFocus} />
             </StoreContext.Provider>
           ) : (
             <div className="empty-detail">
@@ -761,7 +764,14 @@ function ChatSplitView() {
       <Sheet open={editing !== null} onClose={() => setEditing(null)} width={520} height={Math.min(680, sheetHeight)}>
         {editing ? (
           <StoreContext.Provider value={editing.store}>
-            <BotEditorView key={editing.id} draft={editing.draft} />
+            <BotEditorView key={editing.id} draft={draftOf(editing.bot)} />
+          </StoreContext.Provider>
+        ) : null}
+      </Sheet>
+      <Sheet open={editingGroup !== null} onClose={() => setEditingGroup(null)} width={420} height={560}>
+        {editingGroup ? (
+          <StoreContext.Provider value={editingGroup.store}>
+            <GroupEditorView key={editingGroup.id} group={editingGroup.bot} />
           </StoreContext.Provider>
         ) : null}
       </Sheet>
@@ -791,6 +801,6 @@ function ChatSplitView() {
     </div>
     </OpenNetwork.Provider>
     </OpenBot.Provider>
-    </OpenExtensions.Provider>
+    </OpenMarketplace.Provider>
   )
 }

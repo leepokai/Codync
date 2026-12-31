@@ -35,7 +35,6 @@ docs/features/routines.md
 docs/features/usage-limits.md
 docs/features/voice-call.md
 docs/features/work.md
-docs/plans/remote-computers-and-groups.md
 docs/reference/analytics-events.md
 docs/reference/compatibility.md
 docs/reference/remote-relay.md

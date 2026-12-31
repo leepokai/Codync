@@ -861,7 +861,7 @@ mod tests {
         }
 
         fn bot(self, id: &str, setup: &Value) -> Self {
-            let mut config = json!({"id": id, "backend": "claude", "cwd": "/tmp"});
+            let mut config = json!({"id": id, "backend": "claude", "cwd": "/nowhere"});
             config.as_object_mut().expect("a setup").extend(setup.as_object().expect("a setup").clone());
             let row = "INSERT INTO bots(id, rev, config, session_id) VALUES(?1, 1, ?2, 'sid')";
             self.run(row, [id, &config.to_string()]);

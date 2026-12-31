@@ -43,7 +43,7 @@ export type Screen =
 export type ApprovalRow = 'single' | 'grouped'
 
 /** What a text ran out of: a title between the buttons of a bar, or a button. */
-export type TextPart = 'title' | 'button'
+export type TextPart = 'title' | 'button' | 'error_card'
 
 /** Outbound links, by what they lead to. */
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown' | 'bare_url'
@@ -80,7 +80,10 @@ export type SignInProvider = 'apple' | 'google' | 'github'
 /** A secret the desktop app keeps at rest (`sealed-file`): the account session, or the cloud device key. */
 export type SecretKind = 'session' | 'device_key'
 /** Why a secret wasn't kept: the OS has no encryption for it here or held its key back in this run, or its saved copy couldn't be unsealed (deleted). */
-export type SecretNotKept = 'no_encryption' | 'unreadable'
+export type SecretNotKept = 'no_encryption' | 'unreadable' | 'read_failed'
+
+/** Only fixed categories, never a session, URL, error message or handler name. */
+export type DesktopAuthIssue = 'callback_not_default' | 'restore_rejected' | 'restore_inactive' | 'restore_network' | 'restore_service' | 'restore_other'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
@@ -150,6 +153,7 @@ export type AnalyticsEvent =
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
+  | { event: 'desktop_auth_issue'; reason: DesktopAuthIssue }
   /** A secret wasn't kept at rest, once per run, kind and reason: the app signs in again after a restart. */
   | { event: 'secret_not_kept'; kind: SecretKind; reason: SecretNotKept }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }

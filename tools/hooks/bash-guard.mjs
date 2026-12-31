@@ -10,12 +10,15 @@
 //   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
 // - No foreground call holds the agent for more than 4 minutes: a workflow step's or subagent's prompt cache lives 5,
 //   so after a longer one its whole context is written again. tools/run-long.py waits in pieces, stopping nothing.
-// - Android is built and tested in cloud CI, never on a Mac (tools/android-here.mjs). Said here, before Gradle's Java
-//   starts: apps/android/settings.gradle.kts refuses too, and leaves an idle one behind.
+// - An iPhone simulator nobody uses is shut down (tools/open-simulators.mjs), so a `simctl` command counts as a use of
+//   the one it asks. One that was shut down is named here with the command that opens it: simctl itself only says "Timeout
+//   waiting for screen surfaces", after a minute.
+// - Android is built and tested in cloud CI, on no computer of ours (tools/android-here.mjs). Said here, before Gradle's
+//   Java starts: apps/android/settings.gradle.kts refuses too, and leaves an idle one behind.
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SWITCH, androidRefusal } from '../android-here.mjs'
 
@@ -458,16 +461,16 @@ const androidStartedBy = ({ name, args }) => {
   if (name === 'emulator' && args.some((arg) => arg.startsWith('-avd') || arg.startsWith('@'))) return 'The Android emulator'
   return null
 }
-/** Why `command` would run Android on a Mac, or null. `env` and `os` are the computer's. */
-export const androidOnMac = (command, { env = process.env, os = process.platform } = {}) => {
+/** Why `command` would run Android on this computer, or null. */
+export const androidHere = (command, { env = process.env } = {}) => {
   let exported
   for (const program of programs(command)) {
     if (program.name === 'export') exported = program.args.map((arg) => arg.match(ASSIGNMENT)).find((set) => set?.[1] === SWITCH)?.[2] ?? exported
     const started = androidStartedBy(program)
     if (!started) continue
     const own = program.vars[SWITCH] ?? exported
-    const refusal = androidRefusal(started, { env: own === undefined ? env : { ...env, [SWITCH]: own }, os })
-    if (refusal) return refusal.replace('tools/android-cloud.mjs', tool('android-cloud.mjs'))
+    const refusal = androidRefusal(started, own === undefined ? env : { ...env, [SWITCH]: own })
+    if (refusal) return refusal.replace('tools/cloud-tests.mjs', tool('cloud-tests.mjs'))
   }
   return null
 }
@@ -574,9 +577,42 @@ const shellSyntax = (command) => {
   return null
 }
 
-const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [androidOnMac, 'The iPhone simulator and the desktop app stay on this Mac.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
+/** A simulator's udid, as a word of its own: the path of a task's worktree has such ids in it. */
+const UDID = /(?<![\w./-])[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}(?![\w./-])/i
+/** What simctl can only do with a simulator that is open. */
+const ASKS_SIMULATOR = new Set(['addmedia', 'get_app_container', 'getenv', 'install', 'io', 'keychain', 'launch', 'listapps', 'location', 'openurl', 'pbcopy', 'pbpaste', 'pbsync', 'privacy', 'push', 'spawn', 'status_bar', 'terminate', 'ui', 'uninstall'])
+/** What opens one: the command line may go on to use it. */
+const OPENS_SIMULATOR = /ios-simulator\.mjs|maestro-run\.mjs|phone-account|simctl boot/
 
-const main = () => {
+/** The checkout `folder` is in, or null. */
+const checkoutOf = (folder) => {
+  if (existsSync(join(folder, '.git'))) return folder
+  return dirname(folder) === folder ? null : checkoutOf(dirname(folder))
+}
+
+/** Notes that `command` uses the simulators it asks something of; why it can't, or null. `cwd`: where it runs. */
+const simulatorShutDown = async (command, cwd) => {
+  const simctl = /\bsimctl\b/.test(command)
+  if (!simctl && !UDID.test(command)) return null
+  const { PREFIX, usedByHand } = await import('../open-simulators.mjs')
+  const { sandboxName } = await import('../../apps/desktop/src/shared/dev-sandbox.ts')
+  // One it doesn't name, as in `simctl io "$SIM" …`, is its checkout's own. Not when it names another, by a udid that isn't
+  // a worktree's. `booted` may be its own too, but never one that was shut down.
+  const own = simctl && !UDID.test(command) ? PREFIX + sandboxName(basename(checkoutOf(cwd) ?? ROOT)) : null
+  const shut = usedByHand(command, own, tool('ios-simulator.mjs'))
+  if (!shut || OPENS_SIMULATOR.test(command)) return null
+  const needsIt = programs(command).some(({ name, args }) => name === 'simctl' && ASKS_SIMULATOR.has(args[0]) && !args.includes('booted'))
+  return needsIt ? `${shut.why} ${shut.how}` : null
+}
+
+const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [androidHere, 'This computer tests its own app: a Mac the iPhone and the macOS app, Linux and Windows theirs.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
+
+const refuse = (message) => {
+  process.stderr.write(`${message}\n`)
+  process.exit(2)
+}
+
+const main = async () => {
   let input
   try {
     input = JSON.parse(readFileSync(0, 'utf8'))
@@ -588,11 +624,10 @@ const main = () => {
   const background = input.tool_input.run_in_background === true
   for (const [check, fix] of CHECKS) {
     const why = check(command, { background, timeout: input.tool_input.timeout })
-    if (why) {
-      process.stderr.write(`${why} ${fix}\n`)
-      process.exit(2)
-    }
+    if (why) refuse(`${why} ${fix}`)
   }
+  const shut = await simulatorShutDown(command, input.cwd ?? process.cwd())
+  if (shut) refuse(shut)
 }
 
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

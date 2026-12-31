@@ -98,6 +98,9 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         cause: Option<SignInCause>,
     },
+    DesktopAuthIssue {
+        reason: DesktopAuthIssue,
+    },
     SignedIn {
         #[serde(skip_serializing_if = "Option::is_none")]
         provider: Option<Provider>,
@@ -822,12 +825,27 @@ pub enum SecretKind {
     Other,
 }
 
+/// The desktop app couldn't restore a session or wasn't the default for its browser callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopAuthIssue {
+    CallbackNotDefault,
+    RestoreRejected,
+    RestoreInactive,
+    RestoreNetwork,
+    RestoreService,
+    RestoreOther,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a secret wasn't kept: no OS encryption on this computer, or its saved copy couldn't be unsealed (deleted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NotKept {
     NoEncryption,
     Unreadable,
+    ReadFailed,
     #[serde(other)]
     Other,
 }
@@ -1180,6 +1198,7 @@ pub enum TextPart {
     /// A title between the buttons of a bar.
     Title,
     Button,
+    ErrorCard,
     #[serde(other)]
     Other,
 }
@@ -1741,6 +1760,28 @@ mod tests {
             json!({"event": "approval_outcome_overflow", "row": "single", "outcome": "Yes, trust ~/src/app"});
         let (_, p) = read_json(&overflow).unwrap();
         assert_eq!(p, json!({"app": "desktop", "row": "single"}));
+    }
+
+    #[test]
+    fn desktop_auth_reports_only_known_reasons_and_drops_private_fields() {
+        for reason in [
+            "callback_not_default",
+            "restore_rejected",
+            "restore_inactive",
+            "restore_network",
+            "restore_service",
+            "restore_other",
+            "untrusted text",
+        ] {
+            let body = json!({"event": "desktop_auth_issue", "reason": reason, "url": "private", "token": "private"});
+            let (event, properties) = read_json(&body).unwrap();
+            assert_eq!(event.name(), "desktop_auth_issue");
+            let expected = if reason == "untrusted text" { "other" } else { reason };
+            assert_eq!(properties, json!({"app": "desktop", "reason": expected}));
+        }
+        let file = json!({"event": "secret_not_kept", "kind": "session", "reason": "read_failed"});
+        let (_, properties) = read_json(&file).unwrap();
+        assert_eq!(properties, json!({"app": "desktop", "kind": "session", "reason": "read_failed"}));
     }
 
     #[test]

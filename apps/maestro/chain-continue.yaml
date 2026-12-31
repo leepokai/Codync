@@ -10,28 +10,12 @@ appId: com.pokai.Codync.ios.dev
 tags:
   - teamwork
 ---
+- runFlow: subflows/start-app.yaml
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-      - extendedWaitUntil:
-          visible: "Chain ios"
-          timeout: 60000
-      - tapOn: "Chain ios"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-      - extendedWaitUntil:
-          visible: "Chain android"
-          timeout: 60000
-      - tapOn: "Chain android"
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "Chain ${maestro.platform}"
+- tapOn: "Chain ${maestro.platform}"
 - extendedWaitUntil:
     visible: "This work paused because its agent is near its usage limit. Continue to let it go on."
     timeout: 20000

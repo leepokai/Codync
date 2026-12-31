@@ -1,4 +1,4 @@
-import { StepActivity } from './StepActivity'
+import { StepActivity, StepDuration } from './StepActivity'
 import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import { Button, IconButton } from '../../components/Controls'
@@ -9,6 +9,10 @@ import { useTr } from '../../lib/use-language'
 import { WorkflowFields } from './WorkflowFields'
 import { readingOrder } from './outline'
 import { fieldString, fixedHeight, isAnnotation, ports, splitJoinedInputs, type Branch, type Graph, type Node, type WorkflowStep } from './workflow'
+
+const PREVIEW: Record<string, string> = {
+  runtime: 'Determined at runtime', return: 'Return', stop: 'Stop', phase: 'Phase', catch: 'On error', workflow: 'Workflow',
+}
 
 const KIND: Record<string, { title: string; icon: string }> = {
   trigger: { title: 'Trigger', icon: 'bolt' },
@@ -22,7 +26,9 @@ const KIND: Record<string, { title: string; icon: string }> = {
   shape: { title: 'Shape', icon: 'circle' },
 }
 
-export function WorkflowNodes({ graph, selected, steps, readOnly, now, onEdit, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onCopy, onLock, onDelete, onHeight }: {
+export function WorkflowNodes({ onTrigger, onSource, graph, selected, steps, readOnly, now, onEdit, onRunFrom, onRunStep, onRetry, onDecide, onStopStep, onCopy, onLock, onDelete, onHeight }: {
+  onTrigger?: (node: Node) => void
+  onSource?: (line: number) => void
   graph: Graph
   selected: Set<string>
   steps: Map<string, WorkflowStep>
@@ -45,7 +51,10 @@ export function WorkflowNodes({ graph, selected, steps, readOnly, now, onEdit, o
     <>
       {graph.nodes.map((node) => {
         const tone = node.kind === 'note' ? fieldString(node.fields, 'tone') : node.kind === 'shape' ? fieldString(node.fields, 'fill') : ''
-        const step = steps.get(node.id)
+        const tag = onSource && fieldString(node.fields, 'previewKind')
+        const step = tag ? undefined : steps.get(node.id)
+        const line = node.fields.sourceLine
+        const title = tag && PREVIEW[tag]
         const alone = selected.size === 1 && selected.has(node.id)
         const kind = KIND[node.kind]
         const fed = graph.edges.some((edge) => edge.to === node.id)
@@ -69,13 +78,22 @@ export function WorkflowNodes({ graph, selected, steps, readOnly, now, onEdit, o
             <div className="workflow-label">
               {mine != null ? <Text size="caption" weight="semibold" mono>{mine}</Text> : null}
               <Icon name={kind?.icon ?? 'circle'} size={12} />
-              <Text size="caption" weight="semibold">{tr(kind?.title ?? node.kind)}</Text>
+              <Text size="caption" weight="semibold">{tr(title || kind?.title || node.kind)}</Text>
               {parents ? <Text className="workflow-parent" size="caption" mono tone="tertiary">{parents}</Text> : null}
             </div>
-            <WorkflowFields node={node} readOnly={readOnly || node.locked} onChange={onEdit} />
+            {tag && onSource ? (
+              <Button kind="secondary" className="workflow-source" disabled={typeof line !== 'number'} onClick={() => { if (typeof line === 'number') onSource(line) }}>
+                <Text>{fieldString(node.fields, 'label') || tr(title || kind?.title || node.kind)}</Text>
+                {typeof line === 'number' ? <Text mono tone="secondary" size="caption">L{line}</Text> : null}
+              </Button>
+            ) : node.kind === 'trigger' && onTrigger ? (
+              <WorkflowFields node={node} readOnly={!!node.locked} onChange={onTrigger} />
+            ) : <WorkflowFields node={node} readOnly={readOnly || node.locked} onChange={onEdit} />}
+            {step?.agents?.length ? <Text tone="secondary" size="caption">{step.agents.join(' → ')}</Text> : null}
+            {step ? <StepDuration step={step} /> : null}
             <StepResult kind={node.kind} step={step} now={now} onRetry={onRetry} onDecide={onDecide} onStop={onStopStep} />
             {step?.kind === 'agent' ? <StepActivity key={step.id} step={step} /> : null}
-            {node.kind === 'trigger' && !readOnly ? (
+            {node.kind === 'trigger' && (!readOnly || onSource) ? (
               <Button className="workflow-run" onClick={() => onRunFrom(node.id)}>
                 <span>{tr('Run workflow')}</span>
                 <Icon name="play.fill" size={12} />

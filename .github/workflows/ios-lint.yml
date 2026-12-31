@@ -1,0 +1,29 @@
+name: iOS lint
+
+# The iPhone app's UI rules (apps/ios/.swiftlint.yml) on every pull request that changes its Swift, on Linux: half a
+# minute, and no macOS runner. The same script and SwiftLint version as a Mac's commit hook and kit.yml
+# (docs/guides/clean-code/lint-rules.md#the-iphones-ui-rules). tools/pr-gate.py waits for it on what its PATH_CHECKS
+# names, which `paths` therefore holds.
+on:
+  pull_request:
+    paths: ["apps/ios/**/*.swift", "apps/ios/.swiftlint.yml", "tools/swiftlint/**", "tools/pinned-tool.mjs", ".github/workflows/ios-lint.yml"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  swiftlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install SwiftLint
+        run: node tools/swiftlint/run.mjs --install
+      - name: The app's UI rules
+        run: node tools/swiftlint/run.mjs

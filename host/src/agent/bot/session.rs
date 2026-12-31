@@ -621,7 +621,7 @@ impl Actor {
                     }
                     self.relay.must_reopen = None;
                     self.turn_session = Some(sid);
-                    self.settle_picked(picked);
+                    self.settle_picked(picked).await;
                     return Ok(());
                 }
                 Err(e) => {
@@ -787,10 +787,10 @@ impl Actor {
         self.unfiled.opened(conn.adapter(), &sid);
         let (options, picked) = model_refused::select_or_default(&conn.acp, res, &sid, &self.cfg, may_drop).await?;
         self.note_options(&sid, &options, Listing::Session);
-        self.settle_picked(picked);
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;
         self.turn_session = Some(sid.clone());
+        self.settle_picked(picked).await;
         Ok(sid)
     }
 

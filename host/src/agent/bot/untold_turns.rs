@@ -39,7 +39,7 @@ pub(super) struct Untold {
 }
 
 impl Actor {
-    fn own_turns_untold(&self) -> bool {
+    pub(super) fn own_turns_untold(&self) -> bool {
         self.conn.as_ref().is_some_and(|conn| conn.sessions.own_turns_untold())
     }
 

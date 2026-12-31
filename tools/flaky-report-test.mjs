@@ -46,7 +46,7 @@ assert.deepEqual(split.map((j) => [j.job, j.flaky]), [['test (windows-latest)', 
 // Nor does rerunning both prove anything while the failing one fails again; it does once that same job passes.
 assert.deepEqual([...flakyIn([split, split])], [])
 assert.deepEqual([...flakyIn([split, parseLog(osJob('windows-latest', passed))])], [['nextest: codync-host::store tests::t', 'rerun']])
-// A pass before the failure is no retry: host.yml runs the sandbox tests again under bubblewrap in the same job.
+// A pass before the failure is no retry: a job may run a test again another way.
 const [twice] = parseLog(osJob('ubuntu-latest', passed, failed))
 assert.deepEqual([twice.flaky, twice.failed], [[], ['nextest: codync-host::store tests::t']])
 

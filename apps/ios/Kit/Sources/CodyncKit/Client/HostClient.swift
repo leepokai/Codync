@@ -308,6 +308,13 @@ public extension HostClient {
         return res.bot
     }
 
+    /// The bots of the user's other computers that a group here can take in.
+    func groupBots() async throws -> [GroupCandidate] {
+        struct Res: Decodable { var bots: [GroupCandidate] }
+        let res: Res = try await call("groupBots")
+        return res.bots
+    }
+
     func updateGroup(_ draft: GroupDraft) async throws -> Bot {
         struct Res: Decodable { var bot: Bot }
         let res: Res = try await call("updateBot", draft)

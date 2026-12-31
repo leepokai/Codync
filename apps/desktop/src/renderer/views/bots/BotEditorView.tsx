@@ -4,7 +4,7 @@ import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { BOT_LEVELS } from '@shared/alerts'
 import { appFormat } from '@shared/app-format'
 import { restLine, restOf, threadsOptions, withBackend, withThreadBackend, withThreadSettings } from '@shared/fallbacks'
-import { type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
+import { isGroup, type Bot, type BotDraft, type CompactionThreshold } from '@shared/models'
 import { CharacterAvatar } from '../../components/Avatar'
 import { CardSection, ChoicePicker, DropdownMenu, IconButton, Pill, Spinner, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -16,6 +16,7 @@ import { ScrollPage } from '../../components/PageFrame'
 import { cacheSwitches } from '../../lib/compaction-options'
 import { browserNote } from '../../lib/browser-state'
 import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
+import { useGroupInBotSettingsReported } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { useAgentModels } from './agent-models'
 import { BrowserLine } from './BrowserLine'
@@ -113,6 +114,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   const models = useAgentModels(draft.backend, draft.loginProfile, draft.id)
   const modes = useModeMenu(draft.mode ?? null, models, (mode) => set('mode', mode))
   const saved = draft.id ? (store.bots.get(draft.id) ?? null) : null
+  useGroupInBotSettingsReported(saved !== null && isGroup(saved))
 
   const backends = store.hello?.backends ?? []
   const backend = backends.find((b) => b.id === draft.backend)
@@ -356,14 +358,14 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
 
         <PluginToggles
           title="Connectors"
-          empty="No connectors yet. Add GitHub, Linear, Notion and more from Extensions."
+          empty="No connectors yet. Add GitHub, Linear, Notion and more from Marketplace."
           items={connectors.map((c) => ({ id: c.id, name: c.name, detail: c.command ?? c.url ?? '' }))}
           selection={draft.connectors ?? []}
           onChange={(ids) => set('connectors', ids)}
         />
         <PluginToggles
           title="Skills"
-          empty="No skills yet. Get some from Extensions, or write your own."
+          empty="No skills yet. Get some from Marketplace, or write your own."
           items={skills.map((s) => ({ id: s.id, name: s.name, detail: '' }))}
           selection={draft.skills ?? []}
           onChange={(ids) => set('skills', ids)}

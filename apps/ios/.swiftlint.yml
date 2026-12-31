@@ -1,5 +1,6 @@
-# The iPhone app's UI rules from CLAUDE.md as checks (docs/design/ui-conventions.md), so an agent
-# learns them from the error instead of remembering them. Only these rules run.
+# The iPhone app's UI rules from apps/AGENTS.md as checks (docs/design/ui-conventions.md), so an agent
+# learns them from the error instead of remembering them. Only these rules run, by tools/swiftlint/run.mjs:
+# a new one needs a line that breaks it in tools/swiftlint/samples.swift.
 only_rules:
   - custom_rules
 included:
@@ -33,11 +34,11 @@ custom_rules:
     severity: error
   hand_made_sheet_close:
     name: Hand-made Close
-    # A Close drawn as an xmark IconButton; in a sheet it belongs in the system bar. The find bar's Close closes a bar,
-    # not a modal. PairingView keeps its pages' own header (Back at the leading corner, the step dots as the title) when it
-    # opens in a sheet.
+    # A Close drawn as an xmark IconButton; in a sheet it belongs in the system bar. The find bar's Close and the search
+    # box's end a search, not a modal. PairingView keeps its pages' own header (Back at the leading corner, the step dots
+    # as the title) when it opens in a sheet.
     regex: 'IconButton\(\s*"Close[^"]*"\s*,\s*systemImage:\s*"xmark"'
-    excluded: '/(FindBar|PairingView)\.swift$'
+    excluded: '/(FindBar|SearchBox|PairingView)\.swift$'
     message: "A modal's Close is the system one: ModalHeader (or ModalCloseItem) puts Button(role: .close) at the sheet bar's leading corner, as a system glass button."
     severity: error
   progress_view:
@@ -98,7 +99,7 @@ custom_rules:
     name: Combine observation
     regex: '\bimport\s+Combine\b|\b(ObservableObject|Published|StateObject|ObservedObject|EnvironmentObject)\b'
     match_kinds: [identifier, typeidentifier, attribute.builtin, attribute.id, keyword]
-    message: "Use @Observable with @State / @Environment, and async/await or AsyncSequence instead of Combine (Swift 6 rules in CLAUDE.md)."
+    message: "Use @Observable with @State / @Environment, and async/await or AsyncSequence instead of Combine (Swift 6 rules in apps/AGENTS.md)."
     severity: error
   system_navigation_bar:
     name: System navigation bar or toolbar
@@ -106,15 +107,15 @@ custom_rules:
     match_kinds: [identifier]
     # The native-navigation screens docs/design/ui-conventions.md names (system Liquid Glass bars), the sheet chrome
     # that hosts .codyncSheet's NavigationStack, and the share extension's root. A new one is added here, on purpose.
-    excluded: '/(ModalChrome|Chrome|BotDetailsView|FolderPage|FolderPicker|ListSearch|ChatView|ModelPanel|ThreadChatView|MarketplaceView|WorkflowDetailView|WorkflowRunView|WorkflowsView|ShareViewController|BotListView|RootView|ThreadsTab|WorkflowsTab|NewThreadView)\.swift$'
+    excluded: '/(ModalChrome|Chrome|BotDetailsView|FolderPage|FolderPicker|ListSearch|ChatView|ModelPanel|ThreadChatView|MarketplaceView|InstalledView|BrowserManager|WorkflowDetailView|WorkflowRunView|WorkflowsView|ShareViewController|BotListView|RootView|ThreadsTab|ExtensionsTab|NewThreadView)\.swift$'
     message: "Screens draw their own header: ScreenHeader (CodyncUI/Chrome.swift) or, in a sheet, ModalHeader (CodyncKit Design/). System bars and toolbars belong only to the native-navigation screens in docs/design/ui-conventions.md, listed in this rule's excluded."
     severity: error
   system_list:
     name: System List or Form
     regex: '(?:(?<![.\w])|(?<=SwiftUI\.))(?<!struct )(?<!enum )(?<!class )(List|Form)\s*[({]|\.(listStyle|formStyle)\s*\('
     match_kinds: [identifier]
-    # The native List screens (system drag to reorder, searchable List, grouped Usage) in docs/design/ui-conventions.md.
-    excluded: '/(BotListView|UsageView|FolderPicker|FolderPage)\.swift$'
+    # The native List screens (system drag to reorder, searchable List, grouped Usage and group page) in docs/design/ui-conventions.md.
+    excluded: '/(BotListView|UsageView|FolderPicker|FolderPage|GroupPage)\.swift$'
     message: "Lay out rows with CardSection (CodyncKit Design/) in a ScrollView. A system List or Form is only for the native List screens in docs/design/ui-conventions.md, listed in this rule's excluded."
     severity: error
   disable_without_reason:

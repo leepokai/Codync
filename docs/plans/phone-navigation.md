@@ -1,0 +1,56 @@
+---
+description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the Extensions cards), or ask why a phone screen moved.
+status: building
+updated: 2026-12-31
+---
+
+# Phone navigation: three tabs, a drawer and a card page
+
+## Goal
+
+Opening the app shows the conversation the user left, not a list to pick it from. The two lists are one swipe away in a drawer, and the bar under the thumb holds three places instead of five. Done when both phone apps open on the last bot, a swipe right on any tab's first page opens its list, every link, notification, widget and shortcut lands where it did before, and nothing of the five tabs is left in the code, the manual or the site's pictures.
+
+Sizes, gestures and every state: [the design](phone-navigation/design.md).
+
+## Decided
+
+- 2026-12-31: Three tabs, Bots, Threads and Extensions, drawn as icons alone with their names for VoiceOver and TalkBack. Why: the row under the message box must stay low, and three marks are told apart without words.
+- 2026-12-31: The bot list and the thread list move into one drawer at the left, under the header they have today. Why: a list is a way to a conversation, and the conversation is what people open the app for.
+- 2026-12-31: Bots opens the last bot's chat and Threads the last thread, each a tab's first page with the tabs under it. ＋, or a second tap on Threads, gives a new thread, and so does a phone without any. Why: both tabs then work by one rule.
+- 2026-12-31: Extensions is a page of four cards in two columns: Workflows, Browser, Network, Marketplace. Why: four things used now and then don't each need a tab, and Network was three taps deep.
+- 2026-12-31: The page that adds agents, connectors and skills is called Marketplace on every client, no longer Extensions. Why: the phones' third tab has that name, and one word for two places can't be explained. The analytics keep the value `extensions`: a new one would cut the numbers in two, and hosts from before it would refuse the event.
+- 2026-12-31: Settings and Computers are the first two rows of the account's sheet, which the avatar opens. Why: a phone's settings are opened once a month, and the avatar is where people look for them.
+- 2026-12-31: A bot's row in the drawer has its name, and a second line only while it works or needs the user. No time, last message or "Online"; a computer says something only when it can't be reached. Why: the row is there to find a bot, and the chat behind it says the rest.
+- 2026-12-31: The two phone apps change together in every part. Why: they are one design.
+- 2026-12-31: The system `TabView` stays under the iPhone's own row of icons. Why: it keeps each tab's place and tells a chat when it is no longer on the screen, which is how messages are marked read; its own bar can't be drawn without its glass capsule.
+- 2026-12-31: The drawer and its gesture are ours on both phones. Why: iOS has no drawer, and Android's is a Material part, which this app doesn't use.
+- 2026-12-31: The drawer's header is laid out by us from system glass buttons. Why: a system toolbar 331 to 354 points wide drops the title, or folds Search and New into a menu.
+- 2026-12-31: A swipe is judged by where it would come to rest, never by a limit on its speed. Why: a limit missed gentle flicks in the prototype.
+- 2026-12-31: The parts go tab bar first, drawer after. Why: each step leaves a whole app, and the drawer then has one bar to move instead of the system's.
+
+## Parts
+
+| Part | State | Pull request |
+|---|---|---|
+| The page that adds agents, connectors and skills is called Marketplace, on every client and in the manual | built | #1887 |
+| The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
+| Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | built | #1914 |
+| Three icons in a row of our own; Settings and Computers move into the account's sheet | open | |
+| A search box over that row on Extensions, for what its cards hold | open | |
+| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | open | |
+| The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
+| Bots opens on the last chat, with the bot list in the drawer | open | |
+| Threads the same way: the last thread, its list in the drawer, a thread's bar with ＋ and ⋯ | open | |
+| A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |
+| The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |
+| A call's bar on all three tabs, search over the whole screen, bots by status, the iPad's standing sidebar; what this replaces is taken out | open | |
+
+## Open decisions
+
+None.
+
+## Not doing
+
+- Plan mode on a new thread: neither phone has it on that page today, and it needs a design of its own.
+- Cards the user picks or moves: four fit on one screen, and a fixed place is found without looking.
+- The desktop's and the terminal's navigation: both have room for their lists. Only the page's name changes there.

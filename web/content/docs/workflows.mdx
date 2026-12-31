@@ -14,7 +14,11 @@ from your backup. Back up the Codync data folder and any linked files together.
 
 Claude Code controls runs it starts with its own Workflow tool. Codync can record the steps and models
 Claude Code reports while connected. Open **Workflows** and select a **Claude Code** entry to see the phases, models and statuses it reported. The list includes up to 50 recent Claude Code runs. These records are read-only. A missing update doesn’t mean a step failed.
+If Codync reconnects to the same agent after a restart, its running workflows keep their history. Stopping a thread that’s waiting for a workflow marks the run as stopped.
 If Codync loses contact before it sees the result, the final status is unknown.
+
+The host keeps the reported task title, steps, models and statuses locally with the bot. It leaves prompt and
+output previews out of these records. Deleting the bot also deletes its records.
 
 ## Call another workflow
 
@@ -49,6 +53,10 @@ keeps the order you supplied.
 
 If an agent fails, its step shows the error and the script receives `null`. Use `required: true` to stop on failure.
 Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
+
+Opening a workflow lets Codync inspect its script without starting a run or changing the file. On the desktop, select a step with a line number on the read-only canvas to open its source. You can pan, search, zoom and use the minimap. The phone and terminal show possible steps in the workflow details. “Determined at runtime” marks steps the script decides as it runs. Only a run can tell you which branches it takes and how many times a loop repeats.
+
+The desktop Script editor shows line numbers and highlights JavaScript. Long prompts wrap without adding line breaks to the file. If saving fails, your draft stays open. Correct the script and save again. If someone else saved first, copy your edits before you choose Cancel and reopen Script to see the new version.
 
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 
@@ -86,8 +94,8 @@ The limit applies to reported tokens, so it cannot guarantee a maximum bill.
 
 ## Open workflows
 
-- **Desktop:** choose **Workflows** in the bar of icons at the left of the window, or the branch icon next to Extensions on a computer's row. The list beside the canvas shows every computer, each with its workflows under its name; a workflow being run has a mark. Click one to open it. **+** at the top starts a new workflow; with more than one computer it first asks which one. Click a computer's name to fold its workflows away or show them again. The search button finds a workflow by name or computer, and the filter button chooses which computers the list shows. The workflow's name at the top of the canvas opens its versions, rename, copy, pin and delete. A workflow opens with the hand tool, so dragging moves around the canvas; press V or choose the arrow to select and move steps.
-- **iPhone and Android:** open the Workflows tab. Its title names the computer shown; with more than one computer, the filter button at the top right shows another computer's workflows. The search button beside it finds a workflow by name. On iPhone, the workflow icon next to Extensions on a computer's heading in the bot list opens them too. Tap a workflow for its steps, triggers and history. **Run now** starts a manual run. Open a run to **Stop** it, **Approve** or **Reject** a request, or **Retry** a failed step. A retry can repeat actions that already took effect. Creating, editing, pausing, renaming and deleting a workflow happen on the desktop or in the terminal UI.
+- **Desktop:** choose **Workflows** in the bar of icons at the left of the window, or the branch icon next to Marketplace on a computer's row. The list beside the canvas shows every computer, each with its workflows under its name; a workflow being run has a mark. Click one to open it. **+** at the top starts a new workflow; with more than one computer it first asks which one. Click a computer's name to fold its workflows away or show them again. The search button finds a workflow by name or computer, and the filter button chooses which computers the list shows. The workflow's name at the top of the canvas opens its versions, rename, copy, pin and delete. A workflow opens with the hand tool, so dragging moves around the canvas; press V or choose the arrow to select and move steps.
+- **iPhone and Android:** open the **Extensions** tab and tap **Workflows**. The card says how many there are, or how many need you; then it and the tab have an amber dot. The title names the computer shown; with more than one computer, the button at the top right shows another computer's workflows, and has the amber dot while one of those needs you. The search button beside it finds a workflow by name. Tap a workflow for its steps, triggers and history. **Run now** starts a manual run. Open a run to **Stop** it, **Approve** or **Reject** a request, or **Retry** a failed step. A retry can repeat actions that already took effect. Creating, editing, pausing, renaming and deleting a workflow happen on the desktop or in the terminal UI.
 - **Terminal UI:** open the workflow list from the computer screen. The help page names the key.
 
 The icon is hidden when that computer is offline, or when it is running a Codync that does not have workflows yet.
@@ -104,7 +112,7 @@ When upgrading, retry any run interrupted by the upgrade. Codync converts older 
 
 Start with `export const meta = { name: "Review" }`, then write the steps directly. For example, `return await agent(args.input, { bot: "bot-id", required: true })` sends the input to the bot you specify. Replace `bot-id` with its ID.
 
-A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. A script it can't draw, such as one that decides its steps while it runs, keeps its trigger on the canvas, and the steps show up on the run. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
+A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. For a dynamic script, you can still change the trigger. The inferred steps are read-only and the run shows which ones actually ran. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
 
 ## Build it by talking
 

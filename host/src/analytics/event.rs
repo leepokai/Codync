@@ -62,6 +62,7 @@ pub enum Event {
     ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
+    DesktopAuthIssue,
     SignedIn,
     SignedOut,
     /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
@@ -78,7 +79,7 @@ pub enum Event {
     RemoteScreenPaused,
     ImagePreviewOpened,
     ImagePreviewAction,
-    /// A connector's detail sheet opened (from Extensions or a chat's connection request); nothing connects yet.
+    /// A connector's detail sheet opened (from Marketplace or a chat's connection request); nothing connects yet.
     ConnectorDetailOpened,
     /// Connect tapped on a connector's detail sheet.
     ConnectorConnectTapped,
@@ -391,6 +392,8 @@ pub enum Event {
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
     WorkflowModelsChecked,
+    /// Static preview requested on workflow detail (shown, partial or invalid).
+    WorkflowScriptPreview,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -419,7 +422,8 @@ pub enum Event {
     BotMessageHeld,
     /// What one side of a conversation asked another ended (`state`: `answered`, `passed`, `failed`; `reason`: why it
     /// failed, `store::rounds::Reason`, of which `lost` must stay zero (Bug fixes dashboard); `underWay`: work was left
-    /// between it and its answer for a while) (`chat::rounds`).
+    /// between it and its answer for a while; `endedThread`: whoever has a thread work asked it, and that work was over by
+    /// then) (`chat::rounds`).
     QuestionEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
@@ -647,6 +651,9 @@ pub enum Event {
     /// `git`), so it stays; sent again at each later look while it stays (Git before 2.31 left every one, fixed in
     /// #743).
     WorktreeRemoveFailed,
+    /// A worktree whose task was over stays for another worktree inside it, whose work used to go with the folder
+    /// (`reason`: `changes`, `commits`, `locked`, `agent`, `unread`); sent again at each later look while it stays.
+    WorktreeHeldByNested,
     /// Programs a thread left running in its worktree (a sandbox, a dev server started through its shell) were
     /// stopped (`count`; `when`: `task_end`, `removal`) (`work::leftovers`).
     OrphanDevServersStopped,
@@ -997,6 +1004,7 @@ impl Event {
             Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
+            Self::DesktopAuthIssue => "desktop_auth_issue",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
             Self::SecretNotKept => "secret_not_kept",
@@ -1173,6 +1181,7 @@ impl Event {
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
             Self::WorkflowScriptSubmitted => "workflow_script_submitted",
+            Self::WorkflowScriptPreview => "workflow_script_preview",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",
@@ -1264,6 +1273,7 @@ impl Event {
             Self::ThreadMessageMisrouted => "thread_message_misrouted",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
+            Self::WorktreeHeldByNested => "worktree_held_by_nested",
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::TaskWordsShown => "task_words_shown",
             Self::WorkRecalled => "work_recalled",

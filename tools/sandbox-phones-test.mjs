@@ -56,19 +56,17 @@ for (const [kind, { script, prefix }] of Object.entries(phones)) {
   })
 }
 
-const onMac = { skip: process.platform !== 'darwin' && 'the refusal is a Mac\'s' }
-
-test("a Mac starts no emulator without a reason, and says where Android runs instead", onMac, () => {
+test("no emulator starts without a reason, and the refusal says where Android runs instead", { skip }, () => {
   const mac = computer()
   const { status, stdout, stderr } = mac.run('tools/android-emulator.mjs', ['start', 'fix-x'], { CODYNC_ANDROID_HERE: ' ' })
   assert.deepEqual([status, stdout, mac.on('android')], [1, '', []])
-  assert.match(stderr, /android-cloud\.mjs[^\n]*CODYNC_ANDROID_HERE=/)
+  assert.match(stderr, /cloud-tests\.mjs[^\n]*CODYNC_ANDROID_HERE=/)
   const allowed = mac.run('tools/android-emulator.mjs', ['start', 'fix-x'], { CODYNC_ANDROID_HERE: 'the maintainer asked' })
   assert.match(allowed.stderr, /the maintainer asked/)
   assert.equal(allowed.stdout, 'emulator-5560\n')
 })
 
-test("an emulator a Mac was allowed closes by itself when its minutes are over", onMac, async () => {
+test("an emulator someone was allowed closes by itself when its minutes are over", { skip }, async () => {
   const mac = computer()
   assert.equal(mac.run('tools/android-emulator.mjs', ['start', 'fix-x', '--minutes=0.02'], { STAY: '1' }).status, 0)
   await until(() => !mac.on('android').length, { timeout: 30_000, every: 50, what: 'the emulator closing' })

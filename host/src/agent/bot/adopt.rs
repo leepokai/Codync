@@ -3,6 +3,7 @@
 //! turn it can't take over is resumed as before (`resume_interrupted`), with the kept agent stopped first, so no
 //! session ever has two.
 
+use super::background_tasks::AgentTurn;
 use super::{Actor, Conn, Done, FreeRestart, HostTurn, Inflight, Seg};
 use crate::agent::shim::{self, Keeping, Kept, OpenSeg, Tie, Unkept};
 use crate::hub::BotStatus;
@@ -59,6 +60,12 @@ impl Actor {
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
     pub(super) async fn drop_kept(&mut self, kept: &Kept, why: Unkept) {
+        crate::workflows::native::finish(
+            &self.hub,
+            &self.cfg.id,
+            &kept.background,
+            codync_agent::events::TaskEnd::Lost,
+        );
         shim::report_turn(&self.hub, Keeping::Failed(why), Some(&self.cfg.backend), kept.side.as_ref());
         // Their calls and requests end with the agent.
         crate::actions::turn_ended(&self.hub, &self.cfg.id, true);
@@ -104,8 +111,8 @@ impl Actor {
             // Its session still runs in the freer mode: stopped, the turn is resumed under the row as it is now.
             return Err(Unkept::RowLowered);
         }
-        let (Some(prompt), Some(turn)) = (kept.prompt, kept.turn) else { return Err(Unkept::NoMark) };
-        let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
+        let turn = kept.turn.ok_or(Unkept::NoMark)?;
+        let Attached { acp, inbox, answer } = attach(kept, kept.prompt, &self.cfg.id).await?;
         // Rules can change while attach waits. Install exactly the hold checked after it returns.
         if let Some(saved) = &kept.side {
             let (side, hold) = self.restore_side(saved)?;
@@ -113,7 +120,7 @@ impl Actor {
             self.hub.ceilings.hold(&self.cfg.id, hold);
         }
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
-        self.restore_turn(lane, kept, (prompt, turn), &marked);
+        self.restore_turn(lane, kept, turn, &marked);
         if self.mode_is_set(None) {
             // Nothing waits, also when the agent left the bot's mode by itself since: that stands until the next session.
             self.publish_modes(&kept.session);
@@ -125,7 +132,10 @@ impl Actor {
         // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
         let pending = crate::actions::pending_of(&self.hub, &self.cfg.id);
         self.action_cards = pending.into_iter().filter_map(|row| row.card).collect();
-        await_answer(answer, done_tx);
+        // A turn the agent began by itself ends as the agent says it did (`agent_turn_ended`): no prompt answers it.
+        if kept.own_turn.is_none() {
+            await_answer(answer, done_tx);
+        }
         Ok(())
     }
 
@@ -154,7 +164,7 @@ impl Actor {
     }
 
     /// The turn as the last host left it, for what the agent says next to land on it.
-    fn restore_turn(&mut self, lane: &Lane, kept: &Kept, (prompt, turn): (i64, i64), marked: &Inflight) {
+    fn restore_turn(&mut self, lane: &Lane, kept: &Kept, turn: i64, marked: &Inflight) {
         self.turn_carried = marked.hold;
         self.own_row = marked.own_row;
         self.resume_chain(marked.hops);
@@ -165,6 +175,8 @@ impl Actor {
             // Still the follow-up's turn, as `resume_interrupted` keeps it.
             self.host_turn = Some(HostTurn::FollowUp);
             self.hub.routines.resume_follow_up(&self.cfg.id, chain);
+        } else if marked.own {
+            self.host_turn = Some(HostTurn::Own);
         }
         self.lane = lane.clone();
         self.turn = Some(turn);
@@ -196,7 +208,8 @@ impl Actor {
                 parted: false,
             };
         }
-        self.prompt_id = Some(prompt);
+        self.prompt_id = kept.prompt;
+        self.agent_turn = kept.own_turn.clone().map(AgentTurn::Own);
         let hops = self.active_group.as_ref().map_or(self.turn_hops, |turn| turn.asked.hops);
         self.hub.team.start_turn(&self.cfg.id, hops);
         crate::chat::work::thread_turn_starts(&self.hub, &self.cfg, &[]);
@@ -278,14 +291,14 @@ impl Actor {
             Some(Tie::Cancel)
         } else if self.compacting.is_some() {
             Some(Tie::Compaction)
-        } else if self.agent_turn.is_some() {
+        } else if self.agent_turn.is_some() && self.own_turn_to_leave().is_none() {
             Some(Tie::AgentTurn)
-        } else if self.held_done.is_some() || !self.steers_in_flight.is_empty() {
+        } else if !self.steers_in_flight.is_empty() {
             Some(Tie::Steer)
         } else if self.restart_after_turn {
             // A switch waiting for the turn to end leaves this process no longer the bot's.
             Some(Tie::Restart)
-        } else if self.prompt_id.is_none() || self.turn_session.is_none() {
+        } else if (self.prompt_id.is_none() && self.agent_turn.is_none()) || self.turn_session.is_none() {
             // Its prompt hasn't gone out yet.
             Some(Tie::Opening)
         } else {
@@ -361,16 +374,18 @@ impl Actor {
     /// The actor row as things stand: the agent on `socket`, every line up to `ack` handled. None while its turn's
     /// prompt hasn't gone out, or an idle agent doesn't hold the bot's session.
     fn kept(&self, conn: &Conn, socket: PathBuf, ack: u64) -> Option<Kept> {
+        let own_turn = self.own_turn_to_leave().cloned();
         let (prompt, turn, session, seg) = match self.turn {
-            Some(turn) => {
+            Some(turn) if self.prompt_id.is_some() || own_turn.is_some() => {
                 let seg = match &self.seg {
                     Seg::Open { kind, entry_id, buf, .. } => {
                         Some(OpenSeg { kind: *kind, entry: entry_id.clone(), text: buf.clone() })
                     }
                     Seg::None => None,
                 };
-                (Some(self.prompt_id?), Some(turn), self.turn_session.clone()?, seg)
+                (self.prompt_id, Some(turn), self.turn_session.clone()?, seg)
             }
+            Some(_) => return None,
             None => (None, None, self.idle_session(conn)?, None),
         };
         let runtime = self.hub.runtime(&self.cfg.id);
@@ -380,6 +395,7 @@ impl Actor {
             ack,
             running: true,
             prompt,
+            own_turn,
             turn,
             backend: self.cfg.backend.clone(),
             profile: conn.on_profile.as_ref().map(|running| running.id().to_owned()),
@@ -479,7 +495,8 @@ impl Actor {
         };
         let tied = self.conn.as_ref().is_some_and(|conn| self.tie(conn).is_err());
         let cards = self.perms.len() + self.asked.len();
-        (tied, self.tools.len(), seg, self.plan_entry.clone(), cards, self.sent.len(), self.last_text.clone())
+        let (plan, last) = (self.plan_entry.clone(), self.last_text.clone());
+        (tied, self.turn, self.tools.len(), seg, plan, cards, self.sent.len(), last)
     }
 
     /// The cards waiting on the agent's own requests: its permission requests and its questions.
@@ -497,9 +514,9 @@ impl Actor {
     }
 }
 
-/// What [`Actor::row_shape`] compares: whether the agent is tied, its tool entries, open segment, plan, cards, sent
-/// messages and last text.
-pub(super) type RowShape = (bool, usize, Option<String>, Option<String>, usize, usize, Option<String>);
+/// What [`Actor::row_shape`] compares: whether the agent is tied, its turn (one it begins by itself starts with a
+/// line), its tool entries, open segment, plan, cards, sent messages and last text.
+pub(super) type RowShape = (bool, Option<i64>, usize, Option<String>, Option<String>, usize, usize, Option<String>);
 
 /// What waits on this process for an agent no turn runs on ([`idle_tie`]).
 #[derive(Default)]
@@ -619,6 +636,7 @@ mod tests {
         ("turn_call", Row::Actor("turn_call")),
         ("turn", Row::Actor("turn")),
         ("prompt_id", Row::Actor("prompt")),
+        ("agent_turn", Row::Actor("own_turn")),
         ("seg", Row::Actor("seg")),
         ("tools", Row::Actor("tools")),
         ("plan_entry", Row::Actor("plan_entry")),
@@ -655,8 +673,8 @@ mod tests {
     /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
-        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
-        let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v3.json"));
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v8.json"));
+        let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v4.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
         durable.sort_unstable();
@@ -685,16 +703,17 @@ mod tests {
         let cfg = turbo_cfg("adopt-restore", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
-        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false, hops: 3 };
+        let kept = Kept::sample();
+        let marked = Inflight { hops: 3, ..Inflight::plain(1) };
         let lane = fixture.actor.lane.clone();
-        fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        fixture.actor.restore_turn(&lane, &kept, 3, &marked);
         let actor = &fixture.actor;
         assert_eq!(actor.turn_text.as_deref(), Some("Fix the tests"));
         assert_eq!(actor.turn_entries, ["entry-user-1"]);
         assert_eq!(actor.turn_all_entries, ["entry-user-1", "entry-run-1"]);
         assert_eq!(actor.turn_call.as_deref(), Some("call-1"));
         assert_eq!((actor.prompt_id, actor.turn), (Some(7), Some(3)));
+        assert!(matches!(actor.agent_turn, Some(AgentTurn::Own(_))), "and ends as the agent says its own turn does");
         let hops = crate::chat::team::limit::hops(&actor.hub, &actor.cfg.id);
         assert_eq!(hops, 3, "as far into its chain as it was");
     }
@@ -713,12 +732,11 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
-        let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
+        let mut kept = Kept::sample();
         let lane = actor.lane.clone();
         let hold = Some(Hold::message(Access::Ask));
-        let marked = Inflight { started: 1, follow_up: None, hold, own_row: false, hops: 0 };
-        actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        let marked = Inflight { hold, ..Inflight::plain(1) };
+        actor.restore_turn(&lane, &kept, 3, &marked);
         assert_eq!(hub.ceilings.access(&actor.cfg.id), Access::Ask);
 
         kept.side = None; // This is an ordinary turn with its own inflight mark.
@@ -729,6 +747,37 @@ mod tests {
         let (done_tx, _done) = mpsc::unbounded_channel();
         let refused = actor.adopt_turn(&lane, &kept, &done_tx).await;
         assert!(matches!(refused, Err(Unkept::RowLowered)), "{refused:?}");
+    }
+
+    /// A turn the agent began by itself stays with the agent only where the next host would still see it end.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_agents_own_turn_ties_it_to_the_host_while_its_end_would_go_unseen() {
+        use crate::agent::bot::background_tasks::{OwnTurn, Rest, finished};
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-adopt-own-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("adopt-own", &dir, None, false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let access = codync_network::Access::Allow;
+        let mut fixture = turbo_test_actor(hub, cfg, &dir, access, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = None;
+        actor.agent_turn_began(OwnTurn::goal("own", Some(SID))).await;
+        assert_eq!(actor.turn_tie(), None);
+        actor.own_turn_rest = Some(Rest::new(Duration::from_secs(1), Ok(finished())));
+        assert_eq!(actor.turn_tie(), Some(Tie::AgentTurn), "the agent may begin its next round");
+        actor.own_turn_rest = None;
+
+        actor.agent_turn = Some(AgentTurn::Joined(OwnTurn::of("own", Some(SID))));
+        assert_eq!(actor.turn_tie(), Some(Tie::AgentTurn), "the prompt it joined still runs");
+        let mut answered = |prompt: Done| {
+            actor.held_done = Some(prompt);
+            actor.turn_tie()
+        };
+        assert_eq!(answered(Ok(finished())), None);
+        assert_eq!(answered(Ok(json!({"stopReason": "max_tokens"}))), Some(Tie::AgentTurn), "the chat is to say so");
+        assert_eq!(answered(Err(anyhow::anyhow!("out of usage"))), Some(Tie::AgentTurn));
     }
 
     #[test]
@@ -748,7 +797,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-forget", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
+        let kept = Kept::sample();
         shim::save(&hub.store, &fixture.actor.cfg.id, &kept).expect("saved");
         assert!(shim::left_running(&hub.store, &fixture.actor.cfg.id));
         let conn = fixture.actor.conn.take().expect("connected");
@@ -799,11 +848,9 @@ mod tests {
         let entry = hub
             .add_entry(&lane, EntryKind::Agent, 3, &json!({"text": "Half", "final": false, "author": "bot"}))
             .expect("entry created");
-        let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v7.json")).unwrap();
+        let mut kept = Kept::sample();
         kept.seg = Some(OpenSeg { kind: SegKind::Text, entry: entry.id.clone(), text: "Half a sentence".into() });
-        let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false, hops: 0 };
-        fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
+        fixture.actor.restore_turn(&lane, &kept, 3, &Inflight::plain(1));
         fixture.actor.close_seg();
         let stored = hub.store.entry(&entry.id).expect("entry exists");
         assert_eq!(stored.data["text"], "Half a sentence");

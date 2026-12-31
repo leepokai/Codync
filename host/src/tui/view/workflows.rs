@@ -129,17 +129,18 @@ fn detail_page(
     }
     let inner = frame(buf, area, &title);
     let running = detail.body.as_ref().and_then(|b| b["running"].as_str()).is_some_and(open_status);
-    let rows = detail.graph.as_ref().map(step_rows).unwrap_or_default();
+    let shown = detail.preview.as_ref().or(detail.graph.as_ref());
+    let rows = shown.map(step_rows).unwrap_or_default();
     let kind_of =
-        |id: &str| detail.graph.iter().flat_map(|g| &g.nodes).find(|n| n.id == id).map(|n| tr(kind_name(n.kind)));
+        |id: &str| shown.into_iter().flat_map(|g| &g.nodes).find(|n| n.id == id).map(|n| tr(kind_name(n.kind)));
     // As lines, a step stands two cells further in than the one that feeds it.
-    let ranks = detail.graph.as_ref().filter(|_| sheet.lines).map(step_ranks).unwrap_or_default();
+    let ranks = shown.filter(|_| sheet.lines).map(step_ranks).unwrap_or_default();
     let pad = |id: &str| 2 * u(ranks.iter().position(|rank| rank.iter().any(|one| one == id)).unwrap_or(0));
     // A number, the kind's column, then what the step is.
     let kind_w = u(rows.iter().filter_map(|row| kind_of(&row.id)).map(|kind| w(&kind)).max().unwrap_or_default());
     let under = inner.width < 4 + kind_w + 2 + 2 * u(ranks.len()) + NAME;
     let name_at = if under { 4 } else { 4 + kind_w + 2 };
-    let picked = detail.graph.as_ref().zip(rows.get(detail.cursor));
+    let picked = shown.zip(rows.get(detail.cursor));
     let picked = picked.and_then(|(graph, row)| graph.nodes.iter().find(|n| n.id == row.id));
     let cut = picked.map(|n| (step_name(app, n), inner.width.saturating_sub(name_at + pad(&n.id))));
     let picked = cut.filter(|(name, room)| w(name) > usize::from(*room)).map(|(name, _)| name);
@@ -156,7 +157,7 @@ fn detail_page(
     let short = inner.height < 10;
     let (above, below) = if short { (1, 0) } else { (2, 3) };
     let steps = Rect { y: inner.y + above, height: inner.height.saturating_sub(above + below), ..inner };
-    if let Some(graph) = &detail.graph {
+    if let Some(graph) = shown {
         let numbers = step_numbers(graph);
         paged(buf, steps, &detail.scroll, |buf, r| {
             let (mut y, mut on) = (r.y, r.y..r.y);
@@ -455,6 +456,19 @@ fn open_status(status: &str) -> bool {
 }
 
 fn step_name(app: &App, node: &Node) -> String {
+    if let Some(tag) = field_str(&node.fields, "previewKind") {
+        if let Some(title) = first_line(field_str(&node.fields, "label")) {
+            return title;
+        }
+        return tr(match tag {
+            "runtime" => "Determined at runtime",
+            "stop" => "Stop",
+            "return" => "Return",
+            "catch" => "On error",
+            _ => kind_name(node.kind),
+        })
+        .into_owned();
+    }
     match node.kind {
         NodeKind::Trigger => trigger_name(node).into_owned(),
         NodeKind::Prompt => first_line(field_str(&node.fields, "text")).unwrap_or_else(|| tr("Prompt").into_owned()),
@@ -515,6 +529,14 @@ fn source_line(parents: &[usize]) -> String {
 }
 
 fn step_summary(app: &App, graph: &Graph, node: &Node, lane: Lane) -> String {
+    if node.fields.contains_key("previewKind") {
+        return node
+            .fields
+            .get("sourceLine")
+            .and_then(serde_json::Value::as_u64)
+            .map(|n| format!("{}L{n}", lane_prefix(lane)))
+            .unwrap_or_default();
+    }
     let body = match node.kind {
         NodeKind::Trigger if field_str(&node.fields, "trigger") == Some("schedule") => next_run(node),
         NodeKind::Trigger => trigger_name(node).into_owned(),

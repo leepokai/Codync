@@ -7,7 +7,7 @@
 use crate::LockExt;
 use crate::hub::{BotStatus, Hub, Runtime};
 use crate::remote::crypto;
-use crate::store::{BotConfig, NotificationLevel};
+use crate::store::{BotConfig, Invited, NotificationLevel};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -168,17 +168,30 @@ fn purge_dead_tickets(hub: &Hub) {
 /// The chat (a thread's bot), its first two members (a group's avatar) and the speaker, just enough for the phone
 /// to draw their faces even when its roster copy is older than the bot.
 fn faces(hub: &Hub, bot: &BotConfig, from: Option<&str>) -> Vec<Value> {
+    // A group's of other computers too, whose names and faces the group itself holds.
+    let joined = |c: &BotConfig| {
+        let ids = c.remote_members.iter().filter(|m| m.state == Invited::Allowed).map(|m| m.id.clone());
+        c.members.iter().cloned().chain(ids).collect::<Vec<_>>()
+    };
     // A thread's face is its bot's, under the bot's id: the one its alert names (`botId`).
     let face = |c: &BotConfig| {
-        json!({"id": c.owner(), "kind": c.kind, "members": c.members, "name": c.name,
+        json!({"id": c.owner(), "kind": c.kind, "members": joined(c), "name": c.name,
             "avatarColor": c.avatar_color, "avatarShape": c.avatar_shape})
     };
-    let mut ids: Vec<&str> = bot.members.iter().take(2).map(String::as_str).collect();
-    if let Some(from) = from.filter(|f| *f != bot.id && !ids.contains(f)) {
-        ids.push(from);
+    let elsewhere = |id: &str| {
+        let member = bot.remote_members.iter().find(|m| m.id == id)?;
+        Some(json!({"id": id, "kind": "agent", "members": [], "name": member.name,
+            "avatarColor": member.face.avatar_color, "avatarShape": member.face.avatar_shape}))
+    };
+    let mut ids: Vec<String> = joined(bot).into_iter().take(2).collect();
+    if let Some(from) = from.filter(|f| *f != bot.id && !ids.iter().any(|id| id == f)) {
+        ids.push(from.to_owned());
     }
     std::iter::once(face(bot))
-        .chain(ids.into_iter().filter_map(|id| hub.store.bot(id).ok().flatten()).map(|r| face(&r.config)))
+        .chain(ids.iter().filter_map(|id| match hub.store.bot(id).ok().flatten() {
+            Some(row) => Some(face(&row.config)),
+            None => elsewhere(id),
+        }))
         .collect()
 }
 
@@ -510,7 +523,7 @@ fn activity_payload(rt: &Runtime) -> Value {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
-    use crate::store::{EntryKind, Lane};
+    use crate::store::{BotKind, EntryKind, Face, Lane, RemoteMember};
 
     #[test]
     fn only_notifications_the_relay_accepted_count_as_pushed() {
@@ -590,6 +603,33 @@ mod tests {
         assert_eq!(secret["title"], "Bot");
         assert_eq!(secret["ours"], json!(["body"]), "a phone translates what Codync says, never a name");
         assert_eq!(secret["faces"][0]["id"], "b1");
+    }
+
+    #[test]
+    fn a_group_alert_carries_the_faces_of_bots_on_other_computers() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Bot", "/tmp")).unwrap();
+        let member = |id: &str, state| RemoteMember {
+            id: id.into(),
+            network: String::new(),
+            key: String::new(),
+            computer: "desk".into(),
+            bot: "ada".into(),
+            name: "Ada".into(),
+            about: String::new(),
+            face: Face::of(id),
+            state,
+        };
+        let group = BotConfig {
+            kind: BotKind::Group,
+            members: vec!["b1".into()],
+            remote_members: vec![member("ada@desk", Invited::Allowed), member("eve@desk", Invited::Pending)],
+            ..bot("g1", "Group", "/tmp")
+        };
+        let faces = faces(&hub, &group, Some("ada@desk"));
+        assert_eq!(faces[0]["members"], json!(["b1", "ada@desk"]), "none the user has yet to allow");
+        assert_eq!(faces.iter().map(|f| f["id"].as_str().unwrap()).collect::<Vec<_>>(), ["g1", "b1", "ada@desk"]);
+        assert_eq!(faces[2]["name"], "Ada");
     }
 
     #[test]

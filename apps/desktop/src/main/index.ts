@@ -78,7 +78,7 @@ host.on('setupFailed', reportHostSetupFailure)
 host.on('installSlow', reportHostInstallSlow)
 host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
 onSecretNotKept((kind, reason) => void track(host, { event: 'secret_not_kept', kind, reason }))
-const account = new AccountService()
+const account = new AccountService((reason) => void track(host, { event: 'desktop_auth_issue', reason }))
 const updates = new Updates(host, (event) => track(host, event))
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
 /** The menu bar or tray's labels, in the app's language once the tray is up. */

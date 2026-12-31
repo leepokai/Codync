@@ -62,20 +62,7 @@ onFlowComplete:
     env:
       STEP: added
 # Opened again (the app starts over), the form shows what was kept.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 # The list settles first: a tap while it still loads can miss the row.
 - waitForAnimationToEnd
 - tapOn: ${output.bot.name}

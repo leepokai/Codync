@@ -8,7 +8,7 @@ too long for a store fails, on the release PR into main (.github/workflows/tool-
 for the submissions; without it only the WhatsNew.md sections are checked.
 `--bullets` prints the What's New bullets of the PRs (PRS) merged since the last release, what the
 release branch writes its sections from. `--unwritten <base>` fails when the notes differ from the
-ref's: a PR into dev writes its bullets in its description, so PRs never conflict over these files.
+ref's, except for unchanged notes brought back from the tagged main commit.
 """
 
 import json
@@ -130,7 +130,13 @@ def sections(text):
 def written(base):
     """The notes files whose sections differ from `base`'s."""
     paths = [path.relative_to(ROOT).as_posix() for path in NOTES.values()]
-    return [path for path in paths if sections((ROOT / path).read_text()) != sections(git("show", f"{base}:{path}"))]
+    edits = [path for path in paths if sections((ROOT / path).read_text()) != sections(git("show", f"{base}:{path}"))]
+    # A conflict sends the release back through a PR. Both files must match the newly inherited release.
+    main = "refs/remotes/origin/main"
+    if edits and git("tag", "-l", "v[0-9]*", "--points-at", main, "--merged", "HEAD", "--no-merged", base):
+        if subprocess.run(["git", "diff", "--quiet", main, "--", *paths], cwd=ROOT).returncode == 0:
+            return []
+    return edits
 
 
 def main():

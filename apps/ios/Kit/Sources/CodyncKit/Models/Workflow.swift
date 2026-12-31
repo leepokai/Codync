@@ -246,6 +246,9 @@ public struct WorkflowSummary: Decodable, Identifiable, Hashable, Sendable {
     public var lastRun: WorkflowLastRun?
     public var location: WorkflowLocation?
 
+    /// Its run waits for an approval.
+    public var needsYou: Bool { running == "approval" }
+
     /// Open runs first, then most recently updated.
     public static func listOrder(_ items: [WorkflowSummary]) -> [WorkflowSummary] {
         items.sorted { lhs, rhs in
@@ -275,6 +278,8 @@ public struct WorkflowDetail: Decodable, Identifiable, Hashable, Sendable {
     public var lastRun: WorkflowLastRun?
     public var location: WorkflowLocation?
     public var graph: WorkflowGraph
+    public var preview: WorkflowGraph?
+    public var displayGraph: WorkflowGraph { preview ?? graph }
 }
 
 public struct WorkflowRunSummary: Decodable, Identifiable, Hashable, Sendable {

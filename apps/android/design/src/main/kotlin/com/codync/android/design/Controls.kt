@@ -11,7 +11,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +63,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +75,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -237,7 +238,7 @@ import kotlin.math.roundToInt
 /** Tabs as text, the chosen one on a filled pill (a details sheet's pages): `TabChoice`. */
 @Composable fun <T> TabChoice(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
     // Four long labels (German) on a narrow phone scroll rather than cut a label short.
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
+    Row(modifier.scrollsAcross(), horizontalArrangement = Arrangement.spacedBy(Space.s2)) {
         for ((id, label) in options) {
             val on = id == selection
             val fill by animateColorAsState(if (on) Palette.bubbleAgent else Color.Transparent, Motion.morph(), label = "Tab")
@@ -307,11 +308,14 @@ import kotlin.math.roundToInt
 
 /** The rows of a `CardSection`, split by inset hairlines. */
 class CardRows internal constructor() {
-    internal class Entry(val onClick: (() -> Unit)?, val content: @Composable () -> Unit)
+    internal class Entry(val onClick: (() -> Unit)?, val heads: Boolean, val content: @Composable () -> Unit)
     internal val rows = mutableListOf<Entry>()
 
     /** `onClick` covers the whole row, including the card's padding. The chevron is only a hint. */
-    fun row(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) { rows += Entry(onClick, content) }
+    fun row(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) { rows += Entry(onClick, heads = false, content) }
+
+    /** Words over the rows after it, close to them and with no line between (a computer's name over its bots). */
+    fun heading(content: @Composable () -> Unit) { rows += Entry(null, heads = true, content) }
 }
 
 /**
@@ -339,11 +343,12 @@ class CardRows internal constructor() {
                 val open = row.onClick
                 Box(Modifier.fillMaxWidth()
                     .then(if (open != null) Modifier.plainButton { open() } else Modifier)
-                    .padding(horizontal = Space.s16, vertical = Space.s14).heightIn(min = 32.dp),
+                    .padding(start = Space.s16, end = Space.s16, top = Space.s14, bottom = if (row.heads) 0.dp else Space.s14)
+                    .heightIn(min = if (row.heads) 0.dp else 32.dp),
                     contentAlignment = Alignment.CenterStart) {
                     CompositionLocalProvider(LocalTextStyle provides Type.body, LocalContentColor provides Palette.text) { row.content() }
                 }
-                if (index < list.lastIndex) Hairline(Modifier.padding(horizontal = Space.s16))
+                if (index < list.lastIndex && !row.heads) Hairline(Modifier.padding(horizontal = Space.s16))
             }
         }
         if (footer != null) Text(tr(footer), Modifier.padding(horizontal = Space.s2), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f),
@@ -423,7 +428,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     Row(modifier.fillMaxWidth().clip(Capsule()).background(Palette.bubbleAgent).padding(horizontal = Space.s14, vertical = Space.s10),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Symbol("magnifyingglass", size = 19.dp, tint = Palette.secondary)
-        PlainTextField(text, onChange, Modifier.weight(1f).focusRequester(focus), prompt, singleLine = true, imeAction = ImeAction.Search,
+        PlainTextField(text, onChange, Modifier.weight(1f).focusRequester(focus), prompt, singleLine = true, keyboard = plainKeyboard(ImeAction.Search),
             actions = if (onSearch != null) KeyboardActions(onSearch = { onSearch() }) else KeyboardActions.Default)
         if (text.isNotEmpty()) Box(Modifier.clickable(role = Role.Button) { onChange("") }.semantics { contentDescription = clear }) {
             Symbol("xmark.circle.fill", size = 18.dp, tint = Palette.tertiary)
@@ -431,13 +436,17 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     }
 }
 
-/** `TextField(...).textFieldStyle(.plain)`: no chrome, a placeholder in the secondary ink. */
+/** The keyboard of a field that takes a search, a name or a path: it leaves each word as typed (iOS `plainTextInput`). */
+fun plainKeyboard(action: ImeAction = ImeAction.Default) =
+    KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = action)
+
+/** `TextField(...).textFieldStyle(.plain)`: no chrome, its text in the [style]'s ink if it has one, a placeholder in the secondary ink. */
 @Composable fun PlainTextField(text: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, minLines: Int = 1, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     imeAction: ImeAction = ImeAction.Default, enabled: Boolean = true, keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction),
     actions: KeyboardActions = KeyboardActions.Default) {
-    BasicTextField(text, onChange, modifier, enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
-        textStyle = style.copy(color = Palette.text), cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
+    BasicTextField(text, onChange, modifier.keepsSwipesWhileTyping(), enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
+        textStyle = style.copy(color = style.color.takeOrElse { Palette.text }), cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
         decorationBox = plainDecoration(text.isEmpty(), prompt, style, singleLine))
 }
 
@@ -445,7 +454,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 @Composable fun PlainTextField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, imeAction: ImeAction = ImeAction.Default,
     keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction), actions: KeyboardActions = KeyboardActions.Default) {
-    BasicTextField(value, onChange, modifier, singleLine = singleLine, textStyle = style.copy(color = Palette.text),
+    BasicTextField(value, onChange, modifier.keepsSwipesWhileTyping(), singleLine = singleLine, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }),
         cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
         decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, singleLine))
 }

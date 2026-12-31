@@ -1,4 +1,4 @@
-//! Groups with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md): one computer
+//! Groups with bots of several of the user's computers (docs/features/groups-across-computers.md): one computer
 //! has the group, and each whose bots take part shows it as a row of its own, read from that one.
 
 use std::collections::HashSet;

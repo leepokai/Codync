@@ -53,7 +53,7 @@ struct AgentSheet: View {
     var opensLogins = false
     /// The login whose MCP servers the login profiles page opens on: the bot's own, from its model menu.
     var loginProfile: String?
-    /// Opens on its install's progress (a notice in Extensions).
+    /// Opens on its install's progress (a notice in Marketplace).
     var opensInstall = false
     @Environment(BotStore.self) private var model
     @State private var route: SetupRoute?

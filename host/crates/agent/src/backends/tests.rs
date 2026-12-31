@@ -292,6 +292,53 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     registry::set_cache(None);
 }
 
+/// #1690: with an OpenCode older than 2 installed, whose place the registry's build takes, the page named the CLI.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_page_of_an_outdated_opencode_names_the_build_that_runs_in_its_place() {
+    let dir = TempDir::new();
+    let _path = TestSearchPath::set(dir.0.clone());
+    let build = json!({"id": "opencode", "version": "2.7.0", "distribution": {"binary": {
+        registry::platform().expect("a platform with builds"): {"archive": "x", "cmd": "./opencode"}
+    }}});
+    let mut shown = Vec::new();
+    for (installed, builds) in [("1.19.6", vec![build.clone()]), ("1.19.6", vec![]), ("opencode v2.7.0", vec![build])] {
+        write_versioned_cli(&dir.0, "opencode", installed);
+        registry::set_cache(Some(json!({"agents": builds})));
+        let info = install_info("opencode").await;
+        shown.push(json!([info["runs"], info["replacesCli"], info["build"]["version"]]));
+    }
+    registry::set_cache(None);
+    let cli = json!(["cli", false, null]);
+    // Without a build to take its place the old one runs, as at a launch.
+    assert_eq!(shown, [json!(["build", true, "2.7.0"]), cli.clone(), cli]);
+}
+
+/// Pi's CLI has no ACP mode, so its build starts that CLI: the page mustn't say that the build runs in its place.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_page_of_an_agent_whose_build_uses_its_cli_says_that_nothing_replaces_it() {
+    let dir = TempDir::new();
+    write_versioned_cli(&dir.0, "pi", "0.73.1");
+    let _path = TestSearchPath::set(dir.0.clone());
+    let build = json!({"id": "pi-acp", "version": "0.0.36", "distribution": {"npx": {"package": "pi-acp"}}});
+    registry::set_cache(Some(json!({"agents": [build]})));
+    let info = install_info("pi").await;
+    registry::set_cache(None);
+    let shown = json!([info["cli"]["version"], info["runs"], info["replacesCli"], info["build"]["version"]]);
+    assert_eq!(shown, json!(["0.73.1", "build", false, "0.0.36"]));
+}
+
+#[test]
+fn a_launch_says_when_the_registry_build_took_an_outdated_clis_place() {
+    assert_eq!(LaunchTrail::new("opencode", None).started(Server::Cli), None, "its own CLI runs, nothing to report");
+    let trail = LaunchTrail::new("opencode", Some(antigravity::Fallback::TooOld));
+    let replaced = LaunchReport { server: Some(Server::Registry), fallback: Some(antigravity::Fallback::TooOld) };
+    assert_eq!(trail.started(Server::Registry), Some(replaced));
+    let kept = LaunchReport { server: Some(Server::Cli), fallback: None };
+    assert_eq!(trail.started(Server::Cli), Some(kept), "the build didn't start, so the old one runs");
+}
+
 /// #596: an agent whose CLI is installed but whose adapter needs the Node.js this computer lacks is listed as
 /// installed, with what it lacks instead of how to install it.
 #[cfg(unix)]

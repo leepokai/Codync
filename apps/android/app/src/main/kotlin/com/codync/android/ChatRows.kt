@@ -109,7 +109,7 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
     var author: String? = null
     // What came before the routine line at the end of `out`, for its separator.
     var beforeLine: Long? = null
-    val shown = if (busy) entries.filterNot(Entry::isQueued) else entries
+    val shown = entries.filterNot { busy && it.isQueued || it.isUndelivered }
     val slots: List<Pair<Long, Any>> = shown.map { it.createdAt to it } +
         pending.filter { send -> entries.none { it.clientNonce == send.nonce } }.map { it.createdAt to it }
     // [lastId] goes after every entry, at the latest one's moment: a send on its way still comes after it.
@@ -190,6 +190,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) Space.s12 else Space.s4).animateContentSize(Motion.layoutSize),
             horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.s4)) {
             if (chat?.conversation != null) Text(appFormat().clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
+            entry.data.text("fromComputer")?.let { Text(fill(tr("From {computer}"), "computer" to it), style = Type.caption, color = Palette.secondary) }
             UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
         }
@@ -245,9 +246,10 @@ internal fun noticeOwner(bots: List<Bot>, author: String, chat: Bot?): Bot? =
 /** What a connection request in the chat opens. */
 internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Unit, val install: (String, MarketConnector) -> Unit)
 
-/** A bot's name; [fallback] for one that isn't this computer's (a bot on another computer). None for a deleted bot. */
+/** A bot's name; [fallback] for one that isn't this computer's (a bot on another computer), and one of a group that left it
+ *  goes by its address. None for a deleted bot. */
 internal fun AppState.authorName(id: String?, fallback: String? = null): String? =
-    bots.firstOrNull { it.id == id }?.name ?: fallback
+    bots.side(id)?.name ?: fallback ?: id?.takeIf { '@' in it }
 
 internal val AUTHOR_FACE = 26.dp
 
@@ -255,7 +257,7 @@ internal val AUTHOR_FACE = 26.dp
  *  is named by its title under its bot's avatar, with its bot's name after it where [owned]: a page with two bots'. */
 @Composable internal fun AuthorLabel(botId: String?, state: AppState, name: String? = null, from: AskingThread? = null,
     owned: Boolean = true, openAsker: ((String, String) -> Unit)? = null) {
-    val bot = state.bots.firstOrNull { it.id == botId } ?: state.bots.firstOrNull { it.id == from?.botId }
+    val bot = state.bots.side(botId) ?: state.bots.firstOrNull { it.id == from?.botId }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, AUTHOR_FACE, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
         val color = bot.nameColor()
@@ -292,7 +294,7 @@ internal val AUTHOR_FACE = 26.dp
         who()
         if (asked.isNotEmpty()) Text("\u2192", style = Type.subheadline, color = Palette.tertiary)
         for (one in asked) key(one.id) {
-            val bot = state.bots.firstOrNull { it.id == one.bot }
+            val bot = state.bots.side(one.bot)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                 if (bot != null) BotAvatar(bot, state.bots, 18.dp, animated = false)
                 Text(one.name.ifEmpty { tr("A deleted bot") }, Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = bot.nameColor(), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -565,7 +567,7 @@ private val unresolvedReported = mutableSetOf<String>()
  *  bots that chose it. */
 @Composable private fun ReactionsRow(entry: Entry, state: AppState, store: AppStore) {
     val mine = entry.reactions
-    val theirs = entry.botReactions.mapValues { (_, ids) -> ids.mapNotNull { id -> state.bots.firstOrNull { it.id == id } } }
+    val theirs = entry.botReactions.mapValues { (_, ids) -> ids.mapNotNull(state.bots::side) }
         .filterValues { it.isNotEmpty() }
     if (mine.isEmpty() && theirs.isEmpty()) return
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s4)) {
@@ -775,6 +777,16 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 internal fun timerText(millis: Long): String {
     val seconds = maxOf(0, millis / 1000)
     return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%d:%02d".format(seconds / 60, seconds % 60)
+}
+
+/** In place of the messages of a group whose computer can't be read now: why. */
+@Composable internal fun GroupAwayCard(group: Bot, state: AppState, words: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = Space.s24).padding(top = Space.s40), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s12)) {
+        BotAvatar(group, state.bots, 72.dp, animated = false)
+        Text(group.name, style = Type.title2.semibold, color = Palette.text)
+        Text(words, style = Type.subheadline, color = Palette.secondary, textAlign = TextAlign.Center)
+    }
 }
 
 /** The start of an empty chat: who the bot is and how it works. */

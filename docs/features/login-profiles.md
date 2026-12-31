@@ -20,7 +20,7 @@ removal and the processes that run on a profile; `login_profiles/account.rs` hol
 sign-in, `login_profiles/keys.rs` an API key profile's variables and the import from the login shell. The `codync-agent` crate's `accounts` module (`host/crates/agent/src/accounts.rs`) holds what is true of the
 agents and no app, for the account kind: `agents.rs` (how each agent keeps a login in a folder), `slot.rs` (what a
 slot shares), `identity.rs` (who a login is) and the `Account` record. Clients: on the desktop, a **Login profiles** tab of
-Extensions (one card per agent that takes them: the default one first, then the others; each can be named;
+Marketplace (one card per agent that takes them: the default one first, then the others; each can be named;
 `LoginProfilesPanel.tsx`), which the agent's setup sheet links to and a bot's **Add login profile** (the
 model panel's `+`) opens at that agent. The phones have the same tab (`AgentLogins` on iOS and Android); their agent
 sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile** opens it. Every place
@@ -29,9 +29,9 @@ that picks an agent picks its login with it: the desktop's model panel (`views/b
 box, a new thread) and the phones' (`ModelPanel`, its title's menu; a bot's settings open it from an `AgentRow`) list each agent once per login, and only the logins there are to run on: the default one while
 the agent's `defaultLogin` says so (signed in, or the CLI installed and not known to be signed out;
 `login_profiles::annotate`), then the signed-in login profiles, and always the one in use. An agent without a login (a
-registry agent nobody signed in to) isn't listed until it gets one: Extensions lists every agent, to install and sign in
+registry agent nobody signed in to) isn't listed until it gets one: Marketplace lists every agent, to install and sign in
 to. A registry agent Codync doesn't know by name is never `installed`, so its default login is listed only once a check
-found it signed in (**Set up** or **Check again** on its Extensions sheet opens a session) or a prompt got through. That
+found it signed in (**Set up** or **Check again** on its Marketplace sheet opens a session) or a prompt got through. That
 is kept in memory (`backends::sign_in`), and `refresh_sign_in` checks only the agents Codync knows, so after a host
 restart it is off the lists until it is checked again; an API key login profile keeps the agent listed. The terminal
 UI's bot form steps through the same agents and logins, but has no Custom command entry: a bot on one starts there, and
@@ -51,7 +51,7 @@ documentation gives for several accounts.
 |---|---|---|---|---|
 | Claude Code | `CLAUDE_CONFIG_DIR` | its CLI, in a terminal | macOS: a Keychain entry named after the folder's path, so each slot has its own. Linux, Windows: `.credentials.json` in the slot | A second account signed in and ran beside the computer's own (macOS, 2.1.323) |
 | Codex | `CODEX_HOME` | its CLI, [in the browser or with a device code](#where-a-sign-in-ends) | `auth.json` in the slot | A new slot reads as signed out beside a signed-in computer login (macOS, 0.167.0) |
-| OpenCode | `XDG_DATA_HOME`, `XDG_STATE_HOME`; `OPENCODE_AUTH_CONTENT` cleared | its CLI | `opencode/auth.json` in the data folder (its database in 2.x) | The same (macOS, 1.19.5) |
+| OpenCode | `XDG_DATA_HOME`, `XDG_STATE_HOME`; `OPENCODE_AUTH_CONTENT` cleared | its CLI, on [a server of its own](login-profiles/opencode.md) | `opencode/auth.json` in the data folder (its database in 2.x) | Three signed in, with made-up keys, beside the user's own open one (Linux, 2.7.0) |
 | Pi | `PI_CODING_AGENT_DIR` | its CLI (`/login`) | `auth.json` in the slot | The slot lists only what its own logins offer (macOS) |
 | Google Antigravity | `GEMINI_HOME`, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_ACP_FORCE_FILE_STORAGE=1` | its ACP server (`authenticate`: a browser on the computer) | `antigravity-acp/antigravity-oauth-token` or `jetski-cli-oauth-token` for `agy`, and `antigravity-acp/acp_token.json` or `acp_business_token.json` for the legacy `.par`; without the storage variables, the Keychain | The server answers "Authentication required" on a new slot beside a signed-in own login (macOS, server 1.5.0); with a stand-in Google sign-in, the slot's token was written to its own folder and used for its requests, the default login's left as it was (Linux, `agy` 1.6.1); no second real Google account signed in yet |
 | Devin | `XDG_DATA_HOME`, `XDG_STATE_HOME` | its CLI | `devin/credentials.toml` in the data folder | Not run: the CLI isn't installed here |
@@ -94,6 +94,7 @@ OpenCode's config that reads `"apiKey": "{env:MY_KEY}"`, a gateway's `ANTHROPIC_
   with what the form holds (one `setLoginProfileKeys` with `vars` and `import`). It is a copy taken then: nothing reads the login shell when an agent starts, and no variable reaches an agent the user
   didn't put in a profile.
 - **Set for the process**, over a same-named saved key; the agent's saved login keys are dropped as for an account.
+  A bot running there when they change starts it again before its next turn (`Cmd::KeysChanged`, 2.67.1).
 - **Counted as signed in once it has a key.** A key can't be tried without calling the provider with it. A turn
   the agent refuses for auth marks the profile signed out, and its sign-in card opens the key form. A card for a
   profile the app hasn't heard of yet (added from another app) opens no sign-in: its kind isn't known.
@@ -156,11 +157,11 @@ with the kept account ones, under the kept `checkedAt`. Asks for the same login 
 `outcome`, `reason` `unavailable`/`failed`, `servers`, `account_servers`, `background`, `seconds`).
 
 `hello.backends` marks each supported agent with `agentMcp: true` (absent on older hosts, which keep the static
-Connectors row). Extensions → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in
+Connectors row). Marketplace → Login profiles shows it as a read-only **MCP servers** card under an agent's *Brought in
 by default* (skills, rules, plugins: `agentGear`, the same for every login); its connectors row is left out there, since
 the card replaces it. The card's title row has a login picker like the computer's (Default login, then the agent's login
 profiles; an API key profile is marked *Shared setup only* and has no account servers). It opens on Default login from
-Extensions, and on the bot's login when opened from a bot's model panel or settings (iPhone, Android and desktop). Rows
+Marketplace, and on the bot's login when opened from a bot's model panel or settings (iPhone, Android and desktop). Rows
 show the state as text only: *Connected* in tertiary ink, *Needs authentication* amber, *Failed* red with its reason on
 tap, *Not checked* and *Disabled* tertiary. States: skeleton rows while loading (the picker stays usable and a later
 pick drops an earlier answer), *No account connectors on this login*, *Sign in to see this login's connectors* for a
@@ -184,8 +185,8 @@ none for an empty slot, so they really come with the account. Codex was read on 
   threads' agent's login profile, so an account on another plan shows its own models
   ([model selection](marketplace.md#model-selection)).
 - **A fallback step names its own login profile** (`fallbacks[].loginProfile`), or none for the default one. A login profile belongs
-  to one agent. The chain has each login once, so an agent comes again only on another of its login profiles: Claude Code
-  → Claude Code on a second login profile → Codex. Steps, parked sessions and rests go by login
+  to one agent. The chain has each login once per model, so an agent comes again on another of its login profiles or
+  with another model: Claude Code → Claude Code on a second login profile → Codex. Steps, parked sessions and rests go by login
   (`fallback::login`: the agent, or `<agent>#profile-<id>`). Moving on when a login profile runs out is account
   rotation, which a provider's terms may not allow: it is the user's to set up, and nothing does it unasked.
 - **A login profile's saved keys stay out.** A process on a login profile starts without the login keys saved for the agent
@@ -225,9 +226,9 @@ its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. Al
 
 ## Tests
 
-- **Host**: `host/src/agent/login_profiles/tests.rs` and the `codync-agent` crate's `accounts` tests, on scratch folders.
-- **Desktop, every time**: `apps/desktop/e2e/login-profiles.spec.ts` walks the screens on a stand-in Devin CLI, so
-  it starts no real agent and touches no real account: what it walks and how the stand-in works is in
+- **Host**: `host/src/agent/login_profiles/tests.rs` and the `codync-agent` crate's `accounts` tests, on scratch folders; [OpenCode's](login-profiles/opencode.md#tests).
+- **Desktop, every time**: `apps/desktop/e2e/login-profiles.spec.ts` and `changed-keys.spec.ts` walk the screens on
+  stand-in CLIs, so no real agent starts and no real account is touched: what they walk and how the stand-ins work is in
   [stand-in agents](../guides/test-stack/stand-ins.md). `e2e/usage-logins.spec.ts` checks the limits per login
   on the computer's real Claude Code (`claude -p /usage` on the default login, the CLI's checks on an empty throwaway
   login profile); it never signs in, and skips itself without Claude Code.

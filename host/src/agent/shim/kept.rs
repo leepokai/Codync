@@ -23,7 +23,7 @@ use tokio::sync::watch;
 /// A record left for a bot whose actor never starts to take it (deleted meanwhile) is let go after this.
 const UNCLAIMED: Duration = Duration::from_mins(2);
 
-/// A bot's agent its shim holds: mid-turn, or idle (`prompt` and `turn` `None`).
+/// A bot's agent its shim holds: mid-turn, or idle (`turn` `None`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct Kept {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -33,8 +33,10 @@ pub(crate) struct Kept {
     pub ack: u64,
     /// The row a host kept while it ran, so it crashed or was killed; else written as it stopped cleanly and detached.
     pub running: bool,
-    /// The turn's `session/prompt`.
+    /// The turn's `session/prompt`; none once it was answered, or in a turn no prompt began.
     pub prompt: Option<i64>,
+    /// The turn the agent began by itself that holds this one, which ends as the agent says it does.
+    pub own_turn: Option<crate::agent::bot::OwnTurn>,
     /// The turn's number in its chat (messages queued meanwhile hold the ones after it).
     pub turn: Option<i64>,
     /// The turn's session; an idle agent's, the bot's own session.
@@ -96,7 +98,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 7;
+    const VERSION: u32 = 8;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -147,8 +149,22 @@ impl Durable for Kept {
                 }
                 Ok(value)
             }
+            // Version 7 kept no agent in a turn it had begun by itself.
+            7 => {
+                let mut value = value;
+                value["own_turn"] = Value::Null;
+                Ok(value)
+            }
             _ => crate::store::no_upgrade(Self::KIND, from),
         }
+    }
+}
+
+#[cfg(test)]
+impl Kept {
+    /// The stored sample of this version, every field set, for tests elsewhere.
+    pub(crate) fn sample() -> Self {
+        serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v8.json")).expect("the sample reads")
     }
 }
 
@@ -216,7 +232,8 @@ pub(crate) enum Tie {
     /// A network rule's ceiling over the work an idle agent goes on with.
     Ceiling,
     Compaction,
-    /// A turn the agent began by itself, which no prompt answer ends.
+    /// A turn the agent began by itself that the next host couldn't see to its end: the agent doesn't say when it ends,
+    /// it joined a prompt that still runs or that failed, or it rests before the next towards a goal.
     AgentTurn,
     /// A steer whose answer the turn's end waits for.
     Steer,
@@ -359,6 +376,18 @@ impl Adoptions {
                 }
             }
         }
+        let workflows = kept
+            .iter()
+            .flat_map(|(bot, k)| {
+                k.background
+                    .iter()
+                    .filter(|task| task.kind == crate::hub::BackgroundKind::Workflow)
+                    .map(move |task| (bot.as_str(), task.id.as_str()))
+            })
+            .collect();
+        if let Err(e) = crate::workflows::native::recover(store, &workflows) {
+            tracing::warn!(error = format!("{e:#}"), "could not close interrupted native runs");
+        }
         let named: HashSet<PathBuf> = kept.values().map(|k| k.socket.clone()).collect();
         let sockets = codync_agent::shim::sockets(&dir());
         let orphans: Vec<PathBuf> = sockets.into_iter().filter(|socket| !named.contains(socket)).collect();
@@ -371,6 +400,7 @@ impl Adoptions {
             let left: Vec<(String, Kept)> = unclaimed.agents.locked().drain().collect();
             unclaimed.sides.send_replace(HashSet::new());
             for (bot, kept) in left {
+                crate::workflows::native::finish(&hub, &bot, &kept.background, codync_agent::events::TaskEnd::Lost);
                 forget(&hub.store, &bot);
                 report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
                 // Its calls and requests end with the agent.
@@ -408,6 +438,20 @@ impl Adoptions {
     /// Waits until each of those was ([`Self::side_settled`]).
     pub(crate) async fn sides_settled(&self) {
         self.sides.subscribe().wait_for(HashSet::is_empty).await.expect("the hub holds the sender");
+    }
+
+    /// `side`'s turn was left running, and its actor hasn't taken it over yet.
+    #[cfg(test)]
+    pub(crate) fn leave_side(&self, side: &str) {
+        self.sides.send_modify(|sides| {
+            sides.insert(side.to_owned());
+        });
+    }
+
+    /// Whether something waits in [`Self::sides_settled`].
+    #[cfg(test)]
+    pub(crate) fn sides_awaited(&self) -> bool {
+        self.sides.receiver_count() > 0
     }
 }
 
@@ -476,6 +520,7 @@ mod tests {
             ack: 3,
             running: false,
             prompt: Some(7),
+            own_turn: None,
             turn: Some(2),
             session: "s".into(),
             backend: "claude".into(),
@@ -564,7 +609,11 @@ mod tests {
         let side = upgrade(6, v6).side.expect("a side's turn");
         assert_eq!((side.why.as_str(), side.page.as_str()), ("question", "talk"));
 
-        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
+        let v7 = stored(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
+        let upgraded = upgrade(7, v7);
+        assert!(upgraded.own_turn.is_none() && upgraded.prompt.is_some());
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v8.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();

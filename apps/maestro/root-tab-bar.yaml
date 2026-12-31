@@ -15,28 +15,12 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: root-tab-bar.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
-# The tab bar's Workflows tab stands for the bar: nothing else on the list or the chat reads so.
-- assertVisible: "Workflows"
+- runFlow: subflows/bot-list.yaml
+# The tab bar's Extensions tab stands for the bar: nothing else on the list or the chat reads so.
+- assertVisible: "Extensions"
 - tapOn: ${output.bot.name}
 - assertVisible: "${output.bot.name}, view details"
-- assertNotVisible: "Workflows"
+- assertNotVisible: "Extensions"
 # A swipe-back let go early leaves the chat open, its bar still hidden.
 - runFlow:
     when:
@@ -48,8 +32,8 @@ onFlowComplete:
           duration: 800
       - waitForAnimationToEnd
       - assertVisible: "${output.bot.name}, view details"
-      - assertNotVisible: "Workflows"
+      - assertNotVisible: "Extensions"
 - runFlow: subflows/thread-back.yaml
 - assertVisible: ${output.bot.name}
-- assertVisible: "Workflows"
+- assertVisible: "Extensions"
 - takeScreenshot: root-tab-bar

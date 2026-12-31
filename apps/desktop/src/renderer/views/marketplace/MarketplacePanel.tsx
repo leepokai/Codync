@@ -12,13 +12,13 @@ import { Icon } from '../../components/Icon'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { ScrollPage } from '../../components/PageFrame'
 import type { ConnectorCatalog } from './connector-catalog'
-import { EXTENSION_SECTIONS, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
+import { MARKETPLACE_SECTIONS, type MarketplaceSection, type MarketConnector, type MarketSkill } from './market-models'
 import { ItemGrid, LoadMoreRow, MarketRow, ServiceLogo, SkeletonGrid, SkillGlyph, TileIcon } from './pieces'
 
-/** One tab of Extensions: the line saying where its items come from, the tab, and an error under it. */
-export function MarketPanel({ section, hostName, error, children }: { section: ExtensionSection; hostName: string; error: string | null; children: ReactNode }) {
+/** One tab of Marketplace: the line saying where its items come from, the tab, and an error under it. */
+export function MarketPanel({ section, hostName, error, children }: { section: MarketplaceSection; hostName: string; error: string | null; children: ReactNode }) {
   const tr = useTr()
-  const source = EXTENSION_SECTIONS.find((s) => s.id === section)?.source ?? ''
+  const source = MARKETPLACE_SECTIONS.find((s) => s.id === section)?.source ?? ''
   return (
     <div className="market-panel">
       <Text size="footnote" tone="tertiary">{tr(source).replaceAll('{name}', hostName)}</Text>

@@ -17,8 +17,8 @@ RUN no_turn waited=2h0m0s …               its turn on this computer didn't com
 RUN lost …                               the command's supervisor is gone (killed, or the computer restarted). Exit 1.
 RUN running for=4m0s log=… rerun="…"     Exit 2: run the `rerun=` command again, at once and as it is.
 
-Heavy work (HEAVY: a cargo, Xcode or Gradle build, the host's tests) first waits for its turn on this computer
-(tools/work-queue.mjs), as does what takes a turn itself (a flow run); --limit doesn't count that wait, and meanwhile the
+Heavy work (HEAVY: a cargo, Xcode or Gradle build) first waits for its turn on this computer (tools/work-queue.mjs), as
+does what takes a turn itself (a flow run, tools/host-tests.py); --limit doesn't count that wait, and meanwhile the
 `running` line says what it waits for. --alone is for a measurement: nothing else heavy runs beside it. Inside a step
 with a clock (tools/step-clock.py) every line also ends in `step="…"`: what it worked, and what waiting it isn't charged.
 
@@ -52,8 +52,9 @@ GRACE = 10
 USAGE = 64
 PREFIX = "codync-run-"
 QUEUE = pathlib.Path(__file__).resolve().with_name("work-queue.mjs")
-# What keeps a computer busy. The phones' flows (maestro-run.mjs) wait for their turn themselves, by phone.
-HEAVY = re.compile(r"(?:^|[\s;&|(/'\"])(cargo\s+(?:\+\S+\s+)?(?:build|check|clippy|test|nextest|bench)|xcodebuild|gradlew|host-tests\.py|native-host\.mjs|install-dev(?:-hy2)?\.sh)(?=$|[\s;&|)'\".])")
+# What keeps a computer busy. The phones' flows (maestro-run.mjs) wait for their turn themselves, by phone, and so does
+# host-tests.py, which often has nothing to run.
+HEAVY = re.compile(r"(?:^|[\s;&|(/'\"])(cargo\s+(?:\+\S+\s+)?(?:build|check|clippy|test|nextest|bench)|xcodebuild|gradlew|native-host\.mjs|install-dev(?:-hy2)?\.sh)(?=$|[\s;&|)'\".])")
 # A loop that waits for such work isn't any.
 WAITS = re.compile(r"\s*(until|while)\s")
 # A folder this old is of no use to anyone: the next start deletes it.

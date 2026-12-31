@@ -131,7 +131,7 @@ export class BotMirror extends Observable {
   /** The host keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends
    *  it when its terminal closes. */
   runsSetups = false
-  /** Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or put away. */
+  /** Installs that ended or ask something since the user last looked: Marketplace shows each until it is opened or put away. */
   setupNotices: AgentSetup[] = []
   /** A new network's recovery code until the user says they saved it: the host keeps it nowhere. */
   recoveryCode: RecoveryCode | null = null

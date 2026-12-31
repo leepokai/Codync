@@ -1,6 +1,6 @@
 import { test, expect, type CDPSession, type Page } from '@playwright/test'
 import { chatWindowMinHeight } from '../src/shared/chat-layout.ts'
-import { showOnRail } from './app-model.ts'
+import { showOlderHost, showOnRail } from './app-model.ts'
 import { attach, setViewport, useEnglish } from './sandbox.ts'
 
 // The window's rail in a window too short for all of it (docs/design/ui-conventions.md): Workflows, Browser, Network and
@@ -114,6 +114,19 @@ test('the rail goes from More to every page at one height, the same one up and d
       for (const height of heights.toReversed()) down.push(await withMore(height))
       expect(down.toReversed(), `${foot.what}: at the same height on the way down`).toEqual(up)
     }
+  })
+})
+
+test('the lowest window has room for a rail without Workflows, until its foot takes it', async () => {
+  await inWindow(chatWindowMinHeight, async (page) => {
+    const without = (all: string[]) => all.filter((name) => name !== 'Workflows')
+    await expect.poll(() => names(page)).toEqual(SHORT)
+    await showOlderHost(page, ['workflows'])
+    await expect.poll(() => names(page)).toEqual(without(WHOLE))
+    await showOnRail(page, { update: true, notice: true })
+    await expect.poll(() => names(page)).toEqual(SHORT)
+    await entry(page, 'More').click()
+    await expect(menu(page).getByRole('menuitemradio')).toHaveText(without(UNDER_MORE))
   })
 })
 

@@ -5,7 +5,11 @@ description: "Codync's flow for any code change of our own (simplify it on the s
 
 # After code change
 
-Run Codync's [after-code-change](../../../docs/guides/after-code-change.md) flow with Codex's available agent and computer-use tools. This is an instruction-driven skill; it does not execute the Claude workflow JavaScript or require Claude Code.
+Follow Codync's [after-code-change](../../../docs/guides/after-code-change.md) rules from the first edit. Standalone Codex follows this skill directly without Claude Code.
+
+**Inside a workflow step**, run only its assigned part of this skill in the specified worktree, respect the step's limits and output contract, then return. Never launch or delegate another run, advance to the next step yourself or take a publication action outside its approved stage.
+
+**Coordinating our own code in Codync?** Use the [native workflow handoff](../../../docs/guides/after-code-change/native-workflow.md). Find the configured local workflow (including runOnly entries) from this task before editing. After writing and testing the change, call run_workflow once from this thread before local commits, then wait for its result. Never ask another chat to launch it or make a copy. If blocked, report why and stop before duplicating the work. Record the run ID, revision, steps, outcome and resulting HEAD. Keep docs-only, outside review and release tasks on their existing paths.
 
 ## Scope and inputs
 

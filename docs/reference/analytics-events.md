@@ -302,6 +302,7 @@ host answers and sends it once the host is up.
 | `routine_webhook_refused` | host | A routine's webhook refused a matching delivery it could not queue (a wrong key, a paused routine, a ping or a malformed delivery aren't sent) | `reason` (`busy`: as many runs of the routine wait as its bot's `limits.routineQueue` allows, or the hidden 1000 with that off; the cloud retries it later; `invalid`: the host couldn't queue it), `queued` (runs of the routine waiting then; `busy` with fewer than the routine's cap is issue #702, a run under way refusing it, again) |
 | `native_workflow_seen` | host | Native workflow observation | `outcome` (started, completed, failed, lost, stopped or storage). No content or ids. |
 | `workflow_composition` | host | A run resolves nested workflows | `outcome` (ready or refused). No names, paths or arguments. |
+| `workflow_shared_run` | host | A local caller requests another creator’s workflow | `outcome` (started or refused), `error` (category on failure). No names, paths, arguments or IDs. |
 | `workflow_project_reviewed` | host | A project source is previewed or approved | `outcome` (preview, approved, io or refused). No paths or content. |
 | `workflow_file_moved` | host | A workflow move was requested | `outcome` (`linked`, `local`, `io` or `refused`). No paths or content. |
 | `workflow_file_created` | host | A person or bot tried to create a local workflow | `outcome` (`saved`, `io` or `refused`). No paths, identifiers or content. |

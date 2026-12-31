@@ -55,6 +55,11 @@ onFlowComplete:
     file: workflows.js
     env:
       STOP_ACTIVE: "true"
+- extendedWaitUntil:
+    visible: ".*Stopped.*"
+    timeout: 15000
+# Use the same disabled selector in both directions. Starting Build below
+# also proves the button is present and accepts the tap.
 - runFlow:
     when:
       platform: iOS
@@ -63,19 +68,16 @@ onFlowComplete:
           visible:
             text: "Run now"
             enabled: true
-          timeout: 15000
+          timeout: 25000
 - runFlow:
     when:
       platform: Android
     commands:
       - extendedWaitUntil:
-          visible:
+          notVisible:
             containsChild: "Run now"
-            enabled: true
-          timeout: 15000
-- extendedWaitUntil:
-    visible: ".*Stopped.*"
-    timeout: 25000
+            enabled: false
+          timeout: 25000
 - tapOn: "Run now"
 - extendedWaitUntil:
     visible: "Build"

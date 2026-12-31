@@ -450,9 +450,9 @@ pub enum Reported {
     PlanTabOpened {
         outcome: PlanTabOutcome,
     },
-    /// The desktop window was too short for its whole rail, so More took the place of four pages (once per app session
-    /// and outcome). `fits`: the rest has room with it. Without, the rail is cut off, as the account's avatar was before
-    /// 2.67.1 while an update or the account notice showed.
+    /// In a low desktop window More took the place of four of the rail's pages (once per app session and outcome). `fits`:
+    /// the rest has room with it. Without, the rail is cut off, as the account's avatar was before 2.67.1 while an update
+    /// or the account notice showed.
     RailMoreShown {
         fits: bool,
     },
@@ -1076,7 +1076,7 @@ pub enum SpellingDictionaryOutcome {
     Other,
 }
 
-/// A page the desktop's rail keeps under More while its window is too short for all of them (`Reported::RailMoreUsed`).
+/// A page the desktop's rail keeps under More in a low window (`Reported::RailMoreUsed`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MorePage {

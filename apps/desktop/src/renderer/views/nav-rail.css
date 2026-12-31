@@ -17,7 +17,7 @@
   align-items: center;
   gap: var(--space-4); /* railEntryGap in src/shared/chat-layout.ts */
 }
-/* As high as the foot leaves it, whatever it holds: NavRail measures it to know whether every page fits. */
+/* As high as the foot leaves it, whatever it holds: NavRail measures it to know whether the pages leave a place empty. */
 .nav-rail-pages {
   flex: 1 1 0;
   min-height: 0;

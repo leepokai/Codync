@@ -15,8 +15,11 @@ export const chatWindowMinHeight = 500
 export const railEntryHeight = 40
 export const railEntryGap = 4
 
-/** Whether `entries` one under the other need more than the `room` the rail has for its pages: some then stand under More. */
+/** Whether `entries` one under the other need more than the `room` the rail has for its pages. */
 export const railOverflows = (entries: number, room: number) => entries * (railEntryHeight + railEntryGap) - railEntryGap > room
+
+/** Whether `entries` leave less than one entry's place empty above the rail's foot: some then stand under More. */
+export const railCrowded = (entries: number, room: number) => railOverflows(entries + 1, room)
 
 /** The pairing window's page: a code, how it is used and when it ends. */
 export const pairingWindow = { width: 340, height: 420 }

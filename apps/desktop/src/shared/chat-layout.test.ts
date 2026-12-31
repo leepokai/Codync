@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { chatWindowMinHeight, chatWindowMinWidth, frameMinimum, pageBelowFloor, railEntryGap, railEntryHeight, railOverflows } from './chat-layout.ts'
+import { chatWindowMinHeight, chatWindowMinWidth, frameMinimum, pageBelowFloor, railCrowded, railEntryGap, railEntryHeight, railOverflows } from './chat-layout.ts'
 
 test('the chat window fits a 1080 × 1920 portrait display scaled to 720 points wide (#359)', () => {
   assert.ok(chatWindowMinWidth <= 720)
@@ -25,6 +25,12 @@ test('the rail holds as many entries as fit with the gaps between them, and none
   assert.equal(railOverflows(3, 127), true)
   assert.equal(railOverflows(2, 127), false)
   assert.equal(railOverflows(8, Infinity), false)
+})
+
+test('the rail is crowded once less than one more entry would fit above its foot', () => {
+  assert.equal(railCrowded(3, 172), false)
+  assert.equal(railCrowded(3, 171), true)
+  assert.equal(railCrowded(8, Infinity), false)
 })
 
 test('the window minimum adds the frame and menu bar around the page to its floor (#1268)', () => {

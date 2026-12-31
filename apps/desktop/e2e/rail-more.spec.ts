@@ -3,8 +3,8 @@ import { chatWindowMinHeight } from '../src/shared/chat-layout.ts'
 import { showOlderHost, showOnRail } from './app-model.ts'
 import { attach, setViewport, useEnglish } from './sandbox.ts'
 
-// The window's rail in a window too short for all of it (docs/design/ui-conventions.md): Workflows, Browser, Network and
-// Extensions stand together under More, so the account's avatar at its foot is never cut off.
+// The rail of a low window (docs/design/ui-conventions/desktop-rail.md): without a place to spare above its foot, Workflows,
+// Browser, Network and Extensions stand together under More, and the account's avatar is never cut off.
 
 useEnglish()
 
@@ -59,11 +59,12 @@ test('the lowest window keeps four pages under More, and a higher one shows ever
   })
 })
 
-/** What can stand at the rail's foot above Settings, and the buttons it adds there. */
-const FOOTS: { what: string; shown: { update?: boolean; notice?: boolean }; marks: string[] }[] = [
-  { what: 'nothing more', shown: {}, marks: [] },
-  { what: 'an update', shown: { update: true }, marks: ['.update-badge'] },
-  { what: 'an update and the account notice', shown: { update: true, notice: true }, marks: ['.nav-rail-notice', '.update-badge'] },
+/** What can stand at the rail's foot above Settings, the buttons it adds there, and the lowest window that shows every page. */
+const FOOTS: { what: string; shown: { update?: boolean; notice?: boolean }; marks: string[]; whole: number }[] = [
+  { what: 'nothing more', shown: {}, marks: [], whole: 552 },
+  { what: 'an update', shown: { update: true }, marks: ['.update-badge'], whole: 588 },
+  { what: 'the account notice', shown: { notice: true }, marks: ['.nav-rail-notice'], whole: 592 },
+  { what: 'an update and the account notice', shown: { update: true, notice: true }, marks: ['.nav-rail-notice', '.update-badge'], whole: 628 },
 ]
 
 /** Shows `foot` on the rail, once it stands there. */
@@ -94,31 +95,47 @@ test('an update or the account notice never pushes the avatar out of the lowest 
   })
 })
 
-test('the rail goes from More to every page at one height, the same one up and down, later the more its foot holds', async () => {
+/** Counts how often the rail goes from More to every page or back, also where it is over by the next frame. What it returns
+ * says how often since it was last asked. */
+async function countSwitches(page: Page) {
+  await page.evaluate(() => {
+    const pages = document.querySelector('.nav-rail-pages')!
+    const counted = window as unknown as { railSwitches: number }
+    const folded = () => pages.querySelector('[data-page="network"]') === null
+    let before = folded()
+    counted.railSwitches = 0
+    new MutationObserver(() => {
+      if (folded() === before) return
+      before = !before
+      counted.railSwitches++
+    }).observe(pages, { childList: true })
+  })
+  return () => page.evaluate(() => {
+    const counted = window as unknown as { railSwitches: number }
+    const switches = counted.railSwitches
+    counted.railSwitches = 0
+    return switches
+  })
+}
+
+test('every page shows while a place stays empty above the foot, and a slow drag over that height switches once each way', async () => {
   await inWindow(chatWindowMinHeight, async (page, cdp) => {
-    const heights = Array.from({ length: 13 }, (_, i) => chatWindowMinHeight + 8 * i)
-    let least = 0
+    const switches = await countSwitches(page)
     for (const foot of FOOTS) {
       await showFoot(page, foot)
-      const withMore = async (height: number) => {
+      const up = [...Array.from({ length: 9 }, (_, i) => foot.whole - 5 + i), 760]
+      for (const height of [...up, ...up.toReversed()]) {
         await setViewport(cdp, 1100, height)
-        return (await fitting(page, foot.what)).includes('More')
+        expect((await fitting(page, foot.what)).includes('More'), `${foot.what}, ${height} high: More`).toBe(height < foot.whole)
       }
-      const up: boolean[] = []
-      for (const height of heights) up.push(await withMore(height))
-      const whole = up.indexOf(false)
-      expect(up, `${foot.what}: More first, then every page`).toEqual(heights.map((_, i) => i < whole))
-      expect(heights[whole], `${foot.what}: from a higher window on`).toBeGreaterThan(Math.max(least, chatWindowMinHeight))
-      least = heights[whole]!
-      const down: boolean[] = []
-      for (const height of heights.toReversed()) down.push(await withMore(height))
-      expect(down.toReversed(), `${foot.what}: at the same height on the way down`).toEqual(up)
+      expect(await switches(), `${foot.what}: up and back down`).toBe(2)
     }
   })
 })
 
-test('the lowest window has room for a rail without Workflows, until its foot takes it', async () => {
-  await inWindow(chatWindowMinHeight, async (page) => {
+test('a rail without Workflows shows every page in a lower window, until its foot needs the room', async () => {
+  // Seven pages do from 508 on, and with an update and the notice from 584.
+  await inWindow(520, async (page) => {
     const without = (all: string[]) => all.filter((name) => name !== 'Workflows')
     await expect.poll(() => names(page)).toEqual(SHORT)
     await showOlderHost(page, ['workflows'])

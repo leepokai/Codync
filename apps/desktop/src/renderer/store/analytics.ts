@@ -49,8 +49,8 @@ export function reportApprovalOutcomeOverflow(row: ApprovalRow) {
 
 const railMoreOutcomes = new Set<boolean>()
 
-/** `rail_more_shown`, once per app session and outcome: the window was too short for the whole rail, so More took four of
- * its pages. `fits`: the rest has room with it. */
+/** `rail_more_shown`, once per app session and outcome: in a low window More took the place of four of the rail's pages.
+ * `fits`: the rest has room with it. */
 export function reportRailMore(fits: boolean) {
   if (railMoreOutcomes.has(fits)) return
   railMoreOutcomes.add(fits)

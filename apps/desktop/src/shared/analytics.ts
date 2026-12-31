@@ -59,7 +59,7 @@ export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
 export type ArtifactBoxToggle = 'button' | 'draft' | 'voice_key' | 'escape' | 'sent'
 /** A row of a text field's right-click menu: a spelling suggestion, Add to dictionary, or an editing command. */
 export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
-/** A page the window's rail keeps under More while it is too short for all of them (`marketplace` is Extensions). */
+/** A page the window's rail keeps under More in a low window (`marketplace` is Extensions). */
 export type MorePage = 'workflows' | 'browser' | 'network' | 'marketplace'
 /** Whose terminal it is: an agent's install or sign-in, or the user's own shell. */
 export type TerminalKind = 'setup' | 'shell'
@@ -281,7 +281,7 @@ export type AnalyticsEvent =
   | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' | 'link' }
-  /** The window was too short for the whole rail, so More took the place of four pages, once per app session and outcome:
+  /** In a low window More took the place of four of the rail's pages, once per app session and outcome:
    * the rest `fits`, or the rail is cut off all the same (the bug before 2.67.1, which stays at 0). */
   | { event: 'rail_more_shown'; fits: boolean }
   /** A page was opened from the rail's More. */

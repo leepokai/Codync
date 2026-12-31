@@ -863,7 +863,7 @@ pub enum Event {
     PlanViewed,
     /// A plan thread's plan opened as a tab of the desktop's panel, or found no tab for it.
     PlanTabOpened,
-    /// The desktop window was too short for its whole rail, so More took the place of four pages; one was opened from it.
+    /// In a low desktop window More took the place of four of the rail's pages; one was opened from it.
     RailMoreShown,
     RailMoreUsed,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.

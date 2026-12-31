@@ -1,7 +1,7 @@
 import { Action } from '../components/Primitives'
 import { createContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { MorePage } from '@shared/analytics'
-import { railOverflows } from '@shared/chat-layout'
+import { railCrowded, railOverflows } from '@shared/chat-layout'
 import { fill } from '@shared/fill'
 import { IconButton } from '../components/Controls'
 import { Icon } from '../components/Icon'
@@ -45,7 +45,7 @@ const ENTRIES: Entry[] = [
   { id: 'usage', title: 'Usage', icon: 'gauge.with.dots.needle.33percent' },
 ]
 
-/** The pages a window too short for the whole rail keeps under More, all of them or none. */
+/** The pages a low window keeps under More, all of them or none. */
 const MORE: readonly AppPage[] = ['workflows', 'browser', 'network', 'marketplace'] satisfies MorePage[]
 const goesUnderMore = (entry: Entry): entry is Entry & { id: MorePage } => MORE.includes(entry.id)
 
@@ -64,13 +64,13 @@ interface Pages {
  * offers them), Browser, Computers, Network, Extensions and Usage,
  * then an available update, the account notice, Settings and the account's avatar, which opens the account's menu. `dots`
  * marks an entry with the highest notification dot of what is in it (Bots, Threads, Extensions), no count;
- * `approvals` counts the devices waiting to be let in (on Computers). In a window too short for all of it, More stands
- * for four of the pages (`MORE`).
+ * `approvals` counts the devices waiting to be let in (on Computers). In a window too low to leave a place empty between
+ * the pages and what is under them, More stands for four of the pages (`MORE`).
  */
 export function NavRail({ page, go, dots, approvals, workflows }: Pages & { approvals: number; workflows: boolean }) {
   const entries = ENTRIES.filter((entry) => workflows || entry.id !== 'workflows')
   const { box, room } = useRoom()
-  const inMore = railOverflows(entries.length, room) ? entries.filter(goesUnderMore) : []
+  const inMore = railCrowded(entries.length, room) ? entries.filter(goesUnderMore) : []
   return (
     <nav className="nav-rail drag">
       <div ref={box} className="nav-rail-pages">
@@ -152,8 +152,8 @@ function MenuButton({ title, current = false, items, children }: { title: string
   )
 }
 
-/** The pages a low window has no room for, in a menu: the one shown is checked, and each has its dot, the highest of them
- * on More. `fits`: the rail has room for the rest, as it should. */
+/** The pages a low window keeps together, in a menu: the one shown is checked, and each has its dot, the highest of them on
+ * More. `fits`: the rail has room for the rest, as it should. */
 function MoreButton({ entries, fits, page, go, dots }: Pages & { entries: (Entry & { id: MorePage })[]; fits: boolean }) {
   useEffect(() => reportRailMore(fits), [fits])
   const items = (): MenuItem[] => entries.map(({ id, title, icon }) => ({

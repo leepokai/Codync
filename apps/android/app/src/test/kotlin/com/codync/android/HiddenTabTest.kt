@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +54,7 @@ class HiddenTabTest {
             Column {
                 // As the page in front does: a window whose field lets go of the focus gives it to the first that can take it.
                 Box(Modifier.size(1.dp).focusable())
-                TabLayer(shown) { BasicTextField("Fix the crash", {}, Modifier.testTag("box")) }
+                TabLayer(shown) { BasicTextField(rememberTextFieldState("Fix the crash"), Modifier.testTag("box")) }
             }
         }
         compose.onNodeWithTag("box").requestFocus()

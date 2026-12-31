@@ -29,18 +29,21 @@ import com.codync.android.design.*
     label: String? = null) {
     val hint = tr(prompt)
     val name = label ?: hint
-    BasicTextField(text, onChange, modifier.fillMaxWidth().semantics { contentDescription = name }, enabled = enabled,
-        singleLine = maxLines == 1, minLines = minLines, maxLines = maxLines, textStyle = style.copy(color = Palette.text),
-        cursorBrush = SolidColor(Palette.accent),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
-            keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
-        decorationBox = { field ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) Text(hint, style = style, color = Palette.tertiary, maxLines = maxLines)
-                field()
-            }
-        })
+    val keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+        keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text)
+    AsTyped(keyboard) {
+        BasicTextField(text, onChange, modifier.fillMaxWidth().semantics { contentDescription = name }, enabled = enabled,
+            singleLine = maxLines == 1, minLines = minLines, maxLines = maxLines, textStyle = style.copy(color = Palette.text),
+            cursorBrush = SolidColor(Palette.accent),
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = keyboard,
+            decorationBox = { field ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (text.isEmpty()) Text(hint, style = style, color = Palette.tertiary, maxLines = maxLines)
+                    field()
+                }
+            })
+    }
 }
 
 /** A small caption over a field (iOS `CredentialFieldRow`). */

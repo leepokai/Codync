@@ -11,7 +11,9 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 /// Methods that stand for one event with one fixed property.
-const FIXED: [(&str, Event, &str, &str); 17] = [
+const FIXED: [(&str, Event, &str, &str); 19] = [
+    ("previewWorkflowFile", Event::WorkflowFileReviewed, "outcome", "preview"),
+    ("approveWorkflowFile", Event::WorkflowFileReviewed, "outcome", "approved"),
     ("retryWorkflowStep", Event::WorkflowStepRetried, "outcome", "accepted"),
     ("editHandoff", Event::HandoffAnswered, "action", "edit"),
     ("keepConversation", Event::HandoffAnswered, "action", "keep"),
@@ -674,6 +676,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         | Event::ThreadRenamed
         | Event::ArtifactPublished
         | Event::VoiceRequestFailed
+        | Event::WorkflowFileReviewed
         | Event::WorkflowStepRetried
         | Event::TeamManaged => Some(refused(event, p, crate::analytics::category(error))),
         Event::SettingChanged if p.get("setting").and_then(Value::as_str) == Some(VOICE_SERVER) => {

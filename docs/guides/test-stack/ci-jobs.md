@@ -1,5 +1,5 @@
 ---
-description: Read when *Prove*, *burn-in* or a nightly run fails, a red check looks like a download's fault, you ask why a macOS job didn't run, or before you change a schedule.
+description: Read when *Prove*, *burn-in* or a nightly run fails, a red check looks like a download's fault or `dev`'s own, you ask why a macOS job didn't run, or before you change a schedule.
 ---
 
 # CI jobs: on a pull request, and at night
@@ -81,14 +81,15 @@ A check cancelled because a newer run took its place (a pull request opened, the
 
 ### Shown to fail on `dev` too
 
-A failure isn't the change's when the same test fails with the same error on `dev`. When a change lands there, only builds, lint and Android's unit tests run, so `dev` showing no failure says nothing about any other test:
+A failure isn't the change's when the same test, build or lint fails with the same error on `dev`. What lands there is only built (the host, the Mac app, Android, `cloud/`) and goes through *Repository lint* and Android's lint and unit tests, so `dev` showing no failure says nothing about anything else:
 
 | What failed | How `dev` fares |
 |---|---|
-| An Android flow or instrumented test | Run that one there: `gh workflow run android-e2e.yml --ref dev -f flows=<flow>.yaml`, or `-f instrumented=<Class>#<method>`. It prints the run's address: `node tools/cloud-tests.mjs --run <its number>` waits for it, about 12 minutes, and brings back the screens |
+| An Android flow or instrumented test | Run that one there: `gh workflow run android-e2e.yml --ref dev -f flows=<flow>.yaml`, or `-f instrumented=<Class>#<method>`. It prints the run's address: `node tools/cloud-tests.mjs --run <its number>` waits for it, about 12 minutes, and brings back the screens. `computer-choice-empty.yaml` can't be named: only a whole run (no `-f`) and the nightly have it |
+| An agent's scenario (`agent-upstream`) | Run it there: `gh workflow run agent-upstream.yml --ref dev -f only=<backend> -f scenario=<name>` |
 | A desktop spec, an iPhone flow | Last night's run of `desktop-e2e.yml` or `ios-e2e-nightly.yml`, which GitHub lists under `main`: `gh run list --workflow <file> --event schedule --limit 3` |
-| A Rust test of the host | Run it by its name in a worktree of `dev` |
-| A build, lint or an Android unit test | The newest runs on `dev`: `gh run list --branch dev --event push --limit 20` |
+| A test of the host, the desktop app, `cloud/` or the tools; the host's or the desktop app's lint | Run it in a worktree of `dev`, a test by its name |
+| One of those builds, *Repository lint*, Android's lint or a unit test of it | The newest runs on `dev`: `gh run list --branch dev --event push --limit 20`. An empty list, or one whose newest run is days old, is GitHub answering late, not `dev` passing: ask again (five of eight answers on 2026-12-31) |
 
 ## macOS only on release pull requests
 

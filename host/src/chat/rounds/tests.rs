@@ -2480,6 +2480,12 @@ pub fn put_asked(hub: &Hub, id: &str, recipient: &str, asked_at: i64) {
     put(hub, Question::for_test(id, recipient), |question| question.asked_at = asked_at);
 }
 
+/// [`put_asked`], on `page`, asked as `via` says.
+pub fn put_asked_on(hub: &Hub, id: &str, (recipient, page): (&str, &str), via: Via, asked_at: i64) {
+    let question = Question { page: page.to_owned(), via, asked_at, ..Question::for_test(id, recipient) };
+    put(hub, question, |_| {});
+}
+
 fn put(hub: &Hub, mut question: Question, edit: impl FnOnce(&mut Question)) {
     edit(&mut question);
     hub.change_rounds(|c| c.save(&question)).expect("saved");

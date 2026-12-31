@@ -1669,6 +1669,7 @@ pub fn entries(hub: &Hub, bot: &str, id: &str, limit: i64) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::chat::team::Hold;
+    use crate::store::rounds::Via;
 
     /// A box that won't save says what SQLite ran into, never only that it failed (`HostError` `cause`).
     #[test]
@@ -1745,6 +1746,47 @@ mod tests {
         told_over(&hub, "thread-1", Some(200));
         assert!(ended("new").await);
         assert_eq!(sides_until(&hub, "thread-1", 200, false).len(), 3);
+    }
+
+    /// The task `a` of `b1` that `thread-1` worked, which ended `status`, and the page of that thread with outside app
+    /// `app`.
+    fn ended_with_apps(status: &str) -> (Arc<Hub>, impl Fn(&str) -> String) {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        // Nothing takes up what is put on a page.
+        hub.rounds.hold();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&thread).expect("saved");
+        let task = json!([{"id": "a", "title": "a", "brief": "x", "status": status, "order": 1, "createdAt": 0,
+            "startedAt": 1, "endedAt": 100, "thread": "thread-1", "source": {"kind": "user"}}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &task.to_string()).expect("saved");
+        let on = hub.clone();
+        let page = move |app: &str| {
+            let rule = crate::store::PeerRule::Sender { from: format!("app:{app}") };
+            let app = conversation::Side::Peer { id: app, name: app, rule: &rule };
+            conversation::between(&on, &thread, app).expect("made").id
+        };
+        (hub, page)
+    }
+
+    /// A thread's task ended while its side session answers what the app that started it asked: that is answered all the
+    /// same, so its turn goes on, and only the one for another app stops. A Stop of the thread ends both.
+    #[tokio::test]
+    async fn a_tasks_end_leaves_the_side_session_that_answers_whoever_started_it() {
+        for (status, stops) in [("done", false), ("failed", false), ("stopped", true)] {
+            let (hub, page) = ended_with_apps(status);
+            let (own, other) = (page("own"), page("other"));
+            rounds::put_asked_on(&hub, "mine", ("thread-1", &own), Via::OwnThread, 50);
+            rounds::put_asked_on(&hub, "theirs", ("thread-1", &other), Via::ToThread, 50);
+            let [own, other] = [own, other].map(|page| chats::id(&page, "thread-1"));
+            for side in [&own, &other] {
+                hub.list_ended_actor(side);
+            }
+            let stopped = sides_until(&hub, "thread-1", 100, false);
+            assert!(stopped.contains(&other), "{status}: another app's goes unanswered: {stopped:?}");
+            assert_eq!(stopped.contains(&own), stops, "{status}: {stopped:?}");
+        }
     }
 
     /// A question waits for the work handed out for it: while a thread is at it, and until its report was read. Once the

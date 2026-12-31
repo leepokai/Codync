@@ -280,7 +280,7 @@ async fn connects_publishes_acl_past_a_stale_version_and_delivers_mail() {
     *fake.state.locked() = json!({"owner": test_owner(), "requests": [],
         "grants": [{"grantId": "grt_x", "deviceKey": injected, "deviceName": "x", "platform": "ios", "scopes": ["control"]}]});
 
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = crate::chat::calls::context::tests::folder();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
             .unwrap();
@@ -379,7 +379,7 @@ async fn an_unreadable_workflow_defers_hook_replacement_until_recovery() {
 async fn registers_webhooks_and_runs_public_deliveries_once() {
     let hub = temp_hub();
     let fake = Arc::new(Fake::default());
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = crate::chat::calls::context::tests::folder();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
             .unwrap();
@@ -461,7 +461,7 @@ async fn account_mail_waits_for_a_state_pull_instead_of_failing() {
         json!({"owner": test_owner(), "requests": [], "grants": [{"grantId": "grt_a", "deviceKey": dk}]});
     // The pull on connect fails: without the fix the item below would be refused for good.
     *fake.state_failures.locked() = 1;
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = crate::chat::calls::context::tests::folder();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
             .unwrap();
@@ -506,7 +506,7 @@ async fn a_private_relay_gets_its_token_only_to_enroll_and_never_changes_account
         })
         .unwrap();
     *fake.state.locked() = json!({"owner": null, "grants": [], "requests": []});
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = crate::chat::calls::context::tests::folder();
     let cfg: BotConfig =
         serde_json::from_value(json!({"id": "", "name": "B", "cwd": cwd, "backend": "custom", "command": "true"}))
             .unwrap();

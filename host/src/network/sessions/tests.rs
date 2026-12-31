@@ -120,7 +120,7 @@ fn a_hook_tells_of_new_mail_once_and_never_registers() {
     let sessions = Sessions::default();
     assert_eq!(sessions.hook(&store, "codex:unknown", Tier::Turn).unwrap(), None, "a hook doesn't register");
     let (s, _) = sessions
-        .register(&store, &caller(AgentKind::Codex, Some("t1"), "/tmp"), None, None, || Ok("api-codex".into()))
+        .register(&store, &caller(AgentKind::Codex, Some("t1"), "/nowhere"), None, None, || Ok("api-codex".into()))
         .unwrap();
     assert_eq!(s.key, session_key(AgentKind::Codex, "t1"));
     assert_eq!(s.tier, Tier::Pull);
@@ -167,9 +167,12 @@ fn a_hook_tells_of_new_mail_once_and_never_registers() {
 fn a_tier_only_rises_and_wakes_are_capped() {
     let store = store();
     let sessions = Sessions::default();
-    let (s, _) = sessions
-        .register(&store, &caller(AgentKind::ClaudeCode, Some("c1"), "/tmp"), None, None, || Ok("api-claude".into()))
-        .unwrap();
+    let (s, _) =
+        sessions
+            .register(&store, &caller(AgentKind::ClaudeCode, Some("c1"), "/nowhere"), None, None, || {
+                Ok("api-claude".into())
+            })
+            .unwrap();
     assert!(sessions.hook(&store, &s.key, Tier::Push).unwrap().unwrap().raised);
     assert!(!sessions.hook(&store, &s.key, Tier::Turn).unwrap().unwrap().raised);
     assert_eq!(sessions.by_key(&store, &s.key).unwrap().tier, Tier::Push, "never lowered");

@@ -123,7 +123,7 @@ mod tests {
     fn recall_task_finds_a_task_ended_weeks_ago_what_follows_it_and_its_threads_steps() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let (now, day) = (now_ms(), 24 * 60 * 60 * 1000);
         let recent = json!([{"id": "i2", "title": "Fix login", "brief": "Go on", "status": "done", "order": 0,
             "createdAt": now - day, "endedAt": now - day, "after": "i1", "thread": "thread-2", "result": "Fixed"},

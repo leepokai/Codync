@@ -559,7 +559,7 @@ mod tests {
         let (hub, node, folder) = hub_at_home().await;
         let named = |names: [&str; 2]| {
             for (id, name) in ["a", "b"].into_iter().zip(names) {
-                hub.store.save_bot(&crate::chat::calls::context::tests::bot(id, name, "/tmp")).unwrap();
+                hub.store.save_bot(&crate::chat::calls::context::tests::bot(id, name, "/nowhere")).unwrap();
             }
             publish(&hub);
             let mut offered: Vec<String> =
@@ -588,7 +588,7 @@ mod tests {
         use codync_network::{Access, Rule};
         let (hub, node, folder) = hub_at_home().await;
         let [al, bo] = [("a", "Al"), ("b", "Bo")].map(|(id, name)| {
-            let cfg = crate::chat::calls::context::tests::bot(id, name, "/tmp");
+            let cfg = crate::chat::calls::context::tests::bot(id, name, "/nowhere");
             hub.store.save_bot(&cfg).unwrap();
             cfg
         });

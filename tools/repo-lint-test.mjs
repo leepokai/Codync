@@ -388,12 +388,18 @@ try {
   // Android's keyboard corrects random letters a flow types, so a tag that is typed is made of digits.
   const typed = '- inputText: ${output.bot.name}\n'
   const [letters, digits] = ['Math.random().toString(36)', 'String(Math.random())']
-  for (const [flow, tag, flagged] of [[typed, letters, true], ['- inputText: "@${output.name} Hi"\n', letters, true], [typed, digits, false], [`${bot}- inputText: "Hi"\n`, letters, false]]) {
+  const setup = '# maestro-run: setup a-setup.mjs\n'
+  const search = (text) => `- runFlow:\n    file: subflows/search.yaml\n    env:\n      TEXT: "${text}"\n`
+  write('apps/maestro/subflows/search.yaml', '- tapOn: "Search"\n- inputText: "${TEXT}"\n')
+  for (const [flow, tag, flagged, script = 'a.js'] of [[typed, letters, true], ['- inputText: "@${output.name} Hi"\n', letters, true], [typed, digits, false], [`${bot}- inputText: "Hi"\n`, letters, false],
+    [`${setup}- inputText: "@\${REX} Hi"\n`, letters, true, 'a-setup.mjs'], [`${setup}- tapOn: "\${REX}"\n- inputText: "Hi"\n`, letters, false, 'a-setup.mjs'],
+    [search('${output.tag}'), letters, true], [search('${output.tag}'), digits, false], [bot + search('Hi'), letters, false]]) {
     write('apps/maestro/a.yaml', flow)
-    write('apps/maestro/a.js', `const tag = ${tag}.slice(2, 6)\n`)
-    check(names().includes('maestro-typed-letters') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)} with ${tag}: ${names()}`)
+    write(`apps/maestro/${script}`, `const tag = ${tag}.slice(2, 6)\n`)
+    check(names().includes('maestro-typed-letters') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)} with ${tag} in ${script}: ${names()}`)
+    rmSync(join(repo, 'apps/maestro', script))
   }
-  rmSync(join(repo, 'apps/maestro/a.js'))
+  rmSync(join(repo, 'apps/maestro/subflows/search.yaml'))
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',
@@ -444,6 +450,28 @@ try {
     git('rm', '-q', '--cached', file)
     rmSync(join(repo, file))
   }
+  // The copies the ChatGPT app makes of Claude Code's skills are ignored, a skill of ours in the same folder never.
+  const copies = (options) => lint(repo, { only: 'skill-copies', ...options }).flatMap(([, found]) => found)
+  write('.claude/skills/animate/SKILL.md', 'x\n')
+  check(copies().join() === '.gitignore: /.agents/skills/animate/ is missing', `flags a skill whose copy isn't ignored: ${copies()}`)
+  git('add', '.claude/skills')
+  check(copies({ staged: true }).length === 1, `flags it staged: ${copies({ staged: true })}`)
+  write('.agents/skills/animate/SKILL.md', 'x\n')
+  for (const staged of [false, true]) check(copies({ staged }).length === 1, `flags it once the app has copied it: ${copies({ staged })}`)
+  write('.gitignore', '/.agents/skills/animate/\n')
+  check(!copies().length, `lets an ignored copy pass: ${copies()}`)
+  git('add', '.gitignore')
+  check(!copies({ staged: true }).length, `lets it pass staged: ${copies({ staged: true })}`)
+  git('add', '-f', '.agents/skills/animate/SKILL.md')
+  for (const staged of [false, true]) check(copies({ staged }).join() === '.gitignore: /.agents/skills/animate/ is a skill of ours', `flags a line that hides our own skill: ${copies({ staged })}`)
+  write('.gitignore', '')
+  git('add', '.gitignore')
+  for (const staged of [false, true]) check(!copies({ staged }).length, `lets a skill both agents have pass: ${copies({ staged })}`)
+  write('.agents/skills/install/SKILL.md', 'x\n')
+  link('.claude/skills/install', '../../.agents/skills/install')
+  check(!copies().length, `lets a skill Claude Code only links to pass: ${copies()}`)
+  git('rm', '-rqf', '--cached', '.claude', '.agents', '.gitignore')
+  for (const made of ['.claude', '.agents', '.gitignore']) rmSync(join(repo, made), { recursive: true })
   // PowerShell with an encoded command, in what users install only.
   const encoded = `run('powershell', ['-Encoded${'Command'}', script])\n`
   write('docs/x.ts', encoded)

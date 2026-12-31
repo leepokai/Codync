@@ -73,8 +73,8 @@ async function showFoot(page: Page, foot: (typeof FOOTS)[number]) {
   for (const mark of ['.nav-rail-notice', '.update-badge']) await expect(page.locator(`.nav-rail ${mark}`)).toHaveCount(foot.marks.includes(mark) ? 1 : 0)
 }
 
-/** The rail's buttons from the top, once each was found clear of the one above it and the avatar, the last, in the window. */
-async function fitting(page: Page, what: string) {
+/** Checks that each of the rail's buttons is clear of the one above it, and the avatar, the last, in the window. */
+async function checkFit(page: Page, what: string) {
   const { height, boxes } = await page.locator('.nav-rail').evaluate((rail) => ({
     height: innerHeight,
     boxes: [...rail.querySelectorAll('button')].map((el) => ({ name: el.getAttribute('aria-label') ?? '', ...el.getBoundingClientRect().toJSON() as DOMRect })),
@@ -82,7 +82,6 @@ async function fitting(page: Page, what: string) {
   for (const [i, box] of boxes.slice(1).entries()) expect(box.top, `${what}, ${height} high: ${box.name} is clear of ${boxes[i]!.name}`).toBeGreaterThanOrEqual(boxes[i]!.bottom)
   expect(boxes.at(-1)!.name).toBe('Account')
   expect(boxes.at(-1)!.bottom, `${what}, ${height} high: the avatar is in the window`).toBeLessThanOrEqual(height)
-  return boxes.map((box) => box.name)
 }
 
 // Before More, an update pushed 32 of the avatar's 40 points out of the lowest window, and the notice with it all of them.
@@ -90,7 +89,7 @@ test('an update or the account notice never pushes the avatar out of the lowest 
   await inWindow(chatWindowMinHeight, async (page) => {
     for (const foot of FOOTS) {
       await showFoot(page, foot)
-      await fitting(page, foot.what)
+      await checkFit(page, foot.what)
     }
   })
 })
@@ -126,7 +125,8 @@ test('every page shows while a place stays empty above the foot, and a slow drag
       const up = [...Array.from({ length: 9 }, (_, i) => foot.whole - 5 + i), 760]
       for (const height of [...up, ...up.toReversed()]) {
         await setViewport(cdp, 1100, height)
-        expect((await fitting(page, foot.what)).includes('More'), `${foot.what}, ${height} high: More`).toBe(height < foot.whole)
+        await expect.poll(() => names(page), `${foot.what}, ${height} high`).toEqual(height < foot.whole ? SHORT : WHOLE)
+        await checkFit(page, foot.what)
       }
       expect(await switches(), `${foot.what}: up and back down`).toBe(2)
     }

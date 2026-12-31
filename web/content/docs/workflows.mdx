@@ -50,6 +50,8 @@ Steps drawn on the canvas already use this setting. Declining an approval still 
 
 Opening a workflow lets Codync inspect its script without starting a run or changing the file. On the desktop, select a step with a line number on the read-only canvas to open its source. You can pan, search, zoom and use the minimap. The phone and terminal show possible steps in the workflow details. “Determined at runtime” marks steps the script decides as it runs. Only a run can tell you which branches it takes and how many times a loop repeats.
 
+The desktop Script editor shows line numbers and highlights JavaScript. Long prompts wrap without adding line breaks to the file. If saving fails, your draft stays open. Correct the script and save again. If someone else saved first, copy your edits before you choose Cancel and reopen Script to see the new version.
+
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 
 Model names such as `opus` and `sonnet` refer to Claude Code by default. The computer keeps its own model choices. Moving a script to a project leaves those choices, sign-ins and commands on this computer. A step that names a bot uses that bot’s own settings.

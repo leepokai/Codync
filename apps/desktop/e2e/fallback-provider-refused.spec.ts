@@ -73,3 +73,54 @@ test('a signed-out agent still gets its sign-in card', async () => {
     await browser.close()
   }
 })
+
+// #1690: OpenCode's Claude Agent runs the user's own Claude Code, which a sign-in to OpenCode doesn't sign in. The chat
+// keeps the words that say what does, a bot with a fallback goes on to it, and OpenCode's other bots still answer.
+test('Claude Code signed out inside OpenCode says what to run, and asks for no sign-in to OpenCode', async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const bots: string[] = []
+  const openCode = async (name: string, model: string, fallbacks: object[] = []) => {
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', {
+      name: `${name} e2e ${stamp}`, backend: 'opencode', command: agent('primary'), model: `${model}-${stamp}`,
+      connectors: [], skills: [], notify: false, fallbacks,
+    })
+    bots.push(bot.id)
+    return bot.id
+  }
+  const chat = page.getByRole('log', { name: 'Messages' })
+  const say = async (name: string) => {
+    await page.locator('.roster-row', { hasText: `${name} e2e ${stamp}` }).click()
+    await typeMessage(page, 'Hello')
+  }
+  try {
+    const alone = await openCode('Claude Agent alone', 'claude-agent/opus')
+    const moved = await openCode('Claude Agent moved on', 'claude-agent/sonnet', [{ backend: 'codex', command: agent('standin'), model: null, modelOptions: {} }])
+    await openCode('Beside Claude Agent', 'other/mini')
+    const signedOut = {
+      code: -32603, message: 'Internal error: Claude Code is not logged in. Run `claude auth login` in a terminal.',
+      data: { service: 'session', errorName: 'provider.unknown' },
+    }
+    for (const id of [alone, moved]) writeFileSync(join(sandbox().home, 'bots', id, 'workspace', 'primary.error.json'), JSON.stringify(signedOut))
+
+    await say('Claude Agent alone')
+    await expect(chat.getByText('Claude Code is not logged in. Run `claude auth login` in a terminal.')).toBeVisible({ timeout: 30_000 })
+    await page.screenshot({ path: 'test-results/claude-agent-signed-out.png' })
+    await expect(chat.locator('.request-card')).toHaveCount(0)
+
+    await say('Claude Agent moved on')
+    await expect(chat.locator('.switch-divider').filter({ hasText: /OpenCode.*Codex.*Provider refused/ })).toBeVisible({ timeout: 30_000 })
+    await expect(chat.getByText('standin answered')).toBeVisible({ timeout: 30_000 })
+    await expect(chat.locator('.request-card')).toHaveCount(0)
+    await page.screenshot({ path: 'test-results/claude-agent-moved-on.png' })
+    for (const id of [alone, moved]) expect(await signInCards(page, id)).toBe(0)
+    const { bot } = await api<{ bot: Bot }>(page, 'updateBot', { id: moved })
+    expect(bot.resting?.filter((r) => !r.model)).toEqual([])
+
+    await say('Beside Claude Agent')
+    await expect(chat.getByText('primary answered')).toBeVisible({ timeout: 30_000 })
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

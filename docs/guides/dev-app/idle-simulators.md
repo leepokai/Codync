@@ -1,5 +1,5 @@
 ---
-description: Read when a worktree's iPhone simulator was shut down, stays open though nobody uses it, or a command waits for a place for one, or before you change when any of that happens.
+description: Read when a worktree's iPhone simulator was shut down, stays open though nobody uses it, or a command waits for a place for one, when you need another iPhone or iOS than it has, or before you change when any of this happens.
 ---
 
 # Idle iPhone simulators
@@ -51,8 +51,11 @@ A wait ends, and is in nobody's way:
 - They get a place in the order they came, a test as of when the job that started it came. The simulator the first one is about to get is kept for it, so a later test on that one waits too.
 - A simulator isn't shut down for a later run while a test that came first waits for something else to start on it.
 - A wait can outlast an agent's command, and one that is cut off starts over at the end of the queue. So start it [through `run-long.py`](../clean-code/waiting.md#waiting-for-anything-else), as the waiting line says.
+- It can outlast a test's own limit too. [The iPhone reconnect test](../test-stack/host-tests.md#the-iphone-reconnect-test) gives its phone ten minutes to pair, and the phone's part waits for its place within them (read from the code, not tried). Run it again when that happens.
 
-Claude Code's hook refuses `simctl boot` and `simctl bootstatus -b`, which open one past all this, and names `start`. More than the limit can still be open, since these wait for no place:
+Claude Code's hook refuses `simctl boot` and `simctl bootstatus -b`, which open one past all this, and names `start`. That opens the simulator that has the name, and makes an iPhone 17 on the newest iOS when none has. So for another iPhone or an older iOS, make one yourself (`xcrun simctl create "Codync <name>" <device type> <runtime>`) and open it with `start <name>`. Delete it with `delete <name>`: [the clean-up](cleaning-up.md) takes only a sandbox's, or one named after a task.
+
+More than the limit can still be open, since these wait for no place:
 
 - an Xcode test that names its simulator (`name=…` in `-destination`) and not its udid. That simulator counts only once it is open, so give the udid.
 - a script you wrote, which the hook doesn't see into. Have it open its simulator with `start` too.
@@ -75,4 +78,5 @@ Both know only of one that was shut down for want of use or to make room for ano
 - Each open one, unless it is to stay open, has one process that looks after it and ends with it: `node -e import(process.env.LOOKS_AFTER)… // Codync <name>` in `ps`. It holds no place in the queue, and works in no worktree, so none is kept because of it. There is nothing to install and nothing that starts with the computer. What goes wrong with one is in `~/.cache/codync-maestro/simulators.log`.
 - Before it shuts one down it marks it as being closed and looks once more, and so does a run that makes room for its own. A run that wants the simulator meanwhile waits and opens it again, and a mark whose process died counts for nothing.
 - `tools/simulator-places.mjs` decides who may open one and which is shut down for it. Runs that wait for their phones are in a table of their own in the queue's file (`held`): an older checkout reads only `runs`, and would let no build past them.
-- One opened past these scripts, by an older checkout or a bare `simctl boot`, has no such process. It stays open until the clean-up stops it, or until a newer checkout's `start`, `serial` or run on it has it looked after.
+- The queue's file also keeps the ports of [Maestro's drivers](../test-stack/maestro.md#what-the-runner-keeps-apart) apart. So a trial of these scripts with a file of its own (another `HOME`) needs other ports than `DRIVER_PORT` in `tools/maestro-phones.mjs` gives: one got the port of another worktree's run on 2026-12-31, and its Maestro looked at that one's phone.
+- One opened past these scripts, by an older checkout or a bare `simctl boot`, has no such process. It stays open, and keeps its place, until a newer checkout's `start`, `serial` or run on it has it looked after, or until somebody stops it. The clean-up does so only for one whose sandbox no longer runs.

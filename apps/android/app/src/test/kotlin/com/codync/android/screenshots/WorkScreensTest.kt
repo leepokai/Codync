@@ -7,6 +7,7 @@ import org.junit.Test
 /** The Threads tab and the Workflows page, and what opens from them. */
 class WorkScreensTest : Screens() {
     @Test fun threads() = screen { openThreads() }
+    @Test fun `threads-wide`() = screen(800, TABLET) { page(LinkPage.Threads); tap(CHART) }
     @Test fun `threads-filter-menu`() = screen { openThreads(); tap(FILTER) }
     @Test fun `threads-by-status`() = screen { openThreads(); tap(FILTER); tap("Group by status"); back() }
     @Test fun `threads-search`() = screen { openThreads(); tap("Search"); type("notes") }

@@ -119,6 +119,8 @@ import Testing
     #expect(AnalyticsEvent.drawerUsed(.bots, .swipe, .row).name == "drawer_used")
     #expect(try json(.drawerUsed(.bots, .swipe, .row)) == #"{"by":"swipe","ended":"row","list":"bots"}"#)
     #expect(try json(.drawerUsed(.threads, .button, .new)) == #"{"by":"button","ended":"new","list":"threads"}"#)
+    #expect(AnalyticsEvent.sidebarShown.name == "sidebar_shown")
+    #expect(try json(.sidebarShown) == "{}")
     #expect(AnalyticsEvent.newThreadOpened(.tab).name == "new_thread_opened")
     #expect(try json(.newThreadOpened(.tab)) == #"{"by":"tab"}"#)
     #expect(AnalyticsEvent.threadGone(.notification).name == "thread_gone")

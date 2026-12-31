@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,21 @@ class DrawerTest {
         assertFalse(drawer.isOpen || drawer.isShown)
         drawer.fit(402f, 354f)
         assertEquals(0f, drawer.x, 0f)
+    }
+
+    @Test fun inAWideWindowTheListStandsBesideThePage() {
+        // A small tablet upright is just wide enough; a phone on its side is wide too, but not a tablet.
+        assertEquals(listOf(true, false, false), listOf(DpSize(744.dp, 1133.dp), DpSize(743.dp, 1133.dp), DpSize(915.dp, 412.dp)).map { Drawer.stands(it) })
+        drawer.open()
+        drawer.fit(800f, 354f, stands = true)
+        assertTrue(drawer.shows(DrawerList.Bots) && !drawer.isOpen && !drawer.isShown)
+        assertEquals("the page has its own room, and nothing of it is aside", 0f, drawer.x, 0f)
+        drawer.open()
+        assertFalse(drawer.isOpen || drawer.isShown)
+        drawer.turnTo(DrawerList.Threads)
+        assertTrue("the tab's list comes at once", drawer.shows(DrawerList.Threads) && !drawer.shows(DrawerList.Bots))
+        drawer.fit(402f, 354f)
+        assertFalse("in a narrow window it is under the page again", drawer.shows(DrawerList.Threads))
     }
 
     @Test fun aFingerTakesThePageOverWhereItStandsAndLeavesItOnTheNearerSide() {

@@ -13,7 +13,7 @@ struct BotsTab: View {
 
     var body: some View {
         NavigationStack {
-            page.toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
+            page.opens(app.drawer, "Bot list", dot: others)
         }
         // Another chat starts without the pages opened from the one before.
         .id(accounts.selection)
@@ -30,12 +30,15 @@ struct BotsTab: View {
     }
 }
 
-/// Opens the bot list beside the page of the Bots and the Extensions tab.
-struct BotListButton: View {
-    let others: NotificationDot?
-    @Environment(AppStore.self) private var app
-
-    var body: some View { DrawerButton("Bot list", dot: others) { app.drawer.open() } }
+extension View {
+    /// A tab's first page: its bar has the button that opens the list at its left, unless that stands there already.
+    func opens(_ drawer: Drawer, _ title: String, dot: NotificationDot?) -> some View {
+        toolbar {
+            if !drawer.stands {
+                ToolbarItem(placement: .topBarLeading) { DrawerButton(title, dot: dot) { drawer.open() } }
+            }
+        }
+    }
 }
 
 /// The Bots tab before there is a bot: what its computers wait for, or how to make the first one.

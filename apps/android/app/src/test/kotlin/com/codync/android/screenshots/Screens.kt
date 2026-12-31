@@ -16,6 +16,9 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** How wide a tablet on its side is, in dp: the list stands beside the page. */
+internal const val TABLET = 1280
+
 /**
  * The pictures of the app's screens before and after a change (tools/ui-screenshots/android.mjs), one test a screen: it opens
  * the screen as a person gets there, on the made-up story, and draws it under its own name. A name is the desktop's where

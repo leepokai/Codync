@@ -46,7 +46,7 @@ struct DrawerSwipe: UIGestureRecognizerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-            guard let swipe = recognizer as? UIPanGestureRecognizer else { return false }
+            guard !drawer.stands, let swipe = recognizer as? UIPanGestureRecognizer else { return false }
             let moved = swipe.translation(in: swipe.view)
             guard abs(moved.x) > abs(moved.y) * 1.15 else { return false }
             if drawer.isShown { return true }

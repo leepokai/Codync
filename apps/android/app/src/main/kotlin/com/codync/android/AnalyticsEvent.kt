@@ -471,6 +471,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class DrawerUsed(val list: DrawerList, val by: DrawerOpening, val ended: DrawerEnd) : AnalyticsEvent("drawer_used") {
         override val properties get() = mapOf("list" to list.json, "by" to by.json, "ended" to ended.json)
     }
+    /** The window has room for the list and the page beside each other, where there is no drawer (iOS `sidebarShown`): as the app starts, or made so. */
+    data object SidebarShown : AnalyticsEvent("sidebar_shown")
     /** A new thread was asked for (iOS `newThreadOpened`): where. */
     data class NewThreadOpened(val by: NewThreadPlace) : AnalyticsEvent("new_thread_opened") {
         override val properties get() = mapOf("by" to by.json)

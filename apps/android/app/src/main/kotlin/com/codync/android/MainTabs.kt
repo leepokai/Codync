@@ -140,17 +140,18 @@ internal enum class AppTab { Bots, Threads, Extensions }
     // Every bot the drawer lists: the button that opens it speaks for those whose chat the Bots tab doesn't have.
     val bots = shown.flatMap { state -> roster(state.bots).map { MergedBot(state.computer.id, it) } }
     val others = bots.filterNot { it.isIn(own) }.highestDot { it.bot.dot }
-    val listButton: @Composable () -> Unit = { DrawerButton(DrawerList.Bots.title, others, drawer::open) }
+    // A list that stands beside the page has no button.
+    val listButton: (@Composable () -> Unit)? = if (drawer.stands) null else ({ DrawerButton(DrawerList.Bots.title, others, drawer::open) })
     // Over a tab's first page a swipe is Back.
     val swipes = if (tab == AppTab.Extensions) extensions.page == ExtensionsPage.Cards else !covering
     DrawerStage(drawer, swipes, bots = {
-        ListInDrawer(app, accounts, AnalyticsScreen.Bots) {
+        ListInDrawer(app, accounts, drawer, AnalyticsScreen.Bots) {
             BotListView(app, listed, accounts, drawer, own.takeIf { tab == AppTab.Bots }, account, manage, create, edit,
                 hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                 mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
         }
     }, threads = {
-        ListInDrawer(app, accounts, AnalyticsScreen.AllWork) {
+        ListInDrawer(app, accounts, drawer, AnalyticsScreen.AllWork) {
             ThreadListView(app, account, threads, shown, filter, accounts, drawer, app.threads.shown, start = { startThread(NewThreadPlace.Drawer) }.takeIf { starts.any })
         }
     }) {
@@ -160,7 +161,7 @@ internal enum class AppTab { Bots, Threads, Extensions }
                     none = { NoChatPage(app, states, accounts, listButton, create, manage, barSpace) }, chat)
             }
             TabLayer(tab == AppTab.Threads, taps) {
-                val leading = @Composable { DrawerButton(DrawerList.Threads.title, app.threads.others(threads), drawer::open) }
+                val leading: (@Composable () -> Unit)? = if (drawer.stands) null else ({ DrawerButton(DrawerList.Threads.title, app.threads.others(threads), drawer::open) })
                 ThreadsTab(app, threadsPage, states, shown, starts, accounts, ChatOnTabs(leading, room) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, barSpace,
                     typesThread, typed = { typesThread = false }) { startThread(NewThreadPlace.Bar) }
             }
@@ -207,12 +208,13 @@ internal enum class AppTab { Bots, Threads, Extensions }
     }
 }
 
-/** One of the drawer's lists over what waits for access; it counts as [screen] while the drawer is open on it. */
-@Composable private fun ListInDrawer(app: AccountContext, accounts: AccountStore, screen: AnalyticsScreen, list: @Composable () -> Unit) {
-    if (LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(screen))
+/** One of the drawer's lists over what waits for access; it counts as [screen] while the drawer is open on it. Beside the page for good it
+ *  has neither: the page has what waits too. */
+@Composable private fun ListInDrawer(app: AccountContext, accounts: AccountStore, drawer: Drawer, screen: AnalyticsScreen, list: @Composable () -> Unit) {
+    if (LocalTabShown.current && !drawer.stands) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(screen))
     Column {
         Box(Modifier.weight(1f)) { list() }
-        AccessBanners(app, accounts, app.access.isNotEmpty(), Modifier.navigationBarsPadding().padding(bottom = Space.s8))
+        AccessBanners(app, accounts, app.access.isNotEmpty() && !drawer.stands, Modifier.navigationBarsPadding().padding(bottom = Space.s8))
     }
 }
 

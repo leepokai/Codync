@@ -62,10 +62,10 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 
 /**
- * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header, the [room] the row of tabs takes under
- * it, and what waits under its header ([notices]). A page over the tab's own has no room to keep; [under] is the bot it was opened from.
+ * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header, if any, the [room] the row of tabs takes
+ * under it, and what waits under its header ([notices]). A page over the tab's own has no room to keep; [under] is the bot it was opened from.
  */
-internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp? = null, val under: String? = null, val notices: @Composable () -> Unit = {})
+internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room: Dp? = null, val under: String? = null, val notices: @Composable () -> Unit = {})
 
 /** The place of a page's box: 8 over the [room] of the row of tabs, into which reaches what the box keeps under itself, or without a row over
  *  what the system keeps there; over a keyboard in either. */

@@ -44,7 +44,7 @@ import com.codync.android.design.*
 }
 
 /** The Bots tab before there is a bot: what its computers wait for, or how to make the first one (iOS `NoChatPage`). */
-@Composable internal fun NoChatPage(app: AccountContext, states: List<AppState>, accounts: AccountStore, leading: @Composable () -> Unit, create: NewChats,
+@Composable internal fun NoChatPage(app: AccountContext, states: List<AppState>, accounts: AccountStore, leading: (@Composable () -> Unit)?, create: NewChats,
     manage: () -> Unit, bottomInset: Dp) {
     if (LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Bots))
     val summary = connectionSummary(states)

@@ -58,19 +58,19 @@ internal sealed interface TitleLine {
 }
 
 /**
- * A tab's header, that of a page in one and the drawer's: the [leading] button (the account, or Back), the [title] as given
+ * A tab's header, that of a page in one and the drawer's: the [leading] button (the account, or Back), if any, the [title] as given
  * over a quiet [line] about it (iOS `listTitle`), then the [actions], [between] them and [end] after them; while [searching], the
  * search field and Cancel, which [close]s it.
  */
-@Composable internal fun ListHeader(leading: @Composable () -> Unit, title: String, line: TitleLine?, searching: Boolean = false, query: String = "",
+@Composable internal fun ListHeader(leading: (@Composable () -> Unit)?, title: String, line: TitleLine?, searching: Boolean = false, query: String = "",
     setQuery: (String) -> Unit = {}, close: () -> Unit = {}, modifier: Modifier = Modifier, prompt: String = "Search", between: Dp = Space.s8, end: Dp = Space.s16,
     actions: (@Composable RowScope.() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(start = Space.s16, end = if (searching) Space.s16 else end).height(HEADER_BUTTON),
         verticalAlignment = Alignment.CenterVertically) {
         if (searching) ListSearchField(query, setQuery, prompt, close)
         else {
-            leading()
-            ListTitle(title, line, alone = actions == null)
+            leading?.invoke()
+            ListTitle(title, line, alone = leading != null && actions == null)
             if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(between), content = actions)
         }
     }

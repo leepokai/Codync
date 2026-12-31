@@ -1,7 +1,8 @@
 // The Android app's pictures: the app itself on made-up data, drawn by Android's own code on this computer's JVM
 // (Robolectric, apps/android/app/src/test/kotlin/com/codync/android/screenshots), so without an emulator. A minute a side
 // and the time a build takes; their texts are measured in about three. Needs what building the app needs
-// (apps/android/README.md). It is CI that draws them (tools/android-here.mjs).
+// (apps/android/README.md). Only the cloud draws them, when asked: `node tools/cloud-tests.mjs --pictures` or `--text-fit`
+// (tools/android-here.mjs says why).
 import { spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,7 +22,7 @@ export const drawnBy = () => spawnSync(process.env.JAVA_HOME ? join(process.env.
 
 /** Does `work` in its turn with this computer's other heavy work. */
 async function inTurn(signal, work) {
-  mustBeAllowed('Drawing the Android screens (a pull request gets their pictures from CI)')
+  mustBeAllowed('Drawing the Android screens')
   const turn = await takeHeavyTurn('Android screens', { signal })
   try {
     await work()

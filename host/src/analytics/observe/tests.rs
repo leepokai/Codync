@@ -451,6 +451,17 @@ fn a_computer_rename_reports_without_the_name() {
 }
 
 #[test]
+fn workflow_step_retries_report_the_outcome_without_the_step_or_error_text() {
+    let (event, p) = observe(&Caller::Local, "retryWorkflowStep", &json!({"stepId": "private"})).unwrap();
+    assert_eq!(event, Event::WorkflowStepRetried);
+    assert_eq!(json!(p), json!({"client":"local","outcome":"accepted"}));
+    let error = crate::analytics::Refused::error("budget", "private reason");
+    let (event, p) = failed(event, p, &error).unwrap();
+    assert_eq!(event, Event::WorkflowStepRetried);
+    assert_eq!(json!(p), json!({"client":"local","outcome":"failed","error":"budget"}));
+}
+
+#[test]
 fn sections_count_without_their_names() {
     assert_eq!(
         props("renameSection", &json!({"from": "Work", "to": "Play"})),

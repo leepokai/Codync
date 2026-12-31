@@ -120,7 +120,8 @@ sign-in and another holds the task's message, that one.
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' More tab has the
   amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#more),
-  or the badge that picks the computer while the run is on another one.
+  or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
+  has the highest dot of the pages under it, and its menu shows each page's.
 - **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
   has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on More too, where the
   Bots tab then speaks for that one alone. So each dot leads to where its bot is one tap away.
@@ -130,7 +131,8 @@ sign-in and another holds the task's message, that one.
   threads' status** on, bot-started threads count too. Nothing else: no fallback to a failed thread's mark, so a
   heading never keeps a dot nobody can clear.
 - **App icon badge** (phones, while turned on in Settings): the number of items that need the user (amber) only.
-- **Extensions** install notices: a failed install's notice is red; a finished one gets no dot.
+- **Extensions** install notices: a failed install's notice is red, and while it is up so is the dot on the desktop
+  rail's Extensions entry; a finished one gets no dot.
 - **Terminal UI**: the same rule in glyphs: `●` white (bold), `●` amber, `●` coral, no counts; a thread's row keeps
   its own status glyph and, for one the user started, the glyph takes the dot's colour while unseen.
 

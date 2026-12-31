@@ -176,10 +176,12 @@ impl App {
         let Some(run) = v.get("run").cloned() else { return };
         for overlay in &mut self.overlays {
             if let Overlay::Workflows(sheet) = overlay {
+                sheet.review = None;
                 let named = text(&run, "workflowId");
                 let workflow =
                     if named.is_empty() { sheet.open_id().map(|(id, _)| id).unwrap_or_default() } else { named };
-                let page = WorkflowRun { workflow, run: Some(run), ..WorkflowRun::default() };
+                let mut page = WorkflowRun { workflow, full: Some(run), ..WorkflowRun::default() };
+                page.refresh_folds();
                 sheet.page = WorkflowPage::Run(Box::new(page));
                 return;
             }
@@ -194,7 +196,8 @@ impl App {
                 && (page.run.as_ref().is_none_or(|r| r["id"].as_str() == Some(id)) || text(&run, "id") == id)
             {
                 if run.get("steps").is_some() {
-                    page.run = Some(run);
+                    page.full = Some(run);
+                    page.refresh_folds();
                 }
                 return;
             }
@@ -221,6 +224,27 @@ impl App {
             }
         }
         self.request_workflow_list();
+    }
+}
+
+impl WorkflowRun {
+    pub(in crate::tui) fn can_retry_selected(&self) -> bool {
+        let Some(run) = &self.run else { return false };
+        let step = &run["steps"][self.cursor];
+        !self.workflow.starts_with("claude:")
+            && step["canRetry"].as_bool().unwrap_or_else(|| step["status"] == "failed")
+    }
+
+    pub(super) fn refresh_folds(&mut self) {
+        let Some(mut run) = self.full.clone() else { return };
+        if let Some(steps) = run["steps"].as_array_mut() {
+            let selected = self.run.as_ref().and_then(|r| r["steps"][self.cursor]["id"].as_str());
+            steps.retain(|step| step["foldedUnder"].as_str().is_none_or(|id| self.unfolded.contains(id)));
+            self.cursor = selected
+                .and_then(|id| steps.iter().position(|s| s["id"] == id))
+                .unwrap_or_else(|| self.cursor.min(steps.len().saturating_sub(1)));
+        }
+        self.run = Some(run);
     }
 }
 
@@ -277,7 +301,7 @@ pub(super) struct RunSnap {
     pub run_id: Option<String>,
     pub step_id: Option<String>,
     pub approval: Option<String>,
-    pub failed: bool,
+    pub can_retry: bool,
     pub question: String,
 }
 
@@ -295,7 +319,7 @@ pub(super) fn run_snapshot(sheet: &WorkflowSheet) -> Option<RunSnap> {
         run_id: page.run.as_ref().and_then(id),
         step_id: current.and_then(id),
         approval: approval.and_then(id),
-        failed: current.is_some_and(|s| s["status"] == "failed"),
+        can_retry: page.can_retry_selected(),
         question: approval.and_then(|s| s["title"].as_str()).unwrap_or("Approve this step?").to_owned(),
     })
 }
@@ -400,6 +424,25 @@ mod tests {
     use crate::tui::app::{next_request, recording_host, test_app};
     use crate::tui::net::Client;
     use crossterm::event::KeyCode;
+
+    #[tokio::test]
+    async fn workflow_retry_targets_only_the_selected_step_the_host_allows() {
+        let (base, mut requests) = recording_host().await;
+        let mut app = test_app();
+        app.client = Client::new(&base, Some("token"));
+        let run = json!({"id":"run","steps":[
+            {"id":"old","status":"failed","canRetry":false}, {"id":"latest","status":"failed","canRetry":true}
+        ]});
+        let page = WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() }));
+        let sheet = WorkflowSheet { page, ..WorkflowSheet::default() };
+        assert!(!run_snapshot(&sheet).unwrap().can_retry);
+        app.overlays.push(Overlay::Workflows(Box::new(sheet)));
+        app.on_key(KeyCode::Char('r').into());
+        app.on_key(KeyCode::Down.into());
+        app.on_key(KeyCode::Char('r').into());
+        let request = next_request(&mut requests).await;
+        assert!(request.starts_with("POST /api/retryWorkflowStep ") && request.contains(r#""stepId":"latest""#));
+    }
 
     #[tokio::test]
     async fn last_run_opens_even_when_history_arrives_before_the_workflow() {

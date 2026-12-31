@@ -16,6 +16,7 @@ struct WorkflowRunView: View {
     @State private var run: WorkflowRunDetail?
     @State private var soloStep: WorkflowStep?
     @State private var expanded: Set<String> = []
+    @State private var unfolded: Set<String> = []
     @State private var expandedInput: Set<String> = []
     @State private var error: String?
     @State private var busy = false
@@ -35,12 +36,21 @@ struct WorkflowRunView: View {
                     if let error {
                         Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
                     }
-                    let steps = orderedSteps(run)
+                    let steps = orderedSteps(run).filter { $0.foldedUnder.map(unfolded.contains) ?? true }
                     ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                         if let phase = step.phase, !phase.isEmpty, index == 0 || steps[index - 1].phase != phase {
                             Text(phase).font(.headline).foregroundStyle(Palette.text)
                         }
                         stepCard(step)
+                        if let counts = step.moreStates {
+                            let label = counts.keys.sorted().map { key in
+                                "\(counts[key, default: 0]) " + L10n.tr(WorkflowCopy.status(key) ?? key)
+                            }.joined(separator: " · ")
+                            let open = unfolded.contains(step.id)
+                            disclosure(L10n.tr(open ? "Show less" : "Show more") + " · " + label, open: open) {
+                                if open { unfolded.remove(step.id) } else { unfolded.insert(step.id) }
+                            }
+                        }
                     }
                 } else if let soloStep {
                     if let error {
@@ -123,6 +133,9 @@ struct WorkflowRunView: View {
                     RunStatusPill(status: step.status)
                 }
             }
+            if let start = step.startedAt, let end = step.endedAt {
+                Text(WorkflowCopy.duration(from: start, to: end)).font(.caption).foregroundStyle(Palette.secondary)
+            }
             if let agents = step.agents, !agents.isEmpty {
                 Text(agents.joined(separator: " → ")).font(.caption).foregroundStyle(Palette.secondary)
             }
@@ -135,9 +148,7 @@ struct WorkflowRunView: View {
                 }
                 .disabled(busy || model.isOffline)
             }
-            if let run, run.source != "claude", ["failed", "stopped"].contains(run.status),
-               step.status == "failed", !step.nodeId.contains("#"),
-               run.steps.last(where: { $0.nodeId == step.nodeId })?.id == step.id {
+            if let run, run.canRetry(step) {
                 Button(L10n.tr("Retry")) { Task { await control(run, retry: step.id) } }
                     .buttonStyle(.primary)
                     .disabled(busy || model.isOffline)

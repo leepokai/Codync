@@ -100,7 +100,7 @@ macOS runners are scarce (five at once, queues of an hour or more) and [after-co
 
 - `kit.yml` and `ios-e2e.yml` (the iPhone, [phones in CI](phones-in-ci.md)), `screen-macos.yml` (the macOS screen helper), `speech-macos.yml` (Apple's [speech](../../features/on-device-speech/checking.md)) and `macos-tool-tests.yml`: their `pull_request` trigger names `branches: [main]`, so they don't run on a PR into `dev` at all.
 - `host.yml`: the `test` and `once` jobs add `macos-latest` only when the base is `main` (into `dev` they run on the pull request's [final run](../pr-loops.md#the-outer-loop-final-gate); on every push run `lint`, formatting and clippy, `lint for Windows` and `changed`, [the tests of what changed](host-tests.md#what-runs-and-when), all on Linux). The `build` job (tags and `dev` pushes, which publish the dev release channel's macOS host archives) is unchanged.
-- `rust-cache.yml`: the macOS cache is saved only on `main`, the one release PRs read.
+- `rust-cache.yml`: the macOS [caches](ci-caches.md) are saved only on `main`, for release PRs.
 - `release-desktop.yml`: the `macos` job (signing and notarizing the Mac app) runs on tags, manual runs and release PRs into `main`, never on a PR into `dev`.
 - `desktop-e2e.yml`: the host and the shards run on `ubuntu-24.04` for a PR into `dev` and on macOS for a release PR, the nightly and manual runs (Windows beside them: [Windows in CI](desktop.md#windows-in-ci)). A Linux run has no System Events, so its specs that need it skip there, and so does `window-recovery.spec.ts`, which fails on Linux (the app doesn't come back from a crashed page): open bugs, caught on macOS only until fixed.
 
@@ -129,7 +129,7 @@ Both phones' suites are split by how long each flow took before, and nobody edit
 - **A new flow** counts as a middling one until a run has timed it.
 - **No times** (no artifact yet, or an unreadable one): the flows are dealt out in turn and the whole suite runs.
 
-An artifact and not GitHub's cache: the repository's 10 GB of caches fill up so fast that one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
+An artifact and not one of GitHub's [caches](ci-caches.md): jobs save none of their own, and when pull requests did, one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
 
 **What a split can't even out**: a flow that fails runs once more, after the simulator boots again. `tasks.yaml` alone takes 20 minutes on an iPhone, so its retry made one shard last 100 minutes on 2026-12-23. When a shard is late, look for a retry in its log first.
 

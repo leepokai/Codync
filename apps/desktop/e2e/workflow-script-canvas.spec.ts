@@ -4,7 +4,7 @@ import { api, attach, echoBot, openPage, rosterRow, steerBot } from './sandbox.t
 type Node = { id: string; kind: string; at: { x: number; y: number }; fields: Record<string, string> }
 type Step = { nodeId: string; kind: string; status: string; input: string; output?: string | null }
 type Run = { status: string; error?: string | null; graph: { nodes: Node[] }; steps: Step[] }
-type Workflow = { id: string; title: string; webhooks?: { localUrl: string; secret?: string }[] }
+type Workflow = { id: string; title: string; revision: number; webhooks?: { localUrl: string; secret?: string }[] }
 
 const at = (i: number) => ({ x: 40 + 320 * i, y: 40 })
 const trigger = (kind: string): Node => ({ id: 't', kind: 'trigger', at: at(0), fields: { trigger: kind } })
@@ -203,6 +203,20 @@ test('an unrestricted bot saves and runs its workflow with notices in its chat',
       await expect(page.locator('.chat-notice', { hasText: `${action} workflow: ${name}` })).toContainText('Approved')
     }
     await expect(page.locator('.permission-card')).toHaveCount(0)
+    // A plain return is stored as a graph. Give this bot-owned workflow a dynamic step.
+    await api(page, 'saveWorkflowScript', {
+      id: workflow.id, baseRevision: workflow.revision,
+      script: scriptOf(name, 'if (args.input) return await agent(args.input, {label:"Read"})\nreturn "ready"'),
+    })
+    const detail = await api<{ workflow: Workflow }>(page, 'workflow', { id: workflow.id })
+    expect(detail.workflow).toMatchObject({ source: 'script', starterOwner: botId })
+    await api(page, 'updateBot', { id: botId, hidden: true })
+    await showWorkflow(page, name)
+    await page.locator('.workflow-run-now').click()
+    const review = page.locator('.workflow-review')
+    await expect(review.locator('.choice-picker').first()).toHaveText(name)
+    await expect(review.getByRole('button', { name: 'Allow once' })).toBeEnabled()
+    await review.getByRole('button', { name: 'Cancel' }).click()
   }, (page, name) => steerBot(page, name, 60))
 })
 

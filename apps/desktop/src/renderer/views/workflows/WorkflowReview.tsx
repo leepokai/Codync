@@ -7,22 +7,28 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import type { RosterItem } from '../../store/app-model'
+import type { BotStore } from '../../store/bot-store'
 import { previewWorkflowRun, startReviewedWorkflowRun, type ReviewChoice, type Reviewed } from './api'
 import type { RunDetail, WorkflowDetail } from './workflow'
 
-export function WorkflowReview({ workflow, roster, close, started }: {
+export function reviewBots(store: BotStore, workflow: WorkflowDetail) {
+  const owner = workflow.starterOwner
+  if (!owner) return store.roster.filter(bot => bot.kind === 'agent')
+  const bot = store.bots.get(owner)
+  return bot?.kind === 'agent' ? [bot] : []
+}
+
+export function WorkflowReview({ workflow, close, started }: {
   workflow: WorkflowDetail
-  roster: RosterItem[]
   close: () => void
   started: (run: RunDetail) => void
 }) {
   const tr = useTr()
   const store = useStore()
-  const bots = roster.filter(r => r.store === store && r.bot.kind === 'agent')
-  const choices = [{ id: '', label: 'Default' }, ...Array.from(new Set(['claude', 'codex', ...bots.map(r => r.bot.backend)]), id => ({ id, label: id }))]
+  const bots = reviewBots(store, workflow)
+  const choices = [{ id: '', label: 'Default' }, ...Array.from(new Set(['claude', 'codex', ...bots.map(bot => bot.backend)]), id => ({ id, label: id }))]
   const [body, setBody] = useState<ReviewChoice>(() => ({
-    id: workflow.id, baseRevision: workflow.revision, starter: '', overrides: { steps: {} },
+    id: workflow.id, baseRevision: workflow.revision, starter: workflow.starterOwner ?? '', overrides: { steps: {} },
   }))
   const [review, setReview] = useState<Reviewed>()
   const [error, setError] = useState('')
@@ -79,7 +85,7 @@ export function WorkflowReview({ workflow, roster, close, started }: {
         {script ? <TextArea readOnly aria-label={tr('Script')} value={review?.script ?? workflow.script ?? ''} className="workflow-input workflow-script" /> : null}
         <HStack gap={8}>
           <Text grow>{tr('Bot')}</Text>
-          <ChoicePicker selection={body.starter} options={bots.map(({ bot }) => ({ id: bot.id, label: bot.name }))} onChange={starter => change({ ...body, starter })} />
+          <ChoicePicker selection={body.starter} options={bots.map(bot => ({ id: bot.id, label: bot.name }))} onChange={starter => change({ ...body, starter })} />
         </HStack>
         <HStack gap={8}>
           <Text grow>{tr('Workflow')}</Text>

@@ -21,15 +21,21 @@ pub struct Review {
 
 impl App {
     pub(super) fn review_script(&mut self, sheet: &mut WorkflowSheet, item: &Value) {
+        let owner = item["starterOwner"].as_str();
         let mut bots: Vec<_> = self
             .bots
             .values()
-            .filter(|b| !b.group && !b.plain && !b.hidden)
+            .filter(|b| !b.group && !b.plain && owner.map_or(!b.hidden, |id| id == b.id))
             .map(|b| (b.name.clone(), b.id.clone()))
             .collect();
         bots.sort();
         let Some((_, starter)) = bots.first() else {
-            sheet.error = Some("Choose a bot for this step".into());
+            // The host still checks any required starter and existing grant.
+            self.sheet(
+                "startWorkflowRun",
+                json!({"id": item["id"], "requestId": uuid::Uuid::new_v4().to_string()}),
+                Reply::Workflow(WorkflowReply::Started),
+            );
             return;
         };
         let body = json!({"id":item["id"],"baseRevision":item["revision"],"starter":starter,"overrides":{"steps":{}}});
@@ -157,6 +163,33 @@ impl App {
 mod tests {
     use super::*;
     use crate::tui::app::{Bot, test_app};
+
+    #[tokio::test]
+    async fn an_empty_roster_lets_the_host_check_a_script_without_a_starter() {
+        use crate::tui::app::{next_request, recording_host};
+        use crate::tui::net::Client;
+        let (base, mut requests) = recording_host().await;
+        let mut app = test_app();
+        app.client = Client::new(&base, Some("token"));
+        let mut sheet = WorkflowSheet::default();
+        app.review_script(&mut sheet, &json!({"id":"w","revision":1}));
+        let request = next_request(&mut requests).await;
+        assert!(request.starts_with("POST /api/startWorkflowRun ") && request.contains(r#""id":"w""#));
+        assert!(sheet.review.is_none());
+    }
+
+    #[tokio::test]
+    async fn only_the_hidden_owner_can_start_its_workflow() {
+        let mut app = test_app();
+        for id in ["visible", "owner", "other"] {
+            app.bots.insert(id.into(), Bot::parse(&json!({"id":id,"name":id,"hidden":id!="visible"})).unwrap());
+        }
+        let mut sheet = WorkflowSheet::default();
+        app.review_script(&mut sheet, &json!({"id":"w","revision":1,"starterOwner":"owner"}));
+        let review = sheet.review.unwrap();
+        assert_eq!(review.bots.len(), 1);
+        assert_eq!(review.body["starter"], "owner");
+    }
 
     #[tokio::test]
     async fn switching_starters_discards_the_previous_preview_before_approval() {

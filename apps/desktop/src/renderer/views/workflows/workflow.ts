@@ -56,6 +56,7 @@ export interface Graph {
 }
 
 export interface WorkflowSummary {
+  starterOwner?: string
   location?: { project?: string; file: string }
   id: string
   title: string

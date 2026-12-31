@@ -20,7 +20,7 @@ import { UndoStack } from './history'
 import { isWorkflowPinned, pinWorkflow } from './pins'
 import { GraphSaver, type FlushResult } from './save'
 import { WorkflowCanvas } from './WorkflowCanvas'
-import { WorkflowReview } from './WorkflowReview'
+import { reviewBots, WorkflowReview } from './WorkflowReview'
 import { WorkflowLocation } from './WorkflowLocation'
 import { WorkflowHud } from './WorkflowHud'
 import { WorkflowChat } from './WorkflowChat'
@@ -346,8 +346,12 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     if (!selected || await settle() !== 'ok') return
     try {
       if (source === 'script' && store.isLoopback) {
-        setReview((await fetchWorkflow(await store.ready(), selected)).workflow)
-        return
+        const { workflow } = await fetchWorkflow(await store.ready(), selected)
+        if (reviewBots(store, workflow).length) {
+          setReview(workflow)
+          return
+        }
+        // Without a picker, let the host check whether the script can run as saved.
       }
       const { run: started } = await startWorkflowRun(await store.ready(), selected, crypto.randomUUID(), fromNodeId)
       showStarted(started)
@@ -517,7 +521,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
           ))}
         </div>
       ) : null}
-      {review && selected === review.id ? <WorkflowReview workflow={review} roster={roster} close={() => setReview(null)} started={showStarted} /> : null}
+      {review && selected === review.id ? <WorkflowReview workflow={review} close={() => setReview(null)} started={showStarted} /> : null}
       <Dialog open={renaming} title={tr('Rename')} actions={[{ title: 'Rename', action: () => void rename() }]} onClose={() => setRenaming(false)}>
         <TextInput className="workflow-input" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
       </Dialog>

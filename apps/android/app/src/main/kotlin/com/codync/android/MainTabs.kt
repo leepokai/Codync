@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
@@ -37,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.ComputerSelection
@@ -120,9 +120,8 @@ internal enum class AppTab { Bots, Threads, Extensions }
         }
     }
     val density = LocalDensity.current
-    val keyboard = WindowInsets.ime
-    val typing by remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }
-    val gap = maxOf(Space.s8, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+    val typing = keyboardUp()
+    val gap = tabRowGap()
     // Access requests still waiting after their sheet closed: the code to check, until the computer answers.
     val tickets = app.access.values.sortedBy { it.requestId }
     var ticketsHeight by remember { mutableStateOf(0.dp) }
@@ -220,3 +219,6 @@ private fun Modifier.tabLayer(selected: Boolean): Modifier = zIndex(if (selected
 
 /** A tab's [dot] as the row draws it, said in the user's language; none when all is seen. */
 @Composable private fun tabDot(dot: NotificationDot?): TabDot? = dot?.let { TabDot(it.color, tr(it.label), it.accessibilityId) }
+
+/** What is free under the row of tabs: what the system keeps at the end of the window, or a little. */
+@Composable internal fun tabRowGap(): Dp = maxOf(Space.s8, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())

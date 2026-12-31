@@ -3,11 +3,14 @@ import Foundation
 /// The line under a card's name on the phones' Extensions page: what would make somebody open it (Android
 /// `ExtensionLine`), in the app's language.
 public struct ExtensionLine: Equatable, Sendable {
-    public var text: String
+    public let text: String
     /// Something behind the card waits for the user.
-    public var needsYou = false
+    public let needsYou: Bool
 
-    public init(_ text: String) { self.text = text }
+    public init(_ text: String, needsYou: Bool = false) {
+        self.text = text
+        self.needsYou = needsYou
+    }
 
     /// A run that waits for an approval comes before how many workflows there are.
     public static func workflows(_ workflows: [WorkflowSummary]) -> ExtensionLine {
@@ -35,13 +38,10 @@ public struct ExtensionLine: Equatable, Sendable {
     }
 
     private static func waiting(_ count: Int) -> ExtensionLine? {
-        guard count > 0 else { return nil }
-        var line = counting(count == 1 ? "{count} needs you" : "{count} need you", count)
-        line.needsYou = true
-        return line
+        count == 0 ? nil : counting(count == 1 ? "{count} needs you" : "{count} need you", count, needsYou: true)
     }
 
-    private static func counting(_ phrase: String, _ count: Int) -> ExtensionLine {
-        ExtensionLine(L10n.fill(L10n.tr(phrase), ["count": "\(count)"]))
+    private static func counting(_ phrase: String, _ count: Int, needsYou: Bool = false) -> ExtensionLine {
+        ExtensionLine(L10n.fill(L10n.tr(phrase), ["count": "\(count)"]), needsYou: needsYou)
     }
 }

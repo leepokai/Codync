@@ -47,7 +47,7 @@ public struct PlanRing: Codable, Hashable, Sendable {
     /// "Weekly · 42% used", the window named as the Usage tab names it ("Session" for the 5-hour one), then "Out of date"
     /// where it is.
     public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
-        ([tr(UsageWindow.title(ofLabel: label)), L10n.fill(tr("{percent}% used"), ["percent": String(percent)])]
-            + (outOfDate ? [tr("Out of date")] : [])).joined(separator: " · ")
+        [tr(UsageWindow.title(ofLabel: label)), L10n.fill(tr("{percent}% used"), ["percent": String(percent)]),
+         outOfDate ? tr("Out of date") : nil].compactMap(\.self).joined(separator: " · ")
     }
 }

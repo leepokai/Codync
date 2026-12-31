@@ -26,7 +26,7 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 | Codex | `AGENTS.md`, `.codex/config.toml`, `.agents/skills/*` | links; the config only in a trusted folder (below) |
 | Gemini CLI | `GEMINI.md`, `.gemini/settings.json` | links |
 | Cursor | `.cursor/mcp.json`, `.cursor/rules/*` | links |
-| OpenCode | `opencode.json` | link |
+| OpenCode | `opencode.json(c)`, `.opencode/opencode.json(c)` | links. The model list has none of theirs; a chat without them says so (`kept_from_chat`) |
 | DeepSeek Harness | `.dsh/skills/*` (it reads `.agents/skills/*`, above, too) | one link per entry |
 
 - **Links** are symlinks. On Windows, where a symlink needs Developer Mode or the right to make one, a refused symlink

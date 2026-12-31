@@ -64,7 +64,7 @@ struct ExtensionsTab: View {
         .toolbar {
             if let store, accounts.computers.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ComputerPicker(shown: store.computer) { app.extensionsComputer = $0 }
+                    ComputerPicker(shown: store.computer, waits: \.runWaits) { app.extensionsComputer = $0 }
                 }
             }
         }

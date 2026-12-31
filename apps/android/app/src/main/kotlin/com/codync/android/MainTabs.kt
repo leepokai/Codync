@@ -132,7 +132,7 @@ internal enum class AppTab { Bots, Threads, Extensions, Settings }
                 // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
                 val botsDot = listed.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
                 val threadDot = threadsDot(threads) { it.bot }
-                val extensionsDot = NotificationDot.NeedsYou.takeIf { plain.any { state -> state.workflows.any { it.needsYou } } }
+                val extensionsDot = NotificationDot.NeedsYou.takeIf { plain.any(AppState::runWaits) }
                 GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
                     TabItem(AppTab.Extensions, "Extensions", "square.grid.2x2", tabDot(extensionsDot)), TabItem(AppTab.Settings, "Settings", "gearshape")),
                     pick, Modifier.padding(bottom = maxOf(bottom - Space.s4, Space.s12)))

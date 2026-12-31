@@ -221,7 +221,7 @@ In the terminal UI these are the **Sandbox**, **Folders it can change**, **Sandb
 | **Limit queued routine runs** | A [routine](/docs/routines) of the bot's turns away new runs while this many wait; a webhook's sender tries again later. | 16 | 4–100 |
 | **Limit bots it creates** | With [Manage the team](/docs/teamwork#manage-the-team) on, the bot can't create another bot while this many made by it or by the bots it made are still there. | 20 | 5–50 |
 | **Limit routines per change** | With Manage the team on, one change by the bot saves at most this many routines. | 20 | 5–50 |
-| **Space out watchdog wake-ups** | The bot checks on one stuck task at most once in this long. Off, it can check each time Codync looks, every 5 minutes. | 60 min | 15–240 min |
+| **Space out watchdog wake-ups** | The bot checks on one stuck task at most once in this long. Off, it can check each time Codync looks, every 5 minutes; a task that stays silent, less and less often. | 60 min | 15–240 min |
 
 Last in the group, **Allow the agent's own session messaging** is a switch without a number, off unless you turn it on: on, the agent can message its other sessions on your computer with tools of its own, which you don't see in Codync; off, the bot's chat and threads talk only through Codync ([details](/docs/teamwork#only-through-codync)). It shows only for an agent that has such messaging (Claude Code, Qwen Code).
 

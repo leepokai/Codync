@@ -455,7 +455,7 @@ fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<
     let open = calls.iter().rfind(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")));
     match open {
         Some(call) => (silent >= quiet * IN_A_CALL).then(|| Signal::LongCall(title(call), silent / MINUTE)),
-        None => (silent >= quiet).then(|| Signal::Quiet(silent / MINUTE)),
+        None => (silent >= quiet).then_some(Signal::Quiet(silent / MINUTE)),
     }
 }
 

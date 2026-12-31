@@ -56,13 +56,10 @@ import kotlinx.coroutines.flow.emptyFlow
 
 internal enum class AppTab { Bots, Threads, More }
 
-/** The drawer at the left of Bots and More, and the button to it. */
-private const val BOT_LIST = "Bot list"
-
 /**
- * The row of tabs over Bots, Threads and More (at [extensions]), with the bot list in the [drawer] at their left (iOS
- * `RootView.tabs`): every tab stays alive, and the row gives way to a keyboard, to a page over the Bots tab's chat and to a thread,
- * whose own way back is at the top.
+ * The row of tabs over Bots, Threads and More (at [extensions]), with the bot list or the thread list in the [drawer] at their left
+ * (iOS `RootView.tabs`): every tab stays alive, and the row gives way to a keyboard and to a page over a tab's chat or thread, whose own
+ * way back is at the top.
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
     newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: ExtensionsPlace, onExtensions: (ExtensionsPlace) -> Unit,
@@ -73,55 +70,53 @@ private const val BOT_LIST = "Bot list"
     // What the lists and the extensions are drawn from: a bot's reply coming in changes nothing there.
     val plain = rememberUnchanged(states.map(AppState::withoutRows))
     val listed = rememberUnchanged(plain.withEachGroupOnce(shownIds))
+    val shown = remember(listed, shownIds) { listed.filter { it.computer.id in shownIds } }
     val create = remember(app, plain, newBot, newGroup) { newChats(app, plain, newBot, newGroup) }
     val chats = botsTabChats(app, accounts, states, listed, shownIds)
     val own = chats.firstOrNull()
-    // A thread chat open over the Threads tab.
-    var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
-    // The conversation opened from a thread on the Threads tab: Back from it returns to that thread, still open there.
-    var fromThread by remember { mutableStateOf<ShownChat?>(null) }
-    if (tab == AppTab.Threads && thread != null && chats.size > 1) fromThread = chats.last()
-    else if (fromThread !in chats) fromThread = null
-    val back = {
-        if (chats.last() == fromThread) onTab(AppTab.Threads)
-        accounts.closeChat()
-    }
-    val covering = when (tab) {
-        AppTab.Bots -> chats.size > 1
-        AppTab.Threads -> thread != null
-        AppTab.More -> false
-    }
+    val back = chatsBack(chats, tab, onTab, accounts)
     // The computers the bot list leaves out and each one's section order (the list loads it), which Threads follows too.
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
     // The bot list's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
     var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
     var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
-    // An open thread's page shows its rows; the list alone doesn't.
-    val threadStates = if (thread == null) listed else states
-    val threads by remember(threadStates, shownIds, byComputer, mergedOrder) { derivedStateOf {
-        threadRoster(threadStates.filter { it.computer.id in shownIds }, mergedOrder.takeUnless { byComputer }) { sectionOrders[SectionOrders.key(app.contextId, it)].orEmpty() }
+    val threads by remember(shown, byComputer, mergedOrder) { derivedStateOf {
+        threadRoster(shown, mergedOrder.takeUnless { byComputer }) { sectionOrders[SectionOrders.key(app.contextId, it)].orEmpty() }
     } }
-    // A notification's thread, opened over the Threads tab once its computer has it (a cold launch syncs first): from
-    // the list (its older threads too), else straight from that computer, which the tab's filter may hide.
-    val linked = app.threadLink?.let { link ->
-        val work = threads.firstOrNull { it.state.computer.id == link.computerId && it.bot.id == link.botId }?.bot?.work
-            ?: states.firstOrNull { it.computer.id == link.computerId }?.bots?.firstOrNull { it.id == link.botId }?.work
-        work?.firstOrNull { it.thread == link.threadId }?.let { ThreadRef(link.computerId, link.botId, it.id) }
+    val starts = threadStarts(threads, shown)
+    val threadsPage = remember(app.threads, states) { app.threads.page(states) }
+    // The new thread's box is to take the keyboard, once.
+    var typesThread by remember { mutableStateOf(false) }
+    val startThread = { by: NewThreadPlace ->
+        Analytics.capture(AnalyticsEvent.NewThreadOpened(by))
+        drawer.close(DrawerEnd.New)
+        // A thumb down at the tabs may only be looking.
+        typesThread = by != NewThreadPlace.Tab
+        accounts.startThread()
     }
-    LaunchedEffect(linked) {
-        if (linked == null) return@LaunchedEffect
-        thread = linked
-        accounts.threadLinkOpened()
+    LaunchedEffect(tab, drawer.isShown) { drawer.turnTo(if (tab == AppTab.Threads) DrawerList.Threads else DrawerList.Bots) }
+    // Another tab came to the front; as the phone is turned none does.
+    var front by remember { mutableStateOf(tab) }
+    LaunchedEffect(tab) {
+        if (front == AppTab.Threads && tab != AppTab.Threads) accounts.leaveThreads()
+        front = tab
+    }
+    // A page over the one the tab opens with.
+    val covering = when (tab) {
+        AppTab.Bots -> chats.size > 1
+        AppTab.Threads -> threadsPage is ThreadsPage.Thread && app.threads.over.isNotEmpty()
+        AppTab.More -> false
     }
     val filter = remember(listed, hidden, shownIds, manage) { ComputerFilter(listed, hidden, { hidden = it; RosterComputers.setHidden(context, it) },
         { for (state in listed) if (state.computer.id in shownIds) accounts.store(state.computer.id)?.reconnect() }, manage) }
-    // The Bots tab's chat counts itself.
-    if (tab != AppTab.Bots) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(if (tab == AppTab.Threads) AnalyticsScreen.AllWork else AnalyticsScreen.More))
+    // The chat and the thread of the other two count themselves.
+    if (tab == AppTab.More) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.More))
     val taps = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
-    // The tab in front, tapped again, goes back to its first page; there already, to the start of its list (iOS `RootView.choose`).
+    // The tab in front, tapped again: a new thread, or back to the first page, and there already to its start (iOS `RootView.choose`).
     val pick: (AppTab) -> Unit = { picked ->
         when {
             picked != tab -> onTab(picked)
+            picked == AppTab.Threads -> startThread(NewThreadPlace.Tab)
             picked == AppTab.More && extensions.page != ExtensionsPage.Cards -> onExtensions(extensions.copy(page = ExtensionsPage.Cards))
             else -> taps.tryEmit(Unit)
         }
@@ -130,35 +125,33 @@ private const val BOT_LIST = "Bot list"
     val typing = keyboardUp()
     val gap = tabRowGap()
     val room = gap + TAB_ROW_HEIGHT
-    // The chat has what waits for access under its header; every other page over the row.
-    val waiting = app.access.isNotEmpty() && (tab != AppTab.Bots || own == null)
+    // A chat and a thread have what waits for access under their header; every other page over the row.
+    val underHeader = when (tab) {
+        AppTab.Bots -> own != null
+        AppTab.Threads -> threadsPage is ThreadsPage.Thread || threadsPage == ThreadsPage.New && starts.any
+        AppTab.More -> false
+    }
+    val waiting = app.access.isNotEmpty() && !underHeader
     var waitingHeight by remember { mutableStateOf(0.dp) }
     // Over the cards' search box, where that shows.
     val searching = tab == AppTab.More && extensions.page == ExtensionsPage.Cards && extensions.shown(plain, app) != null
     // A list's last row scrolls clear of the row, of the fade over it and of what waits there.
     val barSpace = room + Space.s32 + if (waiting) waitingHeight + Space.s8 else 0.dp
     // Every bot the drawer lists: the button that opens it speaks for those whose chat the Bots tab doesn't have.
-    val bots = listed.filter { it.computer.id in shownIds }.flatMap { state -> roster(state.bots).map { MergedBot(state.computer.id, it) } }
+    val bots = shown.flatMap { state -> roster(state.bots).map { MergedBot(state.computer.id, it) } }
     val others = bots.filterNot { it.isIn(own) }.highestDot { it.bot.dot }
-    val listButton: @Composable () -> Unit = { DrawerButton(BOT_LIST, others, drawer::open) }
-    // Threads keeps nothing there, and over a tab's first page a swipe is Back.
-    val swipes = when (tab) {
-        AppTab.Bots -> !covering
-        AppTab.Threads -> false
-        AppTab.More -> extensions.page == ExtensionsPage.Cards
-    }
-    DrawerStage(drawer, BOT_LIST, swipes, panel = {
-        // What opens over the list closes with it.
-        CompositionLocalProvider(LocalTabShown provides drawer.isOpen) {
-            if (drawer.isOpen) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Bots))
-            Column {
-                Box(Modifier.weight(1f)) {
-                    BotListView(app, listed, accounts, drawer, own.takeIf { tab == AppTab.Bots }, account, manage, create, edit,
-                        hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
-                        mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
-                }
-                AccessBanners(app, accounts, app.access.isNotEmpty(), Modifier.navigationBarsPadding().padding(bottom = Space.s8))
-            }
+    val listButton: @Composable () -> Unit = { DrawerButton(DrawerList.Bots.title, others, drawer::open) }
+    // Over a tab's first page a swipe is Back.
+    val swipes = if (tab == AppTab.More) extensions.page == ExtensionsPage.Cards else !covering
+    DrawerStage(drawer, swipes, bots = {
+        ListInDrawer(app, accounts, AnalyticsScreen.Bots) {
+            BotListView(app, listed, accounts, drawer, own.takeIf { tab == AppTab.Bots }, account, manage, create, edit,
+                hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
+                mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
+        }
+    }, threads = {
+        ListInDrawer(app, accounts, AnalyticsScreen.AllWork) {
+            ThreadListView(app, account, threads, shown, filter, accounts, drawer, app.threads.shown, start = { startThread(NewThreadPlace.Drawer) }.takeIf { starts.any })
         }
     }) {
         Box(Modifier.fillMaxSize()) {
@@ -166,21 +159,21 @@ private const val BOT_LIST = "Bot list"
                 BotsTab(chats, states, ChatOnTabs(listButton, room) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, back,
                     none = { NoChatPage(app, states, accounts, listButton, create, manage, barSpace) }, chat)
             }
-            TabLayer(tab == AppTab.Threads, taps) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }
+            TabLayer(tab == AppTab.Threads, taps) {
+                val leading = @Composable { DrawerButton(DrawerList.Threads.title, app.threads.others(threads), drawer::open) }
+                ThreadsTab(app, threadsPage, states, shown, starts, accounts, ChatOnTabs(leading, room) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, barSpace,
+                    typesThread, typed = { typesThread = false }) { startThread(NewThreadPlace.Bar) }
+            }
             TabLayer(tab == AppTab.More, taps) { ExtensionsTab(app, listButton, plain, accounts, extensions, onExtensions, barSpace) }
             // Over the layer in front, which is raised itself.
             Box(Modifier.fillMaxSize().zIndex(2f)) {
-                AnimatedVisibility(!covering, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.fade()), fadeOut(Motion.fade())) {
-                    // The pages of the other two bring their own.
-                    if (tab == AppTab.Threads) TabRowGround(gap)
-                }
                 AccessBanners(app, accounts, waiting && !covering, Modifier.align(Alignment.BottomCenter)
                     .then(if (searching) Modifier.overKeyboard(room).padding(bottom = SEARCH_ROOM) else Modifier).padding(bottom = room + Space.s8)) {
                     waitingHeight = with(density) { it.toDp() }
                 }
                 AnimatedVisibility(!covering && !typing, Modifier.align(Alignment.BottomCenter).padding(bottom = gap),
                     fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { it }, fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { it }) {
-                    // A dot, no count: what waits on a tab behind the one in front. On More the button to the list has the other bots.
+                    // A dot, no count: what waits on a tab behind the one in front. On More the button to the bot list has the other bots.
                     val botsDot = when (tab) {
                         AppTab.Bots -> null
                         AppTab.Threads -> bots.highestDot { it.bot.dot }
@@ -194,6 +187,31 @@ private const val BOT_LIST = "Bot list"
                 }
             }
         }
+    }
+}
+
+/** Closes the page on top of the Bots tab's [chats]: back to the one under it, or to the Threads tab where it was opened from the thread there. */
+@Composable private fun chatsBack(chats: List<ShownChat>, tab: AppTab, onTab: (AppTab) -> Unit, accounts: AccountStore): () -> Unit {
+    var before by remember { mutableStateOf(chats) }
+    var fromThread by remember { mutableStateOf<ShownChat?>(null) }
+    // It comes while the thread is still in front.
+    if (chats != before) {
+        val opened = if (tab == AppTab.Threads) chats.drop(1).lastOrNull { it !in before } else null
+        fromThread = opened ?: fromThread?.takeIf(chats::contains)
+        before = chats
+    }
+    return {
+        if (chats.last() == fromThread) onTab(AppTab.Threads)
+        accounts.closeChat()
+    }
+}
+
+/** One of the drawer's lists over what waits for access; it counts as [screen] while the drawer is open on it. */
+@Composable private fun ListInDrawer(app: AccountContext, accounts: AccountStore, screen: AnalyticsScreen, list: @Composable () -> Unit) {
+    if (LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(screen))
+    Column {
+        Box(Modifier.weight(1f)) { list() }
+        AccessBanners(app, accounts, app.access.isNotEmpty(), Modifier.navigationBarsPadding().padding(bottom = Space.s8))
     }
 }
 

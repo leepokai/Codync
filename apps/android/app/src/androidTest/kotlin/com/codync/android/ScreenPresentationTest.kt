@@ -20,6 +20,8 @@ import com.codync.android.design.CodyncSheet
 import com.codync.android.design.LocalTabShown
 import com.codync.android.design.SearchField
 import com.codync.android.design.Text
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -63,7 +65,9 @@ class ScreenPresentationTest {
 
     @Test fun aLinkClosesTheAccountSheetItWouldOpenUnder() = compose.withPreviewAccounts(computer) { accounts ->
         val context = mutableStateOf(fixture())
-        compose.setContent { Hosted { CodyncApp(context.value, computers, accounts) } }
+        // It can start a thread, so the tab doesn't wait for it to say so.
+        val said = state.copy(hello = buildJsonObject { put("startThread", true) })
+        compose.setContent { Hosted { CodyncApp(context.value, mapOf(computer.id to said), accounts) } }
         compose.openBotList()
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
@@ -71,7 +75,8 @@ class ScreenPresentationTest {
         compose.runOnUiThread { context.value = context.value.copy(navigationRequest = 1, navigationPage = LinkPage.Threads) }
         compose.onNodeWithText("Show status").assertDoesNotExist()
         compose.onNode(tab("Threads")).assertIsSelected()
-        // Opened again, there from the Threads tab, the sheet starts at its first page.
+        // Opened again, there from the thread list, the sheet starts at its first page.
+        compose.onNodeWithTag("open-drawer").performClick()
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Scan a computer's code").assertIsDisplayed()
     }

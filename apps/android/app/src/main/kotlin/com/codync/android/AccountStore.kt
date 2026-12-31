@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * The ViewModel the UI talks to (iOS `AccountStore`): the active account, its computers with one
  * [AppStore] each, and the one writer of [AccountContext]. This file holds the account context's
- * lifecycle (load, retire), the computers' list and the Bots tab's chats; signing in, pairing, access and links are
+ * lifecycle (load, retire), the computers' list and the Bots tab's chats; the Threads tab, signing in, pairing, access and links are
  * `AccountStore` extensions in the `AccountStore*.kt` files beside it.
  */
 class AccountStore(application: Application) : AndroidViewModel(application) {
@@ -97,17 +97,19 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
             val lead = withContext(Dispatchers.IO) { local.shortcutLead() }
             // Only conveniences: a damaged one starts over rather than keep the account from opening.
             val shared = withContext(Dispatchers.IO) { runCatching { local.shareRecipients() }.getOrDefault(emptyList()) }
+            val threads = withContext(Dispatchers.IO) { runCatching { local.threads() }.getOrDefault(KeptThreads()) }
             val lastNewThread = withContext(Dispatchers.IO) { runCatching { local.lastNewThread() }.getOrNull() }
             mutableState.update { AccountContext(contextId = local.referenceId, generation = it.generation + 1, account = it.account,
-                computers = computers, chats = listOfNotNull(lastBot), lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, lastNewThread = lastNewThread,
-                tasks = PushPreferences.tasks(getApplication()),
+                computers = computers, chats = listOfNotNull(lastBot), threads = threads.place, lastNewThread = lastNewThread, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, tasks = PushPreferences.tasks(getApplication()),
                 setupComplete = complete || computers.isNotEmpty() || Analytics.onboarded,
                 withoutAccount = userId == null && withoutAccountChosen,
                 error = if (rescan) SCAN_AGAIN else null) }
+            keepThreads(threads)
             // A computer that can't open (damaged drafts) is reported; the others, the cloud and the widgets go on.
             for (computer in computers) try { open(computer) }
                 catch (error: CancellationException) { throw error }
                 catch (error: Exception) { mutableState.update { it.copy(error = error.message ?: "Couldn't open ${computer.name}.") } }
+            reopenThread()
             // Outgoing files no queued message or draft of any computer needs anymore.
             withContext(Dispatchers.IO) { AttachmentFiles(getApplication(), local.directory).retainPending(stores.value.flatMap { it.pendingFiles() }) }
             if (userId != null) configureCloud(userId)
@@ -191,7 +193,9 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
     /** Opens [computer]'s store and, in the foreground, its link (iOS `AccountStore.open`). */
     internal suspend fun open(computer: Computer) {
         val context = state.value
-        val store = AppStore(getApplication(), local, computer, context.contextId, context.generation, contextJob, ::saveComputer, ::openChat, ::publishUsage)
+        val store = AppStore(getApplication(), local, computer, context.contextId, context.generation, contextJob, ::saveComputer, ::openChat, ::publishUsage) { gone ->
+            closeThread { it == gone }
+        }
         store.select(context.chats.frontOn(computer.id))
         store.open()
         store.setAccountView(context.cloudOf(computer.id), context.appFloor)
@@ -204,6 +208,7 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
     internal suspend fun close(id: String) {
         val store = store(id) ?: return
         mutableStores.update { list -> list.filter { it.id != id } }
+        closeThread { it.computerId == id }
         store.retire()
         computerChanges.withLock {
             val computers = state.value.computers.filter { it.id != id }

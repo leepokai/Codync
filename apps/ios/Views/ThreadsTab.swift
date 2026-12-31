@@ -2,148 +2,61 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// The Threads tab, the desktop's Threads list: every task of the bots on the computers the Bots tab shows, in its
-/// order, laid out as its filter menu says. A tap pushes the task's thread chat over the list, or opens the bot's chat
-/// (on the Bots tab) at its card, or its details. Its header, the Bots tab's: the account, the title over how the
-/// computers are connected, then the desktop's buttons: the filter menu, Search (threads by title or bot, flat
-/// and newest first) and New thread, a page pushed over the list (`NewThreadView`), with no bot where a computer can
-/// start one so, else with a bot.
+/// The Threads tab: the thread opened last, or a new one. The other threads are in the drawer at its left
+/// (`ThreadListView`), which the button at the top left opens, or a swipe to the right.
 struct ThreadsTab: View {
     let roster: [RosterItem]
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
+    @Environment(\.tabRowRoom) private var room
     @AppStorage("hiddenComputers") private var hiddenComputers = ""
-    @AppStorage(ListLayout.threadsGroup) private var grouping = ThreadGrouping.folder.rawValue
-    @AppStorage(ListLayout.threadsByActivity) private var byActivity = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var searching = false
-    @State private var query = ""
 
     var body: some View {
-        let key = { (item: RosterItem) in "\(item.ref.computerId)/\(item.ref.botId)" }
-        let shows = { (item: RosterItem) in accounts.store(for: item.ref.computerId)?.showsBotThreadStatus ?? false }
-        let sections = ThreadSections(roster, grouping: ThreadGrouping(rawValue: grouping) ?? .folder,
-                                      byActivity: byActivity, key: key, computer: { $0.computer.name }, bot: \.bot,
-                                      botStatus: shows)
-        let query = query.trimmingCharacters(in: .whitespaces)
-        let found = query.isEmpty ? nil : ThreadSections.found(roster, matching: query, key: key, bot: \.bot, botStatus: shows)
         NavigationStack {
-            Group {
-                if found?.isEmpty == true {
-                    EmptyState(title: "No results", systemImage: "magnifyingglass")
-                } else if found == nil && sections.needsYou.isEmpty && sections.groups.isEmpty && sections.byStatus.isEmpty && sections.recent.isEmpty {
-                    EmptyState(title: "No threads right now", systemImage: "checklist",
-                               message: "Tasks your bots work on show up here.")
-                } else {
-                    ThreadList(sections: sections, found: found, store: { accounts.store(for: $0.ref.computerId) },
-                               openDetails: { openDetails($0, on: $1) },
-                               openChat: openChat,
-                               thread: Bindable(app).thread,
-                               loadMore: { shownStores.forEach { $0.loadOlderThreads() } })
+            page.toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    DrawerButton("Thread list", dot: accounts.otherThreads(in: roster)) { app.drawer.open() }
                 }
             }
-            .background(Palette.background)
-            .returnsToStart(app.toStart[.threads, default: 0])
-            .overTabRow()
-            .threadChat(Bindable(app).thread, store: { accounts.store(for: $0.ref.computerId) }, openChat: openChat)
-            .navigationDestination(isPresented: Bindable(app).newThread) {
-                NewThreadView(bots: threadBots, plains: plainStores, openDetails: { openDetails($0) }, openChat: openChat)
+        }
+        // Another thread starts without the pages opened from the one before.
+        .id(accounts.shownThread)
+    }
+
+    @ViewBuilder private var page: some View {
+        let bots = accounts.threadBots(in: roster)
+        let plains = accounts.plainThreadStores(hidden: hiddenComputers)
+        let starts = !bots.isEmpty || !plains.isEmpty
+        switch accounts.threadsPage {
+        case let .thread(target):
+            if let store = accounts.store(for: target.of.ref.computerId) {
+                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered, room: room),
+                               openChat: { app.openChat(of: target.of, at: $0) },
+                               startThread: starts ? { app.startThread(by: .bar) } : nil)
+                    .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
+                    .environment(store)
             }
-            .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    ComputerFilterHeader(accounts: accounts, hidden: $hiddenComputers, manage: { app.showComputers = true }) {
-                        group(.folder, "Group by folder", .folder)
-                        group(.bot, "Group by bot", .bot)
-                        group(.computer, "Group by computer", .computer)
-                        group(.status, "Group by status", .status)
-                        Divider()
-                        ListLayout.option("Sort by last active", ListLayout.tracked($byActivity, .threads, .activity, reduceMotion: reduceMotion))
-                        if !statusKeepers.isEmpty {
-                            Divider()
-                            ListLayout.option("Show bot threads' status",
-                                              detail: "Working, needs-you and failed marks on threads your bots started", botStatus)
-                        }
-                    }
-                    Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
-                    if !threadBots.isEmpty || !plainStores.isEmpty {
-                        Button(L10n.tr("New thread"), systemImage: "plus") { app.newThread = true }
-                    }
-                }
+        case .new where starts:
+            NewThreadView(bots: bots, plains: plains, room: room, typing: Bindable(app).typesThread)
+                .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
+        case .new:
+            waiting(for: accounts.awaitsBots)
+        case .awaited:
+            waiting(for: true).task(id: accounts.awaited) { await accounts.findThread() }
+        }
+    }
+
+    /// A computer is still to send what the page shows; or none can start a thread.
+    private func waiting(for sent: Bool) -> some View {
+        Group {
+            if sent {
+                Spinner(size: 28).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                EmptyState(title: "No threads right now", systemImage: "checklist", message: "Tasks your bots work on show up here.")
             }
-            .modifier(ListSearch(searching: $searching, query: $query, prompt: "Search"))
         }
-        // A notification's thread, once the roster has it (a cold launch syncs first).
-        .onChange(of: pendingThreadTarget?.task.id, initial: true) { _, _ in
-            guard let target = pendingThreadTarget else { return }
-            app.pendingThread = nil
-            app.newThread = false
-            app.thread = target
-        }
-        // Older threads, first page of each computer that lists them, again whenever a computer starts them over.
-        .task(id: shownStores.map { "\($0.computer.id)/\($0.olderThreadsGeneration)/\($0.listsOlderThreads)" }) {
-            shownStores.forEach { $0.loadFirstOlderThreads() }
-        }
-    }
-
-    /// The thread a notification asked for (`AppStore.pendingThread`), once its computer has it: from the list (its older
-    /// threads too), else straight from that computer, which the tab's filter may hide.
-    private var pendingThreadTarget: ThreadTarget? {
-        guard let link = app.pendingThread,
-              let item = roster.first(where: { $0.ref.computerId == link.computerId && $0.bot.id == link.botId })
-                ?? accounts.item(link.computerId, botId: link.botId),
-              let task = item.bot.work.first(where: { $0.thread == link.threadId }) else { return nil }
-        return ThreadTarget(of: item, task: task)
-    }
-
-    /// The bots a thread can start with, in the roster's order: not a group or the box without a bot, on an online
-    /// computer that starts threads (the desktop's `threadBots`).
-    private var threadBots: [RosterItem] {
-        roster.filter { item in
-            guard !item.bot.isGroup, !item.bot.plain, let store = accounts.store(for: item.ref.computerId) else { return false }
-            return store.startsThreads && store.connection == .online
-        }
-    }
-
-    /// The computers the tab shows where a thread may start without a bot, online and with an agent ready (the
-    /// desktop's `plainStores`).
-    private var plainStores: [BotStore] {
-        shownStores.filter { $0.startsThreadsWithoutBot && $0.connection == .online && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
-    }
-
-    /// The shown computers that keep *Show bot threads' status* (hosts before it don't): the computer keeps it, so it
-    /// reaches every device of the account.
-    private var statusKeepers: [BotStore] {
-        shownStores.filter { $0.connection == .online && $0.hello?.botThreadStatus != nil }
-    }
-
-    private var botStatus: Binding<Bool> {
-        Binding(get: { statusKeepers.allSatisfy(\.showsBotThreadStatus) }, set: { on in
-            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { for store in statusKeepers { store.setBotThreadStatus(on) } }
-        })
-    }
-
-    private var shownStores: [BotStore] {
-        ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.compactMap { accounts.store(for: $0) }
-    }
-
-    /// A thread's bot's chat, at the card `task` waits on when it needs the user.
-    private func openChat(_ item: RosterItem, _ task: WorkTask) {
-        if task.asksInChat { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
-        app.show(item.ref)
-    }
-
-    private func openDetails(_ item: RosterItem, on tab: DetailsTab = .details) {
-        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id, on: tab)
-        app.show(item.ref)
-    }
-
-    /// One grouping of the list's four, one at a time: unchecking it groups nothing.
-    private func group(_ by: ThreadGrouping, _ title: String, _ option: AnalyticsEvent.ListOption) -> some View {
-        ListLayout.option(title, Binding(get: { grouping == by.rawValue }, set: { on in
-            Analytics.shared.capture(.listLayoutChanged(.threads, option: option, on: on))
-            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { grouping = (on ? by : .none).rawValue }
-        }))
+        .background(Palette.background)
+        .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
+        .overTabRow()
     }
 }

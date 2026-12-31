@@ -21,7 +21,7 @@ struct BotsTab: View {
 
     @ViewBuilder private var page: some View {
         if let shown = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: shown.computerId) {
-            ChatView(botId: shown.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, returns: app.toStart[.bots, default: 0], room: room))
+            ChatView(botId: shown.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, returns: app.chatReturns, room: room))
                 .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
                 .environment(store)
         } else {

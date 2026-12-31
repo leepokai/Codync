@@ -137,15 +137,18 @@ struct RootView: View {
     }
 
     /// The system's tabs, each kept alive (scroll position, open chat), under the app's own row of them in place of the
-    /// system's bar, and the bot list in the drawer at their left.
+    /// system's bar, and the bot list or the thread list in the drawer at their left.
     private var tabs: some View {
         let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData),
                                             merged: botsByComputer ? nil : mergedOrder)
         let bots = accounts.roster(of: shownComputers)
         // What the button that opens the bot list says for the bots the Bots tab doesn't show.
         let others = bots.filter { $0.ref != accounts.selection }.highestDot(\.bot.dot)
-        return DrawerStage(app.drawer, swipes: app.tab != .threads) {
-            BotListView().tracked(app.drawer.isOpen ? .screenViewed(.bots) : nil)
+        let listed = app.drawer.isOpen ? app.drawer.list : nil
+        return DrawerStage(app.drawer) {
+            BotListView().tracked(listed == .bots ? .screenViewed(.bots) : nil)
+        } threads: {
+            ThreadListView(roster: threads).tracked(listed == .threads ? .screenViewed(.allWork) : nil)
         } page: {
             TabView(selection: Bindable(app).tab) {
                 Tab(value: AppTab.bots) { BotsTab(others: others).toolbar(.hidden, for: .tabBar) }
@@ -154,8 +157,13 @@ struct RootView: View {
             }
             .withTabRow(away: tabRowGivesWay, dots: dots(bots: bots, threads: threads), choose: choose)
         }
-        .tracked(screen.map { .screenViewed($0) })
+        .tracked(app.tab == .extensions ? .screenViewed(.extensions) : nil)
         .createsBots()
+        // Never the other list while one is on the screen.
+        .onChange(of: app.drawer.isShown ? nil : app.tab, initial: true) { _, tab in
+            if let tab { app.drawer.list = tab == .threads ? .threads : .bots }
+        }
+        .onChange(of: app.tab) { left, _ in if left == .threads { accounts.leaveThreads() } }
         // Without a chat to show, or once its bot is gone, the Bots tab goes on with the list's first one.
         .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shownComputers) : nil, initial: true) { _, first in
             if let first { accounts.selection = first }
@@ -189,28 +197,23 @@ struct RootView: View {
         return dots
     }
 
-    /// Nil on the Bots tab, whose chat reports itself.
-    private var screen: AnalyticsEvent.Screen? {
-        switch app.tab {
-        case .bots: nil
-        case .threads: .allWork
-        case .extensions: .extensions
-        }
-    }
-
-    /// Under a page opened from the chat, and under a thread, whose own way back is at the top.
+    /// Under a page opened from a chat or a thread, whose own way back is at the top.
     private var tabRowGivesWay: Bool {
         switch app.tab {
         case .bots: app.chatCovered
-        case .threads: app.thread != nil || app.newThread
+        case .threads: app.threadCovered
         case .extensions: false
         }
     }
 
-    /// A tap on the tab in front goes back to its first page; there already, to the page's start.
+    /// A tap on the tab in front: the chat's newest message, a new thread, or back to the cards.
     private func choose(_ tab: AppTab) {
         guard tab == app.tab else { return app.tab = tab }
-        if tab == .extensions, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart[tab, default: 0] += 1 }
+        switch tab {
+        case .bots: app.chatReturns += 1
+        case .threads: app.startThread(by: .tab)
+        case .extensions: app.extensions = []
+        }
     }
 
     /// Signed out, a build with accounts offers signing in or going on without one. While Clerk restores, the last

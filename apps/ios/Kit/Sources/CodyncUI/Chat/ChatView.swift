@@ -479,12 +479,12 @@ public struct ChatView: View {
 public struct ChatOnTabs {
     /// Whether a page opened from the chat stands over it, for the tabs' row to give way. Set to false, that page closes.
     let covered: Binding<Bool>
-    /// Counts the taps on the chat's own tab, which bring it to its newest message.
+    /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
     /// What the tabs' row takes over the chat's end.
     let room: CGFloat
 
-    public init(covered: Binding<Bool>, returns: Int, room: CGFloat) {
+    public init(covered: Binding<Bool>, returns: Int = 0, room: CGFloat) {
         self.covered = covered
         self.returns = returns
         self.room = room

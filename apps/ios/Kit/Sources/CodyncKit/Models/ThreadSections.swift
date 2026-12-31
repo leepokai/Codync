@@ -89,11 +89,14 @@ public struct ThreadSections<Row> {
 
     /// How it was grouped: by status, its headings count their rows.
     public let grouping: ThreadGrouping
-    public let needsYou: [Item]
-    public let groups: [Group]
+    public private(set) var needsYou: [Item]
+    public private(set) var groups: [Group]
     /// Grouped by status: each status group below Needs you that has rows, in `StatusGroup`'s order.
-    public let byStatus: [(group: StatusGroup, rows: [Item])]
-    public let recent: [Item]
+    public private(set) var byStatus: [(group: StatusGroup, rows: [Item])]
+    public private(set) var recent: [Item]
+
+    /// Every row listed.
+    public var items: [Item] { needsYou + groups.flatMap(\.rows) + byStatus.flatMap(\.rows) + recent }
 
     /// `key` tells the rows apart, `computer` names a row's computer. `byActivity`: by when each last moved (ended, else
     /// started, else added) instead of when it was added. `botStatus`: whether a row's computer shows bot threads'
@@ -152,6 +155,33 @@ public struct ThreadSections<Row> {
         }
         self.recent = recent
     }
+
+    /// These rows where `held` has them, each as it is now, and after them the older ones that a further page brought. A
+    /// newer one isn't there yet; what is gone is gone.
+    public func inPlaces(of held: Self) -> Self {
+        let places = Set(held.items.map(\.id))
+        guard let newest = held.items.map(\.task.createdAt).max() else { return self }
+        let now = Dictionary(items.map { ($0.id, $0) }) { first, _ in first }
+        func placed(_ rows: [Item], _ current: [Item]) -> [Item] {
+            rows.compactMap { now[$0.id] } + current.filter { !places.contains($0.id) && $0.task.createdAt <= newest }
+        }
+        var sections = held
+        sections.needsYou = placed(held.needsYou, needsYou)
+        let shown = Set(held.groups.map(\.key))
+        sections.groups = (held.groups + groups.filter { !shown.contains($0.key) }).compactMap { group in
+            var group = group
+            group.rows = placed(shown.contains(group.key) ? group.rows : [], groups.first { $0.key == group.key }?.rows ?? [])
+            return group.rows.isEmpty ? nil : group
+        }
+        sections.byStatus = StatusGroup.allCases.compactMap { group in
+            let rows = placed(held.rows(in: group), rows(in: group))
+            return rows.isEmpty ? nil : (group, rows)
+        }
+        sections.recent = placed(held.recent, recent)
+        return sections
+    }
+
+    private func rows(in group: StatusGroup) -> [Item] { byStatus.first { $0.group == group }?.rows ?? [] }
 
     /// The Threads tab's search, the desktop's `threadItems`: the tasks that have a thread whose title or bot's name
     /// (not the box without a bot's) has `query`, newest first, flat.

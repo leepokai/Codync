@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// The list under the page at its left, and where the page stands: at rest, under a finger or on its way
+/// The lists under the page at its left, one at a time, and where the page stands: at rest, under a finger or on its way
 /// (docs/design/ui-conventions/phone-navigation.md#the-drawer).
 @MainActor
 @Observable
@@ -17,6 +17,12 @@ public final class Drawer {
     public private(set) var isOpen = false
     /// Some of it is on the screen.
     public private(set) var isShown = false
+    /// The list in it. Not changed while some of it is on the screen.
+    public var list = AnalyticsEvent.DrawerList.bots {
+        didSet { if list == .threads { listsThreads = true } }
+    }
+    /// The thread list has been asked for once: it is kept from then on.
+    private(set) var listsThreads = false
     private(set) var width = Drawer.width(on: Drawer.unmeasured)
     /// The list takes the whole screen, nothing of the page beside it: while something is searched for in it.
     public var fillsScreen = false {
@@ -39,6 +45,9 @@ public final class Drawer {
     /// Where a finger at `x` holds the page: past the drawer's end it follows only a little.
     static func held(at x: CGFloat, width: CGFloat) -> CGFloat { max(0, x > width ? width + (x - width) * 0.18 : x) }
 
+    /// Whether `list` is on the screen, or some of it.
+    public func shows(_ list: AnalyticsEvent.DrawerList) -> Bool { isShown && self.list == list }
+
     public func open() {
         openedBy = .button
         rest(open: true)
@@ -47,7 +56,7 @@ public final class Drawer {
     /// `ended`: what closed it, for `drawer_used`.
     public func close(_ ended: AnalyticsEvent.DrawerEnd = .closed) {
         guard isOpen else { return }
-        Analytics.shared.capture(.drawerUsed(openedBy, ended))
+        Analytics.shared.capture(.drawerUsed(list, openedBy, ended))
         rest(open: false)
     }
 

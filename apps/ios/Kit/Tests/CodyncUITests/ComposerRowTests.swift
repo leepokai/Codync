@@ -126,7 +126,7 @@ private struct Row: Equatable {
     }
 
     func showNewThread() {
-        show(Composer(botId: "b1", replyingTo: .constant(nil), start: ComposerStart(draftKey: "b1", ready: true) { _ in true }))
+        show(Composer(botId: "b1", replyingTo: .constant(nil), start: ComposerStart(draftKey: "b1", ready: true, takesKeyboard: .constant(false)) { _ in }))
     }
 
     /// The words' field, from the screen's left to its right.

@@ -188,28 +188,31 @@ for path in ("apps/ios/App/Push.swift", "apps/ios/Kit/Sources/CodyncUI/Browser/B
 assert gate.missing([{**rules, "conclusion": "SKIPPED"}], "dev", "fix(ios): x", ["apps/ios/App/Push.swift"]) == [
     "Prove / prove", "iOS lint / swiftlint"]
 assert gate.missing([], "dev", "feat(ios): x", ["apps/ios/WhatsNew.md", "apps/screen-macos/Screen.swift", "tools/swiftlint/run.mjs"]) == []
+
 # A change to the host needs its push's two lints. The label ready-to-merge, put on by hand while that run went, cancelled
 # it and started one that skips them: every check counts as passed, and the gate still waits for a head they pass on.
-lints = [{**kit, "workflowName": "codync-host", "name": name} for name in ("lint", "lint for Windows")]
-of_run = lambda run, conclusion, checks: [{**c, "conclusion": conclusion, "completedAt": f"2026-12-31T10:0{run}:00Z",
-                                           "detailsUrl": f"https://github.com/x/y/actions/runs/{run}/job/1"} for c in checks]
-pushed, labelled = of_run(1, "SUCCESS", lints), of_run(2, "SKIPPED", lints)
-by_hand = [*of_run(1, "CANCELLED", lints), *labelled, *of_run(2, "SUCCESS", [{**lints[0], "name": "test"}])]
+def host_run(run, conclusion, jobs=("lint", "lint for Windows")):
+    return [prove_run(run, conclusion, f"0{run}:00", name=job, workflow="codync-host") for job in jobs]
+
+
+labeled = [*host_run(2, "SKIPPED"), *host_run(2, "SUCCESS", ["test"])]
+by_hand = [*host_run(1, "CANCELLED"), *labeled]
 assert gate.ci(by_hand, {2}) == ("pass", [])
 for path in ("host/src/hub.rs", ".github/workflows/host.yml"):
     assert gate.missing(by_hand, "dev", "feat(host): x", [path]) == ["codync-host / lint", "codync-host / lint for Windows"], path
-    assert gate.missing([*pushed, *labelled], "dev", "feat(host): x", [path]) == [], path
+    assert gate.missing([*host_run(1, "SUCCESS"), *labeled], "dev", "feat(host): x", [path]) == [], path
+# host.yml starts for the iPhone's language files too, which need neither lint.
 assert gate.missing([], "dev", "feat(ios): x", ["apps/ios/Kit/Sources/CodyncKit/Resources/Languages/de.json"]) == []
-# Each of these workflows has that name and job, and starts for every file that asks for it: the gate never waits for a
-# check that doesn't come.
-flows = {text.split("\n", 1)[0].removeprefix("name: "): text for text in (
-    path.read_text() for path in (pathlib.Path(__file__).resolve().parent.parent / ".github/workflows").glob("*.yml"))}
+# Each of these workflows has that name and job, and starts for every file that asks for it (its `**` is the gate's `*`):
+# the gate never waits for a check that doesn't come.
+workflows = (pathlib.Path(__file__).parents[1] / ".github/workflows").glob("*.yml")
+by_name = {text.partition("\n")[0]: text for text in map(pathlib.Path.read_text, workflows)}
 for (workflow, job), globs in gate.PATH_CHECKS.items():
-    trigger, jobs = flows[workflow].split("\njobs:\n")
-    assert f"\n{jobs}".count(f"\n  {job}:\n") + jobs.count(f"\n    name: {job}\n") == 1, (workflow, job)
-    starts_for = trigger.split("  pull_request:\n", 1)[1].split("paths: [", 1)[1].split("]", 1)[0]
+    trigger, jobs = by_name[f"name: {workflow}"].split("\njobs:")
+    assert jobs.count(f"\n  {job}:\n") + jobs.count(f"\n    name: {job}\n") == 1, (workflow, job)
+    starts_for = trigger.split("  pull_request:\n")[1].split("paths: [")[1].split("]")[0].replace("/**/*", "/**")
     for glob in globs:
-        assert any(f'"{glob.replace("/*", deep)}"' in starts_for for deep in ("/**/*", "/**")), (workflow, glob)
+        assert f'"{glob.replace("/*", "/**")}"' in starts_for, (workflow, glob)
 assert gate.proven([prove, proof], ["host/src/a.rs"])
 assert not gate.proven([prove, {**proof, "conclusion": "SKIPPED"}], [])
 for path in (".github/workflows/x.yml", "tools/pr-prove.mjs", "tools/temp-home.mjs", "tools/after-code-change/plan.mjs"):

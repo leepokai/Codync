@@ -577,7 +577,8 @@ const shellSyntax = (command) => {
   return null
 }
 
-const UDID = /[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}/i
+/** A simulator's udid, as a word of its own: the path of a task's worktree has such ids in it. */
+const UDID = /(?<![\w./-])[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}(?![\w./-])/i
 /** What simctl can only do with a simulator that is open. */
 const ASKS_SIMULATOR = new Set(['addmedia', 'get_app_container', 'getenv', 'install', 'io', 'keychain', 'launch', 'listapps', 'location', 'openurl', 'pbcopy', 'pbpaste', 'pbsync', 'privacy', 'push', 'spawn', 'status_bar', 'terminate', 'ui', 'uninstall'])
 /** What opens one: the command line may go on to use it. */
@@ -595,12 +596,12 @@ const simulatorShutDown = async (command, cwd) => {
   if (!simctl && !UDID.test(command)) return null
   const { PREFIX, usedByHand } = await import('../open-simulators.mjs')
   const { sandboxName } = await import('../../apps/desktop/src/shared/dev-sandbox.ts')
-  // One it doesn't name, as in `simctl io "$SIM" …`, is its checkout's own. Not when it names another: a udid that isn't a
-  // worktree's, or `booted`, which is never one that was shut down.
-  const own = simctl && !UDID.test(command) && !/\bbooted\b/.test(command) ? PREFIX + sandboxName(basename(checkoutOf(cwd) ?? ROOT)) : null
+  // One it doesn't name, as in `simctl io "$SIM" …`, is its checkout's own. Not when it names another, by a udid that isn't
+  // a worktree's. `booted` may be its own too, but never one that was shut down.
+  const own = simctl && !UDID.test(command) ? PREFIX + sandboxName(basename(checkoutOf(cwd) ?? ROOT)) : null
   const shut = usedByHand(command, own, tool('ios-simulator.mjs'))
   if (!shut || OPENS_SIMULATOR.test(command)) return null
-  const needsIt = programs(command).some(({ name, args }) => name === 'simctl' && ASKS_SIMULATOR.has(args[0]))
+  const needsIt = programs(command).some(({ name, args }) => name === 'simctl' && ASKS_SIMULATOR.has(args[0]) && !args.includes('booted'))
   return needsIt ? `${shut.why} ${shut.how}` : null
 }
 

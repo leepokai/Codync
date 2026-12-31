@@ -212,19 +212,22 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
     const mac = lab()
     for (const name of ['a', 'b']) mac.tool(['start', name], {})
     mac.setDevices('ios', [mac.a, mac.b])
-    mac.sql('UPDATE simulators SET used = 0')
     mac.sql('UPDATE simulators SET closed = ?, why = ? WHERE udid = ?', Date.now(), 'after 10 minutes without use', mac.b.serial)
-    mkdirSync(join(mac.home, 'b/.git'), { recursive: true })
-    mkdirSync(join(mac.home, 'b/apps'))
+    // Each one's checkout, with an id in its path, as a task's worktree has it.
+    const [inA, inB] = ['a', 'b'].map((name) => join(mac.home, 'worktrees', randomUUID(), name))
+    for (const checkout of [inA, inB]) mkdirSync(join(checkout, '.git'), { recursive: true })
     const env = { HOME: mac.home, PATH: `${mac.home}/bin:/bin`, CODYNC_SIMULATOR_IDLE_MINUTES: '0' }
     const hook = (command, cwd = mac.home) => {
       const { status, stderr } = spawnSync(process.execPath, [join(root, 'tools/hooks/bash-guard.mjs')], { env, input: JSON.stringify({ cwd, tool_input: { command } }), encoding: 'utf8' })
       return { status, stderr }
     }
     const { a: { serial: a }, b: { serial: b } } = mac
-    assert.deepEqual(hook(`xcrun simctl io ${a} screenshot a.png`), { status: 0, stderr: '' })
-    assert.ok(mac.row(mac.a).used > 0)
-    for (const [command, cwd] of [[`xcrun simctl launch ${b} app`], ['SIM=$(cat udid); xcrun simctl io "$SIM" screenshot b.png', join(mac.home, 'b/apps')]]) {
+    for (const [command, cwd] of [[`xcrun simctl io ${a} screenshot a.png`], [`cd ${inA} && xcrun simctl io "$SIM" screenshot a.png`, inA], ['xcrun simctl io booted screenshot a.png', inA]]) {
+      mac.sql('UPDATE simulators SET used = 0')
+      assert.deepEqual(hook(command, cwd), { status: 0, stderr: '' }, command)
+      assert.ok(mac.row(mac.a).used > 0, command)
+    }
+    for (const [command, cwd] of [[`xcrun simctl launch ${b} app`], [`cd ${inB} && SIM=$(cat udid); xcrun simctl io "$SIM" screenshot b.png`, join(inB, 'apps')]]) {
       const { status, stderr } = hook(command, cwd)
       assert.equal(status, 2, command)
       assert.match(stderr, /^Codync b was shut down at \d\d:\d\d, after 10 minutes without use\. `node "\/.*\/tools\/ios-simulator\.mjs" start b` opens it again/)
@@ -233,8 +236,8 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
       assert.deepEqual(hook(command), { status: 0, stderr: '' }, command)
     }
     // One that asks another simulator, in the checkout whose own was shut down.
-    for (const command of [`xcrun simctl io ${mac.own.serial} screenshot c.png`, 'xcrun simctl io booted screenshot c.png']) {
-      assert.deepEqual(hook(command, join(mac.home, 'b/apps')), { status: 0, stderr: '' }, command)
+    for (const command of [`xcrun simctl io ${mac.own.serial} screenshot c.png`, `cd ${inB} && SIM=${mac.own.serial}; xcrun simctl io "$SIM" screenshot c.png`, 'xcrun simctl io booted screenshot c.png']) {
+      assert.deepEqual(hook(command, inB), { status: 0, stderr: '' }, command)
     }
   })
 

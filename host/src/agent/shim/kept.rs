@@ -160,6 +160,14 @@ impl Durable for Kept {
     }
 }
 
+#[cfg(test)]
+impl Kept {
+    /// The stored sample of this version, every field set, for tests elsewhere.
+    pub(crate) fn sample() -> Self {
+        serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v8.json")).expect("the sample reads")
+    }
+}
+
 /// The text or thought the agent was streaming into an entry, which its next chunk goes on.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct OpenSeg {

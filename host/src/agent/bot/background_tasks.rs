@@ -420,8 +420,8 @@ impl Actor {
         let told = self.own_turn_rest.is_none() && !self.own_turns_untold();
         let as_any = |prompt: &Done| prompt.as_ref().is_ok_and(|end| StopReason::of(end) == StopReason::EndTurn);
         let prompt_ended = self.joined_failure.is_none() && self.held_done.as_ref().is_none_or(as_any);
-        let turn = self.own_turn_alone().filter(|_| told && prompt_ended && self.active_group.is_none())?;
-        (turn.session == self.turn_session).then_some(turn)
+        let goes_on = told && prompt_ended && self.active_group.is_none();
+        self.own_turn_alone().filter(|turn| goes_on && turn.session == self.turn_session)
     }
 
     /// Ends the chat's turn now where the agent's own already has, whether or not it would begin another.

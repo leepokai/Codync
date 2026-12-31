@@ -111,8 +111,7 @@ impl Actor {
             // Its session still runs in the freer mode: stopped, the turn is resumed under the row as it is now.
             return Err(Unkept::RowLowered);
         }
-        let begun = kept.prompt.is_some() || kept.own_turn.is_some();
-        let turn = kept.turn.filter(|_| begun).ok_or(Unkept::NoMark)?;
+        let turn = kept.turn.ok_or(Unkept::NoMark)?;
         let Attached { acp, inbox, answer } = attach(kept, kept.prompt, &self.cfg.id).await?;
         // Rules can change while attach waits. Install exactly the hold checked after it returns.
         if let Some(saved) = &kept.side {
@@ -294,7 +293,7 @@ impl Actor {
             Some(Tie::Compaction)
         } else if self.agent_turn.is_some() && self.own_turn_to_leave().is_none() {
             Some(Tie::AgentTurn)
-        } else if (self.held_done.is_some() && self.agent_turn.is_none()) || !self.steers_in_flight.is_empty() {
+        } else if !self.steers_in_flight.is_empty() {
             Some(Tie::Steer)
         } else if self.restart_after_turn {
             // A switch waiting for the turn to end leaves this process no longer the bot's.
@@ -704,8 +703,8 @@ mod tests {
         let cfg = turbo_cfg("adopt-restore", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v8.json")).unwrap();
-        let marked = Inflight { started: 1, follow_up: None, own: false, hold: None, own_row: false, hops: 3 };
+        let kept = Kept::sample();
+        let marked = Inflight { hops: 3, ..Inflight::plain(1) };
         let lane = fixture.actor.lane.clone();
         fixture.actor.restore_turn(&lane, &kept, 3, &marked);
         let actor = &fixture.actor;
@@ -733,11 +732,10 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
-        let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v8.json")).unwrap();
+        let mut kept = Kept::sample();
         let lane = actor.lane.clone();
         let hold = Some(Hold::message(Access::Ask));
-        let marked = Inflight { started: 1, follow_up: None, own: false, hold, own_row: false, hops: 0 };
+        let marked = Inflight { hold, ..Inflight::plain(1) };
         actor.restore_turn(&lane, &kept, 3, &marked);
         assert_eq!(hub.ceilings.access(&actor.cfg.id), Access::Ask);
 
@@ -799,7 +797,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-forget", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v8.json")).unwrap();
+        let kept = Kept::sample();
         shim::save(&hub.store, &fixture.actor.cfg.id, &kept).expect("saved");
         assert!(shim::left_running(&hub.store, &fixture.actor.cfg.id));
         let conn = fixture.actor.conn.take().expect("connected");
@@ -850,11 +848,9 @@ mod tests {
         let entry = hub
             .add_entry(&lane, EntryKind::Agent, 3, &json!({"text": "Half", "final": false, "author": "bot"}))
             .expect("entry created");
-        let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v8.json")).unwrap();
+        let mut kept = Kept::sample();
         kept.seg = Some(OpenSeg { kind: SegKind::Text, entry: entry.id.clone(), text: "Half a sentence".into() });
-        let marked = Inflight { started: 1, follow_up: None, own: false, hold: None, own_row: false, hops: 0 };
-        fixture.actor.restore_turn(&lane, &kept, 3, &marked);
+        fixture.actor.restore_turn(&lane, &kept, 3, &Inflight::plain(1));
         fixture.actor.close_seg();
         let stored = hub.store.entry(&entry.id).expect("entry exists");
         assert_eq!(stored.data["text"], "Half a sentence");

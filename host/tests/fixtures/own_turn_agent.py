@@ -10,7 +10,7 @@ and fails out of usage, `limit goal` on its way to a goal; `ask` asks for a perm
 the answer, `ask first` as Kilo does, before it tells of the call; refused, it says nothing more; `half` says the first
 half of its message, and the rest once the file `release` is there; `goal 3` is three turns, one right after another, and
 `goal` goes on with them until it is cancelled), and begins one: right behind its answer after the prompt `ask at once`.
-It logs each `initialize`, prompt, cancel and turn it begins to calls.jsonl."""
+It logs each `initialize`, cancel and turn it begins to calls.jsonl, and each prompt to requests.jsonl."""
 
 import itertools
 import json
@@ -160,7 +160,8 @@ for line in sys.stdin:
             log({"resume": params["sessionId"]})
         send({"id": rid, "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
-        log({"prompt": params["prompt"][0]["text"]})
+        with open("requests.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(message) + "\n")
         if speaks == "dsh" and not cancelled.is_set():
             took = {"type": "content", "content": {"type": "text", "text": json.dumps(ARMED, separators=(",", ":"))}}
             update("s1", {"sessionUpdate": "tool_call", "toolCallId": "g1", "title": "create_goal", "status": "in_progress"})

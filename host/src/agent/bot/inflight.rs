@@ -145,6 +145,11 @@ impl Inflight {
     const HOLD: &str = "hold";
     const ROW: &str = "row";
 
+    /// A turn running since `started` with nothing else to say of it.
+    pub(super) fn plain(started: i64) -> Self {
+        Self { started, follow_up: None, own: false, hold: None, own_row: false, hops: 0 }
+    }
+
     /// The turn of `bot` that is marked as running, if one is and its row reads: one that doesn't isn't resumed.
     pub(super) fn load(store: &Store, bot: &str) -> Option<Self> {
         store
@@ -199,7 +204,7 @@ impl Inflight {
                 _ => return None,
             }
         }
-        Some(Self { started, follow_up, own: false, hold, own_row, hops: 0 })
+        Some(Self { follow_up, hold, own_row, ..Self::plain(started) })
     }
 }
 
@@ -231,7 +236,7 @@ pub(crate) fn forget_running_turn(store: &Store, bot: &str) -> Result<()> {
 /// The row that marks a plain turn of `bot`'s as running since `started`, for tests elsewhere.
 #[cfg(test)]
 pub(crate) fn running_row(bot: &str, started: i64) -> Put {
-    Inflight::put(bot, Some(Inflight { started, follow_up: None, own: false, hold: None, own_row: false, hops: 0 }))
+    Inflight::put(bot, Some(Inflight::plain(started)))
 }
 
 /// When `bot`'s turn marked running started, for tests elsewhere.
@@ -267,7 +272,7 @@ mod tests {
 
     #[test]
     fn a_follow_ups_turn_and_a_held_turn_keep_their_state_across_a_restart() {
-        let plain = Inflight { started: 42, follow_up: None, own: false, hold: None, own_row: false, hops: 0 };
+        let plain = Inflight::plain(42);
         let chain = round_trip("1794650400000 follow_up 7");
         assert_eq!(chain, Inflight { started: 1_794_650_400_000, follow_up: Some(7), ..plain });
         assert_eq!(round_trip("42"), plain);

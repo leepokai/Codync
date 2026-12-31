@@ -93,11 +93,6 @@ fn release(host: &Host, bot: &str) {
     std::fs::write(host.workspace(bot).join("release"), "").expect("let the agent say the rest");
 }
 
-/// The prompts the bot's agent got.
-fn prompts(host: &Host, bot: &str) -> Vec<String> {
-    host.log(bot, "calls.jsonl").iter().filter_map(|call| call["prompt"].as_str().map(str::to_owned)).collect()
-}
-
 /// The host stops, or crashes, in the middle of it: the agent works on, and what it says next goes on in the same message
 /// on the next host.
 #[cfg(unix)]
@@ -114,7 +109,7 @@ async fn a_turn_the_agent_began_by_itself_goes_on_across_a_host_restart_or_crash
         release(&host, &bot);
         common::eventually("its own turn ends", WITHIN, async || idle(&host, &bot).await).await;
         assert_eq!(shown(&host, &bot).await, ["Started.", "The tests passed."], "{tells} {crash}");
-        assert_eq!(prompts(&host, &bot).len(), 1, "{tells} {crash}: the agent was asked nothing again");
+        assert_eq!(host.prompts(&bot).len(), 1, "{tells} {crash}: the agent was asked nothing again");
     }
 }
 
@@ -127,10 +122,10 @@ async fn a_turn_the_agent_began_by_itself_is_resumed_where_the_agent_stops_with_
         let bot = halfway_in_its_own_turn(&host, tells).await;
         host.restart(|_| {}).await;
         common::eventually("the resumed turn ends", WITHIN, async || {
-            prompts(&host, &bot).len() == 2 && idle(&host, &bot).await
+            host.prompts(&bot).len() == 2 && idle(&host, &bot).await
         })
         .await;
-        let resumed = &prompts(&host, &bot)[1];
+        let resumed = &host.prompts(&bot)[1];
         assert!(resumed.contains("<codync_note kind=\"restart\">"), "{tells}: {resumed}");
         assert_eq!(shown(&host, &bot).await.last().map(String::as_str), Some("Started."), "{tells}: it answered");
     }

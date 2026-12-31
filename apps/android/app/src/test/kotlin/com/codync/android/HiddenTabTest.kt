@@ -59,7 +59,6 @@ class HiddenTabTest {
         compose.onNodeWithTag("box").requestFocus()
         compose.onNodeWithTag("box").assertIsFocused()
         compose.runOnIdle { shown = false }
-        compose.waitForIdle()
         // A hidden tab says nothing of itself: read once it shows again.
         compose.runOnIdle { shown = true }
         compose.onNodeWithTag("box").assertIsNotFocused()

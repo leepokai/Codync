@@ -129,8 +129,8 @@ uses a temporary copy rather than exposing the private cache.
 Every tab stays composed (`TabLayer` in `MainTabs.kt`), so what takes Back asks whether its tab shows
 (`LocalTabShown`): a hidden tab's pages leave Back to the tab on the screen (`NavStack`), and its sheets,
 dialogs and menus close as it hides (`OverlayCloses`). What a page turned on is let go of there as well (`OnLeave`):
-a notification that opens a bot's chat over a thread ends the thread's camera, dictation and voice message, and its
-keyboard goes (`TabLayer`).
+its camera, dictation or voice message ends, and its keyboard goes (`TabLayer`), as when a notification opens a bot's
+chat over a thread.
 
 The device's Ed25519 and X-Wing push seeds (`IdentityRecord`) use Android Keystore
 AES-GCM wrapping; no global crypto provider is replaced. Local data is excluded from backup and device transfer.

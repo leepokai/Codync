@@ -104,7 +104,7 @@ internal class SharedAudio(
             if (ready.start()) { elapsed = ready.position; phase = AudioPhase.Playing } else { drop(); phase = AudioPhase.Failed }
         } catch (cancelled: CancellationException) {
             // The tap's scope went (a dismissed preview) while this card's player lives on: the next tap starts over.
-            if (generation == started && phase == AudioPhase.Loading) phase = if (sound != null) AudioPhase.Paused else AudioPhase.Idle
+            if (generation == started) phase = if (sound != null) AudioPhase.Paused else AudioPhase.Idle
             throw cancelled
         }
         catch (_: Exception) {

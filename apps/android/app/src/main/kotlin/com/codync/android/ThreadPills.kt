@@ -1,13 +1,11 @@
 package com.codync.android
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +41,7 @@ private data class ThreadPieces(val browser: BrowserState.Open?, val pull: PullR
     val uri = LocalUriHandler.current
     val pieces = ThreadPieces(state.openBrowser(thread), pr, task.planDoc)
     OverComposer(pieces.takeIf { it != ThreadPieces(null, null, null) }) { open ->
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = Space.s16, end = Space.s16, bottom = Space.s8),
+        Row(Modifier.scrollsAcross().padding(start = Space.s16, end = Space.s16, bottom = Space.s8),
             horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             open.browser?.let {
                 val site = it.label(translator())

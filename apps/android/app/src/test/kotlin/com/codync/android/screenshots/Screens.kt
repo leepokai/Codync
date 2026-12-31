@@ -48,6 +48,14 @@ abstract class Screens {
         if (MEASURES) app.measure(test.methodName, menu) else app.picture(test.methodName, menu)
     }
 
+    /** What [open] leads to, on phones of several widths and text sizes. */
+    internal fun looks(looks: List<Look>, twist: StoryComputer.() -> Unit = {}, open: StoryApp.() -> Unit) {
+        app.computers.forEach { it.twist() }
+        app.start(412, 915, true) { it }
+        app.open()
+        app.pictures(test.methodName, looks)
+    }
+
     internal fun StoryApp.chat(bot: String) {
         accounts.openBot(BotDestination("local", computers[0].id, bot))
         settle()

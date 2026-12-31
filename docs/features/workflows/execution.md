@@ -6,6 +6,10 @@ description: Read when reviewing execution settings, project dependencies, Claud
 
 ## Reviewing a run
 
+Desktop and terminal show a review before starting a script locally. Changing the starter clears the previous preview immediately. Only the response for the current selection can enable the two approval actions.
+
+For bot-owned workflows, `starterOwner` identifies the only eligible starter even when hidden. With no available starter, the clients use the regular run request. Host preflight still enforces the saved grant for unnamed agents and nested workflows.
+
 The local API accepts `previewWorkflowRun` for scripts with `id`, `baseRevision`, `starter` and optional `overrides`.
 The host reads the approved files. The preview includes the script, branch, called workflow names and actual agent chains.
 To start, repeat those fields in `startReviewedWorkflowRun` with the returned `digest`, a unique `requestId`,

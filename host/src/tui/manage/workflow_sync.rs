@@ -176,6 +176,7 @@ impl App {
         let Some(run) = v.get("run").cloned() else { return };
         for overlay in &mut self.overlays {
             if let Overlay::Workflows(sheet) = overlay {
+                sheet.review = None;
                 let named = text(&run, "workflowId");
                 let workflow =
                     if named.is_empty() { sheet.open_id().map(|(id, _)| id).unwrap_or_default() } else { named };

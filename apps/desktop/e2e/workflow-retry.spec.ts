@@ -14,7 +14,7 @@ for (const solo of [false, true]) {
     try {
       const title = `Retry e2e ${Date.now()}`
       const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
-        name: title, backend: 'custom', command: agent('retry'), connectors: [], skills: [], notify: false,
+        name: 'Starter ' + title, backend: 'custom', command: agent('retry'), connectors: [], skills: [], notify: false,
       })
       botId = bot.id
       const refusal = join(sandbox().home, 'bots', botId, 'workspace', 'retry.refusal')
@@ -41,6 +41,11 @@ return await agent("Required", {bot:"${botId}", required:true})`
         await expect(panel).toContainText('retry answered', { timeout: 20_000 })
       } else {
         await page.locator('button.workflow-run-now').click()
+        const review = page.locator('.workflow-review')
+        await review.locator('.choice-picker').first().click()
+        await page.getByText('Starter ' + title, { exact: true }).last().click()
+        await review.getByRole('button', { name: 'Allow once' }).click()
+        await expect(review).toHaveCount(0)
         await expect(retry).toBeVisible({ timeout: 20_000 })
         const { runs } = await api<{ runs: { id: string }[] }>(page, 'workflowRuns', { id, limit: 1 })
         const read = async () => (await api<Run>(page, 'workflowRun', { runId: runs[0]!.id })).run

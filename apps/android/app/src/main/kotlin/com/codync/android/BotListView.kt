@@ -123,7 +123,6 @@ private class RosterBlock(private val context: Context, val key: String, private
         OpenHiddenSections.save(context, openHidden)
         Analytics.capture(AnalyticsEvent.HiddenSectionToggled(open = scope in openHidden))
     }
-    var pins by remember { mutableStateOf(0) }
     // The search field is open, and what it finds bots by.
     // Saveable: kept while a page pushed over the list is open, so Back returns to the search, as on iOS.
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -258,11 +257,9 @@ private class RosterBlock(private val context: Context, val key: String, private
                 }
                 if (grouped && search.isEmpty() && (movingComputer || id in collapsed)) continue
                 if (state.offersWorkflows && search.isEmpty()) {
-                    val pinned = pinnedWorkflows(context, state).let { if (pins < 0) emptyList() else it }
-                    items(pinned, key = { "workflow:$id:${it.id}" }) { workflow ->
+                    items(pinnedWorkflows(context, state), key = { "workflow:$id:${it.id}" }) { workflow ->
                         PinnedWorkflowRow(workflow, pinned = true, onOpen = { accounts.focusWorkflows(id, workflow.id) }) {
                             WorkflowPins.toggle(context, id, workflow.id)
-                            pins++
                         }
                     }
                 }

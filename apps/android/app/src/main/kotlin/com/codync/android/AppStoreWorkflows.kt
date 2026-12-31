@@ -1,6 +1,7 @@
 package com.codync.android
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateMapOf
 import com.codync.android.core.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
@@ -21,7 +22,10 @@ internal fun pinnedWorkflows(context: Context, state: AppState): List<WorkflowSu
 /** Pinned workflow ids for one computer, on this phone only. At most 20. */
 internal object WorkflowPins {
     private const val FILE = "codync-workflows"
+    /** The pins changed since the app started, by computer: every tab stays alive, so a list that drew them has to follow a change made on another page. */
+    private val changed = mutableStateMapOf<String, List<String>>()
     fun load(context: Context, computerId: String): List<String> {
+        changed[computerId]?.let { return it }
         val raw = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(key(computerId), null) ?: return emptyList()
         return runCatching { WireJson.decodeFromString<List<String>>(raw) }.getOrDefault(emptyList())
     }
@@ -35,6 +39,7 @@ internal object WorkflowPins {
         save(context, computerId, load(context, computerId).filter { it != id })
     }
     private fun save(context: Context, computerId: String, ids: List<String>) {
+        changed[computerId] = ids
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(key(computerId), WireJson.encodeToString(ids)).apply()
     }
     private fun key(computerId: String) = "pinnedWorkflows.$computerId"

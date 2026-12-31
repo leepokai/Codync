@@ -230,6 +230,7 @@ pub fn clear(store: &Store, login: &str) -> bool {
 mod tests {
     use super::flap::{FLAP, MAX_REST};
     use super::*;
+    use codync_agent::usage::Window;
 
     #[test]
     fn the_network_coming_back_ends_only_the_rests_it_caused() {
@@ -238,14 +239,8 @@ mod tests {
         record(&store, "claude", Reason::Overloaded, now - 10_000, None);
         record(&store, "gemini", Reason::NotStarting, now - MINUTE, None);
         record(&store, "codex", Reason::UsageLimit, now - MINUTE, Some(now + 60 * MINUTE));
-        let long_before = Rest {
-            until: now + MINUTE,
-            reason: Reason::Overloaded,
-            failures: 4,
-            since: now - 50 * MINUTE,
-            flapped: false,
-            window: None,
-        };
+        let first = record(&store, "qwen", Reason::Overloaded, now - 50 * MINUTE, None).expect("a rest");
+        let long_before = Rest { until: now + MINUTE, failures: 4, ..first };
         save(&store, &key("qwen"), &long_before);
         for (model, reason) in [
             ("gateway/glm", Reason::Overloaded),

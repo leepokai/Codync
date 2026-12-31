@@ -174,8 +174,8 @@ pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<
     Ok(json!({"starter":bot,"revision":revision}))
 }
 
-fn mapping(names: &Names) -> Result<String> {
-    Ok(crate::chat::files::digest_hex(&Sha256::digest(serde_json::to_vec(names)?)))
+fn json_digest(value: &impl Serialize) -> Result<String> {
+    Ok(crate::chat::files::digest_hex(&Sha256::digest(serde_json::to_vec(value)?)))
 }
 
 fn prepare_plan(hub: &Hub, id: &str, summary: &Value, bot: &str, picks: Option<&Value>) -> Result<(Plan, BotConfig)> {
@@ -192,7 +192,7 @@ fn prepare_plan(hub: &Hub, id: &str, summary: &Value, bot: &str, picks: Option<&
     let types = super::agent_type::read(&cfg, &file, &requests)?;
     let names = executor::names(&hub.store)?;
     let binding = Binding {
-        mapping: mapping(&names)?,
+        mapping: json_digest(&names)?,
         branch: Some(composition::branch(&file)?),
         children: composition::fingerprint(&children)?,
         types: super::agent_type::digest(&types)?,
@@ -245,7 +245,7 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
     let children = children?;
     let requests = composition::requests(src, &children)?;
     let names = executor::names(store)?;
-    ensure!(binding.mapping == mapping(&names)?, "review this workflow's starter again");
+    ensure!(binding.mapping == json_digest(&names)?, "review this workflow's starter again");
     let types = super::agent_type::read(&cfg, &binding.file, &requests)?;
     ensure!(binding.types == super::agent_type::digest(&types)?, "review changed workflow agent definitions");
     for request in requests.iter().filter(|r| r.bot.is_none()) {

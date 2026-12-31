@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -194,6 +195,11 @@ private sealed class WorkflowPage {
         content()
     }
 }
+
+/** What scrolls under a workflow page's header, [spacing] apart. It ends [bottomInset] over the window's end: clear of the row of tabs. */
+@Composable internal fun ColumnScope.WorkflowBody(bottomInset: Dp, spacing: Dp, content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Space.s20, top = Space.s20, end = Space.s20, bottom = bottomInset),
+        verticalArrangement = Arrangement.spacedBy(spacing), content = content)
 
 internal fun AppState.workflowBotName(id: String?): String? =
     id?.let { wanted -> bots.firstOrNull { it.id == wanted && !it.deleted }?.name }

@@ -17,8 +17,6 @@ import com.codync.android.core.NodeKind
 import com.codync.android.core.stepSymbol
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,8 +61,7 @@ import kotlinx.coroutines.launch
         catch (failure: Exception) { error = failure.message }
     }
     WorkflowScreen("Latest results", back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Space.s20, top = Space.s20, end = Space.s20, bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+        WorkflowBody(bottomInset, Space.s8) {
             error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             for (run in runs) {
                 Column(Modifier.fillMaxWidth().plainButton { open(run.id) }.padding(vertical = Space.s8)) {
@@ -97,8 +94,7 @@ import kotlinx.coroutines.launch
     }
     val shown = run
     WorkflowScreen(tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString()), back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Space.s20, top = Space.s20, end = Space.s20, bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+        WorkflowBody(bottomInset, Space.s16) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary)
             else {
@@ -164,8 +160,7 @@ import kotlinx.coroutines.launch
     }
     val shown = step
     WorkflowScreen(shown?.shownTitle(translator()).orEmpty(), back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Space.s20, top = Space.s20, end = Space.s20, bottom = bottomInset),
-            verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+        WorkflowBody(bottomInset, Space.s16) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) { if (error == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary) }
             else RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },

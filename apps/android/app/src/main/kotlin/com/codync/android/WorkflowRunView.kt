@@ -168,10 +168,13 @@ import kotlinx.coroutines.launch
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) { if (error == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary) }
-            else RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
-                onToggleInput = { inputOpen = !inputOpen }, onDecide = { approved ->
-                    scope.decideStep(store, shown.id, approved, { busy = it }, { error = it }) { step = store.fetchWorkflowStep(stepId) }
-                })
+            else {
+                RunStep(shown, shown.shownTitle(translator()), outputOpen, inputOpen, busy, onToggle = { outputOpen = !outputOpen },
+                    onToggleInput = { inputOpen = !inputOpen }, onDecide = { approved ->
+                        scope.decideStep(store, shown.id, approved, { busy = it }, { error = it }) { step = store.fetchWorkflowStep(stepId) }
+                    })
+                if (shown.kind == "agent") StepActivity(store, shown.id, shown.status)
+            }
         }
     }
 }

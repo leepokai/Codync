@@ -467,6 +467,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ComputerHeadingTapped(val target: ComputerHeadingTarget) : AnalyticsEvent("computer_heading_tapped") {
         override val properties get() = mapOf("target" to target.json)
     }
+    /** The drawer with the bot list closed again (iOS `drawerUsed`): what had opened it, and what closed it. */
+    data class DrawerUsed(val by: DrawerOpening, val ended: DrawerEnd) : AnalyticsEvent("drawer_used") {
+        override val properties get() = mapOf("by" to by.json, "ended" to ended.json)
+    }
     /** The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not
      *  (iOS `memoryBothOnAnswered`). */
     data class MemoryBothOnAnswered(val confirmed: Boolean) : AnalyticsEvent("memory_both_on_answered") {
@@ -479,6 +483,13 @@ internal interface CatalogValue { val wire: String }
 
 /** What a tap on a computer's heading did (`computer_heading_tapped`'s `target`). */
 internal enum class ComputerHeadingTarget(override val wire: String) : CatalogValue { Fold("fold"), Extensions("extensions"), Reconnect("reconnect") }
+
+/** What had opened the drawer (`drawer_used`'s `by`). */
+internal enum class DrawerOpening(override val wire: String) : CatalogValue { Swipe("swipe"), Button("button") }
+
+/** What closed the drawer (`drawer_used`'s `ended`): a tapped row, the page taken back without one, or something else that a link, an
+ *  alert or a shortcut opened. */
+internal enum class DrawerEnd(override val wire: String) : CatalogValue { Row("row"), Closed("closed"), Left("left") }
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }

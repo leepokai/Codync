@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
     val painter = when (name) {
         "bubble.left.and.bubble.right.fill" -> Bubbles
         "rectangle.stack.fill" -> CardStack
+        "drawer" -> DrawerLines
         "apple.logo" -> painterResource(R.drawable.apple_logo)
         "computer.linux" -> painterResource(R.drawable.computer_linux)
         "codync.network" -> painterResource(R.drawable.codync_network)

@@ -17,12 +17,12 @@ onFlowComplete:
 - runScript: notification-dots.js
 - runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
-# Searched for this run's threads: flat, so no group this phone keeps folded hides a row.
-- tapOn: "Search"
-- inputText: "${output.tag}"
-- extendedWaitUntil:
-    visible: ".*${output.dots.reply.title}.*"
-    timeout: 20000
+# Searched for this run's threads.
+- runFlow:
+    file: subflows/find-thread.yaml
+    env:
+      TEXT: "${output.tag}"
+      TITLE: "${output.dots.reply.title}"
 # One mark per row, at its end: the dot while unseen.
 - runFlow:
     file: subflows/row-dot.yaml
@@ -51,10 +51,11 @@ onFlowComplete:
     file: notification-dots.js
     env:
       SEEN: "reply"
-- runFlow: subflows/thread-back.yaml
-- extendedWaitUntil:
-    visible: ".*${output.dots.reply.title}.*"
-    timeout: 10000
+- runFlow:
+    file: subflows/find-thread.yaml
+    env:
+      TEXT: "${output.tag}"
+      TITLE: "${output.dots.reply.title}"
 - runFlow:
     file: subflows/row-dot-gone.yaml
     env:
@@ -71,7 +72,11 @@ onFlowComplete:
     file: notification-dots.js
     env:
       SEEN: "fail"
-- runFlow: subflows/thread-back.yaml
+- runFlow:
+    file: subflows/find-thread.yaml
+    env:
+      TEXT: "${output.tag}"
+      TITLE: "${output.dots.fail.title}"
 - runFlow:
     file: subflows/row-mark.yaml
     env:
@@ -84,11 +89,14 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 30000
-- runFlow: subflows/thread-back.yaml
+- runFlow:
+    file: subflows/find-thread.yaml
+    env:
+      TEXT: "${output.tag}"
+      TITLE: "${output.dots.ask.title}"
 - runFlow:
     file: subflows/row-dot.yaml
     env:
       ID: "dot-needsYou"
       TITLE: "${output.dots.ask.title}"
 - takeScreenshot: notification-dots-seen
-- tapOn: "(Close|Cancel)"

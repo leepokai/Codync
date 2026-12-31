@@ -1,7 +1,7 @@
-# Opens the drawer with the bot list and its bar (the account, the computers, Search, New) on a tab's first page, unless it
-# is open: a page over that one has a Back in the button's place (thread-back.yaml). Up to a minute, since a flow's app may
-# just have started and a busy phone is slow to. `close-drawer`, over what is left of the page, says that it is open: the
-# iPhone still lists the page's own button then, and a tap on it would close the drawer.
+# Opens the drawer with a tab's list (the bots, or on Threads the threads) and its bar (the account, the computers, Search,
+# New) on the tab's first page, unless it is open: a page over that one has a Back in the button's place (thread-back.yaml).
+# Up to a minute, since a flow's app may just have started and a busy phone is slow to. `close-drawer`, over what is left of
+# the page, says that it is open.
 appId: com.pokai.Codync.ios.dev
 ---
 - runFlow:

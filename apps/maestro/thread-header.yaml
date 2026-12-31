@@ -72,7 +72,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.bot.renamed}"
     timeout: 10000
-- runFlow: subflows/thread-back.yaml
+- runFlow: subflows/thread-list.yaml
 # Its row has the new name too.
 - assertVisible: ".*${output.bot.renamed}.*"
 # The row's touch and hold renames it too.
@@ -115,4 +115,3 @@ onFlowComplete:
     timeout: 10000
 - takeScreenshot: thread-header-try-again
 - runFlow: subflows/close-menu.yaml
-- runFlow: subflows/thread-back.yaml

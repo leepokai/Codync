@@ -63,4 +63,3 @@ onFlowComplete:
 - extendedWaitUntil:
     notVisible: ".*Copy path.*"
     timeout: 10000
-- runFlow: subflows/thread-back.yaml

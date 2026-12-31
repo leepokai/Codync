@@ -1,5 +1,6 @@
 //! What reaches a bot's actor ([`Cmd`]) and the turns that wait in its queue ([`Queued`]).
 
+use crate::agent::login_profiles::Login;
 use crate::analytics::TurnSource;
 use crate::chat::group::GroupTurn;
 use crate::store::{BotConfig, Lane};
@@ -31,6 +32,9 @@ pub enum Cmd {
     RefreshTools(Refresh),
     /// A cloud computer's keeper started again, forgetting the grants the agent was started with.
     KeeperRestarted,
+    /// The user changed the keys of this login: an agent that runs on it was started with the old ones, and so was
+    /// one on a login profile when they are the agent's own (`Login::starts_with`).
+    KeysChanged(Login),
     /// A follow-up the bot set for itself is due (`routines::follow_up`): a turn in its own chat.
     FollowUp(String),
     /// One assistant step of a workflow. `step_id` is `workflow_steps.id`.
@@ -229,8 +233,8 @@ pub(super) enum HostTurn {
     /// `work`: some of it is of the bot's own work, which alerts as a report the user waits for.
     Records { work: bool },
     /// One the agent began by itself in the bot's chat (`background_tasks`): about work it left in the background, or
-    /// a message from another of the user's sessions. Alerts like a reply, unless it had nothing to say. No prompt to
-    /// resume it with.
+    /// a message from another of the user's sessions. Alerts like a reply, unless it had nothing to say, and is resumed
+    /// after a restart as what it is.
     Own,
 }
 
@@ -238,8 +242,8 @@ impl HostTurn {
     /// Whether a host restart in the middle of it resumes it.
     pub(super) fn resumed(self) -> bool {
         match self {
-            Self::Opening | Self::Own => false,
-            Self::FollowUp | Self::Records { .. } => true,
+            Self::Opening => false,
+            Self::FollowUp | Self::Records { .. } | Self::Own => true,
         }
     }
 

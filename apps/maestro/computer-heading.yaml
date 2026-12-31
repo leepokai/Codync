@@ -1,10 +1,11 @@
 # A computer's heading in the bot list: a tap on the right half of its fold chevron, right beside the Workflows button,
 # folds that computer's bots and stays on the list. The button's touch area used to reach over the chevron and open
-# Workflows. Headings show only with several computers, so pair the simulator with the worktree's sandbox and with a
+# Workflows. The heading's last button, a puzzle piece, opens that computer's own Marketplace.
+# Headings show only with several computers, so pair the simulator with the worktree's sandbox and with a
 # second host that has another name (docs/guides/dev-app.md#worktree-sandboxes: a second `codync-host serve --port <p>`
 # with its own CODYNC_HOME, named through `setComputerName`, then `pair` and `access approve`). Keep Group by computer
-# on and the list scrolled to the top. The tap is aimed by point, because the heading reads as a single accessibility
-# element: 71% across is the chevron's right half on iPhones from 402 to 440 points wide.
+# on and the list scrolled to the top. The taps are aimed by point, because the heading reads as a single accessibility
+# element: on iPhones from 402 to 440 points wide 71% across is the chevron's right half, and 89% the last button.
 # iPhone only, so an Android shard skips it: Android's heading has no Workflows button (the whole row folds).
 # maestro-run: not in CI: needs a second paired computer, which a CI job's one host can't give.
 #   node tools/maestro-run.mjs --flows computer-heading.yaml --phones ios
@@ -16,10 +17,7 @@ tags:
     when:
       platform: iOS
     commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
+      - runFlow: subflows/start-app.yaml
       # Both computers online: only then does a heading show its Workflows button (the tab bar has one too, so wait for the
       # headings' "<name>, Online" instead).
       - extendedWaitUntil:
@@ -53,3 +51,11 @@ tags:
           above:
             text: ".*, Online"
             index: 1
+      - takeScreenshot: computer-heading-buttons
+      - tapOn:
+          point: "89%,19%"
+      - extendedWaitUntil:
+          visible: "Agents come from the ACP registry.*"
+          timeout: 30000
+      - assertVisible: "Marketplace"
+      - takeScreenshot: computer-heading-marketplace

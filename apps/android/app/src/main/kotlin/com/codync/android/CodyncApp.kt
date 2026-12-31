@@ -33,7 +33,6 @@ import com.codync.android.core.CloudComputer
 import com.codync.android.core.CloudMachine
 import com.codync.android.core.GroupDraft
 import com.codync.android.core.LinkState
-import com.codync.android.core.fill
 import com.codync.android.design.*
 
 private enum class Root { Loading, AwaitingAccount, Welcome, CloudStart, Choose, Pairing, Tabs }
@@ -78,7 +77,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
     // A new account or a fresh start drops whatever was open for the old one.
     LaunchedEffect(app.generation) { if (handledGeneration != app.generation) { closeAll(); showUsage = false; showStatus = false; pairingNew = false; handledGeneration = app.generation } }
     // A notification, widget or link: close everything, then pick the tab as the iPhone does (usage over Settings, the rest over Bots)
-    // and maybe show usage, the computers, extensions or a workflow.
+    // and maybe show usage, the computers, the marketplace or a workflow.
     LaunchedEffect(app.navigationRequest) {
         val handled = handledNavigation.second.takeIf { handledNavigation.first == accounts.activityOwnerId } ?: 0
         if (handled != app.navigationRequest) {
@@ -92,7 +91,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
             showUsage = app.navigationPage == LinkPage.Usage
             showStatus = false
             showComputers = app.navigationPage == LinkPage.Computers
-            if (app.navigationPage == LinkPage.Extensions) marketplace = app.currentComputerId
+            if (app.navigationPage == LinkPage.Marketplace) marketplace = app.currentComputerId
             handledNavigation = accounts.activityOwnerId to app.navigationRequest
         }
     }
@@ -175,7 +174,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
                     }
                     Root.Tabs -> MainTabs(app, states, accounts, account = { showAccount = true }, manage = { showComputers = true },
                         newBot = { creating = NewTarget(group = false, computerId = it) }, newGroup = { creating = NewTarget(group = true, computerId = it) },
-                        edit = edit, extensions = openMarketplace, tab = tab, onTab = { tab = it }, covered = showAccount || showComputers || showPairing || showUsage || showStatus ||
+                        edit = edit, marketplace = openMarketplace, tab = tab, onTab = { tab = it }, covered = showAccount || showComputers || showPairing || showUsage || showStatus ||
                             marketplace != null || creating != null || access != null || editor != null || groupEditor != null || app.error != null,
                         status = { showStatus = true }, usage = { showUsage = true }) { chat ->
                         // A conversation, talking to the computer the bot lives on.
@@ -215,7 +214,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
             AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Usage))
             UsageSheet(app, states, accounts)
         }
-        // Each computer has its own Extensions; it's opened from that computer's heading or row.
+        // Each computer has its own Marketplace; it's opened from that computer's heading or row.
         CodyncSheet(marketplace?.takeIf { root == Root.Tabs && it in computers }, { marketplace = null }) { id ->
             AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Marketplace))
             OnComputer(id, computers, accounts) { state, store -> key(id) { MarketplaceView(state, store) } }
@@ -295,9 +294,7 @@ private fun computerChoice(state: AppState): String =
     val state = states.firstOrNull { it.computer.id == app.currentComputerId }
     val store = accounts.store(state?.computer?.id)
     val picker: @Composable () -> Unit = {
-        if (state != null && states.size > 1) DropdownMenu({
-            states.map { other -> MenuItem(other.computer.name, selected = other.computer.id == state.computer.id, verbatim = true) { accounts.noteActive(other.computer.id) } }
-        }, label = fill(tr("Computer: {name}"), "name" to state.computer.name)) { ComputerBadge(state.hello?.text("device"), 28.dp, state.computer.color) }
+        if (state != null && states.size > 1) ComputerPicker(states, state) { accounts.noteActive(it) }
     }
     if (state == null || store == null) UsageScreen(null, {}, {}, { _, _ -> }, {}, picker)
     else key(state.computer.id) { UsageScreen(state, store::refreshUsage, store::reloadUsage, { id, shown -> store.setUsageShown(id, shown) }, store::setUsageOrder, picker) }

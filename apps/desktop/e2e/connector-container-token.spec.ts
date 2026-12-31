@@ -29,7 +29,7 @@ test('the GitHub container connector asks for its token and keeps it as env', as
     test.skip(info.options.some((o) => o.kind === 'oci' && o.missing), "docker isn't on this computer: connector-missing-runtime covers that")
     for (const c of await ours()) await api(page, 'removeConnector', { id: c.id })
     await page.reload()
-    await openPage(page, 'Extensions')
+    await openPage(page, 'Marketplace')
     await page.getByRole('tab', { name: 'Connectors' }).click()
     const search = page.getByRole('textbox', { name: 'Search agents, connectors and skills' })
     await search.fill('github-mcp-server')

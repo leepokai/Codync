@@ -17,23 +17,38 @@ const chainModel = (model?: string | null) => (model && model !== 'default' ? mo
 /** Two steps are the same when they run the same login on the same model: one login comes again on another model. */
 export const sameStep = (a: Step, b: Step) => sameLogin(a, b) && chainModel(a.model) === chainModel(b.model)
 
-/** `login`'s rest, while it lasts: the whole login's (a rest of one of its models leaves the login free). */
-export const restOf = (bot: Bot, login: Login, now: number): Resting | null =>
-  bot.resting.find((r) => !r.model && sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, login) && r.until > now) ?? null
+/** `step`'s rest, while it lasts (the host's `step_rest`): its whole login's, else its own model's there. Another model's
+ *  leaves it free. */
+export function restOf(bot: Bot, step: Step, now: number): Resting | null {
+  const rests = bot.resting.filter((r) => sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, step) && r.until > now)
+  return rests.find((r) => !r.model) ?? rests.find((r) => restsModel(r, step.model)) ?? null
+}
 
-/** What a seat of the model panel says while its login rests: when its usage resets (or its rest ends), or, while only
- *  some of its models rest, when the first of them resets (`model` its name: "Fable · Resets 3:00 PM"). Null while
- *  nothing of it rests. */
+/** Whether `rest`, one model's alone, is `model`'s, as the host names it (`rest::model_key`): Claude Code's by family (its
+ *  default is Opus), any other agent's by its id. */
+const restsModel = (rest: Resting, model?: string | null) => {
+  const runs = chainModel(model)
+  return rest.agent === 'claude' ? (runs ?? 'opus').toLowerCase().includes(rest.model ?? '') : rest.model === (runs ?? 'default')
+}
+
+/** What a seat of the model panel says while its login rests: when its usage resets, or why it can't answer ("Signed out");
+ *  while only some of its models rest, the same of the first to end (`model` its name, `modelName`: "Fable · Resets
+ *  3:00 PM"). Null while nothing of it rests. */
 export function seatRest(resting: Resting[], login: Login, now: number): (FallbackPhrase & { model?: string }) | null {
   const rests = resting.filter((r) => sameLogin({ backend: r.agent, loginProfile: r.loginProfile }, login) && r.until > now)
   const whole = rests.find((r) => !r.model)
-  if (whole) return { key: whole.reason === 'usageLimit' ? 'Resets {time}' : 'Resting until {time}', values: { time: clockTime(whole.until, now) } }
+  if (whole) return restShortLine(whole, now)
   const first = rests.reduce<Resting | undefined>((a, r) => (a && a.until <= r.until ? a : r), undefined)
-  return first?.model ? { key: 'Resets {time}', values: { time: clockTime(first.until, now) }, model: familyName(first.model) } : null
+  return first?.model ? { ...restShortLine(first, now), model: modelName(first.agent, first.model) } : null
 }
 
-/** A model family as the user reads it: "fable" → "Fable". */
-export const familyName = (family: string) => family.charAt(0).toUpperCase() + family.slice(1)
+/** A rest in short, as the phones' `shortLine`: "Resets 3:00 PM" at a usage limit, else why it rests ("Signed out"). */
+const restShortLine = (rest: Pick<Resting, 'until' | 'reason'>, now: number): FallbackPhrase =>
+  rest.reason === 'usageLimit' ? { key: 'Resets {time}', values: { time: clockTime(rest.until, now) } } : { key: restReason(rest.reason), values: {} }
+
+/** A resting model as the user reads it: Claude Code's by its family ("fable" → "Fable"), any other agent's by its id, as
+ *  its provider writes it (`default`: the agent's own, for the view to translate). */
+const modelName = (agent: string, model: string) => (agent === 'claude' ? model.charAt(0).toUpperCase() + model.slice(1) : model)
 
 /** The logins of agent `backend` a step can run on: its login profiles that are signed in and, first as `null`, the
  *  computer's own while it's there (`hasDefaultLogin`). Empty: nothing to run the agent on, so no picker lists it. */
@@ -179,7 +194,7 @@ export interface FallbackState {
 /** A bot's chat on a fallback, as a `FallbackState`; null on its own agent. */
 export function chatFallback(bot: Bot, now: number): FallbackState | null {
   const step = bot.agentStep && { backend: bot.agentStep.agent, loginProfile: bot.agentStep.loginProfile, model: bot.agentStep.model }
-  // The host says how the head rests, its own model's rest on its login included; an older host, the login's alone.
+  // The host says how the head rests; an older one doesn't.
   const headRest = bot.agentStep?.headRest !== undefined ? bot.agentStep.headRest : restOf(bot, bot, now)
   return step && { step, head: { backend: bot.backend, loginProfile: bot.loginProfile, model: bot.model }, headRest, headBack: bot.agentStep?.headBack === true }
 }
@@ -220,6 +235,7 @@ export function restReason(reason: FallbackReason): string {
     case 'rateLimited': return 'Rate limited'
     case 'overloaded': return 'Overloaded'
     case 'signedOut': return 'Signed out'
+    case 'providerAuth': return 'Provider refused'
     case 'notStarting': return "Couldn't start"
     default: return "Can't answer"
   }
@@ -235,7 +251,7 @@ export function fallbackShort(state: FallbackState, now: number, defaultModel = 
   if (state.headBack) return { model, reason: 'Recovered', detail: { key: 'Your next message goes back to it', values: {} } }
   const rest = state.headRest && state.headRest.until > now ? state.headRest : null
   if (!rest) return { model, reason: "Can't answer", detail: null }
-  const detail = rest.reason === 'usageLimit' ? { key: 'Resets {time}', values: { time: clockTime(rest.until, now) } } : null
+  const detail = rest.reason === 'usageLimit' ? restShortLine(rest, now) : null
   return { model, reason: restReason(rest.reason), detail }
 }
 

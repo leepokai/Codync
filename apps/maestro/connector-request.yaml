@@ -7,7 +7,7 @@
 # maestro-run: -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
-  - extensions
+  - marketplace
 onFlowComplete:
   - runScript:
       file: connector-request.js
@@ -16,23 +16,7 @@ onFlowComplete:
 ---
 - runScript: connector-detail.js
 - runScript: connector-request.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "Connect"

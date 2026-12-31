@@ -12,6 +12,7 @@ Pick the bots to add, type a name if you like, and choose **Create**. Without a 
 
 - A group needs at least one bot.
 - A group can't contain another group.
+- Bots on your other computers can join too: see [bots on your other computers](#bots-on-your-other-computers).
 - The [conversation between two bots](/docs/teamwork#the-conversation-between-two-bots) that message each other works like a group, but it isn't in your bot list, and you can't rename it or change who's in it.
 - If a group with exactly the same bots already exists, you get that group instead of a second one.
 
@@ -20,7 +21,7 @@ Pick the bots to add, type a name if you like, and choose **Create**. Without a 
 Open the group's settings to change it:
 
 - **iPhone:** tap the group's name at the top of the chat to edit the group.
-- **Desktop:** click the group's name at the top of the chat. The details panel lists the members, with **Add Member** and an X to remove each one.
+- **Desktop:** right-click the group in the list and choose **Edit Profile…**. Or click the group's name at the top of the chat: the details panel lists the members, with **Add Member** and an X to remove each one.
 - **Terminal UI:** select the group and press `e`.
 
 In the editor you can rename the group, add or remove members, and fill in **What this group works on**. Every member reads that line, so use it to say what the room is for.
@@ -174,6 +175,45 @@ A new message from you doesn't stop anyone. It's answered next, before any bot t
 - **What it's shown.** At the start of an exchange, a member reads who's in the group, what the group is for, what the last five exchanges came to and the newest messages, up to 24 of them. After that it gets what is new each time it answers. For something older it can search the group's messages itself. It's told to share no more of your chat with it than the group needs.
 - **Its instructions and memory.** A member brings its instructions and [memory](/docs/memory) into the group. When the room settles something worth keeping (a decision, who does what, a preference), the member writes it to its memory, in a note for that group when it's more than a line. What you say in a group also reaches its memory through dreaming, as your words in its own chat do. What its own chat has to know or act on, such as something decided, the member hands it as a conclusion, with a small capsule in the chat that opens the group. The chat can also look up what was said there. In a group, a bot can add to its memory but can't change or remove what's there.
 - **Follow-ups.** A member can set a [follow-up](/docs/conversations#follow-ups) in a group, and it comes back in the group: when it's due, the member speaks up there on its own. **Stop** cancels it; a message from you doesn't. If the member has left the group, it comes back in the bot's own chat.
+
+## Bots on your other computers
+
+A group can have bots of several of your computers: the reviewer on your desktop, the tester on your laptop. Each one works on its own computer, with that computer's files, agent and sign-ins, and answers in the same chat.
+
+You need:
+
+- Your computers in the same [network](/docs/teamwork#bots-on-your-other-computers).
+- The same Codync account on each of them, with **Reach from anywhere** on. Other people's computers can't take part, even in the same network.
+- An up-to-date Codync on each.
+
+### Add one
+
+1. Open the group's settings, or start a new group. Under the bots of this computer you find those of your other computers, under each computer's name. Add the ones you want. While a computer is off, its bots say "Asked once laptop is back"; that can take up to a minute to show after it went off.
+2. The first time, the other computer asks you: an **Allow** card appears in that bot's chat there, in the app for that computer. Until you allow it, the group says "Allow it on laptop" beside the bot and gives it no turn. With no answer in a day, the bot leaves the group again.
+3. Mention it with @ like any other member. When two members have the same name, the mention names the computer too (`@reviewer@laptop`).
+
+Any of your computers can start a group, and none is in charge of the others. A computer is asked once for each group and bot.
+
+### Where the messages are
+
+The computer you made the group on keeps the messages, and is the only one that does. On the others the group shows with "on desk" beside its name, read from that computer as you open it, and nothing of it is saved there.
+
+| If this computer is off or asleep | What happens |
+| --- | --- |
+| The one that has the group | Your other computers can't show the messages, and say so. What you write there waits in the chat, where you can edit or delete it, and goes once that computer is back |
+| A member's | The group goes on without that bot, and says "Reviewer got no turn: laptop is away." |
+
+So make a group on the computer that is on most of the time. Its name and members are changed there. **Delete group chat** on another computer only takes that computer's bots out.
+
+### What a bot may do
+
+- **Approvals stay where the bot works.** When it needs your approval, the card appears in its chat on its own computer, and the group says it is waiting.
+- **Each computer decides how freely it works.** A turn asked for by another computer follows the rule under [Who may message bots here](/docs/teamwork#choose-who-reaches-your-bots): **Auto** unless you change it. The bots on the group's own computer are held to the same rule while such a bot is in the group. An agent that has no careful mode of its own can't answer under Auto or Ask: allow that computer with an **Allow** rule. Starting [tasks](#starting-work-from-a-group) needs **Allow** too.
+- **Only the group is shared.** The other computer gets the group's newest messages and the files you attached for that turn. A bot's own chat with you never leaves its computer.
+- **A cloud computer** can take part, but whoever runs it can read what the group says. Codync tells you so before you add its bot, or allow yours into its group.
+- **Limits.** A computer takes up to 60 turns an hour from one group. A turn there gets the newest files you attached, at most 50 and 100 MB together; a file another bot shared stays out of its reach.
+
+Calls, `/` commands and artifacts' pages work only on the computer that has the group.
 
 ## Notifications
 

@@ -77,6 +77,56 @@ async fn stop_ends_a_turn_the_agent_began_by_itself() {
     idle_after_prompt(&host, &bot, "still there?").await;
 }
 
+/// A bot whose agent is in the middle of what it says in a turn it began by itself, until `release` is in its folder.
+async fn halfway_in_its_own_turn(host: &Host, tells: &str) -> String {
+    let bot = host.fixture_bot("Claude", "own_turn_agent.py", tells).await;
+    idle_after_prompt(host, &bot, "run it in the background").await;
+    wake(host, &bot, "half");
+    common::eventually("it says the first half", WITHIN, async || {
+        entries(host, &bot).await.iter().any(|e| e["data"]["text"] == "The tests ")
+    })
+    .await;
+    bot
+}
+
+/// The host stops, or crashes, in the middle of it: the agent works on, and what it says next goes on in the same message
+/// on the next host.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_turn_the_agent_began_by_itself_goes_on_across_a_host_restart_or_crash() {
+    for (tells, crash) in [("", false), ("", true), ("qwen", false), ("opencode", false)] {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", std::ffi::OsStr::new("on"))]).await;
+        let bot = halfway_in_its_own_turn(&host, tells).await;
+        if crash {
+            host.crash();
+        }
+        host.restart(|_| {}).await;
+        assert_eq!(common::bot(&host.snapshot().await, &bot)["status"], "working", "{tells} {crash}");
+        std::fs::write(host.workspace(&bot).join("release"), "").expect("let the agent say the rest");
+        common::eventually("its own turn ends", WITHIN, async || idle(&host, &bot).await).await;
+        assert_eq!(shown(&host, &bot).await, ["Started.", "The tests passed."], "{tells} {crash}");
+        assert_eq!(host.prompts(&bot).len(), 1, "{tells} {crash}: the agent was asked nothing again");
+    }
+}
+
+/// An agent without a shim stops with the host, and so does one that doesn't tell when such a turn ends: the turn is
+/// resumed in its session.
+#[tokio::test]
+async fn a_turn_the_agent_began_by_itself_is_resumed_where_the_agent_stops_with_the_host() {
+    for (tells, shims) in [("", "off"), ("kilo", "on")] {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", std::ffi::OsStr::new(shims))]).await;
+        let bot = halfway_in_its_own_turn(&host, tells).await;
+        host.restart(|_| {}).await;
+        common::eventually("the resumed turn ends", WITHIN, async || {
+            host.prompts(&bot).len() == 2 && idle(&host, &bot).await
+        })
+        .await;
+        let resumed = &host.prompts(&bot)[1];
+        assert!(resumed.contains("<codync_note kind=\"restart\">"), "{tells}: {resumed}");
+        assert_eq!(shown(&host, &bot).await.last().map(String::as_str), Some("Started."), "{tells}: it answered");
+    }
+}
+
 /// Each way an agent tells of its own turns (`own_turn_agent.py`).
 const TELLS: [&str; 4] = ["", "qwen", "opencode", "kilo"];
 

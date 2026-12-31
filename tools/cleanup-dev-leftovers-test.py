@@ -298,6 +298,73 @@ with tempfile.TemporaryDirectory() as scratch:
     with mock.patch.multiple(own_mod, **nothing):
         assert own_mod.after_merge_step(own, own_mod.main_checkout()) == "removed" and not own.exists()
 
+# A task's worktree with another inside it, in the `.claude/worktrees` git ignores: the outer one's status says nothing of
+# it, and removing the folder takes it along. So the folder stays while the one inside does, and goes with it after.
+with tempfile.TemporaryDirectory() as scratch:
+    scratch = P(scratch).resolve()
+    repo, home = scratch / "repo", scratch / "host"
+    outer, inner = home / "worktrees/bot/task", home / "worktrees/bot/task/.claude/worktrees/inner"
+    git = lambda cwd, *a: mod.git(cwd, "-c", "user.name=t", "-c", "user.email=t@t", *a).stdout  # noqa: E731
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "dev")
+    (repo / ".gitignore").write_text(".claude/worktrees/\n")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "a")
+    everything_goes = mod.argparse.Namespace(worktree=None, idle_hours=0)
+    alone = {"HOST_HOMES": (home,), "processes": list, "github_pulls": lambda *_: [], "after_removal": lambda *_: None}
+
+    def both():
+        git(repo, "worktree", "add", "-q", "-b", "codync/task", str(outer))
+        git(outer, "worktree", "add", "-q", "-b", "fix/inner", ".claude/worktrees/inner")
+        git(repo, "update-ref", "refs/remotes/origin/dev", "dev")
+
+    def cleaned(failed=False):
+        run = mod.Run(apply=True)
+        with mock.patch.multiple(mod, **alone):
+            mod.clean_worktrees(run, repo, everything_goes, [])
+        assert run.failed == failed
+        return [path.exists() for path in (outer, inner)]
+
+    def after_merge():
+        with mock.patch.multiple(mod, **alone):
+            return mod.after_merge_step(outer, repo)
+
+    both()
+    (inner / "new_test.py").write_text("x")
+    assert cleaned() == [True, True], "a file nobody committed"
+    assert "new_test.py" in after_merge() and inner.exists(), "neither after the outer one's merge"
+    git(inner, "add", ".")
+    git(inner, "commit", "-qm", "b")
+    assert cleaned() == [True, True], "a commit dev doesn't have"
+    git(repo, "merge", "-q", "--ff-only", "fix/inner")
+    git(repo, "update-ref", "refs/remotes/origin/dev", "dev")
+    # One that couldn't be removed stays too: a file written there since the look, say.
+    remove = mod.remove_worktree
+    with mock.patch.object(mod, "remove_worktree", lambda wt, *rest: 1 / 0 if wt["path"] == inner else remove(wt, *rest)):
+        assert after_merge() == "failed" and cleaned(failed=True) == [True, True]
+    assert cleaned() == [False, False], "nothing would be lost any more"
+    assert git(repo, "branch", "--format=%(refname:short)").split() == ["dev"], "with both their branches"
+    both()
+    assert after_merge() == "removed" and not outer.exists()
+    assert git(repo, "branch", "--format=%(refname:short)").split() == ["dev"]
+
+    # What a removal cut short left of the outer one is no checkout any more; the one inside it still is.
+    both()
+    (inner / "other_test.py").write_text("x")
+    (outer / ".git").unlink()
+    assert cleaned() == [True, True], "still a file nobody committed"
+    (inner / "other_test.py").unlink()
+    assert cleaned() == [False, False]
+
+    # Its own `.git` file can outlive git's record of it: that one isn't a worktree inside it.
+    git(repo, "branch", "-q", "-D", "codync/task")
+    both()
+    mod.shutil.rmtree(mod.checkout_record(outer / ".git"))
+    (inner / "third_test.py").write_text("x")
+    assert cleaned() == [True, True], "still a file nobody committed"
+    (inner / "third_test.py").unlink()
+    assert cleaned() == [False, False], "nothing is inside it any more"
+
 # Stopping an app asks only the app: a helper asked too goes first, and an app whose files are gone crashes as it starts
 # it again. A helper that outlives its app is killed.
 with tempfile.TemporaryDirectory() as scratch:
@@ -321,6 +388,21 @@ with tempfile.TemporaryDirectory() as scratch:
     main_app.stdout.close()
     ps = subprocess.run(["ps", "-o", "stat=", "-p", str(helper_pid)], capture_output=True, text=True).stdout.strip()
     assert not ps or ps.startswith("Z"), f"the helper is still running: {ps}"
+
+# What a killed e2e run left in the user's cache folder goes like what it left in the temporary one, once it is old.
+with tempfile.TemporaryDirectory() as scratch:
+    home, temporary = P(scratch) / "home", P(scratch) / "tmp"
+    cache = home / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+    left = [place / name for place in (temporary, cache) for name in ("codync-e2e-old", "codync-e2e-new", "another-apps")]
+    then = time.time() - 2 * 86400
+    for folder in left:
+        folder.mkdir(parents=True)
+        if not folder.name.endswith("-new"):
+            os.utime(folder, (then, then))
+    with mock.patch.multiple(mod, HOME=home, temp_dir=lambda: temporary):
+        mod.clean_temp(mod.Run(apply=True), 24)
+    kept = [folder.name for folder in left if folder.exists()]
+    assert kept == ["codync-e2e-new", "another-apps"] * 2, kept
 
 if sys.platform != "darwin":
     print("cleanup-dev-leftovers: decision checks pass (Apple's Python, process listing and the scratch repo are macOS only)")

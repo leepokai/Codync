@@ -29,6 +29,8 @@ struct RootView: View {
     @State private var startedCloud = false
     /// Cloud computers the wait was left with Back: setup doesn't wait for them again.
     @State private var passedCloud: Set<String> = []
+    /// The browser opened from the Browser tab's list, as its NavigationStack path.
+    @State private var browsers: [BotReference] = []
 
     /// The open bot, as a NavigationStack path.
     private var path: Binding<[BotReference]> {
@@ -156,7 +158,7 @@ struct RootView: View {
                                             merged: botsByComputer ? nil : mergedOrder)
         // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
         let shown = ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown
-        let botsDot = accounts.roster.filter { shown.contains($0.ref.computerId) }.highestDot(\.bot.dot)
+        let botsDot = accounts.roster(of: Set(shown)).highestDot(\.bot.dot)
         let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
         return TabView(selection: Bindable(app).tab) {
             Tab(L10n.tr("Bots"), image: "bot", value: AppTab.bots) {
@@ -183,8 +185,13 @@ struct RootView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
             Tab(L10n.tr("Browser"), systemImage: "globe", value: AppTab.browser) {
-                BrowserManager { AccountSwitcherButton() }
-                    .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+                NavigationStack(path: $browsers) {
+                    BrowserManager { browsers.append($0) }
+                        .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
+                        .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
+                        .navigationDestination(for: BotReference.self) { BrowserSessionView($0) }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
             Tab(L10n.tr("Settings"), systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()
@@ -373,18 +380,11 @@ private struct UsageSheet: View {
         VStack(spacing: 0) {
             ModalHeader("Usage") {
                 if let store, accounts.computers.count > 1 {
-                    DropdownMenu {
-                        accounts.computers.map { computer in
-                            MenuItem(computer.name, selected: computer.id == store.computer.id) {
-                                picked = computer.id
-                                accounts.storage.lastComputerId = computer.id
-                                WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage")
-                            }
-                        }
-                    } label: {
-                        ComputerBadge(store.computer, size: 28)
+                    ComputerPicker(shown: store.computer) { id in
+                        picked = id
+                        accounts.storage.lastComputerId = id
+                        WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage")
                     }
-                    .accessibilityLabel(L10n.fill(L10n.tr("Computer: {name}"), ["name": store.computer.name]))
                 }
             }
             if let store {
@@ -403,37 +403,6 @@ private struct UsageSheet: View {
             get: { store?.lastError != nil }, set: { if !$0 { store?.lastError = nil } }
         ), message: store?.lastError)
         .tracked(.screenViewed(.usage))
-    }
-}
-
-/// A centered icon, title and optional line: what a screen shows when it has nothing yet.
-struct EmptyState: View {
-    let title: String
-    /// A symbol, or a resizable asset (the Workflows mark), shown 40 points high.
-    let image: Image
-    var message: String?
-
-    init(title: String, systemImage: String, message: String? = nil) {
-        self.init(title: title, image: Image(systemName: systemImage), message: message)
-    }
-
-    init(title: String, image: Image, message: String? = nil) {
-        self.title = title
-        self.image = image
-        self.message = message
-    }
-
-    var body: some View {
-        VStack(spacing: Space.s8) {
-            image.font(.system(size: 40)).aspectRatio(contentMode: .fit).frame(height: 40).foregroundStyle(Palette.tertiary)
-            Text(L10n.tr(title)).font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
-            if let message {
-                Text(L10n.tr(message)).font(.subheadline).foregroundStyle(Palette.secondary)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .padding(Space.s24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

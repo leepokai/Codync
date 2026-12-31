@@ -2,7 +2,8 @@
 
 Both features live in the host. Every client (iPhone, Android, desktop, terminal) calls the same
 methods and renders the same data: none of them routes messages, parses mentions or builds
-quotes itself.
+quotes itself. A group can have bots of the user's other computers too:
+[groups across computers](groups-across-computers.md).
 
 ## Words
 
@@ -17,9 +18,9 @@ quotes itself.
 ## Data (all over the existing sync: `bot` and `entry` events)
 
 - Bot: `kind` (`agent` | `group`), `members` (group: one or more distinct agent bot IDs on the
-  same computer; no nested groups), `remoteMembers` (its bots of the user's other computers, which the desktop app
-  and the terminal UI offer only where the host says `hello.groupsAcross`, for now one started for testing:
-  [groups across computers](../plans/remote-computers-and-groups/groups.md)), `workingChat` (where the running turn talks; a member's turns there run in its chat in the group, so they
+  same computer; no nested groups), `remoteMembers` (its bots of the user's other computers, which the apps
+  offer where the host says `hello.groupsAcross`:
+  [groups across computers](../features/groups-across-computers.md)), `workingChat` (where the running turn talks; a member's turns there run in its chat in the group, so they
   show on the group, not on the member). A group's
   `status` / `activity` are its busy members' (`"Alice: Writing a reply…"`, or all their names); its `lastMessage`
   names who spoke (`"Alice: …"`).

@@ -35,6 +35,11 @@ One exception: the hint in an empty field of one line may end in "…". It goes 
 - **Phones**: the page or the details it opens show it whole, and VoiceOver and TalkBack read it whole in place.
 - **Terminal**: the picked row's words show whole under the list, and what is longer than the window scrolls to the
   picked row or the field in use; PageUp and PageDown read on.
+- **The field a group's name is typed in** wraps on the phones and the desktop, so a long name is read whole there. It
+  stays one line of text: Return ends the typing, and pasted line breaks become a space (`OneLine` on the phones,
+  `oneLine` in `shared/one-line.ts` on the desktop). After such a paste the iPhone puts the cursor at the name's end, and
+  Undo doesn't take the paste back; on the desktop only dropped or dictated text moves the cursor there. The terminal's
+  field is one line that moves with the cursor; it keeps a pasted line break and shows it as a space.
 
 ## What to write
 
@@ -65,4 +70,4 @@ as large as the width.
   the repository's `text-fit` on the phones and clippy in the terminal ([rules](../../guides/clean-code/lint-rules.md)).
   Each finding names what to use instead. An exception says why where it stands.
 - **How it comes out**: every pictured screen is measured with long names, in narrow windows, large text and the languages
-  with the longest words, in CI: [text that fits](../../guides/ui-screenshots.md#text-that-fits), with what that can't see.
+  with the longest words, in CI for desktop and Android and manually in English on iPhone: [text that fits](../../guides/ui-screenshots.md#text-that-fits), with what that can't see.

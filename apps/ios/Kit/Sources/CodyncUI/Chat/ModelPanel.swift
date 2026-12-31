@@ -8,7 +8,8 @@ import SwiftUI
 /// agent doesn't list is offered as a model ID. Under them one card holds the model's effort (a slider) and its other
 /// settings and Fast mode (where the agent has it), at its bottom when the chat is summarized in the middle (where
 /// `compaction` can change it) and the permission control at the right (where `mode` can change it), then `notes`.
-/// `status` (a chat or thread on a fallback, or on its own pick) sits on top; a resting login or model says when it resets.
+/// `status` (a chat or thread on a fallback, or on its own pick) sits on top; a resting login or model says when its usage
+/// limit resets, or why it can't answer.
 /// In a conversation (`pickModel`) another login in the title's menu only shows its models, and what runs changes once one
 /// of them is picked, since a change ends the agent's session (#1605).
 /// Picking a model keeps the panel open, so its settings can follow; another model starts without settings.
@@ -124,6 +125,7 @@ struct ModelPanel: View {
             }
             .searchable(text: $query, isPresented: $searching, prompt: L10n.tr("Search or enter a model ID"))
             .searchToolbarBehavior(.minimize)
+            .plainTextInput()
             .showsSystemBar()
         .task(id: models.key(store, backend: current.backend, loginProfile: current.loginProfile, botId: scopedBotId)) { await load(refresh: false) }
         // The one in use is never folded away.
@@ -205,7 +207,7 @@ struct ModelPanel: View {
         ForEach(seats) { seat in
             Toggle(isOn: Binding(get: { seat.login == current }, set: { if $0, seat.login != current { pick(seat.login) } })) {
                 Text(verbatim: seat.agent)
-                let note = unavailable.contains(seat.login) ? L10n.tr("Model list not loaded") : resting.rest(of: seat.login)?.resetsLine
+                let note = unavailable.contains(seat.login) ? L10n.tr("Model list not loaded") : resting.rest(of: seat.login)?.shortLine
                 let subtitle = [seat.account, note].compactMap(\.self).joined(separator: " · ")
                 if !subtitle.isEmpty { Text(verbatim: subtitle) }
             }
@@ -284,7 +286,7 @@ struct ModelPanel: View {
         let on = choice.id == value
         let about = models.catalog?.models.first { $0.id == choice.id }?.description
         let blocked = isTaken(choice.id)
-        let note = blocked ? L10n.tr("Already in this list") : resting.rest(of: current, model: choice.id)?.resetsLine
+        let note = blocked ? L10n.tr("Already in this list") : resting.rest(of: current, model: choice.id)?.shortLine
         return Button(action: pick) {
             HStack(spacing: Space.s12) {
                 VStack(alignment: .leading, spacing: Space.s2) {

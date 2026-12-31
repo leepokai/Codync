@@ -9,26 +9,13 @@ appId: com.pokai.Codync.ios.dev
 tags:
   - agent-install
 ---
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - runFlow:
     file: subflows/open-link.yaml
     env:
       FROM: ".*Filter conversations.*"
       LINK: codync-dev://plugins
-      EXPECT: "Extensions"
+      EXPECT: "Marketplace"
 - scrollUntilVisible:
     element: "Kilo"
     centerElement: true

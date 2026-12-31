@@ -17,12 +17,27 @@ CREATE TABLE IF NOT EXISTS native_workflow_runs(
 CREATE UNIQUE INDEX IF NOT EXISTS native_running ON native_workflow_runs(bot_id,task) WHERE ended IS NULL;
 CREATE INDEX IF NOT EXISTS native_owner ON native_workflow_runs(bot_id);";
 
-/// No agent process is reattached at startup. Lost is distinct from a reported failure.
-pub(super) fn recover(store: &Store) -> Result<()> {
+/// A shim can keep a task alive across restarts. Match both ids before actors start.
+pub(crate) fn recover(store: &Store, kept: &std::collections::HashSet<(&str, &str)>) -> Result<()> {
     store.with_immediate(|tx| {
-        tx.execute("UPDATE native_workflow_runs SET ended=?1,status='lost' WHERE ended IS NULL", [now_ms()])?;
+        let mut query = tx.prepare("SELECT id,bot_id,task FROM native_workflow_runs WHERE ended IS NULL")?;
+        let lost = query
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let now = now_ms();
+        for (id, bot, task) in lost {
+            if !kept.contains(&(bot.as_str(), task.as_str())) {
+                tx.execute("UPDATE native_workflow_runs SET ended=?1,status='lost' WHERE id=?2", params![now, id])?;
+            }
+        }
         Ok(())
     })
+}
+
+pub(crate) fn finish(hub: &Hub, bot: &str, tasks: &[crate::hub::BackgroundTask], end: TaskEnd) {
+    for task in tasks.iter().filter(|task| task.kind == crate::hub::BackgroundKind::Workflow) {
+        record(hub, bot, &task.id, &TaskChange::Ended(end));
+    }
 }
 
 pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
@@ -217,6 +232,9 @@ mod tests {
         let id = save(&db, "a", "task", &start).unwrap().unwrap();
         assert_eq!(save(&db, "a", "task", &start).unwrap(), None);
         let other = save(&db, "b", "task", &start).unwrap().unwrap();
+        recover(&db, &[("a", "task")].into()).unwrap();
+        assert_eq!(detail(&db, &id).unwrap()["run"]["status"], "running");
+        assert_eq!(detail(&db, &other).unwrap()["run"]["status"], "lost");
         for state in ["start", "done"] {
             let change = TaskChange::Workflow {
                 activity: None,
@@ -225,7 +243,7 @@ mod tests {
             save(&db, "a", "task", &change).unwrap();
         }
         save(&db, "a", "task", &TaskChange::Ended(TaskEnd::Completed)).unwrap();
-        recover(&db).unwrap();
+        recover(&db, &std::collections::HashSet::new()).unwrap();
         let row = detail(&db, &id).unwrap();
         assert_eq!(row["run"]["status"], "done");
         assert_eq!(row["run"]["readOnly"], true);

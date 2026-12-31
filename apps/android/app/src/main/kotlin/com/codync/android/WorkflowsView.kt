@@ -118,7 +118,7 @@ private sealed class WorkflowPage {
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
         // The Bots tab's header: the title over the computer shown, then the computer to show and Search; no New yet.
-        ListHeader(app, account, "Workflows", TitleLine.Name(state.hostName), searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader({ AccountSwitcherButton(app, account) }, tr("Workflows"), TitleLine.Name(state.hostName), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding()) {
             if (computers.size > 1) DropdownMenu({
                 computers.map { other ->

@@ -1,0 +1,6 @@
+# Shows the Threads tab's list. A working row's spinner never lets the screen settle, so the tap doesn't wait for that.
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn:
+    text: "Threads(, .*)?"
+    waitToSettleTimeoutMs: 300

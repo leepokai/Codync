@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,12 +48,15 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
  * floats as glass over their content and hides while a conversation, a workflow step or a thread is open.
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
-    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit,
+    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, marketplace: (String) -> Unit,
     tab: AppTab, onTab: (AppTab) -> Unit, covered: Boolean, status: () -> Unit, usage: () -> Unit, chat: @Composable (AppState) -> Unit) {
     // The open chat, on whichever computer it lives (one at a time).
     val open = states.firstOrNull { it.selectedBot != null }
+    val context = LocalContext.current
+    var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
+    val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
     // What the lists and settings are drawn from: a bot's reply coming in changes nothing there.
-    val listed = rememberUnchanged(states.map(AppState::withoutRows))
+    val listed = rememberUnchanged(states.map(AppState::withoutRows).withEachGroupOnce(shownIds))
     val workflowDetail = tab == AppTab.Workflows && states.any { it.workflow?.id != null }
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
@@ -76,10 +78,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
         accounts.store(id)?.openWorkflows()
     }
     // The computers the Bots tab leaves out and each one's section order (the Bots tab loads it), which Threads follows too.
-    val context = LocalContext.current
-    var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
-    val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
     // The Bots tab's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
     var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
     var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
@@ -131,7 +130,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
             Box(contentAlignment = Alignment.BottomCenter) {
                 ScrollEdge(Edge.Bottom, barSpace)
                 // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
-                val botsDot = states.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
+                val botsDot = listed.filter { it.computer.id in shownIds }.flatMap { roster(it.bots) }.highestDot { it.dot }
                 val threadDot = threadsDot(threads) { it.bot }
                 GlassTabBar(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", tabDot(botsDot)), TabItem(AppTab.Threads, "Threads", "checklist", tabDot(threadDot)),
                     TabItem(AppTab.Workflows, "Workflows", "workflow"), TabItem(AppTab.Browser, "Browser", "globe"), TabItem(AppTab.Settings, "Settings", "gearshape")),
@@ -155,7 +154,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
                 else if (open != null || app.removedChat) accounts.openBot(null)
             }) { entry ->
                 when {
-                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, extensions, barSpace,
+                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, marketplace, barSpace,
                         hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                         mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }
@@ -173,7 +172,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Browser, Settings }
             if (shown != null && store != null) WorkflowsView(app, account, shown, store, listed, barSpace) { accounts.focusWorkflows(it) }
             else EmptyState("workflow", "No computer yet", Modifier.fillMaxSize().statusBarsPadding())
         }
-        if (tab == AppTab.Browser) BrowserManager(app, account, states, accounts, barSpace)
+        TabLayer(tab == AppTab.Browser) { BrowserManager(listed, accounts, barSpace) { AccountSwitcherButton(app, account) } }
         TabLayer(tab == AppTab.Settings) { SettingsView(app, listed, accounts, barSpace, status, usage) }
     }
 }
@@ -187,9 +186,6 @@ private const val REMOVED_CHAT = "removed"
         EmptyState("desktopcomputer.trianglebadge.exclamationmark", "This computer was removed", Modifier.fillMaxSize())
     }
 }
-
-/** Whether the tab a view is in shows: every tab stays composed, the hidden ones see-through ([TabLayer]). */
-internal val LocalTabShown = compositionLocalOf { true }
 
 /** One tab's content, which knows whether it shows ([LocalTabShown]). */
 @Composable private fun TabLayer(selected: Boolean, content: @Composable () -> Unit) {

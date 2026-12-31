@@ -5,29 +5,16 @@
 #   node tools/maestro-run.mjs --flows installed-connector.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
-  - extensions
+  - marketplace
 ---
 - runScript: installed-connector.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - runFlow:
     file: subflows/open-link.yaml
     env:
       FROM: ".*Filter conversations.*"
       LINK: codync-dev://plugins
-      EXPECT: "Extensions"
+      EXPECT: "Marketplace"
 - tapOn: "Connectors & skills"
 - extendedWaitUntil:
     visible: ${output.installed.name}

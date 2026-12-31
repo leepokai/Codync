@@ -2,7 +2,6 @@ package com.codync.android
 
 import android.content.ClipData
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -157,7 +155,7 @@ import kotlinx.coroutines.launch
     var copied by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.m)).background(Palette.bubbleUser).padding(start = Space.s12, end = Space.s6, top = Space.s8, bottom = Space.s8),
         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+        Box(Modifier.weight(1f).scrollsAcross()) {
             // text-fit-ok: it scrolls sideways
             SelectionContainer { Text(text, style = Type.caption.monospaced, color = Palette.text, softWrap = false) }
         }

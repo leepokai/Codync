@@ -1,0 +1,118 @@
+package com.codync.android
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import com.codync.android.design.LocalStandsStill
+import com.codync.android.design.LocalSwipeKeeper
+import com.codync.android.design.Palette
+import com.codync.android.design.SwipeKeeper
+import com.codync.android.design.tr
+import com.kyant.shapes.UnevenRoundedRectangle
+import kotlin.math.roundToInt
+
+/**
+ * The [drawer] under a tab's [page], which moves aside as a whole (iOS `DrawerStage`); [panel] is its list, which TalkBack calls
+ * [title] as it comes. [swipes]: whether a swipe on the page opens it. Both are placed anew at each step, not moved by a layer: a menu
+ * opens where its row was placed last.
+ */
+@Composable internal fun DrawerStage(drawer: Drawer, title: String, swipes: Boolean, panel: @Composable () -> Unit, page: @Composable () -> Unit) {
+    val called = tr(title)
+    val density = LocalDensity.current
+    val focus = LocalFocusManager.current
+    val keeper = remember { SwipeKeeper() }
+    // Clipped, so TalkBack and the tests find the button over the rest of the page where that shows.
+    Box(Modifier.fillMaxSize().clipToBounds().background(Palette.background)
+        .onSizeChanged { drawer.fit(it.width.toFloat(), with(density) { Drawer.width(it.width.toDp()).toPx() }) }
+        .movedBySwipes(drawer, keeper, swipes), contentAlignment = AbsoluteAlignment.TopLeft) {
+        CompositionLocalProvider(LocalStandsStill provides !drawer.isShown) {
+            Box(Modifier.underPage(drawer).readOut(drawer.isOpen).semantics { paneTitle = called }) { panel() }
+        }
+        Box(Modifier.fillMaxSize().absoluteOffset { IntOffset(drawer.x.roundToInt(), 0) }) {
+            Box(Modifier.fillMaxSize().readOut(!drawer.isOpen)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, content = page) }
+            if (drawer.isShown) PageEdge(drawer)
+        }
+    }
+    if (drawer.isOpen) {
+        // Put in as it opens: Back asks a menu or a search opened over the list first, then this, then the page.
+        BackHandler { drawer.close() }
+        LaunchedEffect(Unit) { focus.clearFocus() }
+    }
+}
+
+/** The list's room, as wide as the drawer: it comes in from a little to the left with the page, and is laid aside while none of it shows. */
+private fun Modifier.underPage(drawer: Drawer) = layout { measurable, room ->
+    val width = if (drawer.fillsScreen) room.maxWidth else Drawer.width(room.maxWidth.toDp()).roundToPx()
+    val list = measurable.measure(Constraints.fixed(width, room.maxHeight))
+    layout(width, room.maxHeight) {
+        if (drawer.isShown) list.placeWithLayer(((drawer.progress - 1f) * 34.dp.toPx()).roundToInt(), 0)
+    }
+}
+
+/** TalkBack reads the open drawer or the page, never both. */
+private fun Modifier.readOut(heard: Boolean) = if (heard) this else clearAndSetSemantics {}
+
+/** Close to the phone's own corners. */
+private val ROUND = 50.dp
+
+/**
+ * What tells the page from the drawer beside it: a veil over it, round at its left corners, a line along them and the drawer's own
+ * color outside. No shadow: it would be drawn again at every step. The page itself isn't clipped, its glass would be drawn anew.
+ */
+@Composable private fun BoxScope.PageEdge(drawer: Drawer) {
+    val ground = Palette.background
+    val veil = Palette.fieldStrong
+    val line = Palette.border
+    Box(Modifier.matchParentSize().drawWithCache {
+        val page = Path().apply { addOutline(UnevenRoundedRectangle(topStart = ROUND, bottomStart = ROUND).createOutline(size, LayoutDirection.Ltr, this@drawWithCache)) }
+        val left = Path().apply { addRect(Rect(Offset.Zero, Size(2 * ROUND.toPx(), size.height))) }
+        val corners = Path.combine(PathOperation.Difference, left, page)
+        val along = Stroke(1.dp.toPx())
+        onDrawBehind {
+            drawPath(corners, ground)
+            drawPath(page, veil, drawer.progress)
+            drawPath(page, line, drawer.progress, along)
+        }
+    })
+    // On its way back the page has its own taps again.
+    if (drawer.isOpen) {
+        val label = tr("Close")
+        Box(Modifier.matchParentSize().clickable(remember { MutableInteractionSource() }, null, role = Role.Button) { drawer.close() }
+            .semantics { contentDescription = label; testTagsAsResourceId = true }.testTag("close-drawer"))
+    }
+}

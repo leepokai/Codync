@@ -4,7 +4,6 @@ import android.util.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -127,7 +125,7 @@ internal data class PreviewTarget(val entryId: String, val file: SharedFile)
         val pixels = minOf(constraints.maxWidth, 1024) * 2
         val width = maxWidth
         val minRatio = constraints.maxWidth * zoom / MAX_PAGE_HEIGHT
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
+        Box(Modifier.scrollsAcross()) {
             LazyColumn(Modifier.width(width * zoom).fillMaxHeight(), contentPadding = PaddingValues(Space.s12),
                 verticalArrangement = Arrangement.spacedBy(Space.s12)) {
                 itemsIndexed(document.pages) { index, size -> PdfPage(document, index, size, pixels, minRatio, drawn, broken) }

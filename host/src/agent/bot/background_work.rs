@@ -83,9 +83,8 @@ pub(super) async fn what_holds(acp: &Acp) -> IdleHold {
     let Some(sessions) = detached_sessions(&tree, leader, &host, &servers, process::session) else {
         return IdleHold::Unsure;
     };
-    let started = process::descendants(&tree, leader);
     let in_held = |p: &&JobProcess| process::session(p.pid).is_some_and(|sid| sessions.contains(&sid));
-    hold_of(&started.iter().filter(in_held).map(|p| process::program_name(&p.name)).collect::<Vec<_>>())
+    hold_of(&tree.iter().filter(in_held).map(|p| process::program_name(&p.name)).collect::<Vec<_>>())
 }
 
 #[cfg(windows)]

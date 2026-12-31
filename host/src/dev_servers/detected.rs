@@ -276,11 +276,8 @@ async fn agent_trees(agents: &[RunningAgent]) -> Option<Vec<Vec<JobProcess>>> {
         .await
         .inspect_err(|error| tracing::debug!(error = format!("{error:#}"), "couldn't list processes"))
         .ok()?;
-    let mut trees = Vec::new();
-    for agent in agents {
-        trees.push(started_by(agent, &everything).await);
-    }
-    Some(trees)
+    // Side by side: each may wait for a program that doesn't tell what it was started with.
+    Some(futures::future::join_all(agents.iter().map(|agent| started_by(agent, &everything))).await)
 }
 
 /// What one agent started, for a stop: unlike a scan's read, a failed one is an error.

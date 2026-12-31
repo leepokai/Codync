@@ -93,9 +93,12 @@ fn row(pid: u32) -> Option<JobProcess> {
     let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
     // SAFETY: as above; the 0 asks for no zombie.
     let read = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDT_SHORTBSDINFO, 0, (&raw mut info).cast(), size) };
+    if read != size {
+        return None;
+    }
     let name: Vec<u8> = info.pbsi_comm.iter().map(|byte| byte.cast_unsigned()).take_while(|byte| *byte != 0).collect();
     let name = String::from_utf8_lossy(&name).into_owned();
-    (read == size).then(|| JobProcess { pid: info.pbsi_pid, parent: info.pbsi_ppid, name, ..JobProcess::default() })
+    Some(JobProcess { pid: info.pbsi_pid, parent: info.pbsi_ppid, name, ..JobProcess::default() })
 }
 
 /// `pid`'s row in the table; `None` once it ended, a zombie included.
@@ -149,7 +152,10 @@ fn arguments(pid: u32) -> Option<Vec<String>> {
     let read = unsafe {
         libc::sysctl(name.as_mut_ptr(), 3, buffer.as_mut_ptr().cast(), &raw mut size, std::ptr::null_mut(), 0)
     };
-    (read == 0).then(|| parse_arguments(buffer.get(..size)?)).flatten()
+    if read != 0 {
+        return None;
+    }
+    parse_arguments(buffer.get(..size)?)
 }
 
 /// How many arguments there are, the program's file, zeros, and each argument with a zero after it; then its variables,
@@ -191,16 +197,14 @@ mod tests {
     #[tokio::test]
     async fn what_runs_is_listed_under_what_started_it_until_it_ends() {
         let mut child = started_as("perl");
-        let me = std::process::id();
+        let (me, pid) = (std::process::id(), child.id());
         let listed = list_processes().await.expect("the table reads");
-        let parent = |pid| listed.iter().find(|process| process.pid == pid).map(|process| process.parent);
-        assert_eq!(parent(me), Some(std::os::unix::process::parent_id()));
-        assert_eq!(parent(child.id()), Some(me));
-        let own = listed.iter().find(|process| process.pid == child.id()).expect("listed");
-        assert!(program_name(&own.name).starts_with("perl"), "{}", own.name);
+        let find = |pid| listed.iter().find(|process| process.pid == pid).expect("listed");
+        assert_eq!(find(me).parent, std::os::unix::process::parent_id());
+        assert_eq!(find(pid).parent, me);
+        assert!(program_name(&find(pid).name).starts_with("perl"), "{}", find(pid).name);
 
         child.kill().expect("it still ran");
-        let pid = child.id();
         // SAFETY: zero is a valid siginfo value; waitid writes only into this object.
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         // SAFETY: as above; this waits for the child's end and leaves it a zombie.

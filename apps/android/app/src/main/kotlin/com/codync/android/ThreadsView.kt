@@ -155,9 +155,9 @@ private data object ThreadsPage
     if (of == null || store == null) return
     var details by remember(ref) { mutableStateOf<DetailsRequest?>(null) }
     var viewing by remember(ref) { mutableStateOf<OpenArtifact?>(null) }
-    // They draw over the whole app, so they close with the tab (a notification opens another bot's chat on the Bots tab).
+    // It draws over the whole app, so it closes with the tab, as a sheet does (a notification opens another bot's chat on the Bots tab).
     val onScreen = LocalTabShown.current
-    LaunchedEffect(onScreen) { if (!onScreen) { details = null; viewing = null } }
+    LaunchedEffect(onScreen) { if (!onScreen) viewing = null }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
         openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back)
@@ -204,7 +204,7 @@ private data object ThreadsPage
         ScrollEdge(Edge.Top, top + 64.dp)
         // The Bots tab's header: the title over how the shown computers are connected, then the computers to show, Search and New thread.
         val summary = connectionSummary(shown)
-        ListHeader(app, account, "Threads", TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader({ AccountSwitcherButton(app, account) }, tr("Threads"), TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding()) {
             ComputerFilterHeader(filter.states, filter.hidden, filter.setHidden, filter.reconnect, filter.manage, options)
             HeaderButton("magnifyingglass", "Search") { searching = true }

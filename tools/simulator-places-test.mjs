@@ -48,6 +48,7 @@ test('one a run is on is never shut down, nor one nobody knows the last use of',
   assert.deepEqual(look([flow(1, 'a', running), flow(2, 'c')], [open('a', 90), unknown('b')]), { starts: {}, waits: [2] })
   // What a run opens counts from its turn on, before it is open.
   assert.deepEqual(look([flow(1, 'a', running), flow(2, 'b', running), flow(3, 'c')], [], { jobs: 3 }), { starts: {}, waits: [3] })
+  assert.deepEqual(look([flow(1, 'a', running), flow(2, 'c')], [open('b', 0)]), { starts: {}, waits: [2] }, 'with the one in use it would be a third')
 })
 
 test("somebody's own and those in a window count and are never shut down, and leave the worktrees one place", () => {

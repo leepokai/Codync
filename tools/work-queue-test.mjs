@@ -40,6 +40,7 @@ test('a run on two phones is not overtaken for good, and one past the limit goes
   assert.deepEqual(next([run(1, 'a', ['p1', 'p2', 'p3']), run(2, 'b', ['p4'])], 2), [1])
   assert.deepEqual(next([one, run(2, 'b', ['p2', 'p3', 'p4'])], 2), [])
   assert.deepEqual(next([run(1, 'a', ['p1', 'p2', 'p3'], [0, 1, 2]), job(2)], 2, 2), [2], 'a build needs no phone')
+  assert.deepEqual(next([one, run(2, 'b', ['p1', 'p2']), run(3, 'c', ['p4'])], 2), [3], 'one that waits for a phone in use keeps no room from the next')
 })
 
 test('two heavy jobs run at once and a third waits, a flow run among them', () => {

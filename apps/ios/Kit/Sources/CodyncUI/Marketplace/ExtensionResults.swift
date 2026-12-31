@@ -11,6 +11,8 @@ public struct ExtensionResults: View {
     @Binding private var found: Bool
     @Environment(BotStore.self) private var model
     @State private var connectors = ConnectorCatalog<MarketConnector>()
+    /// The words the registry answered for: before that, nothing found may only mean it wasn't asked yet.
+    @State private var answered: String?
     @State private var skills: [MarketSkill] = []
     @State private var error: String?
     @State private var agent: AgentTarget?
@@ -49,7 +51,7 @@ public struct ExtensionResults: View {
                         ServiceLogo(website: found.website, name: found.title, registryName: found.name, size: 32)
                     } open: { opened(.connector); connector = found }
                 }
-                if connectors.loading {
+                if answered != query {
                     Spinner().frame(maxWidth: .infinity).padding(.vertical, Space.s16)
                 } else if let error = error ?? connectors.error {
                     Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger).padding(.vertical, Space.s16)
@@ -71,6 +73,7 @@ public struct ExtensionResults: View {
         .task(id: query) {
             guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
             await connectors.load(search: query, fetch: fetch)
+            if !Task.isCancelled { answered = query }
         }
         .codyncSheet(item: $agent) { AgentSheet(initial: $0.backend, opensInstall: $0.opensInstall) }
         .codyncSheet(item: $skill) { SkillSheet(skill: $0) }

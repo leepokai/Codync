@@ -1,0 +1,70 @@
+# A group's page, from Edit group in its touch-and-hold menu: a name typed on to two lines, whose Return ends the typing; a
+# member taken out and found again by the search, whose Return adds the first bot it finds; the Limits folded, as they still
+# are once the app was started again; what Save left on the host; and Delete group chat, which asks first. The phone must
+# already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it
+# apart from `welcome`, whose clearState undoes that; the flow makes its own bots and group there:
+#   node tools/maestro-run.mjs --flows edit-group.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: edit-group.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: edit-group.js
+- runFlow: subflows/bot-list.yaml
+- longPressOn: ${output.bot.name}
+- tapOn: "Edit group"
+- tapOn: ${output.bot.name}
+- inputText: " for both phones, the desktop app and the website"
+- pressKey: Enter
+- assertVisible: ${output.name}
+
+- tapOn: "Remove ${output.tester}"
+- assertNotVisible: "Remove ${output.tester}"
+- tapOn: "Add Member"
+- tapOn: "Search bots"
+- inputText: ${output.tester}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Remove ${output.tester}"
+    timeout: 10000
+- takeScreenshot: edit-group-members
+
+- scrollUntilVisible:
+    element: "Limit replies.*"
+- tapOn: "Limits"
+- extendedWaitUntil:
+    notVisible: "Limit rounds.*"
+    timeout: 10000
+- takeScreenshot: edit-group-folded
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: ${output.name}
+    timeout: 30000
+- runScript:
+    file: edit-group.js
+    env:
+      SAVED: ${output.name}
+
+- runFlow: subflows/bot-list.yaml
+- longPressOn: ${output.name}
+- tapOn: "Edit group"
+- scrollUntilVisible:
+    element: "Delete group chat"
+- assertNotVisible: "Limit rounds.*"
+- tapOn: "Limits"
+- extendedWaitUntil:
+    visible: "Limit rounds.*"
+    timeout: 10000
+- scrollUntilVisible:
+    element: "Delete group chat"
+- tapOn: "Delete group chat"
+- tapOn:
+    text: "Delete group chat"
+    below: "Its bots and their own chats stay."
+- extendedWaitUntil:
+    notVisible: ${output.name}
+    timeout: 15000

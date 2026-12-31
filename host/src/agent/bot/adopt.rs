@@ -59,6 +59,12 @@ impl Actor {
 
     /// Stops the agent of a turn the last host left running, which isn't taken over: `why`.
     pub(super) async fn drop_kept(&mut self, kept: &Kept, why: Unkept) {
+        crate::workflows::native::finish(
+            &self.hub,
+            &self.cfg.id,
+            &kept.background,
+            codync_agent::events::TaskEnd::Lost,
+        );
         shim::report_turn(&self.hub, Keeping::Failed(why), Some(&self.cfg.backend), kept.side.as_ref());
         // Their calls and requests end with the agent.
         crate::actions::turn_ended(&self.hub, &self.cfg.id, true);

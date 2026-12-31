@@ -17,6 +17,12 @@ class ManagementTest {
         assertEquals("group", GroupDraft.from(existing).body(roster).getValue("id").jsonPrimitive.content)
     }
 
+    @Test fun `a group's name is opened and sent on one line`() {
+        val roster = listOf(Bot("a", "Ada"))
+        assertEquals("Sprint planning", GroupDraft(name = "Sprint\nplanning\n", members = listOf("a")).body(roster).getValue("name").jsonPrimitive.content)
+        assertEquals("Sprint planning", GroupDraft.from(Bot("group", "Sprint\nplanning", kind = "group", members = listOf("a"))).name)
+    }
+
     @Test fun `unavailable members and nested groups cannot silently change a saved roster`() {
         for (members in listOf(emptyList(), listOf("missing"), listOf("nested"), listOf("deleted"))) {
             assertFails<IllegalArgumentException> { GroupDraft(members = members).body(listOf(

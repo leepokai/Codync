@@ -16,23 +16,8 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: thread-folder-model.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          stopApp: true
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-          stopApp: true
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
 - waitForAnimationToEnd
 - tapOn: "New thread"
 - waitForAnimationToEnd

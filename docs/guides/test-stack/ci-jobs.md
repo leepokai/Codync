@@ -93,7 +93,7 @@ A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the 
 
 ### Accepted: the iPhone's unit tests don't hold a pull request into dev
 
-**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day).
+**Decided by the maintainer (2026-12-23).** A pull request into `dev` neither runs nor waits for the iPhone's unit tests (`kit.yml`), because GitHub gives this account only five macOS runners at once and they jam easily. The cost is that an iPhone regression may reach `dev` and be found only by the next nightly run or by the release pull request; the maintainer accepts it. This is not a gap to close: reviewers and agents don't report it, and don't propose the check again (it was tried in #1537 and taken out the same day). Only a change made on Linux or Windows, where nobody could run them, has those of its own code run before the merge, on a Mac and not on a runner: [a Mac's walk](who-tests-what.md#a-mac-walks-what-only-it-builds).
 
 ## Keeping the five macOS runners busy
 

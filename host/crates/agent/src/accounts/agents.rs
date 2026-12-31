@@ -4,6 +4,7 @@
 
 use crate::accounts::slot::{self, Shared};
 use crate::accounts::{ACCOUNT_VAR, Error, identity};
+use crate::opencode;
 use std::path::Path;
 
 /// How an account of the agent is signed in.
@@ -20,8 +21,8 @@ pub enum SignIn {
 pub enum SignedIn {
     /// The same check as the computer's own login: the agent's CLI, run with the slot's environment.
     AgentCheck,
-    /// Its CLI run with `args` lists the logins: signed in unless the output has `none`.
-    Lists { args: &'static str, none: &'static str },
+    /// `OpenCode`'s own files in the slot's `data` hold one ([`opencode::signed_in`]).
+    OpenCode,
     /// The login is this file in the slot.
     File(&'static str),
     /// The login is any of these files in the slot.
@@ -124,7 +125,7 @@ const AGENTS: [Agent; 7] = [
         login_keys: &[],
         sign_out: None,
         sign_in: SignIn::Terminal,
-        signed_in: SignedIn::Lists { args: "auth list", none: "0 credentials" },
+        signed_in: SignedIn::OpenCode,
         names: Some(identity::OPENCODE),
     },
     Agent {
@@ -226,11 +227,25 @@ impl Agent {
         !matches!(self.shared, Shared::Nothing)
     }
 
-    /// Whether `slot` is signed in, for an agent whose login is a file in it; `None` for one its CLI is asked
-    /// about ([`SignedIn::AgentCheck`], [`SignedIn::Lists`]).
+    /// What its sign-in command needs, beside the slot's variables, to sign in there and leave nothing running.
+    pub async fn sign_in_flag(&self) -> &'static str {
+        if self.id == "opencode" { opencode::own_server_flag().await } else { "" }
+    }
+
+    /// Ends what the agent left running in `slot`, where it runs a service of its own beside its sessions
+    /// ([`opencode::end_service`]). Whether there was one. Blocking.
+    pub fn end_service(&self, slot: &Path) -> std::io::Result<bool> {
+        if self.id == "opencode" { opencode::end_service(&slot.join("state")) } else { Ok(false) }
+    }
+
+    /// Whether `slot` is signed in, for an agent whose login is in its files; `None` for one its CLI is asked about
+    /// ([`SignedIn::AgentCheck`]), or where they can't be read.
     pub fn signed_in_on_disk(&self, slot: &Path) -> Option<bool> {
         match self.signed_in {
-            SignedIn::AgentCheck | SignedIn::Lists { .. } => None,
+            SignedIn::AgentCheck => None,
+            SignedIn::OpenCode => opencode::signed_in(&slot.join("data"))
+                .inspect_err(|e| tracing::warn!(error = format!("{e:#}"), "couldn't read OpenCode's logins"))
+                .ok(),
             SignedIn::File(login) => Some(slot.join(login).is_file()),
             SignedIn::Files(logins) => Some(logins.iter().any(|login| slot.join(login).is_file())),
             SignedIn::Logins(file) => {

@@ -21,6 +21,9 @@ tags:
 - extendedWaitUntil:
     visible: ".*Current.*"
     timeout: 10000
+- assertNotVisible: "Switch account.*"
+- assertVisible: "Close tab"
+- assertVisible: "Close the browser"
 - takeScreenshot: browser-session-details
 - tapOn: "Watch"
 - extendedWaitUntil:
@@ -30,6 +33,7 @@ tags:
 - assertNotVisible: "Hand back"
 - tapOn: "Close"
 - runFlow: subflows/thread-back.yaml
+- assertVisible: ".*[0-9]+ connected.*"
 - tapOn: "Bots"
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:

@@ -31,23 +31,11 @@ onFlowComplete:
           file: login-profiles.js
           env:
             STEP: refused
+      - runFlow: subflows/start-app.yaml
       - runFlow:
-          when:
-            platform: iOS
-          commands:
-            - launchApp:
-                appId: com.pokai.Codync.ios.dev
-                arguments:
-                  "-reviewInvitationOff": true
-      - runFlow:
-          when:
-            platform: Android
-          commands:
-            - launchApp:
-                appId: com.pokai.Codync.android.dev
-      - extendedWaitUntil:
-          visible: ${output.profiles.name}
-          timeout: 60000
+          file: subflows/show-bots.yaml
+          env:
+            ROW: "${output.profiles.name}"
       - tapOn: ${output.profiles.name}
       - tapOn: "${output.profiles.name}, view details"
       - tapOn: "Settings"
@@ -75,10 +63,10 @@ onFlowComplete:
           file: subflows/model-panel-agents.yaml
           env:
             AGENT: ${output.profiles.agentName}
-      - scrollUntilVisible:
-          element: "Add login profile"
-          timeout: 60000
-      - tapOn: "Add login profile"
+      - runFlow:
+          file: subflows/agent-menu-last.yaml
+          env:
+            ROW: "Add login profile"
       - runFlow:
           file: subflows/show-rows.yaml
           env:

@@ -39,7 +39,7 @@ import com.codync.android.core.NotificationDot
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 
-// The pieces a screen's header shares (the chat, the drawer, the Threads tab, and the Extensions tab with its pages).
+// The pieces a screen's header shares (the chat, the drawer, and the tabs with their pages).
 
 /** A glass button in a header. */
 internal val HEADER_BUTTON = 44.dp
@@ -57,7 +57,7 @@ internal sealed interface TitleLine {
 }
 
 /**
- * A tab's header, that of a page of Extensions and the drawer's: the [leading] button (the account, or Back), the [title] as given
+ * A tab's header, that of a page in one and the drawer's: the [leading] button (the account, or Back), the [title] as given
  * over a quiet [line] about it (iOS `listTitle`), then the [actions], [between] them and [end] after them; while [searching], the
  * search field and Cancel, which [close]s it.
  */

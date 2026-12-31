@@ -8,8 +8,8 @@ Codync ships x64 and ARM64 Windows apps (Electron + the matching bundled `codync
 checked in CI by default: `desktop-e2e.yml` runs the whole desktop Playwright suite, and the app's own host
 replacement, on a `windows-latest` runner on release pull requests, every night and on pull requests into `dev` that
 touch Windows ([Windows in CI](test-stack/desktop.md#windows-in-ci)); to run it on a branch before its pull request,
-`gh workflow run desktop-e2e.yml --ref <branch> -f windows_only=true`. Everyday end-to-end checks stay on the Mac
-(minimal e2e).
+`gh workflow run desktop-e2e.yml --ref <branch> -f windows_only=true`. Everyday end-to-end checks run in the app of the
+computer a change is made on ([who tests what](test-stack/who-tests-what.md)).
 
 The UTM virtual machine on the Mac below is optional: use it only for what a runner can't show (the packaged installer
 and its update, a real agent signed in with the user's account, Windows on ARM, the screen of a signed-in session), or

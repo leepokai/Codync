@@ -51,7 +51,8 @@ import kotlinx.coroutines.launch
             }
             AnimatedVisibility(state.pathOpen) {
                 Row(Modifier.background(Palette.surface, RoundedCornerShape(Radius.s)).padding(Space.s10), verticalAlignment = Alignment.CenterVertically) {
-                    PlainTextField(state.pathInput, { state.pathInput = it }, Modifier.weight(1f), prompt = "Paste an absolute path", singleLine = true, enabled = !state.saving)
+                    PlainTextField(state.pathInput, { state.pathInput = it }, Modifier.weight(1f), prompt = "Paste an absolute path", singleLine = true,
+                        enabled = !state.saving, keyboard = plainKeyboard())
                     IconButton("Go to folder", "arrow.right", enabled = state.pathInput.isNotBlank() && !state.saving) { open(state.pathInput.trim()) }
                 }
             }

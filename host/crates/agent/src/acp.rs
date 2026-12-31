@@ -32,12 +32,14 @@ pub mod first_session;
 mod kimi;
 mod late_stop;
 pub mod models;
+mod opencode_failure;
 pub mod own_turns;
 pub mod provider_auth;
 pub mod refusal;
 mod request;
 mod script_call;
 mod session;
+pub(crate) use capabilities::outdated_opencode;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
 pub use late_stop::StoppedPrompt;
@@ -193,8 +195,8 @@ pub struct RpcError {
     pub message: String,
     /// The adapter's own category (`data.errorKind`: Claude's `rate_limit`, `overloaded`, …, Codex's
     /// `usage_limit_exceeded`, …; `CodeBuddy`'s `data.category`: `auth`, `custom_model_auth`, …;
-    /// Mistral Vibe's exhausted allowance, read by `vibe_kind`, as the same),
-    /// kept only when it's an identifier, as it can go to usage analytics.
+    /// Mistral Vibe's exhausted allowance, read by `vibe_kind`, and `OpenCode`'s failures, by `opencode_failure`, as
+    /// the same), kept only when it's an identifier, as it can go to usage analytics.
     pub kind: Option<String>,
 }
 
@@ -229,12 +231,16 @@ pub fn needs_sign_in(e: &anyhow::Error) -> bool {
     if e.chain().filter_map(|c| c.downcast_ref::<Failure>()).any(|f| f.kind == FailureKind::NotSetUp) {
         return false;
     }
-    let says_auth = |text: &str| text.to_lowercase().contains("auth");
     match e.chain().find_map(|c| c.downcast_ref::<RpcError>()) {
         Some(r) if r.kind.is_some() => signed_out(r),
         Some(r) => r.code == AUTH_REQUIRED || says_auth(&r.message) || says_auth(&e.to_string()),
         None => says_auth(&e.to_string()),
     }
+}
+
+/// Whether an error's words are about signing in.
+fn says_auth(text: &str) -> bool {
+    text.to_lowercase().contains("auth")
 }
 
 /// Whether an agent's error answer says it is signed out: ACP's code, or an adapter's category for it (the Agent
@@ -353,6 +359,7 @@ pub(crate) fn rpc_error(e: &Value) -> RpcError {
         .map(str::to_owned)
         .filter(|k| !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
         .or_else(|| vibe_kind(e))
+        .or_else(|| opencode_failure::kind(e).map(str::to_owned))
         .or_else(|| (e["data"]["code"] == "turn.agent_busy").then(|| AGENT_BUSY.to_owned()));
     RpcError { code: e["code"].as_i64().unwrap_or_default(), message, kind }
 }

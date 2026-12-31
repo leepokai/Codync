@@ -1,0 +1,23 @@
+# Taps ROW, the last row of the model panel's agent menu that is open (model-panel-agents.yaml). On the iPhone a menu of
+# many agents scrolls, and Maestro counts a row under its lower edge as visible: a tap there lands beside the menu and
+# only closes it (login-profiles.yaml, 2026-12-31). So the row first goes on towards the middle, which brings the menu to
+# its end; one that fits already has it there. Not for the rows above it: centering would scroll them out of the menu.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element: ${ROW}
+          centerElement: true
+          timeout: 60000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # A long menu: a few swipes, slow on a busy emulator.
+      - scrollUntilVisible:
+          element: ${ROW}
+          timeout: 60000
+- tapOn: ${ROW}

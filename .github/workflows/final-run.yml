@@ -57,8 +57,8 @@ jobs:
                 gh api -X DELETE "repos/$REPO/issues/$PR/labels/ready-to-merge" > /dev/null 2>&1 || true
               fi
             fi
-            # A token that can't post (a Dependabot pull request's is read-only) runs the jobs now: a deferral nobody
-            # sees would let the gate pass without them.
+            # When the status can't be posted, the jobs run now: a deferral nobody sees would let the gate pass without
+            # them.
             # The run's link: the gate needs a job of this very run to have succeeded (pr-gate.py's skipped_final()).
             if ! gh api -X POST "repos/$REPO/statuses/$SHA" -f state="$state" -f context="$CONTEXT" \
                 -f description="$description" -f target_url="$SERVER/$REPO/actions/runs/$RUN" > /dev/null; then

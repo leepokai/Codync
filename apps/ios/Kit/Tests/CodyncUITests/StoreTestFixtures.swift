@@ -55,6 +55,9 @@ actor FakeRemote: RemoteTransport {
     /// A method the computer refuses, with its sentence.
     private var refusals: [String: String] = [:]
     func refuse(_ method: String, _ sentence: String?) { refusals[method] = sentence }
+    /// What a method answers, as JSON, in place of the usual.
+    private var answers: [String: String] = [:]
+    func setAnswer(_ method: String, _ json: String) { answers[method] = json }
     private var failures: [String: Int] = [:]
     /// The next `count` calls of `method` fail as if the link dropped under them.
     func fail(_ method: String, times count: Int) { failures[method] = count }
@@ -135,6 +138,7 @@ actor FakeRemote: RemoteTransport {
             failures[method] = left - 1
             throw HostError.unreachable
         }
+        if let answer = answers[method] { return Data(answer.utf8) }
         switch method {
         case "agentModels":
             return Data(agentModelsAnswer.utf8)

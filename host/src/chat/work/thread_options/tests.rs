@@ -1,5 +1,5 @@
 use super::*;
-use crate::chat::calls::context::tests::{bot, hub};
+use crate::chat::calls::context::tests::{bot, folder, hub};
 use crate::store::{BotConfig, Fallback};
 use serde_json::{Value, json};
 
@@ -10,11 +10,6 @@ fn put_task(hub: &Hub, task: &Value) {
         Ok(())
     })
     .expect("saved");
-}
-
-/// A folder that exists on every OS (`updateBot` validates the bot's workspace folder).
-fn folder() -> String {
-    std::env::temp_dir().to_string_lossy().into_owned()
 }
 
 fn thread(hub: &Hub) -> BotConfig {

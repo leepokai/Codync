@@ -4,7 +4,7 @@ import { appendPage, emptyPage, errorText, replacePage, type MarketplacePage } f
 type Fetch<T> = (search: string, cursor: string | null) => Promise<{ items: T[]; next: string | null }>
 
 /**
- * The connector list Extensions scrolls through (kit `ConnectorCatalog`): the rows loaded so far
+ * The connector list Marketplace scrolls through (kit `ConnectorCatalog`): the rows loaded so far
  * and the registry cursor. The end of the list coming into view asks for more (`loadMore`).
  */
 export class ConnectorCatalog<T> extends Observable {

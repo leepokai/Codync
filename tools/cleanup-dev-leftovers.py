@@ -14,10 +14,11 @@ Each step is safe to run again, and daily as a routine:
    pull request into dev holds (its head, or a commit before it: squash-merged, or merged after dev was merged into
    it), with nothing uncommitted or untracked (ignored build output doesn't count, nor tracked files deleted: the rest
    of a removal that stopped halfway; what does is listed), no git activity for --idle-hours,
-   no agent process working in them, and no task of a Codync host still running in them. What runs in them stops
-   first; the shared folders linked into them are unlinked (never what they point to); git removes them, then their
-   branch. A folder in those places that is no checkout any more (its `.git` went: a removal cut short) is deleted,
-   and so is what a Codync host left in its worktrees-trash.
+   no agent process working in them, no task of a Codync host still running in them, and no other worktree inside
+   them that stays by the same rules (one in the `.claude/worktrees` of a task's worktree, which git ignores). What
+   runs in them stops first; the shared folders linked into them are unlinked (never what they point to); git removes
+   them, then their branch. A folder in those places that is no checkout any more (its `.git` went: a removal cut
+   short) is deleted unless a worktree is still in it, and so is what a Codync host left in its worktrees-trash.
 2. Processes still running out of a worktree folder that is gone, or working there (a sandbox's `npm run dev`, host
    and app, a watch build). Never an agent, what an agent runs itself, a shell, or a device every session shares.
 3. `npm run dev -- --prune` (dry run: `--list`): the sandboxes whose worktree is gone, with their Clerk test account,
@@ -30,12 +31,13 @@ Each step is safe to run again, and daily as a routine:
    simulator or `codync-<name>` Android emulator that is booted while its sandbox's host isn't running shuts down.
    Gradle and Kotlin daemons are only listed: they end by themselves when idle.
 6. Temporary e2e output untouched for --stale-hours: Playwright's artifacts, tracing and profile folders and the e2e
-   runs' own (`codync-e2e-*`) in the temporary folder, and Maestro's test output in ~/.maestro/tests.
+   runs' own (`codync-e2e-*`) in the temporary folder and the user's cache folder, and Maestro's test output in
+   ~/.maestro/tests.
 
---worktree <path> limits step 1 to that worktree (repeatable).
+--worktree <path> limits step 1 to that worktree and those inside it (repeatable).
 
 --after-merge <path> is the command an agent runs right after it merged a worktree's pull request: it looks only at
-that worktree, idle hours waived, and removes it now when nothing else holds it (then stops what removed worktrees left
+that worktree and those inside it, idle hours waived, and removes them now when nothing else holds any (then stops what removed worktrees left
 running and prunes the sandboxes and test devices whose worktree is gone); when only its own agent or running task
 holds it, it leaves a process in the background that checks again every minute (for a day at most) and removes it once
 they ended. Its log: <the repository's git dir>/cleanup-after-merge.log. --only <step>,<step> runs only those steps (`npm run dev -- --prune` runs worktrees,processes,simulators,devices first).
@@ -131,6 +133,12 @@ def parse_worktrees(porcelain):
         if "path" in entry:
             out.append(entry)
     return out
+
+
+def worktrees_in(main):
+    """The worktrees git lists for the repository at `main`, those inside another before it: they go with its folder."""
+    listed = parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout)
+    return sorted(listed, key=lambda wt: len(wt["path"].parts), reverse=True)
 
 
 def worktree_roots(main):
@@ -277,6 +285,8 @@ def worktree_verdict(facts, idle_limit):
         return "commits not in origin/dev, and no merged pull request into dev has its HEAD"
     if facts["idle"] < idle_limit:
         return f"git used it {facts['idle']:.1f} h ago"
+    if facts.get("holds"):
+        return f"the worktree {facts['holds']} inside it stays"
     return None
 
 
@@ -520,6 +530,11 @@ def remove_worktree(wt, main, procs):
         git(main, "branch", "-D", branch)
 
 
+def try_remove(r, wt, main, procs):
+    """[`remove_worktree`] as a step of the run `r`: whether it went (in a dry run, would go)."""
+    return r.do(f"remove worktree {wt['path']} and its branch {wt['branch']}", lambda: remove_worktree(wt, main, procs))
+
+
 def worktree_facts(wt, procs, live, base):
     """What [`worktree_verdict`] decides on, read from the worktree `wt` (an entry of [`parse_worktrees`])."""
     path = wt["path"]
@@ -542,7 +557,8 @@ def clean_worktrees(r, main, args, procs):
     base = "origin/dev"
     roots = worktree_roots(main)
     live = live_task_paths()
-    for wt in parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout):
+    staying = []
+    for wt in worktrees_in(main):
         path = wt["path"]
         if path == main or not under(path, roots) or not picked(path, args):
             continue
@@ -550,8 +566,9 @@ def clean_worktrees(r, main, args, procs):
             continue  # git's record of a folder that is gone: `git worktree prune` below
         if wt["prunable"] or not (path / ".git").exists():
             continue  # no checkout any more: `half_removed` below
+        staying.append(path)  # until it went
         try:
-            facts = worktree_facts(wt, procs, live, base)
+            facts = {**worktree_facts(wt, procs, live, base), "holds": next((p for p in staying if path in p.parents), None)}
         except Exception as error:  # noqa: BLE001 — what it can't read stays
             r.fail(f"kept {path}", error)
             continue
@@ -559,8 +576,13 @@ def clean_worktrees(r, main, args, procs):
         if reason:
             print(f"keep {path} ({wt['branch'] or 'detached'}): {reason}")
             continue
-        r.do(f"remove worktree {path} and its branch {wt['branch']}", lambda wt=wt: remove_worktree(wt, main, procs))
+        if try_remove(r, wt, main, procs):
+            staying.remove(path)
     for folder in [f for f in half_removed(roots, live, main / ".git") if picked(f, args)]:
+        inside = checkout_in(folder)
+        if inside:
+            print(f"keep {folder}: no checkout any more, but the worktree {inside} inside it is")
+            continue
         r.do(f"delete {folder}: no checkout any more (a removal cut short)", lambda f=folder: delete_folder(f, procs, roots))
     for trash in trash_roots():
         for entry in trash.iterdir() if trash.is_dir() else []:
@@ -569,8 +591,8 @@ def clean_worktrees(r, main, args, procs):
 
 
 def picked(path, args):
-    """Whether the worktree step looks at `path`: every worktree, or only those `--worktree` names."""
-    return not args.worktree or any(Path(path).resolve() == Path(w).resolve() for w in args.worktree)
+    """Whether the worktree step looks at `path`: every worktree, or only those `--worktree` names and those inside them."""
+    return not args.worktree or any(Path(path).resolve().is_relative_to(Path(w).resolve()) for w in args.worktree)
 
 
 def trash_roots():
@@ -609,6 +631,19 @@ def checkout_record(dotgit):
     """The record a linked worktree's `.git` file points to (`gitdir: <path>`)."""
     text = dotgit.read_text(errors="replace").strip()
     return Path(text.removeprefix("gitdir:").strip()) if text.startswith("gitdir:") else dotgit
+
+
+def checkout_in(folder):
+    """The first worktree inside `folder`, which is no checkout itself though its own `.git` may still be there: a `.git`
+    file that points to its record in some repository (a submodule's points to `modules/<name>` instead)."""
+    for at, _, files in os.walk(folder, onerror=raise_error):
+        if Path(at) != folder and ".git" in files and checkout_record(Path(at) / ".git").parent.name == "worktrees":
+            return Path(at)
+    return None
+
+
+def raise_error(error):
+    raise error
 
 
 def delete_folder(folder, procs, roots):
@@ -887,7 +922,10 @@ def temp_dir():
 
 def clean_temp(r, hours):
     now = time.time()
-    folders = [entry for entry in temp_dir().iterdir() if entry.name.startswith(TEMP_PATTERNS)]
+    # The cache folder holds what a spec needs outside the temporary ones (apps/desktop/e2e/bot-sandbox.spec.ts).
+    cache = HOME / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+    places = [place for place in (temp_dir(), cache) if place.is_dir()]
+    folders = [entry for place in places for entry in place.iterdir() if entry.name.startswith(TEMP_PATTERNS)]
     maestro = HOME / ".maestro" / "tests"
     if maestro.is_dir():
         folders += list(maestro.iterdir())
@@ -939,17 +977,25 @@ def after_merge_step(path, main):
     """One look at the worktree `path` for --after-merge: "removed" or "gone" (another removed it first: a Codync host
     removes its task's worktree), both then followed by what a removal leaves ("failed" when a step of it failed),
     "wait", or why it stays."""
-    entry = next((wt for wt in parse_worktrees(git(main, "worktree", "list", "--porcelain").stdout) if wt["path"].resolve() == path), None)
+    listed = worktrees_in(main)
+    entry = next((wt for wt in listed if wt["path"].resolve() == path), None)
     r = Run(apply=True)
     if entry is None or not (path / ".git").exists():
         outcome = "gone"
     else:
         git(main, "fetch", "--quiet", "origin", "dev", check=False)
-        procs = processes()
-        verdict = after_merge_verdict(worktree_facts(entry, procs, live_task_paths(), "origin/dev"))
-        if verdict != "remove":
-            return verdict if verdict == "wait" else f"keep {path} ({entry['branch'] or 'detached'}): {verdict}"
-        r.do(f"remove worktree {path} and its branch {entry['branch']}", lambda: remove_worktree(entry, main, procs))
+        procs, live = processes(), live_task_paths()
+        # Those inside it, which go with its folder, before it.
+        going = [wt for wt in listed if wt["path"].is_relative_to(entry["path"]) and (wt["path"] / ".git").exists()]
+        verdicts = [after_merge_verdict(worktree_facts(wt, procs, live, "origin/dev")) for wt in going]
+        for wt, verdict in zip(going, verdicts):
+            if verdict not in ("remove", "wait"):
+                return f"keep {path}: {wt['path']} ({wt['branch'] or 'detached'}): {verdict}"
+        if "wait" in verdicts:
+            return "wait"
+        for wt in going:
+            if not try_remove(r, wt, main, procs):
+                break
         outcome = "removed"
     after_removal(r, main)
     return "failed" if r.failed else outcome

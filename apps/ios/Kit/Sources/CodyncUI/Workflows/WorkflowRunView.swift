@@ -159,7 +159,7 @@ struct WorkflowRunView: View {
             if step.status == "failed", let message = step.error, !message.isEmpty {
                 Text(L10n.tr(message)).font(.caption).foregroundStyle(Palette.danger)
             }
-            if step.kind == "agent", run?.source != "claude" {
+            if step.supportsActivity == true {
                 StepActivity(step: step.id, status: step.status).id(step.id)
             }
             if !step.input.isEmpty {
@@ -506,15 +506,19 @@ private struct StepActivity: View {
                 .task(id: "\(status)-\(cursor ?? 0)") {
                     guard let client = model.client else { return }
                     do {
-                        let page = try await client.workflowLog(step, before: cursor)
-                        try Task.checkCancellation()
-                        text = page.0.isEmpty ? L10n.tr("No messages yet.") : page.0
-                        before = page.1
-                        error = nil
+                        repeat {
+                            let page = try await client.workflowLog(step, before: cursor)
+                            try Task.checkCancellation()
+                            text = page.0.isEmpty ? L10n.tr("No messages yet.") : page.0
+                            before = page.1
+                            error = nil
+                            guard cursor == nil, status == "running" else { return }
+                            try await Task.sleep(for: .seconds(3))
+                        } while !Task.isCancelled
                     } catch is CancellationError {
                         return
                     } catch {
-                        self.error = error.localizedDescription
+                        if !Task.isCancelled { self.error = error.localizedDescription }
                     }
                 }
             }

@@ -33,7 +33,7 @@ class LiveCredentialsTest {
             val store = compose.computerStore()
             compose.waitUntil(30_000) { !store.state.value.loading && store.state.value.actualConnection is LinkState.Ready }
             compose.runOnUiThread { store.openBot(null) }
-            compose.openExtensions()
+            compose.openMarketplace()
             compose.onNodeWithText("Credentials").performScrollTo().performClick()
             field("github.com").performTextReplacement(site)
             field("name@example.com").performTextReplacement("fixture-user")
@@ -125,7 +125,7 @@ class LiveCredentialsTest {
         val response = channel.call("credentialLogins")
         WireJson.decodeFromJsonElement(response.jsonObject.getValue("items"))
     }
-    /** Extensions fields are labeled by their prompt. */
+    /** Marketplace fields are labeled by their prompt. */
     private fun field(prompt: String): SemanticsNodeInteraction = compose.onNode(hasSetTextAction() and hasContentDescription(prompt)).performScrollTo()
     private fun cardField(id: String, prompt: String): SemanticsNodeInteraction = compose.onNode(
         hasSetTextAction() and hasContentDescription(prompt) and hasAnyAncestor(hasTestTag("connection:$id"))).performScrollTo()

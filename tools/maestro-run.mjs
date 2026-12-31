@@ -48,11 +48,11 @@ import { parseArgs } from 'node:util'
 import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
 import { flowsDir, flowsWith, narrow, planRuns, repeated } from './maestro-flows.mjs'
 import { maestroBin } from './maestro-install.mjs'
-import { answerSystem, bootAgain, closeAfterWalk, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
+import { answerSystem, bootAgain, closeAfterWalk, mustStillRun, openPhones, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
 import { endLeftover, GOODBYE, outputFolder, runMaestro } from './maestro-process.mjs'
 import { watchRefusals } from './maestro-real-agents.mjs'
 import { takeTurn } from './work-queue.mjs'
-import { coveredPhone } from './sandbox-phones.mjs'
+import { usualPhone } from './sandbox-phones.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const USAGE = 'Usage: node tools/maestro-run.mjs --tags smoke,<area>[,…] | --flows <file>.yaml[,…] | --all [--name <sandbox>] [--phones ios,android | --devices "<udid>,<serial>"] [--minutes <n>] [--dry-run]'
@@ -333,8 +333,7 @@ async function main() {
   const retries = retryCount(values.retries)
   const minutes = minuteLimit(values.minutes)
   const box = sandbox(values.name)
-  // By default the phone this computer covers; CI covers the other (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os).
-  const phones = values.devices ? list(values.devices).map(phoneOf) : sandboxPhones(box.name, list(values.phones ?? coveredPhone))
+  const phones = values.devices ? list(values.devices).map(phoneOf) : sandboxPhones(box.name, list(values.phones ?? usualPhone))
   if (!phones.length) throw new Error('No phone to run on: --phones and --devices take at least one.')
   const runs = repeated(planRuns(flows, phones.length), values.repeat)
   if (values['dry-run']) {
@@ -353,6 +352,7 @@ async function main() {
   // sleep-ok: the run's own time limit, cleared when it ends.
   const timer = minutes && setTimeout(() => stop.abort(new Error(`Stopped: its ${minutes} minutes are up.`)), minutes * 60_000)
   try {
+    await openPhones(phones)
     const seats = phones.map((phone, i) => ({ phone, lane: turn.lanes[i], mark: phones.length > 1 ? `[${phone.kind} ${phone.id.slice(0, 13)}] ` : '' }))
     await runFlows(runs, seats, box, { sandbox: box.name, bin, retries, results: values.results, ci: values.ci, signal: stop.signal, refusals: watchRefusals(box.home) })
   } finally {

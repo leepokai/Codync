@@ -24,6 +24,9 @@ pub(super) struct Harness {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Request {
+    /// Parser metadata only. Approval still checks each alternative individually.
+    #[serde(skip)]
+    pub repeated_label_in_call: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub isolation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

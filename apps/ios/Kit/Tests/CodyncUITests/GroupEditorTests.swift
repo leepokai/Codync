@@ -1,0 +1,76 @@
+import SwiftUI
+import Testing
+import UIKit
+@testable import CodyncKit
+@testable import CodyncUI
+
+/// A group's form in a window, over the computer that has the group.
+@MainActor private final class GroupForm {
+    let remote = FakeRemote(.ready(.direct))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    private let store: BotStore
+    private let suite: String
+
+    init(name: String) async throws {
+        let (storage, suite) = context()
+        self.suite = suite
+        store = BotStore(computer: randomComputer("Mac"), storage: storage) { [remote] _ in remote }
+        store.setActive(true)
+        #expect(await until { await self.remote.subscribed })
+        await remote.emit(botEvent("r", name: "Reviewer", rev: 1))
+        await remote.emit(#"{"type":"bot","bot":{"id":"g","kind":"group","name":"\#(name)","rev":2,"members":["r"]}}"#)
+        #expect(await until { self.store.bot("g") != nil })
+        let group = try #require(store.bot("g"))
+        window.rootViewController = UIHostingController(rootView: NavigationStack { GroupEditorView(group: group) }.environment(store))
+        window.makeKeyAndVisible()
+        #expect(await until { self.window.firstTextView?.text == name })
+    }
+
+    /// The name's field, the first on the page, with the cursor at its end.
+    func name() throws -> UITextView {
+        let field = try #require(window.firstTextView)
+        field.becomeFirstResponder()
+        field.selectedRange = NSRange(location: field.text.utf16.count, length: 0)
+        return field
+    }
+
+    func close() {
+        window.isHidden = true
+        store.retire()
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+    }
+}
+
+@MainActor @Suite(.serialized) struct GroupEditorTests {
+    @Test(arguments: [
+        "Release coordination for both phones and the desktop: versions, notes, screenshots and who answers what",
+        "每週發布協調：手機與桌面版的版本、更新說明、截圖與翻譯，還有誰在哪一天確認哪一件事，以及遇到問題時要先問誰、在哪裡問",
+    ])
+    func aLongNameIsReadWhole(name: String) async throws {
+        let form = try await GroupForm(name: name)
+        defer { form.close() }
+        let field = try form.name()
+        let whole = field.sizeThatFits(CGSize(width: field.bounds.width, height: .greatestFiniteMagnitude)).height
+        #expect(whole > 2 * (field.font?.lineHeight ?? 0), "it takes several lines")
+        #expect(await until { field.bounds.height >= whole.rounded(.down) })
+    }
+
+    @Test func aReturnTypedInTheNameEndsTheTyping() async throws {
+        let form = try await GroupForm(name: "Sprint planning")
+        defer { form.close() }
+        let field = try form.name()
+        #expect(await until { field.isFirstResponder })
+        field.insertText("\n")
+        #expect(await until { !field.isFirstResponder })
+        #expect(field.text == "Sprint planning")
+    }
+
+    @Test func aNamePastedWithLineBreaksStaysOnOneLine() async throws {
+        let form = try await GroupForm(name: "Sprint")
+        defer { form.close() }
+        let field = try form.name()
+        field.insertText(" planning\nfor May")
+        #expect(await until { field.text == "Sprint planning for May" })
+        #expect(field.isFirstResponder)
+    }
+}

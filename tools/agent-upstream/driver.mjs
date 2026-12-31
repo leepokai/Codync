@@ -23,8 +23,8 @@ export function completed(answer, entries = []) {
 }
 
 /** The tools for `backend`'s host: `request` calls it (path, fetch init), `send` runs `codync-host send` on it (args,
- * callback), `asked` holds the mark, model and text (`raw`) of every request the mock, on `url`, saw, and `data` is the
- * host's own folder. */
+ * callback), `asked` holds the mark, model, key (`authorization`) and text (`raw`) of every request the mock, on `url`,
+ * saw, and `data` is the host's own folder. */
 export function driver({ request, send, asked, backend, mode, home, data, url, model }) {
   const api = async (method, body = {}) => {
     const response = await request(`/api/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

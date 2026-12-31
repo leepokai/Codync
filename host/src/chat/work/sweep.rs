@@ -16,8 +16,9 @@ const EVERY: Duration = Duration::from_hours(1);
 /// Why a task whose thread is gone, and that already started again once, didn't finish.
 pub const LOST: &str = "its agent stopped without finishing";
 
-/// Sets `bot`'s next look, or none once its box holds nothing waiting or working and keeps no worktree the user may
-/// still merge. Called after every dispatcher pass, so the hour counts from the last time anything happened.
+/// Sets `bot`'s next look, or none once its box holds nothing waiting or working and no worktree that is still in use or
+/// that the user may still merge. Called after every dispatcher pass, so the hour counts from the last time anything
+/// happened.
 pub(super) fn arm(hub: &Arc<Hub>, bot: &str) {
     let mut sweeps = hub.work.sweeps.locked();
     if let Some(old) = sweeps.remove(bot) {
@@ -66,7 +67,7 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             .filter_map(|thread| {
                 tracing::warn!(bot, thread, "a thread stopped without ending its task");
                 super::phase::invalid(hub, thread, "sweep");
-                end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
+                end_claimed(hub, tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
             })
             .collect::<Vec<_>>();
         Ok((failed, kept))
@@ -114,7 +115,7 @@ mod tests {
     #[test]
     fn work_the_look_finds_ready_to_start_was_overlooked_unless_it_waited_for_usage() {
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let save = |held: bool| {
             let task = json!({"id": "i1", "title": "Work", "brief": "x", "status": "waiting", "order": 1,
@@ -132,7 +133,7 @@ mod tests {
     #[test]
     fn a_working_task_whose_thread_is_gone_waits_again_once_then_fails() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         // The bot's own turn runs, so the dispatcher starts nothing here: only the look itself is under test.
         hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
         crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
@@ -155,7 +156,7 @@ mod tests {
     #[test]
     fn a_thread_asked_for_its_report_is_not_lost() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
         let asked = json!({"id": "i1", "title": "Work", "brief": "x", "status": "working", "order": 1,
             "createdAt": 0, "thread": "thread-1", "settling": {"at": 0, "why": "no_text"}});
@@ -167,7 +168,7 @@ mod tests {
     #[tokio::test]
     async fn a_box_that_keeps_a_worktree_is_looked_at_again() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let worktree = json!({"branch": "codync/t", "path": "/w", "cwd": "/w", "base": "abc", "left": "kept"});
         let ended = json!({"id": "i1", "title": "Work", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
             "worktree": worktree});
@@ -179,7 +180,7 @@ mod tests {
     #[test]
     fn a_task_the_user_just_wrote_to_is_not_lost_before_its_turn_begins() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
         crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
         let thread = crate::store::Lane::main("thread-1");

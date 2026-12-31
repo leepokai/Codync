@@ -478,7 +478,7 @@ mod tests {
         let hub = context::tests::hub();
         let id = uuid::Uuid::new_v4().to_string();
         // No agent to run: the title writer gives up at once.
-        let cfg = BotConfig { backend: "none".into(), ..context::tests::bot(&id, "Mika", "/tmp") };
+        let cfg = BotConfig { backend: "none".into(), ..context::tests::bot(&id, "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).unwrap();
         let started = start(&hub, &json!({"botId": id, "callId": "c1", "mode": "device"}), "phone").await.unwrap();
         assert!(started["instructions"].as_str().unwrap().contains("voice relay for Mika"));

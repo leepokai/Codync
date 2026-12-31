@@ -116,7 +116,7 @@ public enum MergedRoster {
 public extension AccountStore {
     /// The bots of `computers` as one list, in this device's interleaving (`MergedRoster.storageKey`).
     func mergedRoster(_ computers: Set<ComputerID>, stored: String) -> [RosterItem] {
-        MergedRoster.merged(roster.filter { computers.contains($0.ref.computerId) }, saved: MergedRoster.saved(stored))
+        MergedRoster.merged(roster(of: computers), saved: MergedRoster.saved(stored))
     }
 
     /// Tells each computer its bots' order in `items` (a host given the order it has sends nothing).

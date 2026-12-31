@@ -927,6 +927,7 @@ return await agent("Check the file", {bot:"BOT",required:true});"#
     let started = host.call("startWorkflowRun", json!({"id":id,"requestId":"private"})).await;
     let done = wait_done(&host, started["run"]["id"].as_str().unwrap()).await;
     let agent = done["run"]["steps"].as_array().unwrap().iter().find(|s| s["kind"] == "agent").unwrap();
+    assert_eq!(agent["supportsActivity"], true);
     assert_eq!(agent["output"], "separate answered", "{done}");
     let step = &agent["id"];
     host.restart(|_| {}).await;
@@ -1235,6 +1236,43 @@ return budget.total === null && budget.remaining() === Infinity ? String(budget.
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "0", "{done}");
     assert_eq!(done["run"]["budget"], json!({"total":null,"spent":0,"incomplete":true}));
+}
+
+#[tokio::test]
+async fn previewing_script_branches_does_not_save_or_run_them() {
+    let host = common::host::Host::start().await;
+    let script = r#"export const meta = { name: "Review" }
+const step = async (label) => { await agent("Check", {label:label}) }
+await step("Plan")
+if (args.input) {
+    await approval("Ship " + args.input)
+    await step("Ship")
+} else {
+    await step("Keep")
+}
+return "done""#;
+    let created = host.call("createWorkflow", json!({"title":"Review","script":script})).await;
+    let id = &created["workflow"]["id"];
+    let detail = host.call("workflow", json!({"id":id})).await;
+    let workflow = &detail["workflow"];
+    assert_eq!(workflow["script"], script);
+    assert_eq!(workflow["revision"], 1);
+    assert_eq!(workflow["graph"]["nodes"].as_array().unwrap().len(), 1);
+    let preview = &workflow["preview"];
+    let nodes = preview["nodes"].as_array().expect("preview nodes");
+    assert_eq!(nodes.len(), 7);
+    assert_eq!(nodes[1]["fields"]["label"], "Plan");
+    assert_eq!(nodes[3]["fields"]["sourceLine"], 5);
+    assert_eq!(nodes[3]["fields"]["label"], "Ship …");
+    let edges = preview["edges"].as_array().unwrap();
+    for (side, index) in [("yes", 3), ("no", 5)] {
+        assert!(
+            edges.iter().any(|e| e["from"] == nodes[2]["id"] && e["branch"] == side && e["to"] == nodes[index]["id"]),
+            "{edges:?}"
+        );
+    }
+    assert_eq!(edges.iter().filter(|e| e["to"] == nodes[6]["id"]).count(), 2);
+    assert_eq!(host.call("workflowRuns", json!({"id":id,"limit":1})).await["runs"], json!([]));
 }
 
 #[tokio::test]

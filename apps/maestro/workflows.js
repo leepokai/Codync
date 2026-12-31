@@ -20,6 +20,15 @@ if (typeof CLEANUP !== 'undefined') {
     'phase("Build")\nawait approval("Confirm build")\nphase("Review")\nawait approval("Publish release notes?")'
   const workflow = api('createWorkflow', { title, script }).workflow
   output.workflow = { id: workflow.id, title }
+  output.activeRun = api('startWorkflowRun', { id: workflow.id, requestId: 'phases-' + Date.now() }).run.id
+} else if (typeof STOP_ACTIVE !== 'undefined') {
+  api('stopWorkflowRun', { runId: output.activeRun })
+} else if (typeof PREVIEW !== 'undefined') {
+  const title = 'Preview e2e ' + Date.now()
+  const script = 'export const meta = {name: "' + title + '"}\n' +
+    'const step = async (label) => { await agent("Check", { label: label }) }\n' +
+    'await step("Review changes")\nif (args.input) await approval("Confirm preview")\nreturn "done"'
+  output.workflow = api('createWorkflow', { title, script }).workflow
 } else if (typeof SOLO !== 'undefined') {
   const step = api('runWorkflowStep', { id: output.workflow.id, nodeId: 'a', requestId: 'e2e-solo-' + Date.now() }).step
   const computer = api('hello', {}).computerId

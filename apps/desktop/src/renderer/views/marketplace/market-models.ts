@@ -298,7 +298,7 @@ export const market = {
   termClose: (c: HostClient, term: string) => c.call('termClose', { term }),
 }
 
-/** Keep fetched catalog metadata in memory. The Extensions tabs scroll through it. */
+/** Keep fetched catalog metadata in memory. The Marketplace tabs scroll through it. */
 export interface MarketplacePage<T> {
   items: T[]
 }
@@ -312,17 +312,17 @@ export function appendPage<T>(page: MarketplacePage<T>, more: T[], id: (t: T) =>
 
 export const replacePage = <T>(items: T[], id: (t: T) => string) => appendPage(emptyPage<T>(), items, id)
 
-export type ExtensionSection = 'agents' | 'logins' | 'connectors' | 'skills'
+export type MarketplaceSection = 'agents' | 'logins' | 'connectors' | 'skills'
 
-/** Where Extensions opens: a tab, and on Login profiles the agent (and optionally its bot's login profile) to focus. */
-export interface ExtensionFocus {
-  section: ExtensionSection
+/** Where Marketplace opens: a tab, and on Login profiles the agent (and optionally its bot's login profile) to focus. */
+export interface MarketplaceFocus {
+  section: MarketplaceSection
   agent?: string
   loginProfile?: string | null
 }
 
 /** Each section with the line saying where its items come from. */
-export const EXTENSION_SECTIONS: { id: ExtensionSection; label: string; source: string }[] = [
+export const MARKETPLACE_SECTIONS: { id: MarketplaceSection; label: string; source: string }[] = [
   { id: 'agents', label: 'Agents', source: 'Agents come from the ACP registry and install on {name}.' },
   { id: 'logins', label: 'Login profiles', source: 'Each agent runs on the login {name} already has, or on a login profile of its own: another account or an API key.' },
   { id: 'connectors', label: 'Connectors', source: 'Connectors come from the official MCP Registry and install on {name}.' },

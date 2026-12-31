@@ -31,7 +31,8 @@ fn a_failed_upgrade_retries_without_losing_the_original_or_rotating_the_hook() {
     let home = Home::new();
     let db = home.open();
     db.save_bot(
-        &serde_json::from_value(serde_json::json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/tmp"})).unwrap(),
+        &serde_json::from_value(serde_json::json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/nowhere"}))
+            .unwrap(),
     )
     .unwrap();
     let personal = store::create(&db, "Private", None, None, None).unwrap();
@@ -579,6 +580,18 @@ fn a_branch_switch_revokes_project_approval_even_with_identical_javascript() {
     let preview = super::project::review(&db, &root, "task.js", None).unwrap();
     let row = super::project::review(&db, &root, "task.js", Some(preview["digest"].as_str().unwrap())).unwrap();
     let id = row["id"].as_str().unwrap();
+    let original = fs::read(dir.join("task.js")).unwrap();
+    let previous = super::digest_of(&original);
+    db.with_immediate(|tx| {
+        tx.execute("UPDATE workflow_files SET digest=?2 WHERE workflow_id=?1", rusqlite::params![id, previous])?;
+        Ok(())
+    })
+    .unwrap();
+    fs::write(dir.join("task.js"), "export const meta = {name:'Test'}\nreturn 2").unwrap();
+    assert!(store::load(&db, id).is_err());
+    fs::write(dir.join("task.js"), original).unwrap();
+    assert!(store::load(&db, id).unwrap().is_some());
+    assert_ne!(db.with_immediate(|tx| super::approved(tx, id)).unwrap(), Some(previous));
     assert!(
         crate::git::blocking_command(&project.0)
             .args(["symbolic-ref", "HEAD", "refs/heads/other"])
@@ -605,4 +618,55 @@ fn an_unassigned_agent_can_be_saved_and_reopened_but_cannot_run() {
     script::prepare(source, &graph, "", &|_| panic!("empty bot lookup")).unwrap();
     assert!(script::agent_ids(source).is_err());
     assert!(script::requests(source).unwrap()[0].check().is_err());
+}
+
+#[test]
+fn a_drawable_project_script_keeps_local_triggers_when_saved_and_restored() {
+    let home = Home::new();
+    let project = Home::new();
+    let db = home.open();
+    let root = register_project(&db, &project);
+    let dir = project.0.join(".claude/workflows");
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("verify.js");
+    let script = "export const meta = {name:'Verify'}\nawait approval('Continue?')\nreturn ''";
+    assert!(crate::workflows::script::draws(script).unwrap());
+    fs::write(&file, script).unwrap();
+    let preview = super::project::review(&db, &root, "verify.js", None).unwrap();
+    let approved = super::project::review(&db, &root, "verify.js", preview["digest"].as_str()).unwrap();
+    let id = approved["id"].as_str().unwrap();
+    let (_, original) = store::load(&db, id).unwrap().unwrap();
+    let mut changed = original.clone();
+    changed.nodes[0].fields.insert("trigger".into(), serde_json::json!("webhook"));
+    store::save_script(&db, id, 1, Some(script), Some(&changed)).unwrap();
+    assert_eq!(store::load(&db, id).unwrap().unwrap().1, changed);
+    let history = store::versions(&db, id).unwrap();
+    assert!(store::restore_saved(&db, id, 2, &original, &script.replace("Continue?", "Other?"), "script").is_err());
+    assert_eq!(store::versions(&db, id).unwrap(), history);
+    store::restore_saved(&db, id, 2, &original, script, "script").unwrap();
+    let (saved, graph) = store::load(&db, id).unwrap().unwrap();
+    assert_eq!(saved["revision"], 3);
+    assert_eq!(saved["source"], "script");
+    assert_eq!(graph, original);
+    assert_eq!(fs::read_to_string(file).unwrap(), script);
+}
+
+#[test]
+fn project_children_resolve_from_a_noncanonical_starter_folder() {
+    let db_home = Home::new();
+    let db = db_home.open();
+    let project = Home::new();
+    let root = register_project(&db, &project);
+    let dir = project.0.join(".claude/workflows");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("check.js"), "export const meta={name:'Check'}\nreturn args.input").unwrap();
+    let preview = super::project::review(&db, &root, "check.js", None).unwrap();
+    super::project::review(&db, &root, "check.js", preview["digest"].as_str()).unwrap();
+    let mut cfg = crate::chat::calls::context::tests::bot("dev", "Starter", &root);
+    cfg.projects = vec![std::path::Path::new(&root).join(".claude").join("..").to_string_lossy().into_owned()];
+    let src =
+        "export const meta={name:'Parent'}\nreturn await workflow({scriptPath:'.claude/workflows/check.js'},args)";
+    let id = store::create(&db, "Parent", None, Some(src), None).unwrap();
+    let children = crate::workflows::composition::resolve(&db, &id, &cfg, "workflows/parent.js", src).unwrap();
+    assert!(children.contains_key(".claude/workflows/check.js"));
 }

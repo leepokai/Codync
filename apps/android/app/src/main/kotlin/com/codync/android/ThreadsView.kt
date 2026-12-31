@@ -155,12 +155,12 @@ private data object ThreadsPage
     if (of == null || store == null) return
     var details by remember(ref) { mutableStateOf<DetailsRequest?>(null) }
     var viewing by remember(ref) { mutableStateOf<OpenArtifact?>(null) }
-    // They draw over the whole app, so they close with the tab (a notification opens another bot's chat on the Bots tab).
+    // It draws over the whole app, so it closes with the tab, as a sheet does (a notification opens another bot's chat on the Bots tab).
     val onScreen = LocalTabShown.current
-    LaunchedEffect(onScreen) { if (!onScreen) { details = null; viewing = null } }
+    LaunchedEffect(onScreen) { if (!onScreen) viewing = null }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
-        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back)
+        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back, openChat = { store.openChat(of.bot, it) })
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }
@@ -204,7 +204,7 @@ private data object ThreadsPage
         ScrollEdge(Edge.Top, top + 64.dp)
         // The Bots tab's header: the title over how the shown computers are connected, then the computers to show, Search and New thread.
         val summary = connectionSummary(shown)
-        ListHeader(app, account, "Threads", TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader({ AccountSwitcherButton(app, account) }, tr("Threads"), TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding()) {
             ComputerFilterHeader(filter.states, filter.hidden, filter.setHidden, filter.reconnect, filter.manage, options)
             HeaderButton("magnifyingglass", "Search") { searching = true }
@@ -412,12 +412,11 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
             else -> store.openDetails(bot.id)
         }
     }
-    val openChat = { if (task.asksInChat) store.openCard(bot.id, task) else store.openBot(bot.id) }
     val switchBack = task.fallback?.let { fallback ->
         StatusAction(fill(tr("Switch back to {agent}"), "agent" to backendName(of.state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).contextActions(onClick = open) {
-        threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = openChat,
+        threadMenuItems(task, bot, ThreadMenuActions(enabled, openThread = showThread.takeIf { task.thread != null }, openChat = { store.openChat(bot, task) },
             rename = { name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { of.state.renamesThreads },
             routineRunsTalk = of.state.routineRunsTalk,
             openLink = { url -> uri.open(url, OutboundLink.PullRequest) }, run = { store.runWork(it, task, bot, ask) { store.openDetails(bot.id, DetailsTab.Settings) } },

@@ -1,7 +1,7 @@
 # Plan threads on the phones (docs/features/plan-threads.md): a plan the user opened lists on the Threads tab with its group
 # (grouped by bot: under its bot, above its other threads under a small Plans label);
 # its page says `Planning · read only` (a tap explains what holds the agent: the OS sandbox, the only place a plan runs),
-# has its plan in the bar (`v1`, a sheet with the rendered Markdown), and its start card in its own transcript. Start
+# has its plan over the message box (`Plan v1`, a sheet with the rendered Markdown), and its start card in its own transcript. Start
 # working makes a working thread, which the plan links (`Working · …`) and which links back (`From plan · … · v1`).
 # In the bot's chat, + → Plan fills in `/plan `, and the `Planning · …` notice the host answers with opens the new plan
 # thread, the chat's messages it opened with folded as "From the chat"; its question card takes own words, which go to
@@ -21,23 +21,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: plan-thread.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow: subflows/bot-list.yaml
 # No plan thread here: the chat's + → Plan stays listed, says so, and tells why instead of filling in `/plan `.
 - runFlow:
     when:
@@ -58,7 +42,7 @@ onFlowComplete:
       true: ${output.bot.unavailable == null}
     commands:
       # Its start card is open, so it needs the user: under Needs you first.
-      - tapOn: "Threads(, .*)?"
+      - runFlow: subflows/show-threads.yaml
       - extendedWaitUntil:
           visible: ".*${output.bot.topic}.*"
           timeout: 20000
@@ -71,8 +55,9 @@ onFlowComplete:
       - tapOn: "Planning · read only"
       - assertVisible: "The OS sandbox keeps it from changing your files.*"
       - tapOn: "OK"
-      # The plan in the bar opens the latest version, rendered.
-      - tapOn: "Plan"
+      # The plan over the message box opens the latest version, rendered.
+      - tapOn:
+          id: "thread-plan"
       - extendedWaitUntil:
           visible: "Fix the login"
           timeout: 10000

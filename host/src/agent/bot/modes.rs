@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn only_unrestricted_native_fallback_uses_the_official_turbo_flag() {
         let bot: BotConfig = serde_json::from_value(json!({
-            "id": "review", "name": "Review", "cwd": "/tmp", "backend": "codex", "mode": "agent-full-access",
+            "id": "review", "name": "Review", "cwd": "/nowhere", "backend": "codex", "mode": "agent-full-access",
             "fallbacks": [{"backend": "antigravity"}]
         }))
         .unwrap();
@@ -522,7 +522,7 @@ mod tests {
     fn turbo_needs_an_official_antigravity_process_and_a_permitting_ceiling() {
         let cfg = |backend: &str, mode: Option<&str>, command: Option<&str>| -> BotConfig {
             serde_json::from_value(json!({
-                "id": "turbo-test", "name": "Turbo", "backend": backend, "cwd": "/tmp", "mode": mode, "command": command
+                "id": "turbo-test", "name": "Turbo", "backend": backend, "cwd": "/nowhere", "mode": mode, "command": command
             }))
             .expect("valid bot")
         };

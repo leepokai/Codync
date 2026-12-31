@@ -120,18 +120,7 @@ struct CodyncApp: App {
     }
 }
 
-enum AppTab: Hashable { case bots, threads, workflows, browser, settings }
-
-/// A workflow a notification or link asked to open on the Workflows tab, at one run when `runId` is set, or at one
-/// step run on its own when `stepId` is.
-struct WorkflowDeepLink: Equatable {
-    var computerId: ComputerID
-    var workflowId: String?
-    var runId: String?
-    var stepId: String?
-    /// A new value each time a link should open. The list claims it once.
-    var token = UUID()
-}
+enum AppTab: Hashable { case bots, threads, extensions, settings }
 
 /// A thread a notification asked to open on the Threads tab: `botId` is the bot it is in (for a thread without a bot,
 /// the computer's hidden box), `threadId` its thread bot.
@@ -160,12 +149,10 @@ final class AppStore {
     var showStatus = false
     /// The usage limits sheet over State.
     var showUsage = false
-    /// The computer the Workflows tab shows. Nil follows the last active computer.
-    var workflowComputer: ComputerID?
-    /// Bumped so the Workflows tab shows `pendingWorkflow` from the list again.
-    var workflowEpoch = 0
-    /// The computer whose marketplace is open.
-    var marketplace: ComputerID?
+    /// The pages open over the Extensions tab's cards.
+    var extensions: [ExtensionsPage] = []
+    /// The computer the Extensions tab shows. Nil follows the last active one.
+    var extensionsComputer: ComputerID?
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
     /// Cold launch with a computer to reach: the splash covers its connect and catch-up. Not over the sign-in
@@ -173,8 +160,6 @@ final class AppStore {
     var launching = false
     /// Decided now, before onboarding can finish this run (docs/features/whats-new.md).
     let whatsNew = WhatsNew(usedBefore: UserDefaults.standard.bool(forKey: "onboardingCompleted"))
-    /// A notification that should open a workflow once the chat is out of the way.
-    var pendingWorkflow: WorkflowDeepLink?
     /// A notification that should open a thread once the Threads tab has it.
     var pendingThread: ThreadDeepLink?
 
@@ -211,13 +196,20 @@ final class AppStore {
         accounts.storage.lastComputerId.flatMap(accounts.store(for:)) ?? accounts.computers.first.flatMap { accounts.store(for: $0.id) }
     }
 
-    /// Opens the Workflows tab on one computer, and one workflow (at one run) when `workflowId` is set.
-    func showWorkflows(on computerId: ComputerID, workflowId: String? = nil, runId: String? = nil, stepId: String? = nil) {
+    /// The computer the Extensions tab's cards and pages are about.
+    var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
+
+    /// Opens the Extensions tab at `pages`, on one computer.
+    func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
         accounts.selection = nil
-        workflowComputer = computerId
-        pendingWorkflow = WorkflowDeepLink(computerId: computerId, workflowId: workflowId, runId: runId, stepId: stepId)
-        workflowEpoch += 1
-        tab = .workflows
+        extensionsComputer = computerId
+        extensions = pages
+        tab = .extensions
+    }
+
+    /// Opens the workflows of one computer, and one of them (at one run, or one step's) when `workflowId` is set.
+    func showWorkflows(on computerId: ComputerID, workflowId: String? = nil, runId: String? = nil, stepId: String? = nil) {
+        showExtensions([.workflows] + (workflowId.map { [.workflow($0, runId: runId, stepId: stepId, link: UUID())] } ?? []), on: computerId)
     }
 
     func switchAccount(to userID: String?) {
@@ -232,8 +224,8 @@ final class AppStore {
         contextID = storage.id
         tab = .bots
         showComputers = false
-        marketplace = nil
-        pendingWorkflow = nil
+        extensions = []
+        extensionsComputer = nil
         pendingThread = nil
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
         if rescan { accounts.lastError = Self.scanAgain }
@@ -261,8 +253,8 @@ final class AppStore {
         showComputers = false
         showStatus = false
         account.showSwitcher = false
-        marketplace = nil
-        pendingWorkflow = nil
+        extensions = []
+        extensionsComputer = nil
         tab = .bots
         contextID = storage.id
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
@@ -328,9 +320,7 @@ final class AppStore {
             tab = .bots
             accounts.selection = ref
         case "plugins":
-            accounts.selection = nil
-            tab = .bots
-            marketplace = currentStore?.computer.id
+            showExtensions([.marketplace], on: currentStore?.computer.id)
         case "usage":
             accounts.selection = nil
             tab = .settings
@@ -375,7 +365,7 @@ final class AppStore {
             if storage.id == SharedStore.activeContext.id {
                 // With each computer's box of threads without a bot: the icon badge counts the cards waiting there too.
                 // Its conversations between bots too, for their waiting cards and a notification's name.
-                storage.bots = (roster + (accounts?.plainBoxes ?? []) + (accounts?.conversations ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot) }
+                storage.bots = (roster + (accounts?.plainBoxes ?? []) + (accounts?.conversations ?? [])).map { BotSnapshot(computerId: $0.ref.computerId, bot: $0.bot.kept) }
                 BotsWidgetFeed.update(roster, scope: storage.id)
                 if let accounts { showIconBadge(accounts) }
             }
@@ -409,9 +399,8 @@ final class AppStore {
         showComputers = false
         showStatus = false
         showUsage = false
-        marketplace = nil
-        workflowComputer = nil
-        pendingWorkflow = nil
+        extensions = []
+        extensionsComputer = nil
         pendingThread = nil
         (accounts, cloud) = Self.makeAccounts(storage, session: account)
         generation += 1

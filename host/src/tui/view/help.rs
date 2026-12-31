@@ -101,7 +101,7 @@ const HELP: [(&str, &str, &str); 94] = [
     ("Bots", "O", "Computer"),
     ("Bots", "L", "Library"),
     ("Bots", "⇧← ⇧→", "Switch between its pages"),
-    ("Bots", "A", "Extensions"),
+    ("Bots", "A", "Marketplace"),
     ("Bots", "x", "Delete"),
     ("View", "b", "Narrow list of bots"),
     ("View", "U", "Usage"),

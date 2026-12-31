@@ -140,11 +140,13 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then bin="$bin.exe"; fi
           chmod +x "$bin"
           echo "CODYNC_HOST_BIN=$bin" >> "$GITHUB_ENV"
-      # A Linux runner has no screen, and Ubuntu keeps Chromium's sandbox from the namespaces it needs.
+      # A Linux runner has no screen, and Ubuntu keeps Chromium's sandbox from the namespaces it needs, unless a profile
+      # names the app: the one a Linux computer installs too (docs/guides/test-stack/desktop.md#on-a-linux-computer).
       - name: A display (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo install -m 644 tools/codync-dev-app.apparmor /etc/apparmor.d/codync-dev-app
+          sudo apparmor_parser -r /etc/apparmor.d/codync-dev-app
           Xvfb :99 -screen 0 1920x1080x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
           echo DISPLAY=:99 >> "$GITHUB_ENV"
       # The checkout is a main checkout, so --sandbox. With the key it signs into its test account on the dev cloud.

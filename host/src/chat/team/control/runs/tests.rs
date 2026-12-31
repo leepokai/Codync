@@ -24,7 +24,7 @@ fn code(e: &anyhow::Error) -> Code {
 async fn an_app_lists_and_runs_routines_only_of_the_bots_it_may_use_and_a_retry_runs_once() {
     let hub = hub();
     for id in ["b1", "b2"] {
-        hub.store.save_bot(&bot(id, "Mika", "/tmp")).unwrap();
+        hub.store.save_bot(&bot(id, "Mika", "/nowhere")).unwrap();
     }
     let routine = json!({"name": "Check", "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
     let mut ids = Vec::new();
@@ -56,7 +56,7 @@ async fn an_app_lists_and_runs_routines_only_of_the_bots_it_may_use_and_a_retry_
 async fn owner_work_is_held_to_the_bots_row_and_a_workflow_to_the_rows_naming_any_agent() {
     let hub = hub();
     for id in ["reviewer", "secrets"] {
-        hub.store.save_bot(&bot(id, id, "/tmp")).unwrap();
+        hub.store.save_bot(&bot(id, id, "/nowhere")).unwrap();
     }
     let routine = json!({"name": "Check", "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
     let id = hub.routines.save(&hub, "secrets", &routine).unwrap()["routine"]["id"].as_str().unwrap().to_owned();

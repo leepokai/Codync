@@ -6,9 +6,10 @@ description: Read when reviewing execution settings, project dependencies, Claud
 
 ## Reviewing a run
 
-The local clients call `previewWorkflowRun` with the workflow ID, base revision, starter and optional overrides.
+The local API accepts `previewWorkflowRun` for scripts with `id`, `baseRevision`, `starter` and optional `overrides`.
 The host reads the approved files. The preview includes the script, branch, called workflow names and actual agent chains.
-The client sends the digest to `startReviewedWorkflowRun` with a unique request ID and the arguments.
+To start, repeat those fields in `startReviewedWorkflowRun` with the returned `digest`, a unique `requestId`,
+the run arguments and an explicit boolean `remember`. Omitting the digest or the choice blocks the run.
 The host resolves the plan again under the run lock. A change to the version, location, branch, model mapping, starter
 settings, step choices, agent definitions or nested workflows invalidates that preview.
 Only `remember: true` saves the binding in the same transaction that creates the run. A one-time run keeps its plan

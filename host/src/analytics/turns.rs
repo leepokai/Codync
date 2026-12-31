@@ -394,6 +394,8 @@ pub enum Resend {
 /// How a turn the network went down under stands (`network_wait`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkWait<'a> {
+    /// The offline turn couldn't be saved for retry.
+    SaveFailed,
     /// It failed offline on `agent`, which would otherwise have moved on for `reason`.
     Waiting {
         agent: &'a str,
@@ -411,6 +413,7 @@ pub fn network_wait(hub: &Hub, state: NetworkWait) {
     let p = match state {
         NetworkWait::Waiting { agent, reason } => json!({"outcome": "waiting", "agent": agent, "reason": reason}),
         NetworkWait::Resent { rests_ended } => json!({"outcome": "resent", "restsEnded": rests_ended}),
+        NetworkWait::SaveFailed => json!({"outcome":"save_failed"}),
         NetworkWait::Cancelled => json!({"outcome": "cancelled"}),
     };
     capture(hub, Event::NetworkWait, obj(p));

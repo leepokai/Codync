@@ -46,10 +46,10 @@ Every "verified" claim, in the report and in the pull request, carries evidence:
 
 | Change | What it claims |
 |---|---|
-| Fix | The problem exists; the test fails without the fix; it passes with it; the reproduction was walked in the app; the other checks are green |
+| Fix | The problem exists; the test fails without the fix; it passes with it; the reproduction was walked in the app |
 | Feature | The acceptance criteria written **before** the work (in `change` and the pull request), each with its own evidence |
 
-The pull request's *Evidence* table lists claim, evidence and who ran it. The workflow reports a passing e2e check that has no evidence as unverified; it can't tell whether the evidence is real, and CI doesn't check the table.
+The pull request's *Evidence* table lists claim, evidence and who ran it. The workflow reports a passing e2e check that has no evidence as unverified; it can't tell whether the evidence is real, and CI doesn't check the table. CI's own row says the merge waits for its checks, never that they passed ([why](clean-code/pull-requests.md#the-description-once-the-checks-are-in)).
 
 ### Screenshots
 

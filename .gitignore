@@ -35,3 +35,21 @@ __pycache__/
 # Local scratch: Playwright MCP captures and task notes
 /.playwright-mcp/
 /work/
+
+# What the ChatGPT app on a Mac copies out of .claude into every checkout it knows: the hooks, and Claude Code's own
+# skills. Our skills for Codex in .agents/skills are not in this list; `skill-copies` in tools/repo-lint.mjs keeps it so.
+/.codex/
+/.agents/skills/animate/
+/.agents/skills/animate-expo/
+/.agents/skills/animation-vocabulary/
+/.agents/skills/apple-design/
+/.agents/skills/ask-sonner/
+/.agents/skills/emil-design-eng/
+/.agents/skills/find-animation-opportunities/
+/.agents/skills/improve-animations/
+/.agents/skills/mobile-native/
+/.agents/skills/pick-ui-library/
+/.agents/skills/product-launch-film/
+/.agents/skills/prototype/
+/.agents/skills/review-animations/
+/.agents/skills/write-swift/

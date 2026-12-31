@@ -1,5 +1,5 @@
 ---
-description: Read before you open, gate or merge a pull request of our own into `dev`, answer a reviewer's finding, or when Greptile is out of credits.
+description: Read before you open, gate or merge a pull request of our own into `dev`, edit its description, answer a reviewer's finding, or when Greptile is out of credits.
 ---
 
 # Pull requests of our own
@@ -30,6 +30,12 @@ Once it's green, the change reaches `dev` the way anyone's does: through a pull 
 A change that touched `cloud/` is then deployed to dev by CI, on the merge's push to `dev` ([deploying from CI](../environments-and-deployment/deploying-from-ci.md#deploying-from-ci)), never by hand; a binding or secret it needs exists there before the merge ([releasing cloud changes](../environments-and-deployment.md#releasing-cloud-changes)). Whoever merged waits for that run (`python3 tools/pr-gate.py --run <id> --watch`) and reports it. The worktree stays on its branch: Codync only removes one that does. The main checkout only follows: `git pull --ff-only origin dev`. Only after the merge are the worktree's `npm run dev` (its Electron app, sandbox host and local cloud) stopped (`node tools/stop-port.mjs --sandbox`), the remote branch deleted (a [next part](../after-code-change/splitting.md#a-chain-of-pull-requests) that opens into it pointed at `dev` first) and the worktree removed (a PR that didn't merge keeps all of them). The worktree is then removed by one command, the agent's last: `python3 -I tools/cleanup-dev-leftovers.py --after-merge <worktree>` (a Codync task's worktree and an agent's own in `.claude/worktrees` alike). It removes the worktree and its branch once GitHub has the pull request merged at its HEAD with nothing uncommitted, then deletes its sandbox, Clerk test account and simulator (`npm run dev -- --prune`, which must exit 0: a failed prune, no Clerk key or Clerk unreachable, keeps the sandbox and exits 1, a cleanup that failed until a later `--prune` passes); while the agent that ran it or its task still works there, a background process does it once they end ([cleaning up leftovers](../dev-app/cleaning-up.md)). Nothing started from the worktree keeps running. What an interrupted or failed task still leaves, the daily [cleanup](../dev-app/cleaning-up.md) clears.
 
 Agents touch only the change's own hunks, never another agent's uncommitted work. Keep refactors in `refactor` commits apart from the behavior change. The final report lists what the reviews found and what was done with it, each e2e check that ran or couldn't and why, and the docs commit (or why no doc changed).
+
+## The description once the checks are in
+
+After a push the title and the description may still change: the checks have only begun. Once they are in, and up to the merge, nobody edits either, but for a line a red check asks for. An edit starts the checks that read them again, and the gate waits for those: `PR validation` and `Repository lint` (about 15 seconds and 2 minutes, once a machine is free), and [`Prove`](../test-stack/ci-jobs.md#the-prove-check) when the title or the base changed, or the description has or had a `Prove: N/A` line. What there is to add goes in a comment.
+
+So the *Evidence* table's row for CI is written when the pull request opens, and holds until the merge: the link of the branch's runs, `https://github.com/leepokai/Codync/actions?query=branch:<branch>`, and that the merge waits for all of them, never that they passed. On #1888 it was filled in after the final run had passed, when every edit still ran `Prove`: that took 22 minutes more, longer than the merge step may last, and the merge had to be made by hand. Most of it was waiting for a machine: `PR validation`, which runs for seconds, was done after 20.
 
 ## When Greptile is out of credits
 

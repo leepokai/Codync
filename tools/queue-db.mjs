@@ -74,7 +74,7 @@ function someoneElse({ pid, started }) {
 }
 
 /** Whether the process that had this pid at `started` is gone. */
-export const isGone = (process) => !exists(process.pid) || someoneElse(process)
+export const isGone = ({ pid, started }) => !exists(pid) || someoneElse({ pid, started })
 
 const readRuns = (db) => db.prepare('SELECT * FROM runs ORDER BY id').all()
   .map((run) => ({ ...run, phones: JSON.parse(run.phones), lanes: JSON.parse(run.lanes) }))

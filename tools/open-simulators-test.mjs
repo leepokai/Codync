@@ -57,10 +57,10 @@ function lab() {
   }
 }
 
-/** Runs `work` in this process as on that computer. */
+/** Runs `work` in this process as on that computer, whose simulators stay open. */
 async function on(mac, work) {
   const before = { ...process.env }
-  Object.assign(process.env, { HOME: mac.home, PATH: `${mac.home}/bin:/bin`, ...IDLE })
+  Object.assign(process.env, { HOME: mac.home, PATH: `${mac.home}/bin:/bin`, CODYNC_SIMULATOR_IDLE_MINUTES: '0' })
   delete process.env.CI
   try {
     return await work()
@@ -247,7 +247,6 @@ describe('on a Mac', { skip, concurrency: 4 }, () => {
 test('whoever wants a simulator that is being shut down waits until it is, unless the process that did so died', { skip }, () => {
   const mac = lab()
   return on(mac, async () => {
-    process.env.CODYNC_SIMULATOR_IDLE_MINUTES = '0'
     const closing = (pid) => mac.sql('UPDATE simulators SET closer = ?, closer_started = ?, closed = ?, why = ? WHERE udid = ?', pid, performance.timeOrigin, Date.now(), 'after 10 minutes without use', mac.a.serial)
     inUse({ udid: mac.a.serial, name: mac.a.name })
     closing(process.pid)
@@ -275,7 +274,6 @@ test("an Xcode test on someone's own simulator is none of ours", { skip }, () =>
 test("a command by hand counts as a use of the simulator it names, else of the checkout's own, and is told when that one was shut down", { skip }, () => {
   const mac = lab()
   return on(mac, async () => {
-    process.env.CODYNC_SIMULATOR_IDLE_MINUTES = '0'
     assert.equal(usedByHand(`xcrun simctl io ${mac.a.serial} screenshot a.png`, 'Codync a'), null, 'no queue yet')
     inUse({ udid: mac.a.serial, name: mac.a.name })
     inUse({ udid: mac.b.serial, name: mac.b.name })

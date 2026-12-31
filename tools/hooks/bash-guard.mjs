@@ -598,8 +598,9 @@ const simulatorShutDown = async (command, cwd) => {
   // One it doesn't name, as in `simctl io "$SIM" …`, is its checkout's own.
   const own = simctl ? PREFIX + sandboxName(basename(checkoutOf(cwd) ?? ROOT)) : null
   const shut = usedByHand(command, own, tool('ios-simulator.mjs'))
-  const needsIt = !OPENS_SIMULATOR.test(command) && programs(command).some(({ name, args }) => name === 'simctl' && ASKS_SIMULATOR.has(args[0]))
-  return shut && needsIt ? `${shut.why} ${shut.how}` : null
+  if (!shut || OPENS_SIMULATOR.test(command)) return null
+  const needsIt = programs(command).some(({ name, args }) => name === 'simctl' && ASKS_SIMULATOR.has(args[0]))
+  return needsIt ? `${shut.why} ${shut.how}` : null
 }
 
 const CHECKS = [[desktopStop, 'Use a sandbox PID for a test build.'], [shellSyntax, 'Keep the same action and permissions.'], [selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [androidHere, 'This computer tests its own app: a Mac the iPhone and the macOS app, Linux and Windows theirs.'], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]

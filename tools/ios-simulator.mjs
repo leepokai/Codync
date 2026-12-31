@@ -6,8 +6,8 @@
 //
 // One nobody uses for ten minutes is shut down by itself, and what tests on it opens it again (open-simulators.mjs).
 import { execFileSync } from 'node:child_process'
-import { forget, inUse, PREFIX, settle, simulators, xcrun } from './open-simulators.mjs'
-import { isOurs, mustBeOurs, phoneCommand } from './test-phone.mjs'
+import { forget, inUse, oursAmong, PREFIX, settle, simulators, xcrun } from './open-simulators.mjs'
+import { mustBeOurs, phoneCommand } from './test-phone.mjs'
 
 const MODEL = 'iPhone 17'
 
@@ -85,10 +85,10 @@ export const iosSimulator = {
   serialOf: (simulator) => named(simulator).find(runs)?.udid ?? null,
   // In CI none is shut down, so one that doesn't run there is a fault to be seen.
   reopens: (simulator) => (process.env.CI ? null : named(simulator)[0]?.udid ?? null),
-  deviceOf: (udid) => simulators().find((device) => device.udid === udid && isOurs(iosSimulator, device.name))?.name,
+  deviceOf: (udid) => oursAmong([udid])[0]?.name,
   settled: async (simulator) => {
-    const [device] = named(simulator)
-    return device ? settle(device.udid) : null
+    const udid = iosSimulator.reopens(simulator)
+    return udid ? settle(udid) : null
   },
   used: (udid, name) => inUse({ udid, name }),
   start: startSimulator,

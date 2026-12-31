@@ -42,6 +42,9 @@ export function xcrun(args, env) {
 /** This Mac's simulators, as simctl lists them ({ udid, name, state }). */
 export const simulators = () => Object.values(JSON.parse(xcrun(['simctl', 'list', 'devices', '--json'])).devices).flat()
 
+/** Those of these udids that are a worktree's own. */
+export const oursAmong = (udids) => simulators().filter(({ udid, name }) => udids.includes(udid) && isOurs({ prefix: PREFIX }, name))
+
 /** This computer's processes, a line each: pid, parent, when it started, its command line. */
 const processes = () => execFileSync('ps', ['-axww', '-o', 'pid=,ppid=,lstart=,args='], { encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, LC_ALL: 'C' } })
 
@@ -61,13 +64,14 @@ const goesOn = (parent, args) => (/^(\S*\/)?xcodebuild /.test(args) && !(parent 
  */
 export function seenIn(ps, simulator) {
   const its = namedIn(simulator)
+  // An app that runs in it is no one's use of it.
+  const inside = new RegExp(`^\\S*/${simulator.udid}/data/`)
   const seen = { open: false, busy: false, used: 0 }
   for (const line of ps.split('\n')) {
     const [, parent, started, args] = (its.test(line) && line.match(/^\s*\d+\s+(\d+)\s+(\w+ \w+ +\d+ [\d:]+ \d+)\s+(.*)$/)) || []
     if (!args) continue
     if (args.startsWith('launchd_sim ')) seen.open = true
-    // An app that runs in it is no one's use of it.
-    else if (!new RegExp(`^\\S*/${simulator.udid}/data/`).test(args)) {
+    else if (!inside.test(args)) {
       seen.busy ||= goesOn(parent, args)
       seen.used = Math.max(seen.used, Date.parse(started))
     }
@@ -76,12 +80,14 @@ export function seenIn(ps, simulator) {
 }
 
 const rowOf = (db, udid) => db.prepare('SELECT * FROM simulators WHERE udid = ?').get(udid)
+const takeOut = (db, udid) => db.prepare('DELETE FROM simulators WHERE udid = ?').run(udid)
+const noteUse = (db, udid, used = Date.now()) => db.prepare('UPDATE simulators SET used = ? WHERE udid = ?').run(used, udid)
 const lives = (pid, started) => Boolean(pid) && !isGone({ pid, started })
+const isWatched = (row) => lives(row.watcher, row.watcher_started)
 const beingClosed = (row) => lives(row.closer, row.closer_started)
-const noteUse = (db, udid) => db.prepare('UPDATE simulators SET used = ? WHERE udid = ?').run(Date.now(), udid)
 
 /** Why a simulator was shut down, and how it comes back, in words. `script`: where ios-simulator.mjs is, for who reads this. */
-export const shutDown = ({ name, closed, why }, script = 'tools/ios-simulator.mjs') => ({
+const shutDown = ({ name, closed, why }, script = 'tools/ios-simulator.mjs') => ({
   why: `${name} was shut down at ${new Date(closed).toTimeString().slice(0, 5)}, ${why}.`,
   how: `\`node ${script} start ${name.slice(PREFIX.length)}\` opens it again: its apps, sign-in and pairing are still there, and nothing runs in it until you launch it.`,
 })
@@ -92,14 +98,13 @@ export const shutDown = ({ name, closed, why }, script = 'tools/ios-simulator.mj
  */
 export async function settle(udid) {
   if (process.env.CI) return null
-  let row
-  await until(() => once((db) => {
-    row = rowOf(db, udid)
-    if (row && beingClosed(row)) return false
-    if (row && !row.closed) noteUse(db, udid)
-    return true
+  const row = await until(() => once((db) => {
+    const found = rowOf(db, udid) ?? {}
+    if (beingClosed(found)) return null
+    if (!found.closed) noteUse(db, udid)
+    return found
   }), { timeout: PATIENCE, what: `The end of the shutdown of simulator ${udid}` })
-  return row?.closed ? shutDown(row) : null
+  return row.closed ? shutDown(row) : null
 }
 
 /** Notes that the simulator is open and used now, and has it looked after. `shown`: whether it is in a window; left out, as before. */
@@ -110,13 +115,16 @@ export function inUse({ udid, name, shown }) {
     const window = Number(shown ?? row?.shown ?? 0)
     db.prepare(`INSERT INTO simulators (udid, name, used, shown) VALUES (?, ?, ?, ?)
       ON CONFLICT DO UPDATE SET used = excluded.used, shown = excluded.shown, closed = NULL, why = NULL`).run(udid, name, Date.now(), window)
-    return window || (row && lives(row.watcher, row.watcher_started))
+    return window || (row && isWatched(row))
   })
   if (!lookedAfter && idleTime()) lookAfter(udid, name)
 }
 
 /** Takes out a simulator that somebody stopped or deleted; what looked after it ends. */
-export const forget = (udid) => process.env.CI || once((db) => db.prepare('DELETE FROM simulators WHERE udid = ?').run(udid))
+export function forget(udid) {
+  if (process.env.CI) return
+  once((db) => takeOut(db, udid))
+}
 
 /**
  * An Xcode test on these simulators has its place in the queue, so none of them is shut down before it ends. Waits for a
@@ -124,7 +132,7 @@ export const forget = (udid) => process.env.CI || once((db) => db.prepare('DELET
  */
 export async function tested(udids) {
   if (process.env.CI) return
-  for (const { udid, name, state } of simulators().filter((one) => udids.includes(one.udid) && isOurs({ prefix: PREFIX }, one.name))) {
+  for (const { udid, name, state } of oursAmong(udids)) {
     await settle(udid)
     inUse({ udid, name, shown: state === 'Shutdown' ? false : undefined })
   }
@@ -141,7 +149,7 @@ export function usedByHand(text, own, script) {
   let shut = null
   for (const row of named.length ? named : rows.filter(({ name }) => name === own)) {
     if (row.closed && (beingClosed(row) || !seenIn(processes(), row).open)) shut ??= shutDown(row, script)
-    else inUse({ udid: row.udid, name: row.name, shown: row.closed ? false : undefined })
+    else inUse({ udid: row.udid, name: row.name })
   }
   return shut
 }
@@ -165,14 +173,15 @@ function lookAfter(udid, name) {
 /** Makes this process the one that looks after a simulator; false when another does. */
 const claim = (udid) => once((db) => {
   const row = rowOf(db, udid)
-  if (!row || lives(row.watcher, row.watcher_started)) return false
+  if (!row || isWatched(row)) return false
   db.prepare('UPDATE simulators SET watcher = ?, watcher_started = ? WHERE udid = ?').run(process.pid, performance.timeOrigin, udid)
   return true
 })
 
-/** Looks after a simulator for as long as it is open: shuts it down once nobody has used it for `idle` ms. */
-export async function watch(udid, idle = idleTime()) {
+/** Looks after a simulator for as long as it is open: shuts it down once nobody has used it for `idleTime`. */
+export async function watch(udid) {
   if (!claim(udid)) return
+  const idle = idleTime()
   const gone = goneFinder()
   for (let failed = 0; ;) {
     try {
@@ -207,10 +216,10 @@ function look(udid, idle, gone) {
     // Whoever used it since the look began did so without this look seeing it: look again.
     if (rowOf(db, udid)?.used !== row.used || held(db, row)) return 'again'
     if (!seen.open) {
-      db.prepare('DELETE FROM simulators WHERE udid = ?').run(udid)
+      takeOut(db, udid)
       return 'end'
     }
-    db.prepare('UPDATE simulators SET used = ? WHERE udid = ?').run(used, udid)
+    noteUse(db, udid, used)
     if (Date.now() - used < idle) return 'again'
     // From here on, who wants it waits until it is closed (`settle`).
     db.prepare('UPDATE simulators SET closer = ?, closer_started = ?, closed = ?, why = ? WHERE udid = ?')
@@ -230,7 +239,7 @@ function close({ udid, name, used }) {
       closed = true
     }
   } finally {
-    once((db) => db.prepare(closed ? 'UPDATE simulators SET closer = NULL, watcher = NULL WHERE udid = ?' : 'UPDATE simulators SET closer = NULL, closed = NULL, why = NULL WHERE udid = ?').run(udid))
+    once((db) => db.prepare(`UPDATE simulators SET closer = NULL, ${closed ? 'watcher = NULL' : 'closed = NULL, why = NULL'} WHERE udid = ?`).run(udid))
   }
   return closed
 }

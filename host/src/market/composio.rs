@@ -27,6 +27,8 @@ use serde_json::{Value, json};
 /// Composio's own connector in the MCP Registry: its hosted server at [`CONNECT_HOST`].
 pub(super) const REGISTRY_NAME: &str = "io.github.ComposioHQ/composio";
 const CONNECT_HOST: &str = "connect.composio.dev";
+/// The header a connector added by [`CONNECT_HOST`]'s URL sends a consumer key in.
+pub(super) const KEY_HEADER: &str = "x-consumer-api-key";
 /// Connector ids for Composio apps: `composio-<toolkit slug>`.
 pub const PREFIX: &str = "composio-";
 pub(super) const SLOT: &str = "composio";

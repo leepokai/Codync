@@ -95,6 +95,13 @@ pub fn opened(store: &Store, bot: &str, session: &str, enabled: &[String], sent:
     write(store, &heard_key(bot, session), &known);
 }
 
+/// Whether session `session` of `bot` opened with the tools of connector `id`. One with no record (opened before this
+/// was kept) is taken to have them.
+pub(super) fn has_tools(store: &Store, bot: &str, session: &str, id: &str) -> bool {
+    let opened = read(store, &opened_key(bot, session));
+    opened.is_none_or(|opened| opened.iter().any(|k| k.id == id && k.state == State::On))
+}
+
 /// The warm patch session `session` is owed, if its connectors changed since it heard of them. A session with no
 /// record (opened before this was kept) hears nothing until it opens again.
 pub fn due(store: &Store, bot: &str, session: &str, enabled: &[String]) -> Option<Due> {

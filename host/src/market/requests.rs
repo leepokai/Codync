@@ -311,23 +311,27 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     // The check can take a while, and removing the connector meanwhile cancels the request (`connector_removed`).
     waiting(hub, id)?;
     let bot = text(request, "botId")?;
-    let row = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?;
+    // A thread's sessions get its bot's connectors (`Actor::home`), never its own row's.
+    let owner = crate::chat::work::owner(&hub.store, bot);
+    let row = hub.store.bot(&owner)?.ok_or_else(|| anyhow!("unknown bot"))?;
     let mut enabled = row.config.connectors;
     if !enabled.iter().any(|s| s == connector_id) {
         enabled.push(connector_id.to_owned());
     }
-    hub.update_bot(&json!({"id":bot,"connectors":enabled}))?;
+    hub.update_bot(&json!({"id":owner,"connectors":enabled}))?;
     hub.send_cmd(bot, Cmd::RefreshTools(Refresh::Asked))?;
-    let note = format!(
-        "Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.",
-        request["title"].as_str().unwrap_or_default()
-    );
+    let note = set_up(request["title"].as_str().unwrap_or_default());
     complete(hub, &e, id, NoteKind::Connection, &note)
 }
 
+/// What a chat goes on with once the connection `name` is set up.
+fn set_up(name: &str) -> String {
+    format!(
+        "Connection setup completed: {name}. Credentials were submitted securely and are not in this conversation. Continue your work."
+    )
+}
+
 /// Marks a request ready and resumes its bot once with `note`, unless the request was cancelled meanwhile.
-/// The chat shows `note` as written; the bot reads it as a `<codync_note>` of `kind` (a site, a username and a
-/// connector's title are outside words).
 fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> Result<Value> {
     let bot = text(&e.data["connectionRequest"], "botId")?.to_owned();
     let entry = hub.edit_entry(id, |card| {
@@ -335,10 +339,24 @@ fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> 
         card.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
         Ok(true)
     })?;
-    let lane = Lane::main(&e.bot_id);
+    if let Some(go_on) = go_on(hub, &ack_id(id), Lane::main(&e.bot_id), kind, note)? {
+        hub.send_cmd(&resumed(hub, e, &bot)?, go_on)?;
+    }
+    Ok(json!({"entry":entry}))
+}
+
+/// The message that resumes a chat after `what` it waited for.
+fn ack_id(what: &str) -> String {
+    format!("connection-ack-{what}")
+}
+
+/// Adds `note` to `lane` as message `id` and gives the command that resumes a chat with it; none when it was added
+/// before. The chat shows `note` as written; the bot reads it as a `<codync_note>` of `kind` (a site, a username and a
+/// connector's title are outside words).
+fn go_on(hub: &Hub, id: &str, lane: Lane, kind: NoteKind, note: &str) -> Result<Option<Cmd>> {
     let text = kind.element().data(note).to_string();
     let (ack, added) = hub.add_entry_once(
-        &format!("connection-ack-{id}"),
+        id,
         &lane,
         EntryKind::User,
         0,
@@ -346,10 +364,7 @@ fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> 
         // sentence (`ours`) in their language. A resend reads `told`.
         &json!({"text": note, (crate::chat::prompt::TOLD): &text, "status": "queued", "from": "host", "ours": true}),
     )?;
-    if added {
-        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text })?;
-    }
-    Ok(json!({"entry":entry}))
+    Ok(added.then_some(Cmd::Send { lane, entry_id: ack.id, text }))
 }
 
 /// Who goes on after `bot`'s request `e`: the bot, or for a card in a group its group chat there, which asked, set

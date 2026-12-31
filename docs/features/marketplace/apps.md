@@ -16,13 +16,19 @@ endpoint as a custom connector with `x-consumer-api-key: ck_…`.
 | On the computer | What the bot gets |
 | --- | --- |
 | Composio's connector, working and on for the bot | No card: it is told to connect the app with that connector's tools |
-| The connector, but signed out, its key refused, or off for the bot | A card for the connector. Connect signs in where needed and turns it on for the bot |
+| The same, but the running session opened without its tools (Composio was connected since) | No card: the tools come with the chat's next turn, which starts by itself (`status: readyNextTurn`) |
+| The connector, but signed out, or off for the bot | A card for the connector. Connect signs in where needed and turns it on for the bot |
+| The connector, its key refused | A card with a field for a new key (a `secret` request for the header that holds it) |
 | No Composio | A card to install the connector from the registry |
 | A saved [Platform key](#the-platform-key) | A card for the app itself, whose sign-in the host starts (`composioConnect`) |
 
 - The connector counts however it was added: from the registry, or by its URL (`composio::installed`).
-- The card for the connector is an ordinary connection request, so every client can complete it. Its text is the bot's
-  own reason, and the bot is told to connect the app once it is resumed.
+- The card for the connector is an ordinary connection or secret request, so every client can complete it. Its text is
+  the bot's own reason, and the bot is told to connect the app once it is resumed.
+- Whether the session has the tools is what it opened with (`market::told::has_tools`). One without them restarts with
+  them as after a completed card ([changes in a session](../context-and-memory/changes-in-a-session.md)), once per
+  session: one that still has none gets the card, so a chat never goes round by itself.
+- A thread uses its bot's connectors, so the bot's list decides, and a completed card turns the connector on for the bot.
 - **Through 2.67.0 every computer posted the last kind of card.** Without a key nothing could complete it, whatever the
   user did in Extensions, so it kept *Needs you* on until its 24 hours were over (#1907). A sign-in that can't start for
   that reason is `app_connect_failed` with `no_key` ([analytics events](../../reference/analytics-events.md)).

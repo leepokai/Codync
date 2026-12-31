@@ -91,11 +91,11 @@ class LayoutTest {
         compose.onNodeWithText("Usage").assertDoesNotExist()
         compose.onNode(tab("Threads")).assertIsSelected()
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 3, navigationPage = LinkPage.Computers) }
-        compose.onNodeWithText("Computers").assertIsDisplayed()
+        compose.onNodeWithText("Computer management").assertIsDisplayed()
         compose.onNode(tab("Threads")).assertIsSelected()
         // A computer's agents, connectors and skills are a page of the Extensions tab, over its cards.
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 4, navigationPage = LinkPage.Marketplace) }
-        compose.onNodeWithText("Computers").assertDoesNotExist()
+        compose.onNodeWithText("Computer management").assertDoesNotExist()
         compose.onNode(tab("Extensions")).assertIsSelected()
         compose.onNodeWithText("Credentials").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()

@@ -76,7 +76,7 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** The computer's badge (as on its heading and in Computers), its name, and its connection as the computer filter says it. */
+/** The computer's badge (as on its heading and in Computer management), its name, and its connection as the computer filter says it. */
 @Composable private fun ComputerHeader(state: AppState) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         ComputerBadge(state.hello?.text("device"), 20.dp, state.computer.color)

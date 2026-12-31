@@ -23,7 +23,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-/** The account sheet, its Settings and Computers. Read-only: no test confirms a sign-out, route, removal or reset. */
+/** The account sheet, its Settings and Computer management. Read-only: no test confirms a sign-out, route, removal or reset. */
 class AccountScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val firstAddress = "alex@example.test"
@@ -119,14 +119,14 @@ class AccountScreenTest {
         compose.onNodeWithText(firstAddress).assertIsDisplayed()
     }
 
-    @Test fun theComputersPageHoldsTheirSettingsAndKeepsRemovalBehindAConfirmation() = compose.withPreviewAccounts(computer) { accounts ->
+    @Test fun computerManagementHoldsTheComputersSettingsAndKeepsRemovalBehindAConfirmation() = compose.withPreviewAccounts(computer) { accounts ->
         val state = fixture().copy(computers = listOf(computer))
         // In an account, so it has a relay and a route to choose; a computer in none is reached on Wi-Fi or Tailscale only.
         val online = paired(LinkState.Ready(HostRoute.Direct), listOf(Bot("hidden", "Hidden scout", hidden = true)))
             .copy(computer = computer.copy(cloud = "https://api.codync.dev"))
         var paired = 0
         compose.setContent { Hosted { ComputersView(state, listOf(online), accounts, { paired++ }, {}) } }
-        compose.onNodeWithText("Computers").assertIsDisplayed()
+        compose.onNodeWithText("Computer management").assertIsDisplayed()
         compose.onNode(hasText(computer.name) and hasClickAction()).assertIsDisplayed()
         compose.onNodeWithText("1 bot · Wi-Fi/Tailscale").assertIsDisplayed()
         snapshot("computer-card")

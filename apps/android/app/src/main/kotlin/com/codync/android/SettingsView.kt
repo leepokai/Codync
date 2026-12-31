@@ -27,7 +27,7 @@ import com.codync.android.design.*
 /**
  * Settings, a page of the Account sheet: what belongs to this phone alone (appearance, language, notification permission,
  * analytics, Start over; iOS `SettingsView`). Each computer's own settings (voice chat, push, connection, hidden bots) are
- * on the page beside it, Computers (`ComputersView`).
+ * on the page beside it, Computer management (`ComputersView`).
  */
 @Composable internal fun SettingsView(state: AccountContext, computers: List<AppState>, store: AccountStore, open: (AccountPage) -> Unit) {
     val uri = LocalUriHandler.current

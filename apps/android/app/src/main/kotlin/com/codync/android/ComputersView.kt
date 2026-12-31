@@ -50,8 +50,8 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
 /**
- * Every computer this phone can use or ask for (paired here and in the account, merged by computer ID), and the way to pair
- * another (iOS `ComputersView`): a page of the Account sheet ([back] returns to its first one), or a sheet of its own.
+ * Computer management: every computer this phone can use or ask for (paired here and in the account, merged by computer ID), and
+ * the way to pair another (iOS `ComputersView`). A page of the Account sheet ([back] returns to its first one), or a sheet of its own.
  */
 @Composable internal fun ComputersView(app: AccountContext, states: List<AppState>, accounts: AccountStore, pair: () -> Unit, ask: (CloudComputer) -> Unit,
     back: (() -> Unit)? = null) {
@@ -64,7 +64,7 @@ import com.kyant.shapes.RoundedRectangle
     var mcp by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(app.contextId) { accounts.refreshCloud() }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
-        PageHeader("Computers", back)
+        PageHeader("Computer management", back, icon = "gearshape")
         // One card per computer, so each one's rows read as its own.
         PullToRefresh(accounts::refreshComputers, Modifier.weight(1f)) { CardForm {
             for (state in states) {

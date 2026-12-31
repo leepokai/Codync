@@ -20,9 +20,9 @@ How the iPhone and Android apps are moved around in, one section for each part a
 
 ## The Account sheet
 
-The avatar at the top left of every tab's first page opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computers (each computer's) are pages pushed in the sheet, and so are **State** and **Usage** over Settings, each with the system's Back.
+The avatar at the top left of every tab's first page opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, and so are **State** and **Usage** over Settings, each with the system's Back.
 
-A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computers and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
+A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
 
 ## Extensions
 

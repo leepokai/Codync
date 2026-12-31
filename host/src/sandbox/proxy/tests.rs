@@ -6,7 +6,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// A bot on `network` with `domains`, and its gate, whose agent has no hosts of its own but `model.example`.
 fn gate(network: Network, domains: &[&str]) -> Arc<Gate> {
     let hub = hub();
-    let mut cfg = bot("b1", "Shop", "/tmp");
+    let mut cfg = bot("b1", "Shop", "/nowhere");
     cfg.sandbox.network = network;
     cfg.sandbox.domains = domains.iter().map(|d| checked(d).unwrap()).collect();
     hub.store.save_bot(&cfg).unwrap();

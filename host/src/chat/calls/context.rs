@@ -330,6 +330,12 @@ pub(crate) mod tests {
         Hub::new(store, "h".into(), identity, "t".into(), 0)
     }
 
+    /// A folder that is there on every system, for a bot or a grant that is only taken with one that exists. Windows has
+    /// no `/tmp`; a folder nothing looks for is `/nowhere`.
+    pub(crate) fn folder() -> String {
+        std::env::temp_dir().to_string_lossy().into_owned()
+    }
+
     pub(crate) fn bot(id: &str, name: &str, cwd: &str) -> BotConfig {
         BotConfig {
             id: id.into(),
@@ -444,7 +450,7 @@ pub(crate) mod tests {
         let id = uuid::Uuid::new_v4().to_string();
         let cfg = BotConfig { mode: Some("auto".into()), ..bot(&id, "Mika", &repo.to_string_lossy()) };
         hub.store.save_bot(&cfg).unwrap();
-        hub.store.save_bot(&bot(&uuid::Uuid::new_v4().to_string(), "Owen", "/tmp")).unwrap();
+        hub.store.save_bot(&bot(&uuid::Uuid::new_v4().to_string(), "Owen", "/nowhere")).unwrap();
         remember(&hub, Some(&id), "- The shop deploys from main\n");
         remember(&hub, None, "- Lives in Taipei\n");
         let chat = Lane::main(&id);
@@ -499,7 +505,7 @@ pub(crate) mod tests {
     #[test]
     fn earlier_calls_are_dated_on_this_computers_clock() {
         let hub = hub();
-        let cfg = bot("b-clock", "Mika", "/tmp");
+        let cfg = bot("b-clock", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).unwrap();
         let data =
             json!({"text": "Release plan", "callSeconds": 30, "transcript": [{"from": "user", "text": "ship it"}]});

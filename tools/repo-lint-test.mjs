@@ -277,6 +277,32 @@ try {
   git('rm', '-q', '--cached', ...read)
   for (const path of read) rmSync(join(repo, path))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
+  // Windows has no `/tmp`: code that takes it for a folder is flagged, unless Windows is set apart there.
+  const usesTmp = (files) => {
+    for (const [path, text] of Object.entries(files)) write(path, text)
+    const found = lint(repo, { only: 'tmp-folder' })[0]?.[1] ?? []
+    for (const path of Object.keys(files)) rmSync(join(repo, path))
+    return found.map((hit) => hit.split(':').slice(0, 2).join(':')).join()
+  }
+  const rust = 'host/src/chat/t.rs'
+  const inTest = (body, attribute, head = 'fn finds_it() {') => `#[cfg(test)]\nmod tests {\n    #[cfg(unix)]\n    fn before() {}\n\n${attribute ? `    ${attribute}\n` : ''}    #[test]\n    ${head}\n        ${body}\n    }\n}\n`
+  for (const body of ['save(&bot("a", "Ada", "/tmp"));', 'json!({"cwd": "/tmp"});', 'r#"{"cwd":"/tmp"}"#;', '"{\\"cwd\\":\\"/tmp\\"}";', 'format!("/tmp/x-{id}");', 'std::fs::write("/tmp/x", "y");']) {
+    check(usesTmp({ [rust]: inTest(body) }) === `${rust}:8`, `flags ${body}`)
+  }
+  for (const attribute of ['#[cfg(windows)]', '#[cfg(any(unix, test))]', '#[cfg(not(target_os = "linux"))]', '#[cfg(feature = "usage")]']) {
+    check(usesTmp({ [rust]: inTest('spawn("/tmp");', attribute) }) === `${rust}:9`, `flags it under ${attribute}`)
+  }
+  for (const body of ['prepare("/tmp/slot");', 'save(&bot("a", "Ada", "/nowhere"));', 'cut("/private/tmp");', 'assert_eq!(writes("/tmp"), cfg!(unix));', 'if cfg!(unix) {\n            add("/tmp");\n        }']) {
+    check(usesTmp({ [rust]: inTest(body) }) === '', `leaves ${body} alone`)
+  }
+  for (const attribute of ['#[cfg(unix)]', '#[cfg(not(windows))]', '#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]', '#[cfg(unix)]\n    /// Needs a shell.\n    #[expect(\n        dead_code,\n        reason = "x"\n    )]']) {
+    for (const head of ['fn finds_it() {', 'fn finds_it(\n        id: &str,\n    ) -> Vec<Id> {']) {
+      check(usesTmp({ [rust]: inTest('let ids = [\n            start("/tmp"),\n        ];', attribute, head) }) === '', `leaves code under ${attribute} alone: ${head}`)
+    }
+  }
+  const spawns = 'fn f() {\n    spawn("/tmp");\n}\n'
+  check(usesTmp({ 'host/tests/a.rs': `//! Stops.\n#![cfg(unix)]\n\n${spawns}` }) === '', 'leaves a file for Unix alone')
+  check(usesTmp({ 'host/src/x/mod.rs': '#[cfg(target_os = "linux")]\npub(crate) mod jail;\nmod door;\n', 'host/src/x/jail.rs': spawns, 'host/src/x/jail/walls.rs': spawns, 'host/src/x/door.rs': spawns }) === 'host/src/x/door.rs:2', 'leaves the files of a module for Linux alone')
   // A sleep in e2e code fails unless a `sleep-ok:` reason sits on its line or the line above; other code may sleep.
   write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1\ndone\n')
   check(names().includes('fixed-sleep'), `flags a bare sleep in e2e code: ${names()}`)
@@ -385,6 +411,21 @@ try {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-centered-row') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
+  // Android's keyboard corrects random letters a flow types, so a tag that is typed is made of digits.
+  const typed = '- inputText: ${output.bot.name}\n'
+  const [letters, digits] = ['Math.random().toString(36)', 'String(Math.random())']
+  const setup = '# maestro-run: setup a-setup.mjs\n'
+  const search = (text) => `- runFlow:\n    file: subflows/search.yaml\n    env:\n      TEXT: "${text}"\n`
+  write('apps/maestro/subflows/search.yaml', '- tapOn: "Search"\n- inputText: "${TEXT}"\n')
+  for (const [flow, tag, flagged, script = 'a.js'] of [[typed, letters, true], ['- inputText: "@${output.name} Hi"\n', letters, true], [typed, digits, false], [`${bot}- inputText: "Hi"\n`, letters, false],
+    [`${setup}- inputText: "@\${REX} Hi"\n`, letters, true, 'a-setup.mjs'], [`${setup}- tapOn: "\${REX}"\n- inputText: "Hi"\n`, letters, false, 'a-setup.mjs'],
+    [search('${output.tag}'), letters, true], [search('${output.tag}'), digits, false], [bot + search('Hi'), letters, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    write(`apps/maestro/${script}`, `const tag = ${tag}.slice(2, 6)\n`)
+    check(names().includes('maestro-typed-letters') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)} with ${tag} in ${script}: ${names()}`)
+    rmSync(join(repo, 'apps/maestro', script))
+  }
+  rmSync(join(repo, 'apps/maestro/subflows/search.yaml'))
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',

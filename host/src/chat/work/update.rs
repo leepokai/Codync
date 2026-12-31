@@ -356,10 +356,10 @@ pub(super) mod tests {
     pub fn boxed(max_threads: Option<u8>, threads: &[&str], tasks: &Value) -> Arc<Hub> {
         let hub = hub();
         // The usage brake on, for the tests that pause near the limit.
-        let owner = BotConfig { max_threads, pause_near_limit: true, ..bot("b1", "Mika", "/tmp") };
+        let owner = BotConfig { max_threads, pause_near_limit: true, ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&owner).expect("saved");
         for id in threads {
-            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/nowhere") };
             hub.store.save_bot(&thread).expect("saved");
         }
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
@@ -626,7 +626,7 @@ pub(super) mod tests {
             for (text, by) in words {
                 by_app(&hub, "b1", "apps", (text, text), (by, None), |_| Ok(())).expect("told");
             }
-            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/nowhere") };
             hub.store.save_bot(&thread).expect("its thread");
             tasks::change(&hub, "b1", |tasks| thread::give(&hub, tasks::find(tasks, "apps")?, &thread)).expect("given");
             let read = hub.store.history(id, i64::MAX, 1).expect("its transcript");

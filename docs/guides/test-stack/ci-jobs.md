@@ -91,7 +91,7 @@ A failure isn't the change's when the same test, build or lint fails with the sa
 | An Android flow or instrumented test | Run that one there: `gh workflow run android-e2e.yml --ref dev -f flows=<flow>.yaml`, or `-f instrumented=<Class>#<method>`. It prints the run's address: `node tools/cloud-tests.mjs --run <its number>` waits for it, about 12 minutes, and brings back the screens. `computer-choice-empty.yaml` can't be named: only a whole run (no `-f`) and the nightly have it |
 | An agent's scenario (`agent-upstream`) | Run it there: `gh workflow run agent-upstream.yml --ref dev -f only=<backend> -f scenario=<name>` |
 | A desktop spec, an iPhone flow | Last night's run of `desktop-e2e.yml` or `ios-e2e-nightly.yml`, which GitHub lists under `main`: `gh run list --workflow <file> --event schedule --limit 3` |
-| A test of the host, the desktop app, `cloud/` or the tools; the host's, the desktop app's or the iPhone's lint | Run it in a worktree of `dev`, a test by its name |
+| A test of the host, the desktop app, `cloud/` or the tools; the host's, the desktop app's, the website's or the iPhone's lint | Run it in a worktree of `dev`, a test by its name |
 | One of those builds, *Repository lint*, Android's lint or a unit test of it | The newest runs on `dev`: `gh run list --branch dev --event push --limit 20`. An empty list, or one whose newest run is days old, is GitHub answering late, not `dev` passing: ask again (five of eight answers on 2026-12-31) |
 
 ## macOS only on release pull requests

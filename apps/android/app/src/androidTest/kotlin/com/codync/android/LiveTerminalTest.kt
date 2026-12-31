@@ -78,7 +78,7 @@ class LiveTerminalTest {
         try {
             val store = compose.computerStore()
             compose.waitUntil(30_000) { !store.state.value.loading && store.state.value.actualConnection is LinkState.Ready }
-            compose.runOnUiThread { store.openBot(null); store.refreshBackends() }
+            compose.runOnUiThread { store.refreshBackends() }
             compose.waitUntil(15_000) { store.state.value.hello?.get("backends")?.jsonArray?.any { it.jsonObject["id"]?.jsonPrimitive?.content == "android-setup-fixture" } == true }
             compose.openMarketplace()
             compose.onNode(hasSetTextAction() and hasText("Search agents, connectors and skills")).performTextInput("Android setup fixture")

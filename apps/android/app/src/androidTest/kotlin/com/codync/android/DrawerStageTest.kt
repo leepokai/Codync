@@ -28,6 +28,7 @@ class DrawerStageTest {
     private val list get() = compose.onNodeWithText("Scout")
     private val table get() = compose.onNodeWithTag("table")
     private val messages get() = compose.onNodeWithTag("messages")
+    private val words get() = compose.onNodeWithTag("words")
     /** What is left of the page beside the list. */
     private val strip get() = compose.onNodeWithTag("close-drawer")
     private val scrolledAlong get() = table.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
@@ -38,6 +39,7 @@ class DrawerStageTest {
             Column(Modifier.fillMaxSize()) {
                 DrawerButton("Bot list", null, drawer::open)
                 Box(Modifier.testTag("table").fillMaxWidth().scrollsAcross()) { Box(Modifier.size(2_000.dp, 120.dp)) }
+                PlainInput("scout@example.com", {}, "Username or email", Modifier.testTag("words"))
                 LazyColumn(Modifier.testTag("messages").fillMaxWidth().weight(1f)) { items(60) { Text("Message $it", Modifier.height(48.dp)) } }
             }
         }
@@ -76,6 +78,16 @@ class DrawerStageTest {
         list.assertDoesNotExist()
         table.swipeAcross(.2f, .8f)
         list.assertIsDisplayed()
+    }
+
+    @Test fun aSwipeIsForTheWordsOnlyWhileTheyAreEdited() {
+        words.swipeAcross(.2f, .8f)
+        list.assertIsDisplayed()
+        strip.performClick()
+        words.performClick()
+        words.assertIsFocused()
+        words.swipeAcross(.2f, .8f)
+        list.assertDoesNotExist()
     }
 
     @Test fun aScrollStaysTheListsAlsoWhenItSlants() {

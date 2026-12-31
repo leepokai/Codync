@@ -99,14 +99,17 @@ private val ROUND = 50.dp
     val veil = Palette.fieldStrong
     val line = Palette.border
     Box(Modifier.matchParentSize().drawWithCache {
-        val page = Path().apply { addOutline(UnevenRoundedRectangle(topStart = ROUND, bottomStart = ROUND).createOutline(size, LayoutDirection.Ltr, this@drawWithCache)) }
+        fun page(size: Size) = Path().apply { addOutline(UnevenRoundedRectangle(topStart = ROUND, bottomStart = ROUND).createOutline(size, LayoutDirection.Ltr, this@drawWithCache)) }
+        val page = page(size)
         val left = Path().apply { addRect(Rect(Offset.Zero, Size(2 * ROUND.toPx(), size.height))) }
         val corners = Path.combine(PathOperation.Difference, left, page)
         val along = Stroke(1.dp.toPx())
+        // Inside the page: of one the list has pushed off the screen, none is left at the screen's edge.
+        val inside = page(Size(size.width - along.width, size.height - along.width)).apply { translate(Offset(along.width / 2, along.width / 2)) }
         onDrawBehind {
             drawPath(corners, ground)
             drawPath(page, veil, drawer.progress)
-            drawPath(page, line, drawer.progress, along)
+            drawPath(inside, line, drawer.progress, along)
         }
     })
     // On its way back the page has its own taps again.

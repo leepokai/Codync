@@ -69,7 +69,7 @@ private struct CreateSheet: ViewModifier {
                 for store in accounts.computers.compactMap({ accounts.store(for: $0.id) }) {
                     guard let botId = store.selection else { continue }
                     store.selection = nil
-                    accounts.selection = BotReference(accountId: accounts.accountId, computerId: store.computer.id, botId: botId)
+                    app.show(BotReference(accountId: accounts.accountId, computerId: store.computer.id, botId: botId))
                 }
             }
     }

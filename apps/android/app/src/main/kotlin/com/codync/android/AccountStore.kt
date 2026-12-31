@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * The ViewModel the UI talks to (iOS `AccountStore`): the active account, its computers with one
  * [AppStore] each, and the one writer of [AccountContext]. This file holds the account context's
- * lifecycle (load, retire) and the computers' list; signing in, pairing, access and links are
+ * lifecycle (load, retire), the computers' list and the Bots tab's chats; signing in, pairing, access and links are
  * `AccountStore` extensions in the `AccountStore*.kt` files beside it.
  */
 class AccountStore(application: Application) : AndroidViewModel(application) {
@@ -93,11 +93,12 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
             val computers = withContext(Dispatchers.IO) { local.computers() }
             val complete = withContext(Dispatchers.IO) { local.setupComplete() }
             val last = withContext(Dispatchers.IO) { local.lastComputer() }
+            val lastBot = withContext(Dispatchers.IO) { local.lastBot() }
             val lead = withContext(Dispatchers.IO) { local.shortcutLead() }
             // Only a convenience: a damaged list starts over rather than keep the account from opening.
             val shared = withContext(Dispatchers.IO) { runCatching { local.shareRecipients() }.getOrDefault(emptyList()) }
             mutableState.update { AccountContext(contextId = local.referenceId, generation = it.generation + 1, account = it.account,
-                computers = computers, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, tasks = PushPreferences.tasks(getApplication()),
+                computers = computers, chats = listOfNotNull(lastBot), lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, tasks = PushPreferences.tasks(getApplication()),
                 setupComplete = complete || computers.isNotEmpty() || Analytics.onboarded,
                 withoutAccount = userId == null && withoutAccountChosen,
                 error = if (rescan) SCAN_AGAIN else null) }
@@ -188,11 +189,8 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
     /** Opens [computer]'s store and, in the foreground, its link (iOS `AccountStore.open`). */
     internal suspend fun open(computer: Computer) {
         val context = state.value
-        val store = AppStore(getApplication(), local, computer, context.contextId, context.generation, contextJob, ::saveComputer, opened = { opened ->
-            for (other in stores.value) if (other !== opened) other.openBot(null)
-            mutableState.update { it.copy(removedChat = false) }
-            noteActive(opened.id)
-        }, usageRead = ::publishUsage)
+        val store = AppStore(getApplication(), local, computer, context.contextId, context.generation, contextJob, ::saveComputer, ::openChat, ::publishUsage)
+        store.select(context.chats.frontOn(computer.id))
         store.open()
         store.setAccountView(context.cloudOf(computer.id), context.appFloor)
         mutableStores.update { list -> list.filter { it.id != computer.id } + store }
@@ -203,9 +201,7 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
     /** Forgets [id] here: its link, mirror and drafts; its bots and chats stay on the computer. */
     internal suspend fun close(id: String) {
         val store = store(id) ?: return
-        val chatOpen = store.state.value.selectedBot != null
         mutableStores.update { list -> list.filter { it.id != id } }
-        if (chatOpen) mutableState.update { it.copy(removedChat = true) }
         store.retire()
         computerChanges.withLock {
             val computers = state.value.computers.filter { it.id != id }
@@ -253,10 +249,31 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
         contextScope.launch(Dispatchers.IO) { local.saveLastComputer(id) }
     }
 
-    /** Opens a chat on its computer, closing the one open on another; null closes it. */
-    fun openBot(ref: BotDestination?) {
-        mutableState.update { it.copy(removedChat = false) }
-        for (store in stores.value) store.openBot(if (store.id == ref?.computerId) ref.botId else null)
+    /** [botId]'s chat of [store] opens on the Bots tab, [over] the one there or in its place ([AppStore.openBot]). */
+    private fun openChat(store: AppStore, botId: String, over: Boolean) {
+        showChats(state.value.chats.opening(ShownChat(store.id, botId), over))
+        noteActive(store.id)
+        show(LinkPage.Bots)
+    }
+
+    /** Puts [chats] on the Bots tab. Its own, the first, is what the next launch opens with. */
+    internal fun showChats(chats: List<ShownChat>) {
+        val before = state.value.chats.firstOrNull()
+        mutableState.update { it.copy(chats = chats) }
+        for (store in stores.value) store.select(chats.frontOn(store.id))
+        val own = chats.firstOrNull()?.takeUnless { it.sameBot(before) } ?: return
+        contextScope.launch(Dispatchers.IO) { local.saveLastBot(own) }
+    }
+
+    /** Back from a chat opened over the Bots tab's own. */
+    internal fun closeChat() = showChats(state.value.chats.dropLast(1))
+
+    /** The Bots tab's chats whose bot is gone close, its own for [first] (iOS `RootView`). Nobody asked for that one, so the tab in front stays. */
+    internal fun leaveGone(first: ShownChat?) {
+        val states = stores.value.map { it.state.value }
+        val chats = state.value.chats
+        val own = chats.firstOrNull()?.takeUnless(states::isGone) ?: first
+        showChats(listOfNotNull(own) + chats.drop(1).filterNot(states::isGone))
     }
 
     fun setForeground(active: Boolean) {
@@ -324,7 +341,7 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
                 .map { (context, states) ->
                     val usage = states[context.currentComputerId]
                     WidgetSource(context.computers.isNotEmpty(), context.computers.mapNotNull { states[it.id] }
-                        .map { WidgetComputer(it.computer, it.bots, it.widgetBotsCurrent) }, usage?.computer, usage?.usage)
+                        .map { WidgetComputer(it.computer, it.bots, it.rosterIsCurrent) }, usage?.computer, usage?.usage)
                 }
                 .distinctUntilChanged().debounce(350).collect { source ->
                     try {

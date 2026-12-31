@@ -101,5 +101,5 @@ private fun AppStore.setDownload(fileId: String, download: FileDownloadState?) =
     it.copy(fileDownloads = if (download == null) it.fileDownloads - fileId else it.fileDownloads + (fileId to download))
 }
 
-/** The chat is the one open. */
-private fun AppStore.showing(botId: String): Boolean = foreground && state.value.selectedBot == botId
+/** The chat is on screen. */
+private fun AppStore.showing(botId: String): Boolean = foreground && botId in chatViews.keys

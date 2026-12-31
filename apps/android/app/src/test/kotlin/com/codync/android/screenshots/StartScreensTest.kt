@@ -28,13 +28,14 @@ class StartScreensTest : Screens() {
         unplug(); tap("Continue without an account"); tap("Continue"); type(link(computers[0])); tap("Pair")
     }
     @Test fun `choose-computer`() = screen(paired = false, account = ::choosing)
-    @Test fun access() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Code"); tap("Code") }
+    @Test fun access() = screen(account = ::sharing) { openList(); tap(MANAGE); tap("Manage computers"); reach("Code"); tap("Code") }
     @Test fun `access-banner`() = screen(account = ::sharing)
-    @Test fun account() = screen { tap("Account") }
-    @Test fun `account-signed-in`() = screen(account = ::signedIn) { tap("Account") }
-    @Test fun `account-add`() = screen(account = ::signedIn) { tap("Account"); tap("Add account") }
-    @Test fun `pair-another`() = screen { tap("Account"); tap("Scan a computer's code") }
-    @Test fun `account-sign-out`() = screen(account = ::signedIn) { tap("Account"); tap("Sign out") }
+    @Test fun `access-banner-list`() = screen(account = ::sharing) { openList() }
+    @Test fun account() = screen { openList(); tap("Account") }
+    @Test fun `account-signed-in`() = screen(account = ::signedIn) { openList(); tap("Account") }
+    @Test fun `account-add`() = screen(account = ::signedIn) { openList(); tap("Account"); tap("Add account") }
+    @Test fun `pair-another`() = screen { openList(); tap("Account"); tap("Scan a computer's code") }
+    @Test fun `account-sign-out`() = screen(account = ::signedIn) { openList(); tap("Account"); tap("Sign out") }
     @Test fun `whats-new`() = try {
         screen {
             WhatsNew.start(ApplicationProvider.getApplicationContext(), seen = "0.0.0")
@@ -52,12 +53,12 @@ class StartScreensTest : Screens() {
     @Test fun `cloud-key`() = screen(paired = false, account = ::choosing) { tap("Start a cloud computer"); tap("Other Cloud") }
     @Test fun `cloud-key-problem`() = screen(paired = false, account = ::choosing) { tap("Start a cloud computer"); tap("Third Cloud") }
     @Test fun `cloud-start`() = screen(paired = false, account = { choosing(it).copy(startedCloud = true, cloudOffer = offer(machine(null))) })
-    @Test fun `cloud-computers`() = screen(3400, twist = { tell("""{"canJoinAccount": true}""") }, account = ::sharing) { tap(MANAGE); tap("Manage computers") }
-    @Test fun `cloud-menu`() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Pair a computer"); tap("More") }
+    @Test fun `cloud-computers`() = screen(3400, twist = { tell("""{"canJoinAccount": true}""") }, account = ::sharing) { openList(); tap(MANAGE); tap("Manage computers") }
+    @Test fun `cloud-menu`() = screen(account = ::sharing) { openList(); tap(MANAGE); tap("Manage computers"); reach("Pair a computer"); tap("More") }
     @Test fun `cloud-saved-key`() = screen(account = ::sharing) {
-        tap(MANAGE); tap("Manage computers"); reach("Pair a computer"); tap("More"); tap("Example Cloud API key"); tap("Use the command line instead")
+        openList(); tap(MANAGE); tap("Manage computers"); reach("Pair a computer"); tap("More"); tap("Example Cloud API key"); tap("Use the command line instead")
     }
-    @Test fun `access-revoke`() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Revoke"); tap("Revoke") }
+    @Test fun `access-revoke`() = screen(account = ::sharing) { openList(); tap(MANAGE); tap("Manage computers"); reach("Revoke"); tap("Revoke") }
 
     /** The code [computer] shows to pair with. */
     private fun link(computer: StoryComputer) = computer.paired().let {

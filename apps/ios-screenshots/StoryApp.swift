@@ -60,7 +60,7 @@ struct StoryApp {
     /// the phone shows.
     func picture(_ name: String, _ steps: [Step], shows: String, whole: Bool) throws {
         for step in steps { try take(step) }
-        _ = try find(shows)
+        _ = try find(shows, 0)
         // Measured, a screen is laid out once for each look.
         try ask(whole ? "page" : "screen", within: measures ? 300 : 60)
         for file in try FileManager.default.contentsOfDirectory(at: drawn, includingPropertiesForKeys: nil) {
@@ -89,14 +89,18 @@ struct StoryApp {
     }
 
     /// What is called `label` (`*` stands for anything), by its accessibility label or identifier or, a field, by its
-    /// placeholder; the `number`th when more are.
-    private func find(_ label: String, _ number: Int = 0) throws -> XCUIElement {
+    /// placeholder. When more are, the `number`th, or else the first a finger can reach: the closed bot list has its own
+    /// Search beside the screen, and a page lies under the sheet over it.
+    private func find(_ label: String, _ number: Int? = nil) throws -> XCUIElement {
         let pattern = LongWords.pattern(label)
         let named = NSPredicate(format: "label MATCHES %@ OR identifier MATCHES %@ OR placeholderValue MATCHES %@", pattern, pattern, pattern)
-        let element = app.descendants(matching: .any).matching(named).element(boundBy: number)
+        let all = app.descendants(matching: .any).matching(named)
+        let element = all.element(boundBy: number ?? 0)
         // Waiting takes a second even for what is there; a busy computer may need many.
         guard element.exists || element.waitForExistence(timeout: 20) else { throw StoryProblem("nothing is called “\(label)”") }
-        return element
+        guard number == nil else { return element }
+        // None can be reached before it is scrolled to, which a tap does.
+        return all.allElementsBoundByIndex.first(where: \.isHittable) ?? element
     }
 
     /// Has the app do one thing (`StoryCamera` in CodyncUI) and waits until it has.
@@ -134,7 +138,7 @@ private enum LongWords {
 /// One thing a person does on the way to a screen.
 enum Step: ExpressibleByStringLiteral, Equatable {
     /// The `at`th of that name, for a name several things have.
-    case tap(String, at: Int = 0)
+    case tap(String, at: Int? = nil)
     case hold(String)
     case type(String)
     /// The first step on a phone that never had the app.

@@ -23,6 +23,7 @@
 		1855DC364C2F8E5B62878BD8 /* CodyncBot-teardrop-Ink.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 203A43D8DF8D3832F95FA837 /* CodyncBot-teardrop-Ink.ttf */; };
 		198096547EAA6C5FBB68558F /* CodyncBot-hex-Ink.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 89A0D530BEF30AF36F9DBEA8 /* CodyncBot-hex-Ink.ttf */; };
 		2002C16E427B4E4E7279E1C4 /* ComputerStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BC00039A6C2C0D3F39A5F67 /* ComputerStatus.swift */; };
+		21C220ADC0E74CE65ADA43B4 /* BotsTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3112FBD4F1E81D57317FA989 /* BotsTab.swift */; };
 		25667EBFCCC64B96FDCE95A9 /* CodyncKit in Frameworks */ = {isa = PBXBuildFile; productRef = 59F5D19A417A7A50596902FA /* CodyncKit */; };
 		29CCD2D1FC6D9AA30D8CA740 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CBFD6AC2DC2EF1F7EE3719A /* ShareViewController.swift */; };
 		2CC074683AE086D6C77CC1E8 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B274A0195CB3B2409EA4C194 /* WidgetKit.framework */; };
@@ -182,6 +183,7 @@
 		2C0E04490F5C56FD070539E6 /* ViewingBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewingBadge.swift; sourceTree = "<group>"; };
 		300202AE0BDAB4961D1E4423 /* BotShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotShortcuts.swift; sourceTree = "<group>"; };
 		305DDCC18BB8AA6CD9D19CEF /* WidgetPreviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPreviews.swift; sourceTree = "<group>"; };
+		3112FBD4F1E81D57317FA989 /* BotsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotsTab.swift; sourceTree = "<group>"; };
 		31BFDAD6DCCE1CC98642ACDD /* AccountSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSession.swift; sourceTree = "<group>"; };
 		35C132DDB8BCFC1CF33B6F63 /* Share.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = Share.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		365F24B61AEDCFE6C389E904 /* CustomActivityIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomActivityIcon.swift; sourceTree = "<group>"; };
@@ -416,6 +418,7 @@
 				0814BD0C30F01A163FBDF896 /* AppearanceSettings.swift */,
 				0582B6169BFC36E4BCD51C0D /* BotListView.swift */,
 				70093609851E57B883D23DB9 /* BotRosterLine.swift */,
+				3112FBD4F1E81D57317FA989 /* BotsTab.swift */,
 				BF8D14F8B6D68D944F94ACD8 /* CapabilityRow.swift */,
 				A185663BBFC511BF4B4863D3 /* ChooseComputerView.swift */,
 				BB2472E8CA26E5A91FE94411 /* CloudStartView.swift */,
@@ -1006,6 +1009,7 @@
 				01A1F820EFEE49A8FCCFC3F3 /* BotListView.swift in Sources */,
 				518BD325D0FE6D7AAE973588 /* BotRosterLine.swift in Sources */,
 				E0D116BF893B81AEC0D2135A /* BotShortcuts.swift in Sources */,
+				21C220ADC0E74CE65ADA43B4 /* BotsTab.swift in Sources */,
 				AF04355DFF3452C3ED0CA641 /* CallControlIntents.swift in Sources */,
 				8410451A0F0DFCAD6722E0D0 /* CapabilityRow.swift in Sources */,
 				B526FFD824131DC9A8BF1499 /* ChooseComputerView.swift in Sources */,

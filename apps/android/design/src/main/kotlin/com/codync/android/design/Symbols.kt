@@ -75,7 +75,6 @@ import androidx.annotation.DrawableRes
     "crop" -> R.drawable.sf_crop
     "cursorarrow.motionlines" -> R.drawable.sf_cursorarrow_motionlines
     "desktopcomputer" -> R.drawable.sf_desktopcomputer
-    "desktopcomputer.trianglebadge.exclamationmark" -> R.drawable.sf_desktopcomputer_trianglebadge_exclamationmark
     "display" -> R.drawable.sf_display
     "display.2" -> R.drawable.sf_display_2
     "doc" -> R.drawable.sf_doc

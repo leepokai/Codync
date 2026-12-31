@@ -16,12 +16,12 @@ class WidgetStoreTest {
     @Test fun reconnectingDoesNotFreshenCachedActivityUntilTheMirrorCatchesUp() {
         val cached = AppState(previewComputer, loading = false, rosterLoaded = true, mirrorRevision = 9,
             actualConnection = LinkState.Ready(HostRoute.Direct), hello = buildJsonObject { put("rev", 10) })
-        assertFalse(cached.widgetBotsCurrent)
+        assertFalse(cached.rosterIsCurrent)
         val caughtUp = cached.copy(mirrorRevision = 10)
-        assertTrue(caughtUp.widgetBotsCurrent)
-        assertFalse(caughtUp.copy(actualConnection = LinkState.Connecting).widgetBotsCurrent)
-        assertFalse(caughtUp.copy(hello = null).widgetBotsCurrent)
-        assertFalse(caughtUp.copy(loading = true).widgetBotsCurrent)
+        assertTrue(caughtUp.rosterIsCurrent)
+        assertFalse(caughtUp.copy(actualConnection = LinkState.Connecting).rosterIsCurrent)
+        assertFalse(caughtUp.copy(hello = null).rosterIsCurrent)
+        assertFalse(caughtUp.copy(loading = true).rosterIsCurrent)
     }
 
     @Test fun accountChangesRejectLateResponsesAndForgettingHidesTheirSavedReport() {

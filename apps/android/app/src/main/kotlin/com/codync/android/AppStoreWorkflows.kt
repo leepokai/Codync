@@ -45,9 +45,9 @@ internal object WorkflowPins {
 }
 
 /** Puts the Workflows page on one workflow, and a run when [runId] is set (or a step run on its own, [stepId]); without an
- *  [id], back on the list. Clears the open chat. */
+ *  [id], back on the list. */
 fun AppStore.showWorkflow(id: String?, runId: String? = null, stepId: String? = null) {
-    mutableState.update { it.copy(selectedBot = null, workflow = workflowRoute(id, runId, stepId), workflowMessage = null) }
+    mutableState.update { it.copy(workflow = workflowRoute(id, runId, stepId), workflowMessage = null) }
 }
 
 /** Where a workflow opens: a step counts only outside a run (a step's push names its run, or only the step when it ran

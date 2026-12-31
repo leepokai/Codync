@@ -1,7 +1,6 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
-import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.MirrorEvent
 import com.codync.android.core.NotificationDot
@@ -17,11 +16,6 @@ import org.junit.Test
 class ReadingTest {
     private fun message(kind: String = "user", bot: String = "bot") =
         MirrorEvent.EntryChanged(Entry("e", 1, bot, 1, kind, data = buildJsonObject { put("text", "hi") }))
-
-    @Test fun `the open chat is the one being read`() {
-        assertEquals(listOf("bot"), AppState(Computer("fixture", "Studio", "fixture"), selectedBot = "bot").readingChats)
-        assertEquals(emptyList<String>(), AppState(Computer("fixture", "Studio", "fixture")).readingChats)
-    }
 
     @Test fun `a message is read where it lands, and a bot counting unread reads all it shows`() {
         val chats = listOf("bot")
@@ -109,17 +103,28 @@ class ReadingTest {
         assertEquals(true, views.close("thread-1"))
     }
 
+    @Test fun aChatIsReadWhileOneOfItsPagesIsOnScreen() {
+        val chats = ViewCounts()
+        assertEquals("the first shows it", true, chats.add("bot"))
+        // A page of it slides away as another comes in: only the last one's end leaves it unread.
+        assertEquals(false, chats.add("bot"))
+        chats.remove("bot")
+        assertEquals(listOf("bot"), readingNow(chats, ThreadViews()))
+        chats.remove("bot")
+        assertEquals("its tab is behind another", emptyList<String>(), readingNow(chats, ThreadViews()))
+    }
+
     @Test fun aThreadOpenInAHiddenTabIsNeitherReadNorSeen() {
         val views = ThreadViews()
-        val state = AppState(Computer("fixture", "Studio", "fixture"), selectedBot = "bot")
+        val chats = ViewCounts().apply { add("bot") }
         views.open("thread-1")
-        assertEquals(listOf("bot"), readingNow(state, views))
+        assertEquals(listOf("bot"), readingNow(chats, views))
         assertEquals(emptyList<String>(), threadsSeen(listOf("bot", "thread-1"), views))
         views.show("thread-1")
-        assertEquals(listOf("bot", "thread-1"), readingNow(state, views))
+        assertEquals(listOf("bot", "thread-1"), readingNow(chats, views))
         assertEquals(listOf("thread-1"), threadsSeen(listOf("bot", "thread-1"), views))
         views.hide("thread-1")
-        assertEquals(listOf("bot"), readingNow(state, views))
+        assertEquals(listOf("bot"), readingNow(chats, views))
         assertEquals(emptyList<String>(), threadsSeen(listOf("thread-1"), views))
     }
 }

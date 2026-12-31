@@ -39,14 +39,14 @@ struct ThreadsTab: View {
                                openDetails: { openDetails($0, on: $1) },
                                openChat: { item, task in
                                    if task.asksInChat { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
-                                   accounts.selection = item.ref
+                                   app.show(item.ref)
                                },
                                thread: Bindable(app).thread,
                                loadMore: { shownStores.forEach { $0.loadOlderThreads() } })
                 }
             }
             .background(Palette.background)
-            .returnsToStart(app.toStart)
+            .returnsToStart(app.toStart[.threads, default: 0])
             .overTabRow()
             .threadChat(Bindable(app).thread, store: { accounts.store(for: $0.ref.computerId) })
             // It becomes the thread's chat once sent.
@@ -137,7 +137,7 @@ struct ThreadsTab: View {
 
     private func openDetails(_ item: RosterItem, on tab: DetailsTab = .details) {
         accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id, on: tab)
-        accounts.selection = item.ref
+        app.show(item.ref)
     }
 
     /// One grouping of the list's four, one at a time: unchecking it groups nothing.

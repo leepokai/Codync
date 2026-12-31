@@ -212,11 +212,20 @@ fun AccountStore.openThreadLink(uri: Uri, threadId: String) = openNotification(u
 /** The Threads tab opened the notification's thread. */
 internal fun AccountStore.threadLinkOpened() = mutableState.update { it.copy(threadLink = null) }
 
-/** Closes the sheets that are open, then shows [page], [computer]'s where it is about one. What opens on a tab closes the chat too. */
+/** Shows what a link asks for. What opens on a tab closes what stands over the Bots tab's chat, on that tab the chat's own sheets too. */
 private fun AccountStore.navigate(page: LinkPage, computer: String? = null) {
-    if (page != LinkPage.Usage && page != LinkPage.Computers) openBot(null)
-    mutableState.update { it.copy(error = null, navigationRequest = it.navigationRequest + 1, navigationPage = page, navigationComputer = computer) }
+    val own = state.value.chats.take(1)
+    when (page) {
+        LinkPage.Usage, LinkPage.Computers -> {}
+        LinkPage.Bots -> showChats(own.map { it.copy(opening = it.opening + 1) })
+        else -> showChats(own)
+    }
+    show(page, computer)
 }
+
+/** Brings [page] to the front, [computer]'s where it is about one: the open sheets and the drawer close first. */
+internal fun AccountStore.show(page: LinkPage, computer: String? = null) =
+    mutableState.update { it.copy(error = null, navigationRequest = it.navigationRequest + 1, navigationPage = page, navigationComputer = computer) }
 
 /** A notification's or widget's `codync://bot` or `codync://usage` link: its bot's chat, or that computer's usage. */
 fun AccountStore.openLink(uri: Uri) {
@@ -299,7 +308,7 @@ internal suspend fun AccountStore.sendShared(to: BotDestination, text: String, u
         catch (error: Exception) { report(ShareOutcome.Failed, ShareError.Send); throw error }
     report(outcome)
     val recipients = state.value.shareRecipients.recorded(ShareRecipient(to.computerId, to.botId))
-    openBot(to)
+    store.openBot(to.botId)
     mutableState.update { it.copy(shareRecipients = recipients, sharing = null) }
     // Saved even as the closing sheet's scope ends; only a convenience, so a failure is let go: the message went either way.
     withContext(NonCancellable + Dispatchers.IO) { runCatching { local.saveShareRecipients(recipients) } }
@@ -309,7 +318,7 @@ fun AccountStore.finishSharing() = mutableState.update { it.copy(sharing = null)
 
 /**
  * The app icon's "Talk to Codync" (`LiveShortcut`): the lead's chat, with a call once its computer is connected, as Open
- * Live Mode without a bot does (`requestCall`); with no lead (deleted, not synced yet), Bots to pick one.
+ * Live Mode without a bot does (`requestCall`); with no lead (deleted, not synced yet), Bots as it is.
  */
 fun AccountStore.talkToLead() = whenActivated { ready ->
     navigate(LinkPage.Bots)

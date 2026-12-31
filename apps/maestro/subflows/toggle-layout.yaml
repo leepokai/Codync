@@ -1,4 +1,4 @@
-# Opens the Bots tab's filter menu, checks that OPTION is there, toggles it, then toggles it back (the menu opened
+# Opens the bot list's filter menu (the drawer is open), checks that OPTION is there, toggles it, then toggles it back (the menu opened
 # afresh each time: an option may or may not keep it open), and closes the menu.
 appId: com.pokai.Codync.ios.dev
 ---

@@ -25,14 +25,14 @@ onFlowComplete:
 ---
 - runScript: tasks.js
 - runFlow: subflows/bot-list.yaml
-# Search, in the Bots tab's header, keeps the bots whose name has what's typed; closing it (Close on iPhone, Cancel on
+# Search, in the bot list's bar, keeps the bots whose name has what's typed; closing it (Close search on iPhone, Cancel on
 # Android) brings the list back.
 - tapOn: "Search"
 - inputText: "no such bot"
 - extendedWaitUntil:
     notVisible: ${output.bot.name}
     timeout: 10000
-- tapOn: "(Close|Cancel)"
+- tapOn: "(Close search|Cancel)"
 - extendedWaitUntil:
     visible: ${output.bot.name}
     timeout: 10000

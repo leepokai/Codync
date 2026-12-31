@@ -1,9 +1,6 @@
-# Opens Settings: the first row of the Account sheet, which the avatar opens on the first page of every tab. Waits for the
-# tabs (up to a minute: a busy phone is slow to start).
+# Opens Settings: the first row of the Account sheet, which the avatar in the drawer's bar opens.
 appId: com.pokai.Codync.ios.dev
 ---
-- extendedWaitUntil:
-    visible: "Extensions"
-    timeout: 60000
+- runFlow: open-drawer.yaml
 - tapOn: "Account"
 - tapOn: "Settings"

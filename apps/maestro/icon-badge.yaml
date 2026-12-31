@@ -27,9 +27,10 @@ onFlowComplete:
             notifications: allow
           arguments:
             "-reviewInvitationOff": true
-      - extendedWaitUntil:
-          visible: ${output.bots[1].name}
-          timeout: 30000
+      - runFlow:
+          file: subflows/show-bots.yaml
+          env:
+            ROW: "${output.bots[1].name}"
       # Off to start with (its default), also after an attempt that failed with it on: the icon shows no count.
       - runFlow: subflows/settings.yaml
       - scrollUntilVisible:
@@ -104,8 +105,6 @@ onFlowComplete:
       - launchApp:
           appId: com.pokai.Codync.ios.dev
           stopApp: false
-      - tapOn:
-          id: "BackButton"
       - runFlow: subflows/settings.yaml
       - scrollUntilVisible:
           element: "Needs-you count on app icon"

@@ -32,12 +32,8 @@ onFlowComplete:
           appId: com.pokai.Codync.android.dev
           permissions:
             all: allow
-- extendedWaitUntil:
-    visible: "${output.bot.name}.*"
-    timeout: 60000
-# The computer's level, from the bot list's filter button.
-- tapOn: "Computers, .*Filter conversations"
-- tapOn: "Manage computers"
+# The computer's level.
+- runFlow: subflows/computers.yaml
 - runFlow:
     when:
       platform: iOS

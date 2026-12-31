@@ -52,7 +52,7 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
   draws a badge's fill at its own large size; Android's tab bar draws an 8 dp circle. VoiceOver reads an iPhone tab's
   dot as its `●`: the Liquid Glass bar ignores every accessibility label and value set on the item, its buttons or the
   badge text (TalkBack says the dot's meaning).
-- A bot's chat has white and amber; red is for threads (a chat's failed turn says so in its row's preview line, in
+- A bot's chat has white and amber; red is for threads (a chat's failed turn says so under its bot's name, in
   danger ink).
 - Stopping a thread of one's own isn't news: it ends without a red dot.
 

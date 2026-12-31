@@ -14,6 +14,8 @@ export const palette = {
   accentDim: "#D9D9D9",
   danger: "#C23A2B",
   warning: "#F0A030",
+  /** Amber words; `warning` is for marks. */
+  attention: "#936000",
   codeBackground: "#F4F4F4",
   added: "#2E7D32",
   removed: "#C62828",

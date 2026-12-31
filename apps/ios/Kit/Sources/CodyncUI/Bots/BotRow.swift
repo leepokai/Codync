@@ -1,6 +1,7 @@
 import CodyncKit
 import SwiftUI
 
+/// A bot in the bot list. What it says under its name is only what goes on now: the chat behind it has the rest.
 public struct BotRow: View {
     let bot: Bot
     /// The agent whose logo marks the avatar, if any.
@@ -13,9 +14,7 @@ public struct BotRow: View {
         self.agent = agent
     }
 
-    private let avatar: CGFloat = 46
-    private let rowPadding: CGFloat = Space.s10
-    private let lineSpacing: CGFloat = Space.s4
+    private let avatar: CGFloat = 34
 
     /// Original picture: the agent's picture is the face on every row, a hidden one included (a group's, its members'
     /// agents). Otherwise the character, with `agent`'s logo in the corner.
@@ -40,80 +39,42 @@ public struct BotRow: View {
     }
 
     public var body: some View {
-        HStack(spacing: Space.s12) {
+        DrawerRow(name: bot.name, dot: bot.dot) {
             AvatarWithStatus(bot: bot, size: avatar) { face }
-            VStack(alignment: .leading, spacing: lineSpacing) {
-                HStack(alignment: .firstTextBaseline) {
-                    if bot.pinned {
-                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.tertiary)
-                    }
-                    Text(bot.name)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Palette.text)
-                        .lineLimit(1)
-                    if let owner = bot.ownedBy { OnComputer(owner: owner).font(.footnote) }
-                    if model.screen?.agentBot == bot.id {
-                        Image(systemName: "cursorarrow.motionlines")
-                            .font(.caption)
-                            .foregroundStyle(Palette.accent)
-                            .accessibilityLabel(L10n.tr("Using the computer"))
-                    }
-                    Spacer(minLength: Space.s8)
-                    Text(RelativeTime.day(Date(milliseconds: bot.lastAt)))
-                        .font(.subheadline)
-                        .foregroundStyle(bot.dot != nil ? Palette.text : Palette.tertiary)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: Space.s6) {
-                    preview
-                    Spacer(minLength: Space.s4)
-                    if let dot = bot.dot { NotificationDotView(dot) }
-                }
+        } beside: {
+            if let owner = bot.ownedBy { OnComputer(owner: owner).font(.footnote) }
+            if model.screen?.agentBot == bot.id {
+                Image(systemName: "cursorarrow.motionlines")
+                    .font(.caption)
+                    .foregroundStyle(Palette.accent)
+                    .accessibilityLabel(L10n.tr("Using the computer"))
             }
+        } now: {
+            now
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, rowPadding)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
+        .faint(model.isUnreachable)
     }
 
     /// The most pressing thing (`Bot.rosterLine`): what needs the user, the chat's own activity, its work in the
-    /// background, otherwise the last message (Grok Bot row behavior).
-    @ViewBuilder private var preview: some View {
+    /// background, or that its last turn failed.
+    @ViewBuilder private var now: some View {
         switch bot.rosterLine {
         case _ where bot.ownedBy?.reach == .away:
-            line(L10n.fill(L10n.tr("{computer} is away"), ["computer": bot.ownedBy?.computer ?? ""]), color: Palette.secondary)
-        case .needsYou:
-            Label {
-                Text(L10n.tr(bot.needsYouLine))
-            } icon: {
-                ThinkingOrb(state: .listening, size: 16, color: Palette.warning)
-            }
-                .font(.subheadline)
-                .foregroundStyle(Palette.warning)
-                .lineLimit(1)
-        case .activity:
-            working(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
+            Text(L10n.fill(L10n.tr("{computer} is away"), ["computer": bot.ownedBy?.computer ?? ""]))
+        case .needsYou: Text(L10n.tr(bot.needsYouLine)).foregroundStyle(Palette.attention)
+        case .activity: working(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
         case .work:
             let work = WorkSections(bot.work)
-            if work.working.isEmpty { line(work.counts(), color: Palette.secondary) } else { working(work.counts()) }
-        case .lastMessage where bot.status == "failed":
-            line(MessagePreview.text(bot.lastLine() ?? L10n.tr("Something went wrong")), color: Palette.danger)
-        case .lastMessage:
-            line(MessagePreview.text(bot.lastLine() ?? (bot.isGroup ? L10n.fill(L10n.tr("{count} bots"), ["count": "\(bot.memberCount)"]) : "\(model.backendName(bot.backend)) · \(bot.folderName)")),
-                 color: Palette.secondary)
+            if work.working.isEmpty { Text(work.counts()) } else { working(work.counts()) }
+        case .failed: Text(L10n.tr("Something went wrong")).foregroundStyle(Palette.danger)
+        case nil: EmptyView()
         }
     }
 
     private func working(_ text: String) -> some View {
         HStack(spacing: Space.s6) {
             ThinkingOrb(size: 13, color: Palette.secondary)
-            Text(text).lineLimit(1)
+            Text(text)
         }
-        .font(.subheadline)
-        .foregroundStyle(Palette.secondary)
-    }
-
-    private func line(_ text: String, color: Color) -> some View {
-        Text(text).font(.subheadline).foregroundStyle(color).lineLimit(1)
     }
 }

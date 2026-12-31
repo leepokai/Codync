@@ -15,11 +15,12 @@ final class LiftItem: NSItemProvider {
     deinit { ended() }
 }
 
-/// One row in the roster: a computer's heading or a bot, which the user can drag, or a section's
-/// heading, the "Bots" label, a Group by status heading or the Hidden section's heading and rows (`HiddenRoster`, which
-/// never move) on a computer, or on the merged list (`MergedRoster.scope`): its id carried along, as `id` can't read the
-/// main-actor store.
+/// One row in the roster: a computer's heading or a bot, which the user can drag, or the "Pinned" label over every shown
+/// computer's pinned ones, a section's heading, the "Bots" label, a Group by status heading or the Hidden section's heading
+/// and rows (`HiddenRoster`, which never move) on a computer, or on the merged list (`MergedRoster.scope`): its id carried
+/// along, as `id` can't read the main-actor store.
 enum RosterLine: Identifiable {
+    case pinned
     case computer(ComputerID, BotStore)
     case section(RosterSection, ComputerID, BotStore)
     case label(ComputerID)
@@ -31,6 +32,7 @@ enum RosterLine: Identifiable {
 
     var id: String {
         switch self {
+        case .pinned: "pinned"
         case let .computer(id, _): "computer:\(id)"
         case let .section(section, computerId, _): "section:\(computerId):\(section.name)"
         case let .label(computerId): "label:\(computerId)"
@@ -66,13 +68,6 @@ enum RosterLine: Identifiable {
     var botRef: BotReference? {
         if case let .bot(item, _) = self { item.ref } else { nil }
     }
-}
-
-struct NewTarget: Identifiable {
-    enum Kind { case bot, group }
-    let id = UUID()
-    let kind: Kind
-    let computerId: ComputerID
 }
 
 struct GroupTarget: Identifiable {

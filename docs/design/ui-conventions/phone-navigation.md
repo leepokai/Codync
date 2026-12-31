@@ -1,10 +1,20 @@
 ---
-description: Read when changing the phones' Extensions tab (its cards, how Workflows, Browser, Network and Marketplace open and pick their computer) or their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), or what stands at the top of a thread and over its message box.
+description: Read when changing the rows of the phones' bot list, their Extensions tab (its cards, how Workflows, Browser, Network and Marketplace open and pick their computer) or their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), or what stands at the top of a thread and over its message box.
 ---
 
 # Phone navigation
 
 How the iPhone and Android apps are moved around in, one section for each part as it is built. What comes next: [the plan](../../plans/phone-navigation.md).
+
+## The bot list
+
+What the Bots tab opens on. A row says who is there, and more only while something goes on: the chat behind it has the rest. Code: `BotListView.swift`, `BotRow.swift` and `DrawerRow.swift` on iPhone, `RosterList.kt` and `DrawerRow.kt` on Android, the last named for the drawer the list moves into.
+
+- **A row** is a mark of 34, the name, and a second line while the bot needs the user (amber), works or has threads at work, and once a turn failed (*Something went wrong*, in danger ink). The name is semibold where there is a [dot](../notification-dots.md). No time, no last message and no *Online*. A finger's ground stands 8 from the edge with corner `m`; at the accessibility text sizes the words wrap.
+- **Pinned** comes first: the workflows of every shown computer, then their bots, each computer's in its own order. The bots right under it have the **Bots** label when they have no heading of their own, or they would read as pinned too.
+- **A computer's heading** says something only when that computer can't be reached or used. Its bots and pinned workflows are faint then: what they say was last known before.
+- **Before there is a bot** it offers to make the first one, or leads to Computers. While a computer still sends its bots it only shows that it loads (`awaitsBots`): nobody knows yet that there is none. One that can't be reached isn't waited for, also while it is tried again, or the list would come and go with every attempt.
+- **A question about a bot** (Delete, New session) is asked at its row (`RowQuestions`): iOS points the card at the view that asks, and for the whole list that arrow pointed at nothing.
 
 ## Extensions
 

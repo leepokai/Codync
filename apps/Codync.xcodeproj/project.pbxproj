@@ -94,6 +94,7 @@
 		BCB60463C96AF5725EC4A2C7 /* CodyncBot-hex-Tint.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D827E43025A592B41CB68EFD /* CodyncBot-hex-Tint.ttf */; };
 		BEBC4600CDC7F17E6C8CF436 /* ComputerConnectionRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9BD05E0DC8A3F0F9EF3CF19 /* ComputerConnectionRows.swift */; };
 		BF77DD7946621D8818EDAB9B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A87B0091DAF0E4807D62017 /* SettingsView.swift */; };
+		C18990A9B2767A5A1E24B960 /* CreateSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AE5E4B11F1D5D370A465580 /* CreateSheet.swift */; };
 		C7ED489193AC0934515D2E85 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D0DE72EEAEC947C1D3CA237F /* PrivacyInfo.xcprivacy */; };
 		CF8160C37D98BD7C1472CF49 /* ReviewInvitationModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB1B021A5F4CCAA3D180C2CB /* ReviewInvitationModifier.swift */; };
 		E0D116BF893B81AEC0D2135A /* BotShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 300202AE0BDAB4961D1E4423 /* BotShortcuts.swift */; };
@@ -204,6 +205,7 @@
 		65DCB3E26999BF03CB389A37 /* ShareModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareModel.swift; sourceTree = "<group>"; };
 		69F2AED1ABE5DD9D6EB03710 /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheet.swift; sourceTree = "<group>"; };
 		6ABB70475ABEE88EFAFBA1BB /* ShortcutLeadSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutLeadSettings.swift; sourceTree = "<group>"; };
+		6AE5E4B11F1D5D370A465580 /* CreateSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateSheet.swift; sourceTree = "<group>"; };
 		6B91BE933189F91DC141DAA8 /* Screenshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Screenshots.swift; sourceTree = "<group>"; };
 		6BC00039A6C2C0D3F39A5F67 /* ComputerStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputerStatus.swift; sourceTree = "<group>"; };
 		6CBFD6AC2DC2EF1F7EE3719A /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
@@ -420,6 +422,7 @@
 				1FB8080D4CB79347C36A7E75 /* ComputerSection.swift */,
 				6BC00039A6C2C0D3F39A5F67 /* ComputerStatus.swift */,
 				E3E35BCE6E7037B78D22F927 /* ComputersView.swift */,
+				6AE5E4B11F1D5D370A465580 /* CreateSheet.swift */,
 				531BFEBACA116F08530E289F /* EmptyRoster.swift */,
 				F66A7D4384F95FBB346A6868 /* ExtensionsTab.swift */,
 				73D324231A9BCE79C84C0403 /* LanguageSettings.swift */,
@@ -1010,6 +1013,7 @@
 				9E1D40B1216F6D46A615277E /* ComputerSection.swift in Sources */,
 				2002C16E427B4E4E7279E1C4 /* ComputerStatus.swift in Sources */,
 				AC044B31C0B4A68463B9024E /* ComputersView.swift in Sources */,
+				C18990A9B2767A5A1E24B960 /* CreateSheet.swift in Sources */,
 				FABB0D19F485A2B9DC16A446 /* EmptyRoster.swift in Sources */,
 				6B1337CE3B55821D5E2E088D /* ExtensionsTab.swift in Sources */,
 				5A56EF5D36D12ACCEA100642 /* LanguageSettings.swift in Sources */,

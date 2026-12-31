@@ -114,6 +114,8 @@ data class AppState(
     val hello: JsonObject? = null,
     val connection: LinkState = LinkState.Connecting,
     val actualConnection: LinkState = LinkState.Connecting,
+    /** It couldn't be reached since it last answered: the attempts that follow aren't waited for ([showing]). */
+    val unanswered: Boolean = false,
     /** The chat open on this computer; at most one computer has one (`AccountStore.openBot`). */
     val selectedBot: String? = null,
     /** The chat a conversation between bots was opened from: where back goes. */

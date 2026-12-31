@@ -2,7 +2,8 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// The roster: every bot on every computer is a person you can message (Grok Bot sidebar, phone-sized).
+/// The bot list: every bot on every computer is a person you can message. What is pinned on any computer stands on top, then the
+/// bots of each computer.
 /// A `List` with its styling taken away, for the system's reordering: touch and hold opens a bot's
 /// menu, and dragging it (before or after the menu shows) moves it among its computer's bots with
 /// the same pin state and section (and, with Group by status on, status group); with Group by computer off, among
@@ -11,15 +12,15 @@ import SwiftUI
 struct BotListView: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
-    @State private var creating: NewTarget?
     @State private var editing: EditTarget?
     @State private var editingGroup: GroupTarget?
-    @State private var confirmDelete: RosterItem?
+    /// A bot to delete, once confirmed at its row.
+    @State private var confirmDelete: BotReference?
     /// The search field is open, and what it finds bots by.
     @State private var searching = false
     @State private var query = ""
-    /// A bot whose agent starts over with a fresh context, once confirmed.
-    @State private var confirmNewSession: RosterItem?
+    /// A bot whose agent starts over with a fresh context, once confirmed at its row.
+    @State private var confirmNewSession: BotReference?
     /// Bumped when a pin changes, so the rows reread this phone's list.
     @State private var pinRevision = 0
     /// What the section name dialog names while it's open.
@@ -101,7 +102,6 @@ struct BotListView: View {
         accounts.computers.filter { shownIDs.contains($0.id) }.compactMap { accounts.store(for: $0.id) }
     }
 
-    /// One computer shows a flat list; more get a heading each, unless the list is asked for as one.
     /// The shown computers that move a bot with a new message to the top when asked: the computer keeps that
     /// choice, so it reaches every device, unlike the two layout options before it.
     private var ordering: [BotStore] {
@@ -115,6 +115,7 @@ struct BotListView: View {
         })
     }
 
+    /// One computer shows a flat list; more get a heading each, unless the list is asked for as one.
     private var grouped: Bool { shownStores.count > 1 && byComputer }
 
     /// Several computers' bots as one list (Group by computer off): pins on top, same-named sections
@@ -156,20 +157,9 @@ struct BotListView: View {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { accounts.move(id, to: ids[i + offset]) }
     }
 
-    /// Computers that can take a new bot right now.
-    private var onlineStores: [BotStore] {
-        availableStores.filter { $0.connection == .online }
-    }
-
-    /// Computers that can take a new bot once they're connected (not ones waiting for an update, or
-    /// ones that won't come back: they turned this iPhone away, or are this computer's older identity).
-    private var availableStores: [BotStore] {
-        accounts.computers.compactMap { accounts.store(for: $0.id) }.filter { $0.mismatch == nil && !accounts.isStale($0.computer.id) }
-    }
-
-    /// The roster's rows: each shown computer's heading (with several computers), in the order
-    /// they were dragged into, followed by its bots and sections unless it's folded away; or, merged,
-    /// every computer's pinned workflows over the one list.
+    /// The roster's rows: what is pinned, then each shown computer's heading (with several computers), in the order they were
+    /// dragged into, followed by its bots and sections unless it's folded away; or, merged, every computer's bots as the one
+    /// list.
     private var lines: [RosterLine] {
         let query = query.trimmingCharacters(in: .whitespaces)
         if !query.isEmpty {
@@ -182,14 +172,18 @@ struct BotListView: View {
                 accounts.onScreen(store.computer.id, of: shownIDs, order: sectionOrder, matching: query).map { RosterLine.bot($0, store) }
             }
         }
-        if merged {
-            return shownStores.flatMap(pinLines) + sectionLines(MergedRoster.scope) + hiddenLines(MergedRoster.scope, shownStores)
+        let pins = pinLines
+        if grouped {
+            return pins + shownStores.flatMap { store -> [RosterLine] in
+                let id = store.computer.id
+                return [.computer(id, store)] + (collapsedIDs.contains(id) ? [] : sectionLines(id) + hiddenLines(id, [store]))
+            }
         }
-        return shownStores.flatMap { store -> [RosterLine] in
-            let id = store.computer.id
-            let rows = grouped && collapsedIDs.contains(id) ? [] : pinLines(store) + sectionLines(id) + hiddenLines(id, [store])
-            return grouped ? [.computer(id, store)] + rows : rows
-        }
+        guard let scope = merged ? MergedRoster.scope : shownStores.first?.computer.id else { return pins }
+        var rest = sectionLines(scope)
+        // With no heading of their own, the bots right under the pinned ones would read as pinned too.
+        if !pins.isEmpty, case .bot = rest.first { rest.insert(.label(scope), at: 0) }
+        return pins + rest + hiddenLines(scope, shownStores)
     }
 
     /// The Hidden section of `stores`' bots at the bottom of `scope` (a computer, or the merged list): its heading and,
@@ -209,27 +203,29 @@ struct BotListView: View {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { openHidden = stored }
     }
 
-    /// A computer's pinned workflows.
-    private func pinLines(_ store: BotStore) -> [RosterLine] {
-        let id = store.computer.id
+    /// What is pinned on the shown computers, under one label: their workflows, then their bots.
+    private var pinLines: [RosterLine] {
         let _ = pinRevision
-        return PinnedWorkflows.ids(id).compactMap { workflowId -> RosterLine? in
-            guard store.workflows.contains(where: { $0.id == workflowId }) else { return nil }
-            return .workflow(workflowId, id, store)
+        let workflows = shownStores.flatMap { store in
+            PinnedWorkflows.ids(store.computer.id).filter { id in store.workflows.contains { $0.id == id } }
+                .map { RosterLine.workflow($0, store.computer.id, store) }
         }
+        let bots = (merged ? mergedItems : accounts.roster(of: shownIDs)).filter(\.bot.pinned)
+            .compactMap { item in accounts.store(for: item.ref.computerId).map { RosterLine.bot(item, $0) } }
+        return workflows.isEmpty && bots.isEmpty ? [] : [.pinned] + workflows + bots
     }
 
-    /// A computer's bots, or the merged list's (`MergedRoster.scope`): pinned ones, then each section's heading with
+    /// A computer's bots that aren't pinned, or the merged list's (`MergedRoster.scope`): each section's heading with
     /// its bots (none while folded), then the bots in no section (under the "Bots" label when there are
     /// sections; with Group by status on, under a heading per status group). A merged section's heading speaks for the
     /// first computer that has it.
     private func sectionLines(_ scope: ComputerID) -> [RosterLine] {
-        let roster = scopeItems(scope)
+        let roster = scopeItems(scope).filter { !$0.bot.pinned }
         let lines = RosterSection.lines(roster, folded: foldedSections, order: sectionOrder.saved(on: scope), byStatus: byStatus) { $0.bot }
         return lines.compactMap { line -> RosterLine? in
             switch line {
             case let .header(section):
-                let first = roster.first { !$0.bot.pinned && $0.bot.section == section.name }
+                let first = roster.first { $0.bot.section == section.name }
                 return first.flatMap { accounts.store(for: $0.ref.computerId) }.map { RosterLine.section(section, scope, $0) }
             case .label: return .label(scope)
             case let .status(group, count): return .status(group, count, scope)
@@ -245,28 +241,31 @@ struct BotListView: View {
         let movingSection = lines.first { $0.id == lifted }?.sectionComputer
         List {
             Group {
-                // A newer app release (dismissible; everything still works). Computers update
-                // themselves, so a newer host gets no reminder here.
-                AppUpdateReminder()
-                if !grouped {
-                    // One computer: its update notice leads the list.
-                    ForEach(shownStores, id: \.computer.id) { updateCard($0) }
+                Group {
+                    // A newer app release (dismissible; everything still works). Computers update
+                    // themselves, so a newer host gets no reminder here.
+                    AppUpdateReminder()
+                    if !grouped {
+                        // One computer: its update notice leads the list.
+                        ForEach(shownStores, id: \.computer.id) { updateCard($0) }
+                    }
+                    // A computer waiting for an update has its card instead; its bots aren't known yet.
+                    // Only hidden bots: the Hidden section is the list.
+                    if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) {
+                        EmptyRoster()
+                    }
                 }
-                // A computer waiting for an update has its card instead; its bots aren't known yet.
-                // Only hidden bots: the Hidden section is the list.
-                if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) {
-                    // Computers that turned this iPhone away count as none: the way on is in Computers.
-                    EmptyRoster(canCreate: !availableStores.isEmpty, hasComputer: accounts.computers.contains { !accounts.isStale($0.id) },
-                                create: newBot, showComputers: { app.showComputers = true })
-                }
+                .padding(.horizontal, Space.s8)
                 ForEach(lines) { line in
                     switch line {
+                    case .pinned:
+                        if movingComputer { Color.clear.frame(height: 0) } else { RosterLabel(title: "Pinned").moveDisabled(true) }
                     case let .computer(_, store): computerHeading(store, roster: roster, folded: movingComputer)
                     case let .section(section, scope, store):
                         if movingComputer { Color.clear.frame(height: 0) } else { sectionHeading(section, scope: scope, store: store) }
                     case .label:
                         if movingComputer { Color.clear.frame(height: 0) } else {
-                            RosterBotsLabel().itemProvider { lift(line) }
+                            RosterLabel(title: "Bots").itemProvider { lift(line) }
                                 .accessibilityActions {
                                     Button(L10n.tr("Move up")) { moveSection(line, by: -1) }
                                     Button(L10n.tr("Move down")) { moveSection(line, by: 1) }
@@ -280,13 +279,13 @@ struct BotListView: View {
                         // A dragged heading folds every computer's bots into their headings. Each
                         // row stays, empty: taking it out would move the lifted heading's place in
                         // the list, and the system then drops the drag.
-                        if movingComputer || movingSection == scope(item.ref.computerId) { Color.clear.frame(height: 0) } else { row(item, store: store) }
-                    case let .workflow(id, computerId, store):
-                        if movingComputer || movingSection == scope(computerId) {
+                        if movingComputer || (movingSection == scope(item.ref.computerId) && !item.bot.pinned) {
                             Color.clear.frame(height: 0)
                         } else {
-                            workflowRow(id, store: store).moveDisabled(true)
+                            row(item, store: store)
                         }
+                    case let .workflow(id, _, store):
+                        if movingComputer { Color.clear.frame(height: 0) } else { workflowRow(id, store: store).moveDisabled(true) }
                     case let .hidden(section, scope):
                         if movingComputer { Color.clear.frame(height: 0) } else {
                             RosterSectionHeader(section: section, hasMenu: false, toggle: { toggleHidden(scope) }).moveDisabled(true)
@@ -301,7 +300,7 @@ struct BotListView: View {
                 }
                 .onMove(perform: moveLines)
             }
-            .listRowInsets(EdgeInsets(top: 0, leading: Space.s16, bottom: 0, trailing: Space.s16))
+            .listRowInsets(EdgeInsets(top: 0, leading: Space.s8, bottom: 0, trailing: Space.s8))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
         }
@@ -319,34 +318,6 @@ struct BotListView: View {
             for computer in accounts.computers { accounts.store(for: computer.id)?.restartStream() }
             await accounts.refreshCloud()
         }
-        .codyncSheet(item: $creating) { target in
-            if let store = accounts.store(for: target.computerId) {
-                Group {
-                    switch target.kind {
-                    case .bot:
-                        // A new bot can move to another computer until it's created: a new target
-                        // (same sheet) keeps the sheet on that computer while it slides away.
-                        NewBotView(computers: availableStores.map {
-                                       ($0.computer.id, $0.connection == .online ? $0.hostName : "\($0.hostName) (offline)")
-                                   },
-                                   computer: Binding(get: { target.computerId },
-                                                     set: { creating = NewTarget(kind: .bot, computerId: $0) }))
-                    case .group:
-                        NewGroupView()
-                    }
-                }
-                .environment(store)
-            }
-        }
-        // A new bot or group selects itself; open its chat on the computer it was created on. Watched
-        // here, not in the sheet: the dialog closes as it selects, and a closing sheet sees no change.
-        .onChange(of: availableStores.map(\.selection)) {
-            for store in availableStores {
-                guard let botId = store.selection else { continue }
-                store.selection = nil
-                accounts.selection = BotReference(accountId: accounts.accountId, computerId: store.computer.id, botId: botId)
-            }
-        }
         .codyncSheet(item: $editing) { target in
             if let store = accounts.store(for: target.computerId) {
                 BotEditorView(draft: target.draft).environment(store)
@@ -357,41 +328,21 @@ struct BotListView: View {
                 GroupSheet(group: target.group).environment(store)
             }
         }
-        .confirmation(L10n.fill(L10n.tr("Delete {name}?"), ["name": confirmDelete?.bot.name ?? ""]),
-                      isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
-                      message: confirmDelete?.bot.deleteMessage) {
-            let item = confirmDelete
-            return [DialogAction(item?.bot.isGroup == true ? "Delete group chat" : "Delete bot and its conversation", destructive: true) {
-                if let item { accounts.store(for: item.ref.computerId)?.delete(item.bot) }
-            }]
-        }
-        .confirmation("Start a new session?",
-                      isPresented: Binding(get: { confirmNewSession != nil }, set: { if !$0 { confirmNewSession = nil } }),
-                      message: "The conversation stays here, but the agent starts with a fresh context.") {
-            let item = confirmNewSession
-            return [DialogAction("New session") {
-                if let item { accounts.store(for: item.ref.computerId)?.newSession(item.bot.id) }
-            }]
-        }
         .sectionNameDialog($naming)
         .onAppear { pinRevision += 1 }
     }
 
-    private func workflowRow(_ id: String, store: BotStore) -> some View {
-        let workflow = store.workflows.first { $0.id == id }
-        return Button {
-            app.showWorkflows(on: store.computer.id, workflowId: id)
-        } label: {
-            if let workflow {
-                WorkflowSummaryLine(workflow: workflow)
-            }
-        }
-        .buttonStyle(.plain)
-        .contextActions {
-            [MenuItem("Unpin", icon: "pin.slash") {
-                PinnedWorkflows.remove(id, computer: store.computer.id)
-                pinRevision += 1
-            }]
+    @ViewBuilder private func workflowRow(_ id: String, store: BotStore) -> some View {
+        if let workflow = store.workflows.first(where: { $0.id == id }) {
+            Button { app.showWorkflows(on: store.computer.id, workflowId: id) } label: { PinnedWorkflowRow(workflow) }
+                .buttonStyle(.plain)
+                .faint(store.isUnreachable)
+                .contextActions {
+                    [MenuItem("Unpin", icon: "pin.slash") {
+                        PinnedWorkflows.remove(id, computer: store.computer.id)
+                        pinRevision += 1
+                    }]
+                }
         }
     }
 
@@ -411,12 +362,12 @@ struct BotListView: View {
             // so an anchored Codync menu can't find where the button is.
             // swiftlint:disable:next bare_menu
             Menu(L10n.tr("New"), systemImage: "plus") {
-                Button(L10n.tr("New bot"), systemImage: "plus", action: newBot)
-                Button(L10n.tr("New group chat"), systemImage: "person.2", action: newGroup)
-                    .disabled(onlineStores.isEmpty)
+                Button(L10n.tr("New bot"), systemImage: "plus", action: app.newBot)
+                Button(L10n.tr("New group chat"), systemImage: "person.2", action: app.newGroup)
+                    .disabled(app.onlineBotComputers.isEmpty)
             }
             // A computer that needs an update can't take a new bot.
-            .disabled(availableStores.isEmpty)
+            .disabled(app.botComputers.isEmpty)
         }
     }
 
@@ -444,7 +395,7 @@ struct BotListView: View {
             }
             // Grouped by status, a bot dropped in another group goes back to its own.
             apply(dropped, animated: merged || byStatus)
-        case .workflow, .status, .hidden, .hiddenBot:
+        case .pinned, .workflow, .status, .hidden, .hiddenBot:
             break
         case .section, .label:
             guard let computer = before[from].sectionComputer else { return }
@@ -468,13 +419,15 @@ struct BotListView: View {
         let fold = { headingTapped(.fold) { toggleCollapsed(id) } }
         let bots = roster.filter { $0.ref.computerId == id }
         return VStack(spacing: 0) {
-            // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
-            ComputerSection(store: store, empty: store.mismatch == nil && bots.isEmpty && store.hiddenBots.isEmpty,
-                            collapsed: folded || collapsedIDs.contains(id), dot: bots.highestDot(\.bot.dot), toggle: fold, move: move,
+            // Not synced while it needs an update or still sends them: "No bots yet" wouldn't be true; nor over its Hidden
+            // section. Its pinned bots stand over it, folded or not.
+            ComputerSection(store: store, empty: store.mismatch == nil && !store.awaitsBots && bots.isEmpty && store.hiddenBots.isEmpty,
+                            collapsed: folded || collapsedIDs.contains(id), dot: bots.filter { !$0.bot.pinned }.highestDot(\.bot.dot),
+                            toggle: fold, move: move,
                             reconnect: store.canReconnect ? { headingTapped(.reconnect) { store.restartStream() } } : nil)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: fold)
-            updateCard(store)
+            updateCard(store).padding(.horizontal, Space.s8)
         }
         .itemProvider { lift(.computer(id, store)) }
     }
@@ -524,7 +477,7 @@ struct BotListView: View {
     private func row(_ item: RosterItem, store: BotStore) -> some View {
         let bot = item.bot
         let line = RosterLine.bot(item, store)
-        let card = RoundedRectangle(cornerRadius: Radius.l, style: .continuous)
+        let card = RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
         // The agent's logo marks the avatar only while the computer's bots mix agents.
         // Original picture still names the agent when logos are off: that picture is the face.
         let running = bot.isGroup ? nil : bot.runningAgent
@@ -537,11 +490,8 @@ struct BotListView: View {
                 .environment(store)
         }
         .buttonStyle(.plain)
-        // Lifted, it's a rounded card with room around the avatar.
-        .padding(.horizontal, Space.s8)
         .background(lifted == line.id ? Palette.surface : .clear, in: card)
         .contentShape([.dragPreview, .contextMenuPreview], card)
-        .padding(.horizontal, -Space.s8)
         .itemProvider { lift(line) }
         .accessibilityLabel(spokenName(name, on: store))
         // The dot, said (Android's `NotificationDot` description).
@@ -569,10 +519,11 @@ struct BotListView: View {
             }
             // The lead is deleted only once the host answers.
             if !bot.lead || store.supportsLeadChoice {
-                items.append(MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item })
+                items.append(MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item.ref })
             }
             return items
         }
+        .modifier(RowQuestions(item: item, store: store, deleting: $confirmDelete, restarting: $confirmNewSession))
     }
 
     /// What VoiceOver calls a row: its bot, and with several computers which one it's on.
@@ -599,9 +550,10 @@ struct BotListView: View {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { store.setHidden(bot, false) }
                 },
             ] + sharedItems(item, store: store) + [
-                MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item },
+                MenuItem("Delete", icon: "trash", destructive: true) { confirmDelete = item.ref },
             ]
         }
+        .modifier(RowQuestions(item: item, store: store, deleting: $confirmDelete, restarting: $confirmNewSession))
     }
 
     /// Edit profile (Edit group), Mark as read and New session: in every row's menu, hidden or not.
@@ -615,7 +567,7 @@ struct BotListView: View {
         ]
         // A group has no agent session of its own.
         if !bot.isGroup {
-            items.append(MenuItem("New session", icon: "arrow.counterclockwise") { confirmNewSession = item })
+            items.append(MenuItem("New session", icon: "arrow.counterclockwise") { confirmNewSession = item.ref })
         }
         return items
     }
@@ -645,20 +597,24 @@ struct BotListView: View {
         withAnimation(animation) { lifted = id }
         return LiftItem { Task { @MainActor in if lifted == id { withAnimation(animation) { lifted = nil } } } }
     }
+}
 
-    /// A group chat is made on one computer (the first one online), which has it.
-    private func newGroup() {
-        guard let store = onlineStores.first else { return }
-        Task {
-            // Let the menu fold away before the dialog slides up.
-            try? await Task.sleep(for: .milliseconds(200))
-            creating = NewTarget(kind: .group, computerId: store.computer.id)
-        }
-    }
+/// What a bot's row asks before the bot is deleted or its agent starts over. The system points its card at the view that
+/// asks: at the row, not at the list.
+private struct RowQuestions: ViewModifier {
+    let item: RosterItem
+    let store: BotStore
+    @Binding var deleting: BotReference?
+    @Binding var restarting: BotReference?
 
-    /// A new bot starts on the first computer online; the dialog's Computer row can move it.
-    private func newBot() {
-        guard let store = onlineStores.first ?? availableStores.first else { return }
-        creating = NewTarget(kind: .bot, computerId: store.computer.id)
+    func body(content: Content) -> some View {
+        content
+            .deleteBotConfirmation(Binding(get: { deleting == item.ref ? item.bot : nil }, set: { if $0 == nil { deleting = nil } }))
+            .confirmation("Start a new session?",
+                          isPresented: Binding(get: { restarting == item.ref }, set: { if !$0 { restarting = nil } }),
+                          message: "The conversation stays here, but the agent starts with a fresh context.") {
+                [DialogAction("New session") { store.newSession(item.bot.id) }]
+            }
+            .environment(store)
     }
 }

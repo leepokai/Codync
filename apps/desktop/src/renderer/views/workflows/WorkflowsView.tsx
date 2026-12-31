@@ -14,7 +14,7 @@ import { WindowBarSlots } from '../WindowBar'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { StepActivity } from './StepActivity'
+import { StepActivity, StepDuration } from './StepActivity'
 import { moveWorkflowFile, createWorkflow, deleteWorkflow, fetchWorkflow, fetchWorkflowRun, renameWorkflow, restoreWorkflowVersion, retryWorkflowStep, runWorkflowStep, saveWorkflowGraph, saveWorkflowScript, setWorkflowEnabled, startWorkflowRun, stopWorkflowRun, stopWorkflowStep, decideWorkflowStep, workflowRuns, workflowVersion, workflowVersions } from './api'
 import { UndoStack } from './history'
 import { isWorkflowPinned, pinWorkflow } from './pins'
@@ -362,7 +362,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     const counts = Object.entries(step.moreStates ?? {}).map(([state, count]) => count + ' ' + tr(runStatusLabel(state)))
     const open = unfolded.has(step.id)
     return <>
-      {step.startedAt != null && step.endedAt != null ? <Text tone="secondary">{appFormat.length(Math.max(0, Math.floor((step.endedAt - step.startedAt) / 1000)))}</Text> : null}
+      <StepDuration step={step} />
       {counts.length ? <HStack gap={8}>
         <Button onClick={() => {
           const next = new Set(unfolded)

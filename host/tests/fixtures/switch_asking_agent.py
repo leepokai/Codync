@@ -15,6 +15,7 @@ import json
 import os
 import pathlib
 import sys
+from functools import partial
 
 if len(sys.argv) > 1:
     os.chdir(sys.argv[1])
@@ -97,7 +98,7 @@ for line in sys.stdin:
     elif method == "session/load" and params["sessionId"] in sessions:
         sid = params["sessionId"]
         if does("replays"):
-            ask(rid, sid, "Run a command of the past", lambda allowed, rid=rid, sid=sid: loaded(allowed, rid, sid))
+            ask(rid, sid, "Run a command of the past", partial(loaded, rid=rid, sid=sid))
         else:
             send({"id": rid, "result": options(sid)})
     elif method == "session/set_config_option":
@@ -105,8 +106,7 @@ for line in sys.stdin:
         if does("silent"):
             continue
         if does("asks") and sessions[sid]["model"] != model:
-            then = lambda allowed, rid=rid, sid=sid, model=model: switch_if(allowed, rid, sid, model)
-            ask(rid, sid, f"Large context switch: {model}", then)
+            ask(rid, sid, f"Large context switch: {model}", partial(switch_if, rid=rid, sid=sid, model=model))
         else:
             switch(rid, sid, model)
     elif method == "session/prompt":

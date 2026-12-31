@@ -207,7 +207,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         let mut talk = Talk {
             cfg,
             acp: acp.clone(),
-            adapter: conn.adapter_name().map(str::to_owned),
+            adapter_name: conn.adapter_name().map(str::to_owned),
             // A background job asks nobody.
             cards: profile.map(|_| Waiting::new(hub)),
             out: String::new(),
@@ -275,7 +275,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
 struct Talk<'a> {
     cfg: &'a BotConfig,
     acp: Arc<Acp>,
-    adapter: Option<String>,
+    adapter_name: Option<String>,
     rx: &'a mut mpsc::UnboundedReceiver<Incoming>,
     /// What a side question's agent asks before it answers; a background job's is refused.
     cards: Option<Waiting>,
@@ -350,7 +350,7 @@ impl Talk<'_> {
     }
 
     fn collect(&mut self, inc: Option<Incoming>) -> bool {
-        collect(inc, &self.cfg.backend, self.adapter.as_deref(), &mut self.out, &mut self.pending_limit)
+        collect(inc, &self.cfg.backend, self.adapter_name.as_deref(), &mut self.out, &mut self.pending_limit)
     }
 }
 

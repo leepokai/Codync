@@ -10,7 +10,7 @@ use crate::analytics::{self, StalledStart};
 use crate::chat::work::SetupTimedOut;
 use anyhow::Result;
 use codync_agent::acp::{Incoming, Request, opens_session};
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, OptionFuture};
 use serde_json::{Value, json};
 use std::pin::pin;
 use std::time::{Duration, Instant};
@@ -33,7 +33,7 @@ pub(super) struct Unanswered {
 
 /// The user turned down what the agent asked before it answered a request of a turn's start (the context of the error
 /// it answered).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct TurnedDown;
 
 impl std::fmt::Display for TurnedDown {
@@ -52,14 +52,6 @@ pub(super) enum Opened {
     Cut,
 }
 
-/// Returns at `deadline`; never without one.
-async fn past(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
-        None => std::future::pending().await,
-    }
-}
-
 impl Actor {
     /// Whether a turn starts: no prompt of the host's went out in it, and the agent didn't begin it by itself.
     pub(super) fn starts(&self) -> bool {
@@ -71,13 +63,14 @@ impl Actor {
     /// ([`Self::drop_unanswered`]), and the agent is still owed the restart it was.
     pub(super) async fn open_session(&mut self, entry_ids: &[String], hidden: bool) -> Result<Opened> {
         let (restart, when_free, moved) = (self.restart_before_turn, self.restart_when_free, self.model_moved);
-        let (inbox, ends, deadline) = (self.inbox.clone(), self.ends_start(), self.routine_deadline);
+        let (inbox, ends) = (self.inbox.clone(), self.ends_start());
+        let time_is_up = OptionFuture::from(self.routine_deadline.map(|at| tokio::time::sleep_until(at.into())));
         // Behind a pointer: all a start goes through is too deep for the compiler to check as part of what starts it.
         let ready: BoxFuture<'_, _> = Box::pin(self.ready_session(entry_ids, hidden));
         let (opened, whole) = tokio::select! {
             biased;
             () = inbox.until(ends) => (Ok(Opened::Cut), false),
-            () = past(deadline) => (Err(SetupTimedOut.into()), false),
+            Some(()) = time_is_up => (Err(SetupTimedOut.into()), false),
             opened = ready => (opened.map(Opened::Up), true),
         };
         if opened.is_err() {
@@ -163,8 +156,9 @@ impl Actor {
                     // The request fails with it.
                     Some(Incoming::Closed { .. }) | None => listens = false,
                 },
-                press = inbox.take(|cmd| matches!(cmd, Cmd::Permission { entry_id, .. } if self.perms.contains_key(entry_id))) => {
-                    let Cmd::Permission { entry_id, option_id } = press else { unreachable!("a press on a card") };
+                Cmd::Permission { entry_id, option_id } = inbox.take(
+                    |cmd| matches!(cmd, Cmd::Permission { entry_id, .. } if self.perms.contains_key(entry_id)),
+                ) => {
                     let card = self.hub.store.entry(&entry_id);
                     turned_down |= !card.is_some_and(|card| allows(&card, option_id.as_deref()));
                     self.answer_permission(&entry_id, option_id).await;
@@ -179,19 +173,25 @@ impl Actor {
             Some(Err(_)) => StalledStart::Failed,
             None => StalledStart::Timeout,
         };
-        let unanswered = self.conn.as_mut().and_then(|conn| conn.unanswered.take());
-        if let Some(unanswered) = unanswered.filter(|held| held.asked || outcome == StalledStart::Timeout) {
-            if unanswered.asked && outcome != StalledStart::Allowed {
-                // It waits for no answer to what it asked any more.
-                self.expire_perms();
-                self.continue_when_answered();
-            }
-            self.report_stalled(unanswered, outcome);
-        }
+        self.wait_over(outcome);
         match answered {
             Some(Err(error)) if turned_down => Some(Err(error.context(TurnedDown))),
             answered => answered,
         }
+    }
+
+    /// The wait for an answer ended in `outcome`: its cards go unless the agent did what was asked, and it is counted
+    /// where the user was asked or no answer came.
+    fn wait_over(&mut self, outcome: StalledStart) {
+        let unanswered = self.conn.as_mut().and_then(|conn| conn.unanswered.take());
+        let stalled = unanswered.filter(|held| held.asked || outcome == StalledStart::Timeout);
+        let Some(unanswered) = stalled else { return };
+        if unanswered.asked && outcome != StalledStart::Allowed {
+            // It waits for no answer to what it asked any more.
+            self.expire_perms();
+            self.continue_when_answered();
+        }
+        self.report_stalled(unanswered, outcome);
     }
 
     /// The agent asks something before it answers `method`: a permission is a card, unless it comes with the history of

@@ -67,8 +67,9 @@ async fn replies(host: &Host, bot: &str) -> Vec<String> {
     finals.map(|e| e["data"]["text"].as_str().expect("a reply has text").to_owned()).collect()
 }
 
-fn no_longer(host: &Host, bot: &str, how: &str) {
-    std::fs::remove_file(host.workspace(bot).join(how)).expect("the agent held the switch up");
+/// The `silent` agent answers from now on.
+fn answers_again(host: &Host, bot: &str) {
+    std::fs::remove_file(host.workspace(bot).join("silent")).expect("the agent held the switch up");
 }
 
 #[tokio::test]
@@ -123,7 +124,7 @@ async fn stop_frees_a_bot_whose_agent_never_answers_and_the_conversation_goes_on
     assert_eq!(status(&host, &bot, &held).await, "sent");
     assert_eq!(status(&host, &bot, &three).await, "cancelled", "Stop takes what waited too");
 
-    no_longer(&host, &bot, "silent");
+    answers_again(&host, &bot);
     host.reply(&bot, "four").await;
     assert_eq!(replies(&host, &bot).await, ["on big, 1 heard", "on big, 2 heard"], "in the conversation it had");
 }
@@ -141,7 +142,7 @@ async fn a_new_session_frees_a_bot_whose_agent_never_answers() {
     eventually("the bot is free", SOON, async || idle(&host, &bot).await).await;
     assert!(began.elapsed() < Duration::from_secs(8), "after {:?}", began.elapsed());
 
-    no_longer(&host, &bot, "silent");
+    answers_again(&host, &bot);
     host.reply(&bot, "three").await;
     assert_eq!(replies(&host, &bot).await, ["on big, 1 heard", "on big, 1 heard"], "a conversation of its own");
 }

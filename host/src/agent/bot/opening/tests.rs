@@ -74,6 +74,25 @@ async fn card(hub: &Hub, bot: &str) -> Entry {
     tokio::time::timeout(Duration::from_secs(20), up).await.expect("the agent's question is a card")
 }
 
+/// Gives the bot a conversation, which its agent in `dir` has on `big`.
+fn with_a_past(actor: &mut Actor, dir: &Path) {
+    std::fs::write(dir.join("sessions.json"), r#"{"s1": {"model": "big", "heard": ["one"]}}"#).expect("a past");
+    actor.session_id = Some("s1".into());
+}
+
+/// Presses Stop once the agent holds the start up.
+async fn stop_once_held_up(commands: &mpsc::UnboundedSender<Cmd>, dir: &Path) {
+    held_up(dir).await;
+    commands.send(Cmd::Stop { seen: i64::MAX }).expect("the actor is there");
+}
+
+/// The actor goes on after a start a Stop cut short.
+async fn hears_the_stop(actor: &mut Actor, done_tx: &mpsc::UnboundedSender<Done>) {
+    let stop = actor.inbox.recv().await.expect("the Stop kept its place");
+    Box::pin(actor.on_cmd(stop, done_tx)).await;
+    Box::pin(actor.end_cut_start(done_tx)).await;
+}
+
 /// Starts a turn of the bot's chat that says `text`, with `meanwhile` beside it.
 async fn start<T>(actor: &mut Actor, text: &str, meanwhile: impl Future<Output = T>) -> (Result<()>, T) {
     let (done_tx, _done_rx) = mpsc::unbounded_channel();
@@ -153,11 +172,7 @@ async fn a_stopped_start_ends_once_the_stop_was_heard() {
         let (mut fixture, dir) = whose_agent(id, does).await;
         fixture.actor.restart_before_turn = true;
         let commands = fixture.commands.clone();
-        let stopped = async {
-            held_up(&dir).await;
-            commands.send(Cmd::Stop { seen: i64::MAX }).expect("the actor is there");
-        };
-        let (started, ()) = start(&mut fixture.actor, "go", stopped).await;
+        let (started, ()) = start(&mut fixture.actor, "go", stop_once_held_up(&commands, &dir)).await;
         started.expect("cut short, not failed");
         let actor = &mut fixture.actor;
         assert_eq!(actor.conn.is_some(), runs, "{id}");
@@ -166,9 +181,7 @@ async fn a_stopped_start_ends_once_the_stop_was_heard() {
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         actor.end_cut_start(&done_tx).await;
         assert!(actor.turn.is_some(), "{id}: the Stop says why it ends");
-        let stop = actor.inbox.recv().await.expect("the Stop kept its place");
-        Box::pin(actor.on_cmd(stop, &done_tx)).await;
-        Box::pin(actor.end_cut_start(&done_tx)).await;
+        hears_the_stop(actor, &done_tx).await;
         assert!(actor.turn.is_none(), "{id}");
         fixture.release_search_path();
     }
@@ -199,8 +212,7 @@ async fn a_start_ends_for_what_ends_a_running_turn_and_the_rest_waits() {
 #[tokio::test]
 async fn what_an_agent_asks_of_a_conversations_past_is_no_card() {
     let (mut fixture, dir) = whose_agent("its-past", &["replays"]).await;
-    std::fs::write(dir.join("sessions.json"), r#"{"s1": {"model": "big", "heard": ["one"]}}"#).expect("a past");
-    fixture.actor.session_id = Some("s1".into());
+    with_a_past(&mut fixture.actor, &dir);
     let (started, ()) = start(&mut fixture.actor, "go", async {}).await;
     started.expect("the turn starts");
     assert_eq!(requests(&dir, "replayed").await[0]["params"], json!({"allowed": false}));
@@ -211,21 +223,14 @@ async fn what_an_agent_asks_of_a_conversations_past_is_no_card() {
 #[tokio::test]
 async fn a_message_after_a_stopped_compaction_comes_with_what_it_carries() {
     let (mut fixture, dir) = whose_agent("stopped-compaction", &["silent"]).await;
-    std::fs::write(dir.join("sessions.json"), r#"{"s1": {"model": "big", "heard": ["one"]}}"#).expect("a past");
     let commands = fixture.commands.clone();
     let actor = &mut fixture.actor;
-    actor.session_id = Some("s1".into());
+    with_a_past(actor, &dir);
     lists_compact(actor);
     let (done_tx, _done_rx) = mpsc::unbounded_channel();
-    let stopped = async {
-        held_up(&dir).await;
-        commands.send(Cmd::Stop { seen: i64::MAX }).expect("the actor is there");
-    };
     let rebase = Rebase::new(RebaseCause::IdleTick, codync_mem::compaction::Cache::Cold);
-    tokio::join!(Box::pin(actor.start_rebase(rebase, &done_tx)), stopped);
-    let stop = actor.inbox.recv().await.expect("the Stop kept its place");
-    Box::pin(actor.on_cmd(stop, &done_tx)).await;
-    Box::pin(actor.end_cut_start(&done_tx)).await;
+    tokio::join!(Box::pin(actor.start_rebase(rebase, &done_tx)), stop_once_held_up(&commands, &dir));
+    hears_the_stop(actor, &done_tx).await;
     assert!(actor.compacting.is_none() && actor.turn.is_none());
 
     std::fs::remove_file(dir.join("silent")).expect("the agent answers from now on");

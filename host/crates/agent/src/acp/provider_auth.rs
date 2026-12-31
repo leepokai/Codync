@@ -93,7 +93,7 @@ pub fn prompt_error(
         let variables = unset.into_iter().collect::<Vec<_>>().join(", ");
         let message = format!(
             "The request to the provider {provider} failed. Its settings in OpenCode read {variables}, which agents \
-             Codync starts don't have, even when your terminal does. Under “Login profiles” in Marketplace, choose \
+             Codync starts don't have, even when your terminal does. Under “Login profiles” in Extensions, choose \
              “Add API key” for OpenCode and import it from your login shell, then pick that login profile for this bot."
         );
         (VARIABLE_UNSET, message)

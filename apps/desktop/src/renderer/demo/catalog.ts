@@ -1,7 +1,7 @@
 import type { CallError } from '@shared/ipc'
 import type { ConnectorDetails, InstalledConnector, InstalledSkill, MarketConnector, MarketSkill } from '../views/marketplace/market-models'
 
-// The demo Mac's Marketplace: the connectors and skills it has, and a few of the registries' to browse. Installing,
+// The demo Mac's Extensions: the connectors and skills it has, and a few of the registries' to browse. Installing,
 // removing or signing in shows the demo notice (fake-host.ts).
 
 const remote = (url: string) => [{ id: 'remote', kind: 'remote', label: `Remote · ${new URL(url).host}`, inputs: [] }]
@@ -61,7 +61,7 @@ function connectorDetails(id: string): ConnectorDetails {
   }
 }
 
-/** The Marketplace reads; null for any other method. */
+/** The Extensions reads; null for any other method. */
 export function call(method: string, b: Record<string, unknown>): object | null {
   const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
   switch (method) {

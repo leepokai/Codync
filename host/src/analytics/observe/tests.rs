@@ -250,7 +250,7 @@ fn a_connector_sign_in_that_ends_names_why_and_nothing_else_is_reported() {
     let ended = crate::market::oauth::SignInEnded {
         reason: crate::market::oauth::Ended::NoRefreshToken,
         connector: "io.github.ComposioHQ/composio".into(),
-        message: "Sign in to Composio in Marketplace first.".into(),
+        message: "Sign in to Composio in Extensions first.".into(),
     };
     let (event, p) = failed(event, p, &ended.into()).expect("reported");
     assert_eq!(event, Event::ConnectorSignInEnded);

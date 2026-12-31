@@ -906,7 +906,7 @@ pub enum ImageFrom {
     Other,
 }
 
-/// Where a connector's detail sheet was opened: Marketplace's catalog, or a connection request in a chat.
+/// Where a connector's detail sheet was opened: Extensions' catalog, or a connection request in a chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorFrom {
@@ -1198,6 +1198,7 @@ pub enum TextPart {
     /// A title between the buttons of a bar.
     Title,
     Button,
+    ErrorCard,
     #[serde(other)]
     Other,
 }

@@ -44,7 +44,7 @@ is on the search path or in `~/.local/bin` and `agy --version` says 1.5.5 or lat
 cached for as long as `agy` is found at the same paths: one put ahead of it, moved or removed is checked again, so the
 `agy` the agent list shows is the one that starts), then the registry build where the registry has one for this platform.
 Limit: an `agy` updated in place, at the same path, keeps the version read before until the host starts again or a
-client sends `refreshBackends` (opening Marketplace does), so one updated from below 1.5.5 stays on the registry build
+client sends `refreshBackends` (opening Extensions does), so one updated from below 1.5.5 stays on the registry build
 until then. An older `agy` still counts as
 installed and runs on the registry build; it is offered (`available`) only once there is one. On a new host, lists of
 agents (`backends::list_async`) wait up to 5 s for the first registry download, so they hold it. The command is `agy acp [--gemini-dir <dir>] --app-data-dir

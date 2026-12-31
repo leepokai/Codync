@@ -7,25 +7,32 @@
 // "After" is the checkout as it is, uncommitted changes included; "before" is its merge base with origin/dev, checked
 // out beside it, unless --base names another commit. Both are drawn on this computer: pictures of two computers differ.
 // A commit's pictures are kept in the user's cache folder by what they were drawn from, so the next run needn't take
-// them again. Prints the report's place; in GitHub Actions also the job's summary and the output `report` (its JSON).
+// them again. Prints how many screens changed and where the report is.
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { homedir, release, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { drawnFrom, git, touched } from './changed.mjs'
 import { interruptible } from './command.mjs'
-import { compare, page } from './compare.mjs'
-import { headline, markdown, platforms } from './report.mjs'
+import { compare } from './compare.mjs'
+import { headline, page, platforms } from './report.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 /** Of how many commits the cache keeps a platform's pictures. */
 const KEPT = 12
+/** Git's own empty tree. */
+const NOTHING = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 
 const { positionals: [platform], values } = parseArgs({ allowPositionals: true, options: { base: { type: 'string' } } })
 if (!Object.hasOwn(platforms, platform)) throw new Error('run.mjs needs a platform: desktop, android or ios')
 const app = await import(`./${platform}.mjs`)
-const { drawnBy = () => '' } = app
+const { drawnBy, sources, except } = app
+const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 }).trim()
+/** The files the platform's pictures can show: its `sources`, but for `except`. */
+const files = ['--', ...sources, ...except.map((path) => `:(exclude,glob)${path}`)]
+/** Whether the checkout, uncommitted and new files included, differs from `commit` in one of them. */
+const touched = (commit) => Boolean(git('diff', '--name-only', commit, ...files) || git('ls-files', '--others', '--exclude-standard', ...files))
 const out = join(import.meta.dirname, 'out', platform)
 const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache'), 'codync-ui-screenshots', platform)
 const base = git('rev-parse', '--verify', `${values.base ?? git('merge-base', 'HEAD', 'origin/dev')}^{commit}`)
@@ -36,8 +43,8 @@ async function take(tree, out) {
   signal.throwIfAborted()
 }
 
-/** Where a commit's pictures are kept: by what they are drawn from, and by what draws them here. */
-const place = (commit) => join(cache, createHash('sha256').update(JSON.stringify([drawnFrom(app, commit), process.platform, release(), process.arch, drawnBy(root)])).digest('hex').slice(0, 24))
+/** Where a commit's pictures are kept: by the content they are drawn from, and by what draws them here. */
+const place = (commit) => join(cache, createHash('sha256').update(JSON.stringify([git('diff-tree', '-r', NOTHING, commit, ...files), process.platform, release(), process.arch, drawnBy(root)])).digest('hex').slice(0, 24))
 
 /** The pictures kept in `kept` by an earlier run, or else drawn by `draw` into `fresh`, a folder of this run's, and kept. */
 async function pictures(kept, fresh, draw) {
@@ -83,7 +90,7 @@ async function basePictures(fresh) {
 
 // The last run's report says nothing about this one, which may end without drawing.
 rmSync(out, { recursive: true, force: true })
-if (!touched(app, base)) {
+if (!touched(base)) {
   console.log(`${platforms[platform]} screens: nothing changed that a picture can show`)
   process.exit()
 }
@@ -92,15 +99,13 @@ mkdirSync(cache, { recursive: true })
 const signal = interruptible()
 const temporary = ['.after-', '.before-'].map((side) => mkdtempSync(join(cache, side)))
 try {
-  // Uncommitted changes are of no commit: their pictures aren't kept, and the report holds for no pull request (post.mjs).
-  const uncommitted = touched(app, 'HEAD')
+  // Uncommitted changes are of no commit: their pictures aren't kept.
+  const uncommitted = touched('HEAD')
   const after = uncommitted ? temporary[0] : await pictures(place('HEAD'), temporary[0], (out) => take(root, out))
   if (uncommitted) await take(root, after)
-  const commits = { before: base, after: git('rev-parse', 'HEAD'), from: uncommitted ? null : drawnFrom(app, 'HEAD') }
+  const commits = { before: base, after: git('rev-parse', 'HEAD') }
   const report = compare({ ...(await basePictures(temporary[1])), after, out, platform, commits })
   console.log(`${headline(report)}. ${page(out, platform)}`)
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(report))
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `report=${JSON.stringify(report)}\n`)
 } catch (error) {
   if (!signal.aborted) throw error
 } finally {

@@ -755,6 +755,11 @@ impl Actor {
                         self.start_failed(&e);
                         return true;
                     };
+                    // The previous failure may have been a quota, but this startup can fail offline.
+                    if self.went_offline(Some(r)).await {
+                        self.start_failed(&e);
+                        return true;
+                    }
                     reason = r;
                     start_error = Some(e);
                 }

@@ -89,7 +89,6 @@ On a pull request into `dev`, each only when the pull request touches its paths.
 |---|---|---|---|
 | `Repository lint`, `iOS lint`, `Tool tests`, `Security scan`, `PR validation` | yes | from the round before (no new run) | up to 4 min |
 | `Release desktop` (desktop typecheck, lint, unit tests, interface catalogs; the installers when what they are made from changed) | yes | from the round before | 1 min; Windows' installers 21 and 23 |
-| `UI screenshots` (the desktop's and Android's main screens before and after; a difference fails nothing: [how](ui-screenshots.md). A [text that doesn't fit](ui-screenshots.md#text-that-fits) on one does, in jobs of their own) | yes | from the round before | desktop 4 min, Android 19; the texts 4 and 22 |
 | `Android` (build, unit tests), `codync-cloud` | yes | from the round before | 8 and 5 min |
 | `codync-host / lint` and `lint for Windows` (formatting, clippy) | yes | from the round before | 3 and 4 min |
 | `codync-host / changed` ([the host tests of what the change touched](test-stack/host-tests.md#what-runs-and-when)) | yes | from the round before | 7 min, 15 when it is the whole suite |

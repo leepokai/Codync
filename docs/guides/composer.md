@@ -92,7 +92,7 @@ menu, ⌘V) or **Paste** in the + menu. To offer Paste, the composer only checks
 whether the clipboard holds an image (`hasImages`, and `changeCount` while the
 field edits: no content read, no paste notice); it never suggests the clipboard
 on its own and attaches nothing until the user pastes. Picking a photo or image file, or taking one with + → Camera
-([the camera card](../features/file-attachments.md#the-camera-card)), uses the same preview.
+([the camera card](../features/file-attachments/camera-card.md)), uses the same preview.
 A draft containing only attachments shows Send, including when another reply is
 running (the message is queued).
 

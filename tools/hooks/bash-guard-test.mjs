@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { androidHere, holdsTooLong, pollsCi, selfMatching, skipsHooks, skipsPackageChecks, strayXcodeBuild } from './bash-guard.mjs'
+import { androidHere, bootsSimulator, holdsTooLong, pollsCi, selfMatching, skipsHooks, skipsPackageChecks, strayXcodeBuild } from './bash-guard.mjs'
 
 // An absolute build/dd counts only inside a checkout (a folder with .git).
 const checkout = mkdtempSync(join(tmpdir(), 'bash-guard-'))
@@ -262,6 +262,26 @@ for (const ok of [
   'node tools/cloud-tests.mjs --gradle all',
   'adb devices',
 ]) check(!androidHere(ok, { env: {} }), `passes: ${ok}`)
+
+for (const bad of [
+  'xcrun simctl boot 0A8A572C-9786-4DB3-BE6E-C09C02FCB82D',
+  'cd /x && /usr/bin/xcrun simctl boot "iPhone 17" --arch=arm64',
+  'SIM=$(cat udid); xcrun simctl bootstatus "$SIM" -b',
+  'xcrun simctl bootstatus "Codync a" -cdb | tail -1',
+  `${RUN} -- 'xcrun simctl boot "Codync a"'`,
+]) {
+  check(bootsSimulator(bad, { env: {} }), `refuses: ${bad}`)
+  check(!bootsSimulator(bad, { env: { CI: 'true' } }), `passes in CI: ${bad}`)
+}
+for (const ok of [
+  'node tools/ios-simulator.mjs start --window',
+  'xcrun simctl bootstatus "Codync a"',
+  'xcrun simctl bootstatus "Codync a" -d',
+  'xcrun simctl shutdown "Codync b"',
+  'xcrun simctl help boot',
+  'xcrun simctl spawn "Codync a" launchctl bootstrap -b',
+  'git grep -n "simctl boot"',
+]) check(!bootsSimulator(ok, { env: {} }), `passes: ${ok}`)
 
 // One number, three files: a script that waits longer than the guard allows would be refused, or cut off.
 for (const [file, line] of [['pr-gate.py', /^BUDGET = 240$/m], ['run-long.py', /^WAIT = 240$/m], ['hooks/bash-guard.mjs', /^const LONGEST_WAIT = 240$/m]]) {

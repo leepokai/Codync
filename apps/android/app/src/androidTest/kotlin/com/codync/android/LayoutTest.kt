@@ -92,7 +92,7 @@ class LayoutTest {
         compose.mainClock.autoAdvance = true
         compose.onNode(tab("Bots")).assertIsSelected()
         compose.onNodeWithText("Computer management").assertIsDisplayed()
-        // Marketplace is a page of the Extensions tab, over its cards.
+        // A computer's agents, connectors and skills are a page of the Extensions tab, over its cards.
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 3, navigationPage = LinkPage.Marketplace) }
         compose.onNodeWithText("Computer management").assertDoesNotExist()
         compose.onNode(tab("Extensions")).assertIsSelected()

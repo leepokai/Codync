@@ -22,7 +22,7 @@ test("OpenCode's page says that another build runs in place of a 1.x, and that a
       chmodSync(standIn, 0o755)
       // Never an OpenCode this computer has.
       await expect.poll(async () => (await agents(page)).find((a) => a.id === 'opencode')?.path).toBe(standIn)
-      await openPage(page, 'Marketplace')
+      await openPage(page, 'Extensions')
       await appPage(page).locator('.agent-card[title="OpenCode"]').click()
       await expect(source).toContainText(`${version} · Your own`)
       await expect(source).toContainText(runs)
@@ -32,7 +32,7 @@ test("OpenCode's page says that another build runs in place of a 1.x, and that a
     }
   } finally {
     rmSync(standIn, { force: true })
-    await page.reload().catch(() => {}) // Leaves Marketplace, and reads the agents again without the stand-in.
+    await page.reload().catch(() => {}) // Leaves Extensions, and reads the agents again without the stand-in.
     await browser.close()
   }
 })

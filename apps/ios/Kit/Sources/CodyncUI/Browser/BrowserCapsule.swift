@@ -1,7 +1,7 @@
 import CodyncKit
 import SwiftUI
 
-/// A chat's composer with its bot's browser above it: only the composer, as it is alone, while that is closed.
+/// A chat's or thread's composer with its bot's browser above it: only the composer, as it is alone, while that is closed.
 struct BrowserCapsuleSlot<Composer: View>: View {
     let id: String
     let name: String
@@ -25,8 +25,8 @@ struct BrowserCapsuleSlot<Composer: View>: View {
     }
 }
 
-/// The bot's browser while a chat has it open, directly above the composer: the site it is on, and whether the user has it
-/// or is asked for. It opens the live view. A thread's is one of its `ThreadPills`.
+/// The bot's browser while a chat or thread has it open, directly above the composer: the site it is on, and whether the
+/// user has it or is asked for. It opens the live view.
 struct BrowserCapsule: View {
     let open: BrowserState.Open
     let view: () -> Void

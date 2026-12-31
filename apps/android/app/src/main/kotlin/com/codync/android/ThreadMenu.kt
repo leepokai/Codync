@@ -12,15 +12,13 @@ import com.codync.android.design.MenuItem
 
 /**
  * Where a thread's menu goes and what it runs. A place leaves out what it shows already (null): the thread's page has no
- * Open thread, the Threads row no Details; and what only one has: Usage opens on the thread's page.
+ * Open thread, the Threads row no Details.
  */
 internal class ThreadMenuActions(
     val enabled: Boolean,
     val openThread: (() -> Unit)? = null,
     val openChat: (() -> Unit)? = null,
     val details: (() -> Unit)? = null,
-    /** How much of its plan its account has used, in the app's language ("Weekly · 42% used"), which it opens in full. */
-    val usage: StatusAction? = null,
     val rename: (() -> Unit)? = null,
     /** The computer renames a routine's run too ([WorkTask.canRename]). */
     val routineRunsTalk: Boolean,
@@ -37,8 +35,7 @@ internal class ThreadMenuActions(
 /**
  * What can be done to a thread, in its row's touch-and-hold menu and its page's ⋯ (iOS `ThreadMenu`, the desktop's
  * `threadMenuItems` as far as the phone goes): where it goes (its thread, its pull request in the browser, its bot's chat
- * and details, its account's usage) and renaming it, Switch back on a fallback, what its bot's box does with it, what can be
- * copied, and Drop last.
+ * and details) and renaming it, Switch back on a fallback, what its bot's box does with it, what can be copied, and Drop last.
  */
 internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): List<MenuItem> {
     val go = listOfNotNull(
@@ -48,7 +45,6 @@ internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): L
         // The box of threads without a bot has no chat of its own.
         on.openChat?.takeIf { !bot.plain }?.let { MenuItem(if (task.asksInChat) "Answer in chat" else "Open chat", icon = "bubble.left", action = it) },
         on.details?.takeIf { !bot.plain }?.let { MenuItem("Details", icon = "sidebar.right", action = it) },
-        on.usage?.let { MenuItem("Usage", icon = "chart.bar.fill", detail = it.title, action = it.run) },
         on.switchBack?.takeIf { task.fallback != null }?.let { MenuItem(it.title, icon = "arrow.counterclockwise", enabled = on.enabled, action = it.run) },
     )
     val actions = workActions(task, bot.work, bot.maxThreads, bot.slowNearLimit)

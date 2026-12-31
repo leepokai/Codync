@@ -12,8 +12,8 @@ import com.codync.android.core.BrowserState
 import com.codync.android.design.*
 
 /**
- * The bot's browser while chat [id] has it open, directly above the composer (iOS `BrowserCapsule`): the site it is on, and
- * whether the user has it or is asked for. It opens the live view. A thread's is one of its [ThreadPills].
+ * The bot's browser while chat or thread [id] has it open, directly above the composer (iOS `BrowserCapsule`): the site it is
+ * on, and whether the user has it or is asked for. It opens the live view.
  */
 @Composable internal fun BrowserCapsule(id: String, name: String, state: AppState, store: AppStore) {
     var viewing by remember(id) { mutableStateOf(false) }

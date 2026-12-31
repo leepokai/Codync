@@ -593,6 +593,11 @@ impl BotConfig {
         self.is_group_chat() && is_thread_side_id(&self.id)
     }
 
+    /// The thread this row is, or speaks for as its side session; any other row's own id.
+    pub fn thread_id(&self) -> &str {
+        group_chat_member(&self.id).filter(|_| self.is_thread_side()).unwrap_or(&self.id)
+    }
+
     /// A thread whose cards go to its bot's chat, where only a press answers them (a message in the thread answers them
     /// too): every thread but a plan thread, which is a conversation with the user of its own (its cards stay in it).
     pub fn cards_in_chat(&self) -> bool {

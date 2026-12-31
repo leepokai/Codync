@@ -780,7 +780,7 @@ async fn an_ended_thread_answers_only_whoever_started_it() {
         ("the app, of the user's thread", app("a", Level::Allow, &all), say("users", &any), Code::InvalidRequest),
         ("another session", session("two"), say("sessions", &any), Code::InvalidRequest),
         ("the app, which may only read", app("a", Level::Read, &own), say("mine", &any), Code::CapabilityDenied),
-        ("the app, denied", app("a", Level::Deny, &own), say("mine", &any), Code::NotFound),
+        ("the app, denied", app("a", Level::Deny, &own), say("mine", &any), Code::CapabilityDenied),
         (
             "the app, which only reads by this call",
             app("a", Level::Allow, &own),
@@ -818,11 +818,11 @@ async fn a_thread_that_is_gone_says_why_and_one_it_may_not_see_says_the_same() {
     assert_eq!(gone, said("theirs").await, "it can't tell them apart");
     assert!(gone.0 == Code::NotFound && gone.1.contains("deleted") && gone.1.contains("30 days"), "{gone:?}");
     // The user keeps threads for good: none ever goes for its age.
-    crate::chat::work::archive::set_keep_days(&hub, 0).unwrap();
+    work::archive::set_keep_days(&hub, 0).unwrap();
     let kept = said("gone").await.1;
     assert!(kept.contains("deleted") && !kept.contains("days"), "{kept}");
     // Its task is still there, its thread isn't: what it came to can be read, and only a new one answers.
-    hub.store.purge_bot("thread-m").unwrap();
+    hub.store.delete_bot("thread-m").unwrap();
     let lost = said("mine").await.1;
     assert!(lost.contains("thread_read") && lost.contains("thread_launch"), "{lost}");
 }

@@ -98,7 +98,7 @@ use crate::chat::group::{self, chats};
 use crate::chat::rounds::{self, End};
 use crate::chat::team::{conclusion, conversation};
 use crate::hub::Hub;
-use crate::store::rounds::Reason;
+use crate::store::rounds::{Reason, Via};
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use anyhow::{Result, anyhow};
 pub use phase::SettleWhy;
@@ -986,21 +986,21 @@ pub fn leaves_worktree(hub: &Hub, cfg: &BotConfig) -> bool {
     tasks::load(&hub.store, bot).iter().filter_map(|t| t.worktree.as_ref()).any(|w| w.leaves(&cfg.cwd))
 }
 
-/// Moves a thread whose worktree folder disappeared on disk back to its task's folder, when that folder exists.
-/// Returns the new working folder if moved.
+/// Moves the thread that `cfg` is, or speaks for, back to the folder of the task it works on or worked on last, when that
+/// folder exists: its worktree's disappeared on disk. Returns the new working folder if moved.
 pub fn back_to_task_folder(hub: &Hub, cfg: &BotConfig) -> Option<String> {
     let bot = cfg.thread_of.as_deref()?;
     let owner = hub.store.bot(bot).ok().flatten()?.config;
-    let task = task_of(&hub.store, cfg)?;
-    let folder = task.folder(&owner);
+    let mut thread = hub.store.bot(cfg.thread_id()).ok().flatten().map_or_else(|| cfg.clone(), |row| row.config);
+    let folder = shown_task(&hub.store, &thread)?.folder(&owner);
     if folder == cfg.cwd || !std::path::Path::new(&folder).is_dir() {
         return None;
     }
-    let mut row = hub.store.bot(&cfg.id).ok().flatten().map_or_else(|| cfg.clone(), |r| r.config);
-    row.cwd.clone_from(&folder);
+    thread.cwd.clone_from(&folder);
+    // A side session takes its thread's folder at its next turn (`group::chats::sync`).
     let saved = {
         let _g = hub.emit_lock.locked();
-        hub.store.save_bot(&row)
+        hub.store.save_bot(&thread)
     };
     if let Err(error) = saved {
         tracing::warn!(thread = %cfg.id, error = format!("{error:#}"), "couldn't move a thread back to its task folder");
@@ -1398,9 +1398,9 @@ fn task_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
 }
 
 /// What others asked `thread` (`asks`) for its task that ended goes unanswered, and so does what it asked itself that
-/// nobody took up; its side sessions on it stop. A task
-/// that followed it there may work already (its worktree was looked over first): what that one was asked since
-/// `ended_at` stays. Both are picked here, so nothing that comes later is.
+/// nobody took up; its side sessions stop, but for one that still answers whoever has it work. A task that followed it
+/// there may work already (its worktree was looked over first): what that one was asked since `ended_at` stays. Both are
+/// picked here, so nothing that comes later is.
 fn told_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
     let (Ok(runtime), Some(hub)) = (tokio::runtime::Handle::try_current(), hub.me()) else { return };
     let followed = ended_at.filter(|_| {
@@ -1429,17 +1429,30 @@ pub(crate) fn with_boxes_held<T>(hub: &Hub, run: impl FnOnce() -> T) -> T {
     run()
 }
 
-/// `thread`'s side sessions whose turn began by `until` (ms). `followed`: another task works on it since, so one with no
-/// turn yet may be about to begin that one's and isn't among them.
+/// `thread`'s side sessions whose turn began by `until` (ms), apart from those that answer whoever has it work.
+/// `followed`: another task works on it since, so one with no turn yet may be about to begin that one's and isn't among
+/// them.
 fn sides_until(hub: &Hub, thread: &str, until: i64, followed: bool) -> Vec<String> {
+    let owed = owed_outside(hub, thread);
     let sides = conversation::of(&hub.store, thread).into_iter();
     sides
         // A finished-work query is independent of the lifetime of a later task.
         .filter(|id| !conversation::get(&hub.store, id).is_some_and(|talk| conversation::own_work(hub, &talk)))
+        .filter(|id| !owed.contains(id))
         .map(|talk| chats::id(&talk, thread))
         .filter(|side| hub.has_actor(side))
         .filter(|side| hub.runtime(side).started_at.map_or(!followed, |at| at <= until))
         .collect()
+}
+
+/// The pages on which `thread` still owes the outside party that started it an answer: the end of its work leaves that
+/// standing ([`rounds::asked_of`]). None once the work was stopped, which stops what its side sessions do as well.
+fn owed_outside(hub: &Hub, thread: &str) -> HashSet<String> {
+    let task = hub.store.bot(thread).ok().flatten().and_then(|row| shown_task(&hub.store, &row.config));
+    if task.is_some_and(|task| task.status == Status::Stopped) {
+        return HashSet::new();
+    }
+    rounds::unanswered(hub, thread).into_iter().filter(|q| q.via == Via::OwnThread).map(|q| q.page).collect()
 }
 
 /// `task` of `bot` ended: says so (`work_finished`), and its result goes where its source reads it.
@@ -1491,13 +1504,15 @@ pub fn forget(hub: &Hub, bot: &str) {
     hub.work.rings.forget(bot);
 }
 
-/// `bot`'s tasks that ended over [`KEEP_MS`] ago leave its box for the archive, once their last report was read.
+/// `bot`'s tasks that ended over [`KEEP_MS`] ago leave its box for the archive, once their last report was read and
+/// their thread answered what it was asked (its side session finds it in the box).
 fn age(hub: &Hub, bot: &str) {
     let now = now_ms();
     let aged = tasks::change(hub, bot, |tasks| {
         // An open plan stays until the user starts work from it or ends it.
         let told = |i: &Task| !plan::is_open(i) && i.unread().next().is_none();
-        let old = |i: &Task| told(i) && i.ended_at.is_some_and(|at| now - at > KEEP_MS);
+        let answered = |i: &Task| i.thread.as_deref().is_none_or(|t| rounds::unanswered(hub, t).is_empty());
+        let old = |i: &Task| told(i) && i.ended_at.is_some_and(|at| now - at > KEEP_MS) && answered(i);
         if !tasks.iter().any(old) {
             return Ok(());
         }
@@ -1669,7 +1684,6 @@ pub fn entries(hub: &Hub, bot: &str, id: &str, limit: i64) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::chat::team::Hold;
-    use crate::store::rounds::Via;
 
     /// A box that won't save says what SQLite ran into, never only that it failed (`HostError` `cause`).
     #[test]
@@ -1786,6 +1800,23 @@ mod tests {
             let stopped = sides_until(&hub, "thread-1", 100, false);
             assert!(stopped.contains(&other), "{status}: another app's goes unanswered: {stopped:?}");
             assert_eq!(stopped.contains(&own), stops, "{status}: {stopped:?}");
+        }
+    }
+
+    /// An ended thread's worktree is removed, and its side session still answers: in the task's folder, where the thread
+    /// goes too, so the next question finds the side session there.
+    #[test]
+    fn a_side_session_whose_threads_worktree_went_works_in_the_tasks_folder() {
+        for status in ["done", "stopped", "working"] {
+            let (hub, page) = ended_with_apps(status);
+            let gone = "/gone/worktree".to_owned();
+            let thread = hub.store.bot("thread-1").expect("read").expect("saved").config;
+            hub.store.save_bot(&BotConfig { cwd: gone.clone(), ..thread.clone() }).expect("saved");
+            let side = BotConfig { id: chats::id(&page("own"), "thread-1"), cwd: gone, ..thread };
+            assert_eq!(back_to_task_folder(&hub, &side).as_deref(), Some("/tmp"), "{status}");
+            let thread = hub.store.bot("thread-1").expect("read").expect("saved").config;
+            assert_eq!(thread.cwd, "/tmp", "{status}");
+            assert_eq!(back_to_task_folder(&hub, &BotConfig { cwd: thread.cwd, ..side }), None, "it is there");
         }
     }
 

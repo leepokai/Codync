@@ -42,6 +42,7 @@ impl Actor {
             }
             Cmd::FolderNotTrusted { name } => self.folder_not_trusted(&name),
             Cmd::KeeperRestarted => self.keeper_restarted().await,
+            Cmd::KeysChanged(login) => self.keys_changed(&login),
             Cmd::FollowUp(id) => self.enqueue(Queued::FollowUp(id), done_tx).await,
             Cmd::WorkflowStep { step_id } => self.enqueue(Queued::WorkflowStep(step_id), done_tx).await,
             Cmd::WorkflowStop { step_id } => self.stop_workflow(&step_id).await,
@@ -212,7 +213,11 @@ impl Actor {
                 // Another login (credentials), Turbo crossed (a permission boundary) and the agent's own keep-warm
                 // pings (`agent::warming`: they spend the user's usage, and a pinging agent's cache never shows cold)
                 // apply now, whatever the cache.
-                let now = reopens || turbo_changed || cfg.cache_warming != self.cfg.cache_warming;
+                // A changed MCP policy must reach the next launch even with a warm prompt cache.
+                let now = reopens
+                    || turbo_changed
+                    || cfg.cache_warming != self.cfg.cache_warming
+                    || cfg.harness_mcp != self.cfg.harness_mcp;
                 self.restart_before_turn |= now || applies.contains(&Apply::Now);
                 if !self.restart_before_turn && self.conn.is_some() && applies.last() == Some(&Apply::AtRebase) {
                     self.settings_waiting = true;
@@ -376,7 +381,7 @@ impl Actor {
         for queued in std::mem::take(&mut self.queue) {
             match queued {
                 Queued::WorkflowStep(step) => {
-                    self.hub.workflows.finish(&self.hub, &step, None, None, true);
+                    self.hub.workflows.finish(&self.hub, &step, None, None, true, None);
                 }
                 // What came of the bot's talks and work is news the user still wants.
                 Queued::Records => self.queue.push_back(queued),
@@ -404,6 +409,12 @@ impl Actor {
         }
         // Nor does one whose task waits on what its agent runs in the background: that stops with its agent.
         if self.turn.is_none() && self.cfg.is_thread() && self.runs_in_background() {
+            crate::workflows::native::finish(
+                &self.hub,
+                &self.id(),
+                &self.hub.runtime(&self.id()).background,
+                codync_agent::events::TaskEnd::Stopped,
+            );
             self.hub.set_runtime(&self.id(), |r| r.background.clear());
             self.kill_agent().await;
             self.turn_over(Outcome::Stopped);
@@ -424,15 +435,23 @@ impl Actor {
         if self.active_workflow.as_deref() == Some(step_id) {
             self.cancel_turn().await;
         } else {
-            self.hub.workflows.finish(&self.hub, step_id, None, None, true);
+            self.hub.workflows.finish(&self.hub, step_id, None, None, true, None);
         }
     }
 
-    /// Stops the running turn only (queued ones stay), or the compaction that runs in place while none does.
+    /// Stops the running turn only (queued ones stay), or what goes on while none does: the compaction that runs in
+    /// place, and the goal whose next round its agent is about to begin (`after_stop`).
     pub(super) async fn cancel_turn(&mut self) {
-        if self.turn.is_none() {
-            return self.stop_in_place().await;
+        self.hold_stop();
+        if self.turn.is_some() {
+            return self.stop_turn().await;
         }
+        self.stop_in_place().await;
+        self.stop_untold().await;
+    }
+
+    /// Stops the running turn, for the user's Stop.
+    pub(super) async fn stop_turn(&mut self) {
         self.stop_requested = true;
         // A turn already stopping to go on in another mode ends too (`apply_mode`).
         self.stopped_for_mode = false;
@@ -446,7 +465,7 @@ impl Actor {
     /// Has the agent end the running turn: its open cards go, its process too when it doesn't end in time.
     pub(super) async fn wind_down(&mut self) {
         self.keep_row().await;
-        self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
+        let deadline = *self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();
         let ids: Vec<String> = self.perms.keys().cloned().collect();
         for id in ids {
@@ -455,8 +474,8 @@ impl Actor {
         self.expire_network_cards();
         crate::actions::turn_stopped(&self.hub, &self.cfg.id);
         self.action_cards.clear();
+        self.cancel_running().await;
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
-            let _ = c.acp.session(sid).cancel().await;
             let unspoken = self.agent_text.is_empty() && self.tools.is_empty() && matches!(self.seg, Seg::None);
             if unspoken
                 && c.sessions.answers_early_stops_late()
@@ -471,6 +490,7 @@ impl Actor {
                 self.kill_agent().await;
             }
         }
+        self.stop_unanswered(deadline).await;
     }
 
     /// A new agent, model, command, folder or memory: the agent starts again with a fresh context.
@@ -541,7 +561,7 @@ impl Actor {
                             }
                         }
                         Ok(None) => self.active_workflow = None,
-                        Err(error) => self.settle_step(None, Some(&format!("{error:#}")), false),
+                        Err(error) => self.settle_step(None, Some(&format!("{error:#}")), false, None),
                     }
                     continue;
                 }
@@ -674,7 +694,7 @@ impl Actor {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
-        self.settle_step(None, Some(&format!("{e:#}")), false);
+        self.settle_step(None, Some(&format!("{e:#}")), false, None);
         let cant_hold = self.cfg.is_thread()
             && self.hub.ceilings.held(&self.cfg.id).is_from_message()
             && crate::agent::fallback::reason::of(e) == Some(crate::agent::fallback::Reason::ModeMissing);
@@ -796,6 +816,9 @@ impl Actor {
                 ),
             )
         } else {
+            if inflight.is_some_and(|turn| turn.own) {
+                self.host_turn = Some(HostTurn::Own);
+            }
             prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
         let cut_off = self.kept_turn();
@@ -843,7 +866,8 @@ impl Actor {
             let held = self.hub.ceilings.held(&self.cfg.id);
             let hold = held.access().is_ceiling().then_some(held);
             let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
-            Inflight { started: now_ms(), follow_up, hold, own_row: self.own_row, hops }
+            let own = self.host_turn == Some(HostTurn::Own);
+            Inflight { started: now_ms(), follow_up, own, hold, own_row: self.own_row, hops }
         });
         Inflight::put(&self.cfg.id, turn)
     }
@@ -854,6 +878,7 @@ pub(super) mod turbo_tests {
     use super::*;
     use crate::agent::bot::cache_ttl::Turn;
     use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
+    use crate::agent::login_profiles::Login;
     use crate::chat::calls::context::tests::hub;
     use crate::chat::team::control::Level;
     use crate::store::rounds::Levels;
@@ -1258,6 +1283,23 @@ pub(super) mod turbo_tests {
     }
 
     #[tokio::test]
+    async fn changing_agent_mcp_restarts_before_the_next_turn_in_both_directions() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("agent-mcp");
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        for keep in [false, true] {
+            let mut cfg = turbo_cfg("agent-mcp", &dir, None, false);
+            cfg.harness_mcp = !keep;
+            let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
+            let mut next = fixture.actor.cfg.clone();
+            next.harness_mcp = keep;
+            fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(next)), &done_tx).await;
+            assert!(fixture.actor.restart_before_turn);
+            assert_eq!(fixture.actor.cfg.harness_mcp, keep);
+        }
+    }
+
+    #[tokio::test]
     async fn crossing_turbo_mid_turn_leaves_the_running_turn_its_process() {
         crate::agent::init_runtime();
         let dir = fixture_dir("mid-turn");
@@ -1347,6 +1389,28 @@ pub(super) mod turbo_tests {
         fixture.actor.kill_agent().await;
         fixture.actor.on_cmd(Cmd::RefreshTools(Refresh::Asked), &done_tx).await;
         assert!(hub.store.kv_get(&key).is_none(), "the asked-for connector reaches the reopen");
+    }
+
+    #[tokio::test]
+    async fn changed_keys_wait_for_the_next_turn_of_an_agent_on_that_login() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("changed-keys");
+        let cfg = turbo_cfg("changed-keys", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let (done_tx, _done_rx) = mpsc::unbounded_channel();
+        let own = Login { backend: fixture.actor.cfg.backend.clone(), profile: None };
+        let other_agent = Login { backend: "claude".into(), ..own.clone() };
+        let other_profile = Login { profile: Some("work".into()), ..own.clone() };
+        for elsewhere in [other_agent, other_profile] {
+            fixture.actor.on_cmd(Cmd::KeysChanged(elsewhere), &done_tx).await;
+            assert!(!fixture.actor.restart_before_turn, "not the login it runs on");
+        }
+        fixture.actor.on_cmd(Cmd::KeysChanged(own), &done_tx).await;
+        assert!(fixture.actor.restart_before_turn, "the next turn starts with the new ones");
+        assert!(fixture.actor.conn.is_some(), "a turn that runs keeps its process");
+        let told = crate::analytics::tests::drained(&fixture.actor.hub);
+        let retired = told.iter().filter(|e| e["event"] == "agent_retired").map(|e| &e["properties"]["reason"]);
+        assert_eq!(retired.collect::<Vec<_>>(), ["keys_changed"], "counted for the login it runs on alone");
     }
 
     /// The servers each session request of `log` sent: (method, each server's name and arguments).

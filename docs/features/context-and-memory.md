@@ -52,12 +52,12 @@ its own context and compacts it itself.
   which is not a reading, issue #496). The summary may drop what the conversation was told since the instructions, so
   that goes with the next message again: profile updates, the paragraphs the instructions predate, the memory files
   changed since, and memory switches. A harness that got its instructions in a message gets them again too.
-- **Warm patches.** Whatever changed since a session opened that it hasn't heard reaches it with its next message as
+- [**Warm patches.**](context-and-memory/changes-in-a-session.md) Whatever changed since a session opened that it hasn't heard reaches it with its next message as
   `<warm_patch kind="…">` elements, one per kind (`PatchKind`: `memory`, `memory_switch`, `profile`, `instructions`,
   `computers`, `connectors`), never by rewriting its instructions or its tools, so the prompt cache holds. Each kind
   keeps its own ledger, is said once once its turn went through, and again after a compaction; each patch that went
   out is a `warm_patch` event (`agent`, `kind`), and `turn_finished` counts them in `patches`. Folding them back into
-  the instructions is the rebase ([warm patch and rebase](../plans/cold-rebase.md)).
+  the instructions is the rebase ([why](../architecture/agent-prompt-and-cache.md#6-the-rebase)).
 - **Profile edits mid-session** (name, description, skills, projects, the lead role) are sent once as a
   `<warm_patch kind="profile">` appended to the next message, holding only the parts that changed. After that turn
   reaches the agent, the change is recorded in `snapshot.announced`; a compaction sets that back to what the
@@ -408,7 +408,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
 
 - **What the host records**, per session in `kv` (`compaction.<bot>.<session>`): context use and window size
   from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps the session's
-  prompt cached is its live TTL (`cache.<bot>.<session>`, `codync_mem::cache_ttl`, [live TTL](../plans/cold-rebase.md#live-ttl)):
+  prompt cached is its live TTL (`cache.<bot>.<session>`, `codync_mem::cache_ttl`, [cache lifetime](context-and-memory/cache-lifetime.md)):
   two bounds, certainly warm until `warmFor` past the last turn and certainly cold after `coldAfter` (none: unknown,
   never cold). Each source is a module of its own under `host/src/agent/bot/cache_ttl/`, and the first of these that
   says something counts; the rules read the answer alone, whatever it came from:
@@ -432,7 +432,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   `cache.ttl`) isn't read: a turn after a pause corrects the stated one. An agent whose keep-warm pings are on has no
   `coldAfter` until its turns show one. Each turn's cached read and write tokens are logged (`turn usage`; Codex's
   writes too, `cacheWriteInputTokens`).
-- **Every compaction Codync starts is the rebase** (`agent/bot/rebase.rs`, [warm patch and rebase](../plans/cold-rebase.md#the-rebase)),
+- **Every compaction Codync starts is the rebase** (`agent/bot/rebase.rs`, [why](../architecture/agent-prompt-and-cache.md#6-the-rebase)),
   in the bot's own chat only (never threads, rooms, routines or bot requests), but for the one that runs
   [beside a chat's or thread's own work](context-and-memory/compact-beside-work.md): the user's own `/compact` (typed or
   picked; a bare one takes the keep-list), the threshold's at the end of a turn (past three quarters of the window or
@@ -496,7 +496,7 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   new session with a summary where it lists none. The bot carries it as `idleCompactionVia` (the command, or `null`
   for a new session; `null` too where `idleCompaction` is), so the row says what runs: "On · Codync runs <agent>'s
   own /compact", "On · a new session with a summary", or "Off". The agents' self-triggered idle compaction
-  (`codync_agent::idle_compaction`, [the agents' own](../plans/cold-rebase.md#compact-while-idle)) always stays off in
+  (`codync_agent::idle_compaction`, [the agents' own](context-and-memory/agents-own-settings.md)) always stays off in
   Codync's launch, so no session is compacted twice and none without the latest prompt: Claude Code's
   `idleCompaction` off in the session `settings` (it never runs under `-p` stream-json anyway: its idle timer needs an
   attended session, read from the 2.1.337 binary), OpenCode's experimental `idle_compaction` (gone since 2.6.7) out of
@@ -652,7 +652,7 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
   Codync's own arguments, never a port or token; ports and tokens filled in fresh, a project server's own command as
   its `.mcp.json` says now), not the set as it is now: a server added since waits, and one taken away never comes
   back. One whose tool list changes anyway, a server it opened with gone by then (a connector paused), opens with
-  the current set and records it. A session whose cache is gone (its TTL's upper bound passed, [live TTL](../plans/cold-rebase.md#live-ttl)),
+  the current set and records it. A session whose cache is gone (its TTL's upper bound passed, [cache lifetime](context-and-memory/cache-lifetime.md)),
   a bot's own chat no rebase can come to (`Actor::can_rebase`), or a restart it is due for, opens with the current set; an
   unknown TTL counts as warm (`agent::bot::opened_servers`).
 - *New session* (`newSession`, from the bot's menu after a confirm, or `/new` sent alone in its chat with none,

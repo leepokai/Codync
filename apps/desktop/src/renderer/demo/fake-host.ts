@@ -56,7 +56,7 @@ export class FakeHost {
     this.network = new DemoNetwork(computer, (network) => this.emit({ type: 'network', network }))
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
-      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: null, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90, agentMessaging: false }
+      const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: null, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90, harnessMcp: true, agentMessaging: false }
       const bot = normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE })
       this.bots.set(b.id, b.kind === 'group' ? bot : { ...bot, sandbox: demoSandbox(bot) })
     }
@@ -468,9 +468,8 @@ export class FakeHost {
         return story.agentMcp(str('backend'), Date.now())
       case 'agentInstall':
         return story.agentInstall(str('backend'))
-      // The demo's threads opened no pull requests.
       case 'refreshThreadPr':
-        return {}
+        return { pr: [...this.bots.values()].flatMap((b) => b.work).find((t) => t.thread === str('threadId'))?.pr }
       case 'olderThreads':
         return { threads: [], more: false }
       case 'library':
@@ -537,6 +536,7 @@ export class FakeHost {
       slowNearLimitPercent: draft.slowNearLimitPercent ?? existing?.slowNearLimitPercent ?? 75,
       pauseNearLimit: draft.pauseNearLimit ?? existing?.pauseNearLimit ?? false,
       pauseNearLimitPercent: draft.pauseNearLimitPercent ?? existing?.pauseNearLimitPercent ?? 90,
+      harnessMcp: draft.harnessMcp ?? existing?.harnessMcp ?? true,
       agentMessaging: draft.agentMessaging ?? existing?.agentMessaging ?? false,
     }
     // The host merges the limits a draft sends into the saved ones.

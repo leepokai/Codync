@@ -61,12 +61,12 @@ test('New bot, New group chat, Import bots, Create template and Connectors & ski
 
     skillId = (await api<{ skill: { id: string } }>(page, 'installSkill', { name: `scroll-pages-${Date.now()}`, description: 'Fills the installed page.', instructions: 'Do it.' })).skill.id
     await setViewport(cdp, 1280, 800)
-    await openPage(page, 'Extensions')
+    await openPage(page, 'Marketplace')
     await page.locator('.market-installed').click()
     await expectScrollPage(page, '.market-installed-body .market-scroll', 'normal')
   } finally {
     if (skillId) await api(page, 'removeSkill', { id: skillId }).catch(() => {})
-    await page.reload().catch(() => {}) // Leaves Extensions, which would cover what the next spec clicks.
+    await page.reload().catch(() => {}) // Leaves Marketplace, which would cover what the next spec clicks.
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     await browser.close()

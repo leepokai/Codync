@@ -1,5 +1,5 @@
 //! At host start, once (kv `projects.migrated`): a bot that worked in a project moves to its own folder, the project
-//! becoming its first ([bots, projects and threads](../../../../docs/plans/bots-projects-threads.md#migration)). Before
+//! becoming its first ([where a thread works](../../../../docs/features/work.md#where-a-thread-works)). Before
 //! anything changes, every bot config and routine it rewrites is written to `<data dir>/backups/bot-projects-<ms>.json`.
 //! Per bot, the config is saved last: a host that stops in between does the rest at its next start.
 

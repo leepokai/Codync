@@ -1,6 +1,6 @@
 [package]
 name = "codync-host"
-version = "2.67.0"
+version = "2.67.1"
 edition = "2024"
 # iroh (codync-network) needs 1.91.
 rust-version = "1.91"
@@ -55,7 +55,7 @@ qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 regex = "1.12.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream"] }
-rusqlite = { version = "0.41.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "prefer-post-quantum"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -95,6 +95,7 @@ boa_parser = "0.21.1"
 boa_ast = "0.21.1"
 boa_interner = "0.21.1"
 jsonschema = { version = "0.68.0", default-features = false, features = ["idna"] }
+serde_yaml_ng = "0.10.0"
 
 [dev-dependencies]
 codync-agent = { path = "crates/agent", features = ["test-support", "usage"] }
@@ -115,7 +116,7 @@ dbus-secret-service = { version = "4.1.0", features = ["vendored"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6.3", features = ["windows-native"] }
-windows-registry = "0.6.1"
+windows-registry = "0.101.0"
 # A project's folder linked into a bot's folder without Developer Mode (agent/project_settings/links.rs).
 junction = { version = "2.1.0", default-features = false }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation", "Win32_Storage_FileSystem"] }

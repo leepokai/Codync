@@ -1,6 +1,5 @@
 package com.codync.android.design
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -98,7 +97,7 @@ import com.kyant.shapes.Capsule
     val cancelled by rememberUpdatedState(onCancel)
     // Still on screen while it fades out: a second cancel then runs nothing.
     val cancelNow = { if (isPresented) { dismiss(); cancelled?.invoke() } }
-    BackHandler(isPresented) { cancelNow() }
+    OverlayCloses(isPresented) { cancelNow() }
     val bottom = alignment == Alignment.BottomCenter
     Overlay {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {

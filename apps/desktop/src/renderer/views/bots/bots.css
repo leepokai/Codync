@@ -273,6 +273,7 @@ textarea.field-box {
   background: transparent;
   color: var(--text);
   resize: none;
+  field-sizing: content;
 }
 .group-name {
   font-size: var(--text-title);
@@ -306,6 +307,9 @@ textarea.field-box {
   font-weight: 600;
   color: var(--secondary);
   padding-bottom: var(--space-4);
+}
+.group-computer {
+  padding: var(--space-10) 0 var(--space-4);
 }
 .member-row {
   display: flex;

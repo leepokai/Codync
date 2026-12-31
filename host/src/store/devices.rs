@@ -31,7 +31,8 @@ pub enum Scope {
 pub enum DeviceAccount {
     /// Paired before devices recorded their account (2.36.0): it stays when this computer joins its first account.
     Unrecorded,
-    /// Paired signed out (docs/plans/optional-sign-in.md): it goes when this computer joins an account.
+    /// Paired signed out (docs/architecture/connections/sign-in-and-pairing.md): it goes when this computer joins an
+    /// account.
     SignedOut,
     /// Let in for this account (a Clerk user ID).
     Of(String),

@@ -197,6 +197,7 @@ impl Store {
         let c = db.transaction()?;
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
+        c.execute("DELETE FROM native_workflow_runs WHERE bot_id=?1", [id])?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
         // A plan thread's plans (`chat::plan`).
         c.execute("DELETE FROM plans WHERE thread = ?1", [id])?;
@@ -463,6 +464,7 @@ mod tests {
             browser: false,
             manage_team: false,
             agent_messaging: false,
+            harness_mcp: true,
             offered_to_network: true,
             reachable_by_assistants: true,
             created_by: None,

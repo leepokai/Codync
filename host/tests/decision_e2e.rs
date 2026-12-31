@@ -535,8 +535,9 @@ async fn a_slash_command_expires_the_open_card_and_runs_as_its_own_message() {
     assert!(host.prompts()[1].contains("/x something"));
 }
 
-/// No call waits on `request_decision`'s card, so a host restart leaves it open (docs/plans/host-handoff-state.md): the
-/// next host's actor takes it back, and a press is the bot's next message. `crash`: the host is killed (SIGKILL).
+/// No call waits on `request_decision`'s card, so a host restart leaves it open
+/// (docs/architecture/agent-shim/stored-actions.md): the next host's actor takes it back, and a
+/// press is the bot's next message. `crash`: the host is killed (SIGKILL).
 async fn restart_keeps_the_open_card(crash: bool) {
     let mut host = Host::start().await;
     let bot = host.bot().await;
@@ -681,4 +682,18 @@ async fn a_turn_that_left_a_card_open_alerts_only_that_it_needs_the_user() {
     let login = r#"CONNECTORS request_login {"site": "example.com", "reason": "To read the board"}"#;
     assert_eq!(alerts_of(login).await, ["needsInput"]);
     assert_eq!(alerts_of("REPORT").await, ["done"], "a turn that asks nothing still says it is done");
+}
+
+#[tokio::test]
+async fn a_workflow_can_post_a_decision_in_the_bots_own_chat() {
+    let host = Host::start().await;
+    let bot = host.bot().await;
+    let script = r#"export const meta = {name:"Choice"}
+return await agent("Choose:\n\nASK Which?|Left|Right\n\nEnd", {bot:"BOT",required:true});"#
+        .replace("BOT", &bot);
+    let made = host.call("createWorkflow", json!({"title":"Choice","script":script})).await;
+    host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"decision"})).await;
+    let card = host.card(&bot).await;
+    assert!(card["data"]["workflowStepId"].is_string());
+    assert_eq!(card["data"]["question"], "Which?");
 }

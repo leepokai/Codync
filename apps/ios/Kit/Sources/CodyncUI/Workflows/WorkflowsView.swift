@@ -1,35 +1,19 @@
 import CodyncKit
 import SwiftUI
 
-/// One computer's workflows. Open runs come first; the rest follow `updatedAt`.
+/// One computer's workflows, a page of the Extensions tab. Open runs come first; the rest follow `updatedAt`. Search
+/// finds the ones whose title holds the words or whose id starts with them; `open` pushes one's own page.
 public struct WorkflowsView: View {
-    var pendingWorkflowId: String?
-    var pendingRunId: String?
-    var pendingStepId: String?
-    var pendingToken: UUID?
-    var onPendingHandled: () -> Void
-    /// Search: only the workflows whose title holds it or whose id starts with it.
-    var query: String
-    /// The workflow pushed over the list, kept by the tab so the list built again (Search opening or closing) keeps it.
-    @Binding var opened: OpenedWorkflow?
+    private let open: (WorkflowSummary) -> Void
 
     @Environment(BotStore.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var searching = false
+    @State private var query = ""
     @State private var error: String?
     @State private var loaded = false
     @State private var pinRevision = 0
 
-    public init(opened: Binding<OpenedWorkflow?>, pendingWorkflowId: String? = nil, pendingRunId: String? = nil, pendingStepId: String? = nil,
-                pendingToken: UUID? = nil,
-                query: String = "", onPendingHandled: @escaping () -> Void = {}) {
-        _opened = opened
-        self.query = query
-        self.pendingWorkflowId = pendingWorkflowId
-        self.pendingRunId = pendingRunId
-        self.pendingStepId = pendingStepId
-        self.pendingToken = pendingToken
-        self.onPendingHandled = onPendingHandled
-    }
+    public init(open: @escaping (WorkflowSummary) -> Void) { self.open = open }
 
     public var body: some View {
         ScrollView {
@@ -61,35 +45,27 @@ public struct WorkflowsView: View {
         .background(Palette.background)
         // The Bots tab's top edge: the list fades softly under the bar.
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .navigationDestination(item: $opened) { item in
-            WorkflowDetailView(workflowId: item.id, pendingRunId: item.runId, pendingStepId: item.stepId)
-                .environment(model)
-        }
-        .task(id: pendingToken) {
-            let pending = pendingWorkflowId
-            let run = pendingRunId
-            let step = pendingStepId
-            let token = pendingToken
-            error = await model.reloadWorkflows()
-            loaded = true
-            // Coming back to the list restarts this task. A claimed link must not push the detail again.
-            if let pending, let token, PendingWorkflowOpen.claim(token) {
-                opened = OpenedWorkflow(id: pending, runId: run, stepId: step)
-                onPendingHandled()
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
             }
         }
+        .modifier(ListSearch(searching: $searching, query: $query, prompt: "Search"))
+        .task {
+            error = await model.reloadWorkflows()
+            loaded = true
+        }
+        .tracked(.screenViewed(.workflows))
     }
 
     private var shown: [WorkflowSummary] { WorkflowSummary.matching(model.workflows, query) }
 
     private func row(_ workflow: WorkflowSummary) -> some View {
-        Button {
-            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { opened = OpenedWorkflow(id: workflow.id) }
-        } label: {
+        Button { open(workflow) } label: {
             WorkflowSummaryLine(workflow: workflow, onCard: true)
         }
         .buttonStyle(.plain)
-        .contextActions { [pinItem(workflow)] }
+        .contextActions { workflow.id.hasPrefix("claude:") ? [] : [pinItem(workflow)] }
     }
 
     private func pinItem(_ workflow: WorkflowSummary) -> MenuItem {
@@ -100,21 +76,6 @@ public struct WorkflowsView: View {
             pinRevision += 1
         }
     }
-}
-
-public struct OpenedWorkflow: Identifiable, Hashable, Sendable {
-    public var id: String
-    public var runId: String?
-    /// A step run on its own, outside any run.
-    public var stepId: String?
-}
-
-/// One deep link opens its workflow once, even if the list is created again on the way back.
-@MainActor
-enum PendingWorkflowOpen {
-    private static var claimed: Set<UUID> = []
-
-    static func claim(_ token: UUID) -> Bool { claimed.insert(token).inserted }
 }
 
 public struct WorkflowSummaryLine: View {

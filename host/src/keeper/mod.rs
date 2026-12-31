@@ -1,6 +1,6 @@
 //! The keeper (`codync-host keeper`): on a Codync Cloud computer, a process under its own system user (`codync`) that
 //! holds the computer's secrets, so its agents, which run as the host's user, can use them but never read them
-//! (docs/plans/codync-cloud.md, "Agents and the host's secrets").
+//! (docs/features/codync-cloud/agents-and-secrets.md).
 //!
 //! - Its vault key comes from the Codync cloud at each start and stays in memory (`unlock`); its records are sealed
 //!   with it on disk (`store`).

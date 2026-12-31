@@ -22,18 +22,6 @@ const COLUMNS = ['Part', 'State', 'Pull request']
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** An audit or a log of one day in the archive: no plan, so it has no status. */
 const DATED_RECORD = /-\d{4}-\d{2}-\d{2}\.md$/
-/** The plans still in their old shape: the pull requests that convert them empty this, and the last one deletes it. */
-const NOT_CONVERTED = new Set([
-  '2026-10-22-ui-and-device-access', 'agent-auto-routing', 'agent-sessions', 'android-app', 'bot-browser',
-  'bot-messaging-limits', 'bots-projects-threads', 'callkit', 'cloud-agent-infra', 'cloud-assistant-addresses',
-  'codync-cloud', 'codync-cloud-boat-trial', 'codync-cloud-providers', 'codync-cloud-updates',
-  'codync-network-next', 'codync-sandbox', 'codync-sandbox-upstream', 'cold-rebase', 'computer-use-split',
-  'error-tracking-detail', 'event-box', 'external-sandbox', 'harness-memory', 'host-handoff-state',
-  'idle-and-prompt-cache', 'network-request-trust', 'optional-sign-in', 'personal-agent-experience', 'plan-threads',
-  'remote-computers-and-groups', 'require-sign-in', 'review-and-ci-flow', 'review-retro-2026-12-27',
-  'roster-sections', 'superagent-lessons', 'thread-lifecycle-and-mailbox', 'threads-for-teams', 'trust-domains',
-  'unified-conversations', 'voice-architecture', 'voice-call-transcripts', 'web-client', 'windows-remote-screen',
-])
 const [INDEX_START, INDEX_END] = ['<!-- plans: written by node tools/docs-plans.mjs --index -->', '<!-- /plans -->']
 
 const field = (text, name) => text.match(/^---\n([\s\S]*?)\n---\n/)?.[1].match(new RegExp(`^${name}:[ \\t]*(.*)$`, 'm'))?.[1].trim().replace(/^(["'])(.*)\1$/, '$2')
@@ -176,7 +164,7 @@ export const docsPlans = (src) => {
       continue
     }
     if (!isPage(file, folder)) continue
-    if (!field(text, 'status') && (folder === ARCHIVE ? DATED_RECORD.test(file) : NOT_CONVERTED.has(posix.basename(file, '.md')))) continue
+    if (!field(text, 'status') && folder === ARCHIVE && DATED_RECORD.test(file)) continue
     findings.push(...planProblems(file, text).map((problem) => `${file}: ${problem}`))
     if (isStale(src, file, text)) findings.push(`${file}: it says something else now, so set \`updated\` to today`)
   }
@@ -221,7 +209,8 @@ None yet.
 `
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 << 20 })
-const tracked = (...paths) => git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths).split('\0').filter((file) => file && existsSync(file))
+/** `--deduplicate`: a file in a merge conflict is in git's index once for each side. */
+const tracked = (...paths) => git('ls-files', '-z', '--deduplicate', '--cached', '--others', '--exclude-standard', '--', ...paths).split('\0').filter((file) => file && existsSync(file))
 /** The files that name `text`; git answers no match with exit 1. */
 const naming = (text) => {
   try {

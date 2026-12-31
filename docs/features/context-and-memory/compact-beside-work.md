@@ -3,7 +3,7 @@ description: Read when a chat or thread is compacted, or isn't, while its backgr
 ---
 # Compacted beside its work
 
-A chat or thread that only waits for its own background work is compacted before its cache expires, and the work runs on (`host/src/agent/bot/in_place.rs`). A [rebase](../../plans/cold-rebase.md#the-rebase) would stop the agent and end that work.
+A chat or thread that only waits for its own background work is compacted before its cache expires, and the work runs on (`host/src/agent/bot/in_place.rs`). A [rebase](../../architecture/agent-prompt-and-cache.md#6-the-rebase) would stop the agent and end that work.
 
 ## When
 
@@ -12,7 +12,7 @@ A chat or thread that only waits for its own background work is compacted before
 | | A bot's own chat | A thread |
 |---|---|---|
 | Waits for | Anything its agent runs apart from a turn, while none of its threads work | What its task waits on: work its agent reports (a command, a workflow, a monitor), or a process any other agent left running (never on Windows). Not a server left listening |
-| Looked at | On every input of [the rule](../../plans/cold-rebase.md#the-rule): a message its user comes back with waits for the summary | As time passes and as the computer wakes, never ahead of a message |
+| Looked at | On every input of [the rule](../../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition): a message its user comes back with waits for the summary | As time passes and as the computer wakes, never ahead of a message |
 | Nothing runs | It is rebased | It isn't compacted: few finished threads are opened again |
 
 So a five-minute cache, compacted only as a turn comes back, brings one in a thread only at a time of the user's own.

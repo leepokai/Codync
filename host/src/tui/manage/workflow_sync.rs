@@ -62,6 +62,7 @@ impl App {
                 };
                 sheet.page = WorkflowPage::Detail(Box::new(WorkflowDetail {
                     id: opened,
+                    preview: body.get("preview").and_then(|g| serde_json::from_value(g.clone()).ok()),
                     body: Some(body),
                     graph: Some(graph),
                     runs,
@@ -88,6 +89,7 @@ impl App {
             if let WorkflowPage::Detail(d) = &mut sheet.page
                 && d.id == id
             {
+                d.preview = body.get("preview").and_then(|g| serde_json::from_value(g.clone()).ok());
                 d.body = Some(body);
                 d.graph = Some(graph);
             } else if let Some(edit) = sheet.edit_mut()
@@ -218,7 +220,7 @@ impl App {
                 }
             }
         }
-        self.sheet("workflows", json!({}), Reply::Workflow(WorkflowReply::List));
+        self.request_workflow_list();
     }
 }
 
@@ -262,7 +264,7 @@ pub(super) fn detail_snapshot(sheet: &WorkflowSheet) -> Option<DetailSnap> {
     Some(DetailSnap {
         id: d.id.clone(),
         title: d.body.as_ref().map(|b| text(b, "title")).unwrap_or_default(),
-        steps: d.graph.as_ref().map_or(0, |g| step_rows(g).len()),
+        steps: d.preview.as_ref().or(d.graph.as_ref()).map_or(0, |g| step_rows(g).len()),
         running: d.body.as_ref().is_some_and(|b| open_status(b["running"].as_str())),
         enabled: d.body.as_ref().is_none_or(|b| b["enabled"].as_bool().unwrap_or(true)),
         run: d.runs.first().and_then(|r| r["id"].as_str().map(str::to_owned)),
@@ -395,8 +397,24 @@ pub(super) fn delete_confirm(id: &str, title: &str) -> Confirm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::test_app;
+    use crate::tui::app::{next_request, recording_host, test_app};
+    use crate::tui::net::Client;
     use crossterm::event::KeyCode;
+
+    #[tokio::test]
+    async fn deleting_a_workflow_keeps_claude_runs_in_the_list() {
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        let opened = next_request(&mut requests).await;
+        assert!(opened.contains(r#""includeNative":true"#));
+        app.on_workflow_event(&json!({"change":"deleted","workflowId":"w"}));
+        let reloaded = next_request(&mut requests).await;
+        assert!(reloaded.starts_with("POST /api/workflows ") && reloaded.contains(r#""includeNative":true"#));
+    }
 
     #[tokio::test]
     async fn rejecting_a_step_names_the_one_that_waits_not_the_picked_one() {

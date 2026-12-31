@@ -23,9 +23,9 @@ Under Auto and Ask the host also enforces, whatever the request says
 
 - Codync approves nothing by itself, even for a bot in a mode that asks nothing.
 - The agent is put in a mode no freer than the level, and back in the bot's own mode afterwards.
-- The bot can only read and answer you with Codync's own tools: no message to another bot, no follow-up, routine,
-  task, dev server, team change, and no change to its instructions, skills, fallbacks or memory. So the
-  text can't travel on to a bot, or a later turn, that isn't held to the level.
+- With Codync's own tools the bot can only read, answer you and send messages: no follow-up, routine, task, dev
+  server, team change, and no change to its instructions, skills, fallbacks or memory. A message to another bot or
+  thread carries the level on, so the text can't travel to a turn that isn't held to it.
 - An agent that can't be held to a level (it lists no modes) doesn't take the request.
 
 A computer no rule matches gets Auto. The computers already in a network when this default arrived keep Allow, each
@@ -77,5 +77,5 @@ you put there (code, agent sign-ins, keys). A cloud computer's provider and anyo
   expect.
 - Keep every computer in the network on the current Codync.
 
-What's planned next (a session of its own per sender, a level per cloud assistant):
+What's planned next (a level asked for when a computer is added, less in a held turn):
 [requests from other computers](../plans/network-request-trust.md).

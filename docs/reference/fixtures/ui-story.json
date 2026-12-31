@@ -2495,6 +2495,8 @@
       "id": "pacer",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Pacer",
       "description": "Owns the pace math",
@@ -2622,6 +2624,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -2724,6 +2727,8 @@
       "id": "scout",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Scout",
       "description": "Finds things in the repo and builds them",
@@ -2905,6 +2910,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3008,6 +3014,8 @@
       "id": "reviewer",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Reviewer",
       "description": "Reviews every change before it ships",
@@ -3093,6 +3101,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3231,6 +3240,8 @@
       "id": "relay",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Relay",
       "description": "Writes the release notes",
@@ -3373,6 +3384,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3480,6 +3492,8 @@
        "scout",
        "reviewer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Ship room",
       "description": "Getting weeklyTotals out",
@@ -3564,6 +3578,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3642,6 +3657,8 @@
        "scout",
        "pacer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "sides": [
         {
@@ -3742,6 +3759,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -3820,6 +3838,8 @@
        "relay",
        "thread-notes"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "Release 1.4",
        "sides": [
@@ -3928,6 +3948,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4006,6 +4027,8 @@
        "thread-chart",
        "thread-plan-sync"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "Sync and chart units",
        "sides": [
@@ -4120,6 +4143,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4199,6 +4223,8 @@
        "scout",
        "pacer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "topic": "What goes into 1.4",
        "sides": [
@@ -4307,6 +4333,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4382,6 +4409,8 @@
       "id": "atlas",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Atlas",
       "description": "Keeps the docs",
@@ -4467,6 +4496,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4569,6 +4599,8 @@
       "id": "quill",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Quill",
       "description": "Tries every card",
@@ -4665,6 +4697,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -4767,6 +4800,8 @@
       "id": "pilot",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Pilot",
       "description": "Runs the long jobs",
@@ -4964,6 +4999,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -5071,6 +5107,8 @@
        "pacer",
        "reviewer"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Release room",
       "description": "What is left before 1.4",
@@ -5181,6 +5219,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -6212,6 +6251,8 @@
        "id": "pacer",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Pacer",
        "description": "Owns the pace math",
@@ -6339,6 +6380,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -6514,6 +6556,8 @@
        "id": "scout",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Scout",
        "description": "Finds things in the repo and builds them",
@@ -6695,6 +6739,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -6964,6 +7009,8 @@
        "id": "reviewer",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Reviewer",
        "description": "Reviews every change before it ships",
@@ -7049,6 +7096,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7260,6 +7308,8 @@
        "id": "relay",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Relay",
        "description": "Writes the release notes",
@@ -7402,6 +7452,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7578,6 +7629,8 @@
        "id": "atlas",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Atlas",
        "description": "Keeps the docs",
@@ -7663,6 +7716,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -7838,6 +7892,8 @@
        "id": "quill",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Quill",
        "description": "Tries every card",
@@ -7934,6 +7990,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -8161,6 +8218,8 @@
        "id": "pilot",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Pilot",
        "description": "Runs the long jobs",
@@ -8358,6 +8417,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -8788,7 +8848,9 @@
      "body": {
       "threadId": "thread-chart"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -8819,7 +8881,9 @@
      "body": {
       "threadId": "thread-nightly"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -8863,7 +8927,9 @@
      "body": {
       "threadId": "thread-plan-sync"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -8908,7 +8974,9 @@
      "body": {
       "threadId": "thread-notes"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -8953,7 +9021,9 @@
      "body": {
       "threadId": "thread-readme"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -8984,7 +9054,15 @@
      "body": {
       "threadId": "thread-flaky"
      },
-     "result": {}
+     "result": {
+      "pr": {
+       "number": 128,
+       "url": "https://example.com/pace/pull/128",
+       "state": "open",
+       "checks": "pending",
+       "review": "reviewRequired"
+      }
+     }
     },
     {
      "method": "threadEntries",
@@ -9015,7 +9093,9 @@
      "body": {
       "threadId": "thread-deploy"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "threadEntries",
@@ -9046,7 +9126,9 @@
      "body": {
       "threadId": "thread-watch"
      },
-     "result": {}
+     "result": {
+      "pr": null
+     }
     },
     {
      "method": "taskWords",
@@ -11063,6 +11145,8 @@
       "id": "tester",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Tester",
       "description": "Runs the full e2e suite",
@@ -11148,6 +11232,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -11252,6 +11337,8 @@
       "members": [
        "tester"
       ],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": {
        "sides": [
         {
@@ -11356,6 +11443,7 @@
       "pauseNearLimit": null,
       "pauseNearLimitPercent": null,
       "agentMessaging": null,
+      "harnessMcp": null,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -11431,6 +11519,8 @@
       "id": "harbor",
       "kind": "agent",
       "members": [],
+      "remoteMembers": [],
+      "ownedBy": null,
       "conversation": null,
       "name": "Harbor",
       "description": "Deploys pace to staging",
@@ -11516,6 +11606,7 @@
       "pauseNearLimit": false,
       "pauseNearLimitPercent": 90,
       "agentMessaging": false,
+      "harnessMcp": true,
       "limits": {
        "backgroundNearLimit": {
         "on": false,
@@ -12548,6 +12639,8 @@
        "id": "tester",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Tester",
        "description": "Runs the full e2e suite",
@@ -12633,6 +12726,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,
@@ -12808,6 +12902,8 @@
        "id": "harbor",
        "kind": "agent",
        "members": [],
+       "remoteMembers": [],
+       "ownedBy": null,
        "conversation": null,
        "name": "Harbor",
        "description": "Deploys pace to staging",
@@ -12893,6 +12989,7 @@
        "pauseNearLimit": false,
        "pauseNearLimitPercent": 90,
        "agentMessaging": false,
+       "harnessMcp": true,
        "limits": {
         "backgroundNearLimit": {
          "on": false,

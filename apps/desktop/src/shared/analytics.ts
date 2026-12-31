@@ -16,6 +16,7 @@ export type Screen =
   | 'bot_computer'
   | 'bot_browser'
   | 'own_browser'
+  | 'browser_sessions'
   | 'side_chat'
   | 'memory'
   | 'routines'
@@ -68,7 +69,7 @@ export type TerminalPasteOutcome = 'done' | 'empty' | 'failed' | 'ignored'
 export type SSHProblem = 'unreachable' | 'tunnel_silent' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
 export type SSHKexGap = 'unsupported' | 'unanswered'
-/** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
+/** Where a connector's detail sheet opened: Marketplace's catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
 export type ConnectStep = 'setup' | 'install' | 'sign_in'
@@ -79,7 +80,10 @@ export type SignInProvider = 'apple' | 'google' | 'github'
 /** A secret the desktop app keeps at rest (`sealed-file`): the account session, or the cloud device key. */
 export type SecretKind = 'session' | 'device_key'
 /** Why a secret wasn't kept: the OS has no encryption for it here or held its key back in this run, or its saved copy couldn't be unsealed (deleted). */
-export type SecretNotKept = 'no_encryption' | 'unreadable'
+export type SecretNotKept = 'no_encryption' | 'unreadable' | 'read_failed'
+
+/** Only fixed categories, never a session, URL, error message or handler name. */
+export type DesktopAuthIssue = 'callback_not_default' | 'restore_rejected' | 'restore_inactive' | 'restore_network' | 'restore_service' | 'restore_other'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
@@ -106,6 +110,15 @@ export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
 /** What came of a window whose page crashed: it loaded again, or crashed too often and stays down. */
 export type WindowRecoveryOutcome = 'reloaded' | 'gave_up'
+/** What a crashed page was like when it went: which window, how long it had been up, its memory as last read (at most a
+ *  minute before) and whether nobody was at the computer. */
+export type CrashedPage = {
+  window: 'chat' | 'island' | 'pairing' | 'other'
+  /** Whole minutes since it loaded; absent for one that never did. */
+  minutes_up?: number
+  memory_mb?: number
+  away: boolean
+}
 /** `silent`: nothing heard past the heartbeat's limit; `wake`: dropped when the computer woke from sleep, in case it was half-open. */
 export type RelaySocketDrop = 'silent' | 'wake'
 /** How the ask before Reach from anywhere turns on ended. */
@@ -140,6 +153,7 @@ export type AnalyticsEvent =
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
+  | { event: 'desktop_auth_issue'; reason: DesktopAuthIssue }
   /** A secret wasn't kept at rest, once per run, kind and reason: the app signs in again after a restart. */
   | { event: 'secret_not_kept'; kind: SecretKind; reason: SecretNotKept }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
@@ -208,7 +222,7 @@ export type AnalyticsEvent =
   /** A language's speech model was downloaded, for the first dictation or call in that language (macOS); `cancelled`: nobody waited for it. */
   | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'installed' | 'cancelled'; seconds: number }
   | { event: 'speech_model_download'; engine: SpeechEngine; outcome: 'failed'; error: SpeechFailure; seconds: number }
-  | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
+  | ({ event: 'window_recovery'; outcome: WindowRecoveryOutcome } & CrashedPage)
   /** The chat window sat at its minimum with its page below the floor (the composer cut off, #476, #1268): its minimum was
    * measured again. Once per run. */
   | { event: 'chat_window_page_short' }

@@ -1,5 +1,5 @@
 // Codync Cloud machines: their D1 rows and the provider calls behind them, shared by the routes, the cron
-// and each computer's relay, which wakes a sleeping one (docs/plans/codync-cloud.md). Every call goes out with the
+// and each computer's relay, which wakes a sleeping one (docs/features/codync-cloud.md). Every call goes out with the
 // owner's own key (`cloud-credentials.ts`).
 
 import { drivers, type Machine, type Outcome, type Size } from "../machines/src";

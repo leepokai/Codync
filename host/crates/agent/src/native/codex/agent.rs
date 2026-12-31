@@ -1,14 +1,13 @@
 //! Codync's ACP adapter for Codex: each session is a Codex thread on an `app-server` process of its own
 //! ([`Session`]), and this answers the client's ACP requests by session id.
 
-use super::session::{Session, Start};
+use super::session::{Session, Start, Tells};
 use crate::acp::claude::{asks_own_turns, background_tasks_meta, reports_tasks};
 use crate::native::serve::{self, Agent, Client, INVALID_PARAMS, RpcError};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Mutex;
 
 /// The name it answers `initialize` with.
@@ -21,8 +20,8 @@ pub struct CodexAgent {
     /// Whether a client that asks hears which commands Codex's turns leave running: on Windows alone, where it can't
     /// tell by itself. Elsewhere each runs in a session of its own, which the client finds.
     can_tell: bool,
-    /// The client asked, in `initialize`.
-    tells: AtomicBool,
+    /// What the client asked for in `initialize`.
+    tells: Mutex<Tells>,
 }
 
 impl CodexAgent {
@@ -31,7 +30,7 @@ impl CodexAgent {
     }
 
     fn telling(bin: PathBuf, can_tell: bool) -> Arc<Self> {
-        Arc::new(Self { bin, sessions: Mutex::default(), can_tell, tells: AtomicBool::new(false) })
+        Arc::new(Self { bin, sessions: Mutex::default(), can_tell, tells: Mutex::default() })
     }
 
     /// Ends every session's process, once the client has gone away.
@@ -63,7 +62,7 @@ impl CodexAgent {
         {
             old.stop().await;
         }
-        let tells = self.tells.load(Ordering::Acquire);
+        let tells = *self.tells.lock().await;
         let session = Session::start(client, &self.bin, start, params, history, tells).await?;
         let fields = session.fields().await;
         // Another open of the same thread that finished first loses its process.
@@ -77,10 +76,11 @@ impl CodexAgent {
         match method {
             "initialize" => {
                 let asked = &params["clientCapabilities"];
-                let tells = self.can_tell && (reports_tasks(asked) || asks_own_turns(asked));
-                self.tells.store(tells, Ordering::Release);
+                let own_turns = reports_tasks(asked) || asks_own_turns(asked);
+                let commands = self.can_tell && own_turns;
+                *self.tells.lock().await = Tells { commands, own_turns };
                 tokio::spawn(report_login(client, self.bin.clone()));
-                Ok(initialize(tells && reports_tasks(asked)))
+                Ok(initialize(commands && reports_tasks(asked)))
             }
             "session/new" => self.open(client, Start::New, &params, false).await,
             "session/load" => self.open(client, Start::Resume(session_id(&params)?), &params, true).await,
@@ -102,13 +102,15 @@ impl CodexAgent {
                     if params["cwd"].is_null() {
                         params["cwd"] = std::env::temp_dir().to_string_lossy().into_owned().into();
                     }
-                    Session::start(client, &self.bin, Start::Resume(id), &params, false, false).await?
+                    Session::start(client, &self.bin, Start::Resume(id), &params, false, Tells::default()).await?
                 };
                 let archived = session.archive().await;
                 session.stop().await;
                 archived.map(|()| json!({}))
             }
-            "session/prompt" => self.session(&params).await?.prompt(&params["prompt"]).await,
+            "session/prompt" => {
+                self.session(&params).await?.prompt(&params["prompt"], &params["_meta"]["outputSchema"]).await
+            }
             "_session/steering" => self.session(&params).await?.steer(&params["prompt"]).await,
             "session/set_mode" => {
                 let mode = params["modeId"].as_str().unwrap_or_default();
@@ -138,7 +140,7 @@ impl Agent for CodexAgent {
         if method == "session/cancel"
             && let Ok(session) = self.session(&params).await
         {
-            session.cancel().await;
+            session.cancel(params["_meta"]["codync"]["ownTurn"].as_str()).await;
         }
     }
 
@@ -194,6 +196,8 @@ mod tests {
     use crate::acp::claude::own_turns_meta;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, duplex};
 
+    const WITHIN: std::time::Duration = std::time::Duration::from_secs(30);
+
     /// What drives the adapter, on a stand-in for Codex whose shell keeps its commands running (`codex_shell.py`), in
     /// a folder of its own.
     struct Host {
@@ -239,8 +243,13 @@ mod tests {
             self.to.write_all(format!("{message}\n").as_bytes()).await.unwrap();
         }
 
-        /// The next line that is `wanted`, keeping the updates before it.
+        /// The next line that is `wanted`, keeping the updates before it. One that never comes fails the test.
         async fn until(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+            let comes = tokio::time::timeout(WITHIN, self.next(wanted)).await;
+            comes.expect("the adapter says it in time")
+        }
+
+        async fn next(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
             loop {
                 let line = self.from.next_line().await.unwrap().expect("the adapter still speaks");
                 let line: Value = serde_json::from_str(&line).unwrap();
@@ -251,6 +260,14 @@ mod tests {
                     return line;
                 }
             }
+        }
+
+        /// The update that is `wanted`, one kept already or the next to come.
+        async fn hears(&mut self, wanted: impl Fn(&Value) -> bool) -> Value {
+            if let Some(update) = self.updates.iter().find(|update| wanted(update)) {
+                return update.clone();
+            }
+            self.until(|line| wanted(&line["params"]["update"])).await["params"]["update"].take()
         }
 
         async fn call(&mut self, method: &str, params: Value) -> Value {
@@ -399,6 +416,87 @@ mod tests {
             assert_eq!(answer["stopReason"], "end_turn");
             assert_eq!(host.told(), [] as [String; 0]);
         }
+    }
+
+    #[tokio::test]
+    async fn a_client_that_asks_hears_of_each_turn_codex_begins_by_itself() {
+        for asks in [background_tasks_meta(), own_turns_meta()] {
+            let mut host = Host::open(false, asks).await;
+            host.prompt("goal 2").await;
+            host.hears(|update| update["asyncTaskId"] == "own-2" && update["state"] == "completed").await;
+            assert_eq!(host.told(), ["own-1 runs", "own-1 completed", "own-2 runs", "own-2 completed"]);
+        }
+        let mut host = Host::open(false, json!({})).await;
+        host.prompt("goal 2").await;
+        host.prompt("nothing").await;
+        assert_eq!(host.told(), [] as [String; 0], "one that doesn't ask hears of none");
+    }
+
+    #[tokio::test]
+    async fn a_turn_codex_begins_by_itself_is_a_goals_while_one_is_active() {
+        let mut host = Host::open(false, own_turns_meta()).await;
+        for (goes_on, kind) in [("goal 1", "goal"), ("report 1", "turn"), ("goal 1", "goal")] {
+            host.prompt(goes_on).await;
+            let began = host.hears(|update| update["sessionUpdate"] == "async_task_spawned").await;
+            assert_eq!(began["taskType"], kind, "{goes_on}");
+            host.told();
+        }
+    }
+
+    /// The host passes a Stop on to each turn that begins after it: that one may be over by the time it comes.
+    #[tokio::test]
+    async fn a_cancel_of_a_turn_codex_began_that_is_over_isnt_the_next_prompts() {
+        let mut host = Host::open(false, own_turns_meta()).await;
+        host.prompt("goal 1").await;
+        host.hears(|update| update["asyncTaskId"] == "own-1" && update["state"] == "completed").await;
+        let named = json!({"sessionId": "t1", "_meta": {"codync": {"ownTurn": "own-1"}}});
+        host.write(json!({"method": "session/cancel", "params": named})).await;
+        assert_eq!(host.prompt("nothing").await["stopReason"], "end_turn");
+    }
+
+    /// Codex begins it at once, here while the prompt's answer still waits on what the turn left running.
+    #[tokio::test]
+    async fn a_turn_codex_begins_by_itself_comes_after_the_answer_of_the_prompt_before() {
+        let mut host = Host::open(true, own_turns_meta()).await;
+        assert_eq!(host.turn("silent watch\nstart server\ngoal serve").await, ["server runs"]);
+        host.hears(|update| update["toolCallId"] == "serve").await;
+        assert_eq!(host.told(), ["own-1 runs"], "its command isn't one the prompt's turn left running");
+    }
+
+    #[tokio::test]
+    async fn a_turn_codex_began_by_itself_that_fails_says_why() {
+        let mut host = Host::open(false, own_turns_meta()).await;
+        host.prompt("goal fail").await;
+        let ended = host.hears(|update| update["state"] == "failed").await;
+        let error = &ended["error"];
+        assert_eq!(error["message"], "Out of usage");
+        assert!(error["data"]["errorKind"].is_string(), "the host moves on by it: {error}");
+    }
+
+    /// Codex works in a turn it began by itself, on a command `serve` that ends with nothing but a stop.
+    async fn working_by_itself(mode: &str) -> Host {
+        let mut host = Host::open(true, own_turns_meta()).await;
+        assert_eq!(host.mode(mode).await, Ok(()));
+        host.prompt("goal serve").await;
+        host.hears(|update| update["toolCallId"] == "serve").await;
+        host
+    }
+
+    #[tokio::test]
+    async fn a_cancel_stops_a_turn_codex_began_by_itself_and_what_it_runs() {
+        let mut host = working_by_itself("workspace").await;
+        let named = json!({"sessionId": "t1", "_meta": {"codync": {"ownTurn": "own-1"}}});
+        host.write(json!({"method": "session/cancel", "params": named})).await;
+        host.until(|line| line["params"]["update"]["state"] == "stopped").await;
+        let answer = host.prompt("start build").await;
+        assert_eq!(answer["stopReason"], "end_turn", "the stop was that turn's alone");
+        assert_eq!(host.told(), ["own-1 runs", "own-1 stopped", "build runs"], "its command didn't run on");
+    }
+
+    #[tokio::test]
+    async fn a_turn_codex_began_by_itself_keeps_its_mode_as_a_prompts_does() {
+        let mut host = working_by_itself("agent-full-access").await;
+        assert_eq!(host.mode("read-only").await, Err(crate::acp::MODE_NEXT_TURN.to_owned()));
     }
 
     /// A session in Default whose turn runs a command until it is stopped, on a `codex` (`forget`: an old one).

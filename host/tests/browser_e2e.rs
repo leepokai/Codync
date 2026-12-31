@@ -72,6 +72,10 @@ async fn site() -> String {
 
 /// A host that finds the downloaded browser in its data.
 async fn host() -> Option<Host> {
+    browser_host(None).await
+}
+
+async fn browser_host(project: Option<&Path>) -> Option<Host> {
     let program = std::env::var_os("CODYNC_TEST_BROWSER")?;
     let home = std::env::temp_dir().join(format!("cb{}", &uuid::Uuid::new_v4().simple().to_string()[..6]));
     std::fs::create_dir_all(home.join("browser")).expect("made");
@@ -79,6 +83,15 @@ async fn host() -> Option<Host> {
     std::os::unix::fs::symlink(Path::new(&program), home.join("browser/app")).expect("linked");
     #[cfg(windows)]
     junction::create(Path::new(&program), home.join("browser/app")).expect("linked");
+    // Keep the Chrome socket path short but put sandboxed workspaces outside temporary folders.
+    #[cfg(not(unix))]
+    let _ = project;
+    #[cfg(unix)]
+    if let Some(project) = project {
+        std::fs::create_dir_all(project).expect("test folder");
+        std::os::unix::fs::symlink(project, home.join("bots")).expect("linked bot workspaces");
+        return Some(Host::start_in(home, &[("CODYNC_SANDBOX", std::ffi::OsStr::new("on"))]).await);
+    }
     Some(Host::start_in(home, &[]).await)
 }
 
@@ -164,7 +177,12 @@ async fn acts(host: &Host, bot: &str, inputs: Value) {
 async fn shown(host: &Host, bot: &str) -> Value {
     let hello = host.call("hello", json!({})).await;
     let open = hello["browser"]["open"].as_array().expect("a list").iter().find(|open| open["botId"] == bot).cloned();
-    open.unwrap_or_default()
+    let mut snapshot = open.unwrap_or_default();
+    if let Some(row) = snapshot.as_object_mut() {
+        assert!(row.remove("instance").expect("session instance").is_string());
+        assert_eq!(row.remove("ownerId").expect("owning bot"), bot);
+    }
+    snapshot
 }
 
 #[tokio::test]
@@ -179,6 +197,10 @@ async fn a_bot_asks_the_user_to_sign_in_and_goes_on_when_they_hand_the_browser_b
     std::fs::write(host.workspace(&bot).join("script.json"), rules.to_string()).expect("written");
     turn_on(&host, &bot).await;
     assert_eq!(host.call("browserFrame", json!({"botId": bot})).await, json!({"open": false}));
+    // Muting the push still leaves a live request that can be answered by handing back.
+    host.call("browserPreferences", json!({"botId": bot, "reminders": false})).await;
+    let hello = host.call("hello", json!({})).await;
+    assert_eq!(hello["browser"]["preferences"]["mutedBots"], json!([bot]));
     host.call("send", json!({"botId": bot, "text": "buy soup"})).await;
     host.reply(&bot, "Asked.").await;
     assert_eq!(shown(&host, &bot).await, json!({"botId": bot, "site": "127.0.0.1", "control": "bot", "asks": true}));
@@ -436,4 +458,110 @@ async fn a_page_that_keeps_a_password_is_closed_before_the_bot_gets_the_browser_
     let tabs = says(&host, &bot, "tabs", json!({"action": "list"})).await;
     assert!(!tabs.contains("/stuck"), "{tabs}");
     assert!(says(&host, &bot, "navigate", json!({"url": site})).await.contains("Title: Shop"));
+}
+
+#[tokio::test]
+async fn racing_viewers_cannot_type_or_hand_back_with_each_others_or_expired_receipts() {
+    let Some(host) = host().await else { return };
+    let bot = host.bot("Mika", "echo").await;
+    turn_on(&host, &bot).await;
+    says(&host, &bot, "navigate", json!({"url":site().await})).await;
+    let frame = host.call("browserFrame", json!({"botId":bot})).await;
+    let take = json!({"botId":bot, "take":true, "instance":frame["instance"].as_str().expect("instance")});
+    let (a, b) = tokio::join!(host.post("browserControl", &take), host.post("browserControl", &take));
+    assert_ne!(a.0, b.0);
+    let receipt = if a.0 { a.1 } else { b.1 };
+    let lease = receipt["lease"].as_str().expect("a lease");
+    let spectator = host.call("browserFrame", json!({"botId":bot})).await;
+    assert_eq!(spectator["control"], "elsewhere");
+    assert!(spectator.get("lease").is_none());
+    let owner = host.call("browserFrame", json!({"botId":bot,"lease":lease})).await;
+    assert_eq!(owner["control"], "user");
+    host.refused("browserOpen", json!({"botId":bot})).await;
+    host.refused("browserControl", json!({"botId":bot,"take":false})).await;
+    let mut key = json!({"botId":bot, "inputs":[{"type":"key","key":"Tab"}]});
+    host.refused("browserInput", key.clone()).await;
+    key["lease"] = json!(lease);
+    host.call("browserInput", key.clone()).await;
+    let back = json!({"botId":bot,"take":false,"lease":lease});
+    host.call("browserControl", back.clone()).await;
+    let fresh = host.call("browserControl", take.clone()).await;
+    let mut reclaim = take.clone();
+    reclaim["lease"] = fresh["lease"].clone();
+    let rotated = host.call("browserControl", reclaim).await;
+    assert_ne!(rotated["lease"], fresh["lease"]);
+    host.refused("browserControl", json!({"botId":bot,"take":false,"lease":fresh["lease"]})).await;
+    assert_ne!(fresh["lease"], lease);
+    host.refused("browserInput", key).await;
+    host.refused("browserControl", back).await;
+    host.call("browserControl", json!({"botId":bot,"take":false,"lease":rotated["lease"]})).await;
+    host.call("browserStop", json!({"botId":bot})).await;
+    says(&host, &bot, "navigate", json!({"url":site().await})).await;
+    host.refused("browserControl", take).await;
+}
+
+#[tokio::test]
+async fn a_shared_address_opens_a_fresh_tab_only_for_an_enabled_bot() {
+    let cwd = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("share-{}", uuid::Uuid::new_v4()));
+    let Some(host) = browser_host(Some(&cwd)).await else { return };
+    let (site, bot) = (site().await, host.fixture_bot("Share", "team_agent.py", "").await);
+    let share = json!({"botId":bot, "address":format!("{site}/login")});
+    host.refused("browserShare", share.clone()).await;
+    turn_on(&host, &bot).await;
+    let rejected = host.refused("browserShare", json!({"botId":bot,"address":format!("{site}/?token=secret")})).await;
+    assert!(!rejected.contains("secret"));
+    assert_eq!(host.call("browserSession", json!({"botId":bot})).await["open"], false);
+    host.call("browserShare", share.clone()).await;
+    // A target may be announced before Chrome supplies its URL. Check the front tab and the whole set.
+    let arrived = async |expected: usize| {
+        common::eventually("the shared page in a new tab", Duration::from_secs(10), async || {
+            let details = host.call("browserSession", json!({"botId":bot})).await;
+            details["control"] == "bot"
+                && details["tabs"][0]["site"] == "127.0.0.1"
+                && details["tabs"]
+                    .as_array()
+                    .is_some_and(|tabs| tabs.len() == expected && tabs.iter().all(|tab| tab["site"] == "127.0.0.1"))
+        })
+        .await;
+    };
+    arrived(1).await;
+    host.call("browserShare", share.clone()).await;
+    arrived(2).await;
+    let details = host.call("browserSession", json!({"botId":bot})).await;
+    let instance = &details["instance"];
+    let tab = &details["tabs"][1]["id"];
+    host.refused("browserStop", json!({"botId":bot,"instances":{}})).await;
+    host.refused("browserCloseTab", json!({"botId":bot,"instance":"stale","tab":tab})).await;
+    host.refused("browserCloseTab", json!({"botId":bot,"instance":instance,"tab":"other"})).await;
+    let close = json!({"botId":bot,"instance":instance,"tab":tab});
+    host.call("browserCloseTab", close.clone()).await;
+    arrived(1).await;
+    host.refused("browserCloseTab", close).await;
+    let last = json!({"botId":bot,"instance":instance,"tab":details["tabs"][0]["id"]});
+    host.call("browserCloseTab", last).await;
+    assert_eq!(host.call("browserSession", json!({"botId":bot})).await["open"], false);
+    host.call("browserShare", share.clone()).await;
+    arrived(1).await;
+    let next = host.call("browserSession", json!({"botId":bot})).await;
+    assert_ne!(&next["instance"], instance);
+    host.refused("browserStop", json!({"botId":bot,"instances":{(bot.clone()):instance}})).await;
+    host.call("browserShare", share.clone()).await;
+    arrived(2).await;
+    host.call("browserControl", json!({"botId":bot, "take":true})).await;
+    host.refused("browserShare", share).await;
+    // A restriction prevents new activity without locking the user out of shutting down.
+    let sandbox = host.call("botSandbox", json!({"botId":bot})).await;
+    if cfg!(unix)
+        && host.call("hello", json!({})).await["sandbox"]["support"] == "full"
+        && sandbox["bot"]["sandbox"]["networkUnavailable"].is_null()
+    {
+        host.call("setBotSandbox", json!({"botId":bot,"change":{"hold":"codync","network":"modelOnly"}})).await;
+        assert_eq!(host.call("browserSession", json!({"botId":bot})).await["open"], false);
+        assert!(shown(&host, &bot).await.is_object());
+    }
+    host.call("browserStop", json!({"botId":bot,"instances":{(bot.clone()):next["instance"]}})).await;
+    drop(host);
+    if cwd.exists() {
+        std::fs::remove_dir_all(cwd).expect("remove project");
+    }
 }

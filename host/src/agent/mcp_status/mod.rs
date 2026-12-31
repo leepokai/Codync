@@ -181,13 +181,31 @@ pub fn signed_in(store: &Store, backend: &str, login_profile: Option<&str>) {
     }
 }
 
-/// Marks each backend in `agents` that `agentMcp` supports, so clients don't probe unsupported agents or older hosts.
+/// The launch override is independent of whether we can list servers for this login.
+/// Clients translate this explanation when the user turns off the bot's switch.
+fn off_hint(id: &str) -> &'static str {
+    match id {
+        "claude" => "Claude Code skips account connectors. Built-in tools may remain.",
+        "codex" => "Codex disables entire plugins, including their other features.",
+        "copilot" => "Copilot plugins can still load MCP servers.",
+        "opencode" | "kilo" => "Managed settings may still load MCP servers.",
+        "grok" | "vibe" => "Servers in config.toml may still load.",
+        "omp" => "Servers listed in mcp.acpServers may still load.",
+        _ => "This agent may still load all its MCP servers.",
+    }
+}
+
 pub fn annotate(agents: &mut [Value]) {
     for agent in agents {
         if let Some(obj) = agent.as_object_mut()
-            && obj.get("id").and_then(Value::as_str).is_some_and(supported)
+            && let Some(id) = obj.get("id").and_then(Value::as_str)
         {
-            obj.insert("agentMcp".into(), json!(true));
+            let lists_servers = supported(id);
+            let hint = off_hint(id);
+            obj.insert("agentMcpOffHint".into(), json!(hint));
+            if lists_servers {
+                obj.insert("agentMcp".into(), json!(true));
+            }
         }
     }
 }
@@ -288,6 +306,9 @@ mod tests {
         assert_eq!(agents[0]["agentMcp"], json!(true));
         assert_eq!(agents[1]["agentMcp"], json!(true));
         assert!(agents[2].get("agentMcp").is_none());
+        assert_eq!(agents[0]["agentMcpOffHint"], "Claude Code skips account connectors. Built-in tools may remain.");
+        assert_eq!(agents[1]["agentMcpOffHint"], "Codex disables entire plugins, including their other features.");
+        assert_eq!(agents[2]["agentMcpOffHint"], "This agent may still load all its MCP servers.");
     }
 
     #[test]

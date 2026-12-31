@@ -6,7 +6,7 @@ description: Read before you change `prompt_caches.json`, or when you check agai
 
 `host/crates/memory/src/prompt_caches.json` holds what each model provider says of its prompt cache: how long it keeps
 one, what it costs, on which page that stands and the day it was read. The host compiles it in and works out from it
-when [*Compact while idle*](../plans/cold-rebase.md#compact-while-idle) recommends compacting a chat, and from what
+when [*Compact while idle*](../features/context-and-memory.md#idle-time-and-chat-size) recommends compacting a chat, and from what
 size on. It ships with the host; nothing is fetched while the host runs.
 
 **Only facts go in.** A recommended time or size is never written down: it is computed (`codync_mem::compaction::When`,
@@ -29,7 +29,7 @@ comes from this file's prices, and the time from how long the chat's cache lasts
 |---|---|---|
 | The provider's API, as the agent passes it on with each turn (Claude Code) or model call (GitHub Copilot), or the state of its account | `cache_ttl/reported.rs` | "Claude Code reports that this chat's cache lasts 1 hour." |
 | What the agent was started with: Claude Code's environment variables | `cache_ttl/setting.rs` | "The cache lasts 5 minutes, as set for Claude Code." |
-| The chat's own turns: one after a pause surely still read the chat from the cache, or surely read none of it ([how](../plans/cold-rebase.md#live-ttl)) | `cache_ttl/observed.rs` | "The cache has lasted at least 2 hours in this chat." |
+| The chat's own turns: one after a pause surely still read the chat from the cache, or surely read none of it ([how](../features/context-and-memory/cache-lifetime.md#what-a-turn-after-a-pause-shows)) | `cache_ttl/observed.rs` | "The cache has lasted at least 2 hours in this chat." |
 | This file, by the agent, how it signs in, and its model | `prompt_caches.rs` | "OpenAI's docs (2026-12-23) say the cache lasts at least 30 minutes." |
 | Nobody yet: the chat isn't compacted for its size until its turns tell, or the user picks a time | | "Unknown cache time: an idle chat isn't compacted unless you pick a time." |
 
@@ -38,7 +38,7 @@ Each is a module of its own (the first three in `host/src/agent/bot/cache_ttl/`)
 (the recommended time, when a chat is compacted, the idle stop) reads that one answer and never asks where it came
 from; only the reason in the apps names it. So a chat starts on this file's time and moves to the reported one with
 its first turn, and its recommended time and its compaction move with it. What a chat's turns said is kept in `kv` as
-`cache.<bot>.<session>` ([live TTL](../plans/cold-rebase.md#live-ttl)).
+`cache.<bot>.<session>` ([cache lifetime](../features/context-and-memory/cache-lifetime.md)).
 
 *Summarize long chats* is not among them: its size is for a chat in use, which is cheap to carry on with at any length
 while its cache lasts.

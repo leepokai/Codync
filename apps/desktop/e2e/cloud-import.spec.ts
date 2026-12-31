@@ -3,7 +3,8 @@ import { attach, openPage } from './sandbox.ts'
 
 // Computers → Codync Cloud → "+": E2B among the providers; a provider's name step offers the machines already in its
 // account (Existing on {provider}); one the provider won't wake shows why and adds nothing, one that runs is added under
-// its own name, and deleting it says the machine stays in the provider account (docs/plans/codync-cloud-providers.md).
+// its own name, and deleting it says the machine stays in the provider account
+// (docs/features/codync-cloud/providers.md).
 // Makes no machine: it needs a local cloud offering Codync Cloud (CLOUD_SECRET_KEYS) whose INSTABOX_API_URL, E2B_API_URL,
 // BOAT_API_URL and BOXD_API_URL are cloud/test/e2e/provider-stub.ts (`stub-awake` running, `stub-sleeper` refused a
 // wake); the sandbox runs on that cloud

@@ -131,7 +131,7 @@ frames its own text in one place:
 
 A session's prefix (the agent's tools, then its system prompt, then its history) is never rewritten while it lasts,
 so every turn reads it from the prompt cache. What changes is said after it, as a message. The one exception is the
-[rebase](../plans/cold-rebase.md#the-rebase) of a bot's own chat, Codync's every compaction but one
+[rebase](agent-prompt-and-cache.md#6-the-rebase) of a bot's own chat, Codync's every compaction but one
 [beside running work](../features/context-and-memory/compact-beside-work.md): the history is folded into a summary
 anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.
 
@@ -150,7 +150,7 @@ anyway, so the session starts over from fresh instructions and tools. A thread o
 - **One tool list** (`Actor::home`, `mcp::chat_tools`): the bot's chat, its threads (plan threads and outside apps'
   threads too) and its group chats get the same servers with the same tools and server text, built from the bot's
   own setup, so a fork lists what its source lists. Where the source's session keeps the servers it opened with while its
-  cache may hold ([warm reopen](../plans/cold-rebase.md#the-rule)), a fork opens with those too, each naming the fork's
+  cache may hold ([warm reopen](../features/context-and-memory/changes-in-a-session.md#warm-reopen)), a fork opens with those too, each naming the fork's
   own chat (`opened_servers::for_chat`), and hears of a connector turned on since as a warm patch. It keeps that list while its own cache may hold, and takes
   the servers as they are once that is gone; one taken away goes at once (`Actor::tools_wait`). Measured: one tool more or less (or a `permissions.deny` entry)
   and a fork reads 0 tokens from the cache. What a chat may not do there the host refuses at the call

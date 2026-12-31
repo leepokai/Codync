@@ -27,6 +27,8 @@ pub enum Event {
     RelayConnectionDead,
     /// The relay closed a device's link for sending more than it allows in 10 s (`relay`).
     RelayLinkRateLimited,
+    /// A webhook snapshot could not be read. Count the first deferral until sync succeeds.
+    RelayHookSyncDeferred,
     /// `host.log` passed its 10 MB while the host ran and moved to `host.log.1` (`logging::rotate_loop`).
     HostLogRotated,
     /// The host answered its own probe over 5 s late, once per run: it can't keep up with its bots
@@ -60,6 +62,7 @@ pub enum Event {
     ComputerAccessResumed,
     SignInStarted,
     SignInFailed,
+    DesktopAuthIssue,
     SignedIn,
     SignedOut,
     /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
@@ -76,7 +79,7 @@ pub enum Event {
     RemoteScreenPaused,
     ImagePreviewOpened,
     ImagePreviewAction,
-    /// A connector's detail sheet opened (from Extensions or a chat's connection request); nothing connects yet.
+    /// A connector's detail sheet opened (from Marketplace or a chat's connection request); nothing connects yet.
     ConnectorDetailOpened,
     /// Connect tapped on a connector's detail sheet.
     ConnectorConnectTapped,
@@ -268,9 +271,12 @@ pub enum Event {
     BrowserSwitched,
     BrowserInstalled,
     BrowserStarted,
+    BrowserTabClosed,
     BrowserClosed,
     BrowserRefused,
     BrowserInspected,
+    BrowserShared,
+    BrowserPreferences,
     BrowserWatched,
     BrowserTakenOver,
     BrowserHandedBack,
@@ -377,6 +383,8 @@ pub enum Event {
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
     /// Reconstruct a script after restart or idle eviction (outcome only).
+    WorkflowBudget,
+    WorkflowWorktree,
     WorkflowReplayed,
     /// Final result of one scripted agent call, excluding schema retries.
     WorkflowStepRan,
@@ -384,6 +392,8 @@ pub enum Event {
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
     WorkflowModelsChecked,
+    /// Static preview requested on workflow detail (shown, partial or invalid).
+    WorkflowScriptPreview,
     /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
     /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
     WorkflowScriptSaveFailed,
@@ -391,6 +401,9 @@ pub enum Event {
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
     WorkflowFileMoved,
+    WorkflowProjectReviewed,
+    WorkflowComposition,
+    NativeWorkflowSeen,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
     /// step failed).
     WorkflowStepMismatched,
@@ -409,7 +422,8 @@ pub enum Event {
     BotMessageHeld,
     /// What one side of a conversation asked another ended (`state`: `answered`, `passed`, `failed`; `reason`: why it
     /// failed, `store::rounds::Reason`, of which `lost` must stay zero (Bug fixes dashboard); `underWay`: work was left
-    /// between it and its answer for a while) (`chat::rounds`).
+    /// between it and its answer for a while; `endedThread`: whoever has a thread work asked it, and that work was over by
+    /// then) (`chat::rounds`).
     QuestionEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
@@ -603,6 +617,11 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
+    /// An agent told to stop in two rounds it began after the user's Stop began a third (`agent`): that didn't end its goal.
+    OwnTurnAfterStop,
+    /// The user pressed Stop again, in a turn the agent began by itself right after a Stop pressed between two (`agent`,
+    /// `goal`): that one was lost.
+    StopBetweenRoundsLost,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
     /// `background_stopped`, `detached_ended`, `question_taken_back`, `invalid`; `agent`).
@@ -635,6 +654,9 @@ pub enum Event {
     /// `git`), so it stays; sent again at each later look while it stays (Git before 2.31 left every one, fixed in
     /// #743).
     WorktreeRemoveFailed,
+    /// A worktree whose task was over stays for another worktree inside it, whose work used to go with the folder
+    /// (`reason`: `changes`, `commits`, `locked`, `agent`, `unread`); sent again at each later look while it stays.
+    WorktreeHeldByNested,
     /// Programs a thread left running in its worktree (a sandbox, a dev server started through its shell) were
     /// stopped (`count`; `when`: `task_end`, `removal`) (`work::leftovers`).
     OrphanDevServersStopped,
@@ -969,6 +991,7 @@ impl Event {
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
             Self::RelayLinkRateLimited => "relay_link_rate_limited",
+            Self::RelayHookSyncDeferred => "relay_hook_sync_deferred",
             Self::HostLogRotated => "host_log_rotated",
             Self::HostFellBehind => "host_fell_behind",
             Self::DatabaseUpgraded => "database_upgraded",
@@ -984,6 +1007,7 @@ impl Event {
             Self::ComputerAccessResumed => "computer_access_resumed",
             Self::SignInStarted => "sign_in_started",
             Self::SignInFailed => "sign_in_failed",
+            Self::DesktopAuthIssue => "desktop_auth_issue",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
             Self::SecretNotKept => "secret_not_kept",
@@ -1097,8 +1121,11 @@ impl Event {
             Self::BrowserSwitched => "browser_switched",
             Self::BrowserInstalled => "browser_installed",
             Self::BrowserStarted => "browser_started",
+            Self::BrowserTabClosed => "browser_tab_closed",
             Self::BrowserClosed => "browser_closed",
             Self::BrowserRefused => "browser_refused",
+            Self::BrowserPreferences => "browser_preferences",
+            Self::BrowserShared => "browser_shared",
             Self::BrowserInspected => "browser_inspected",
             Self::BrowserWatched => "browser_watched",
             Self::BrowserTakenOver => "browser_taken_over",
@@ -1144,14 +1171,20 @@ impl Event {
             Self::RoutineReportFailed => "routine_report_failed",
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
+            Self::WorkflowBudget => "workflow_budget",
+            Self::WorkflowWorktree => "workflow_worktree",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::NativeWorkflowSeen => "native_workflow_seen",
+            Self::WorkflowComposition => "workflow_composition",
+            Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
             Self::WorkflowScriptSubmitted => "workflow_script_submitted",
+            Self::WorkflowScriptPreview => "workflow_script_preview",
             Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
             Self::WorkflowStepMismatched => "workflow_step_mismatched",
             Self::WorkflowRunEmpty => "workflow_run_empty",
@@ -1231,6 +1264,8 @@ impl Event {
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",
+            Self::OwnTurnAfterStop => "own_turn_after_stop",
+            Self::StopBetweenRoundsLost => "stop_between_rounds_lost",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
             Self::MessageRouted => "message_routed",
@@ -1242,6 +1277,7 @@ impl Event {
             Self::ThreadMessageMisrouted => "thread_message_misrouted",
             Self::WorktreeFillFailed => "worktree_fill_failed",
             Self::WorktreeRemoveFailed => "worktree_remove_failed",
+            Self::WorktreeHeldByNested => "worktree_held_by_nested",
             Self::OrphanDevServersStopped => "orphan_dev_servers_stopped",
             Self::TaskWordsShown => "task_words_shown",
             Self::WorkRecalled => "work_recalled",

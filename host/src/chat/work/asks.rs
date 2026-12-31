@@ -5,14 +5,14 @@
 //! only the rules, and `work_status` as a thread has it. Every working thread of one bot takes part, whoever started it
 //! (the bot, the user, an outside app over MCP, a routine's run); never a plan thread, another bot's thread or a thread
 //! without a bot ([`takes_part`]). A question carries its asker's level (`super::level`), which holds the fork that
-//! answers it (`docs/plans/trust-domains.md`).
+//! answers it (`docs/architecture/permissions.md#message-levels`).
 
-use super::external::StartedBy;
+use super::external::{self, StartedBy, Target};
 use super::level as msg_level;
 use super::names::{app, sees_title, visible_title};
-use super::tasks::{self, Kind, Status, Task};
+use super::tasks::{self, Kind, Party, Status, Task};
 use super::thread::{Refused, thread_of};
-use super::{MAX_BRIEF, overlap, prompts};
+use super::{MAX_BRIEF, archive, overlap, prompts};
 use crate::access::{self, Level};
 use crate::analytics::{self, Event};
 use crate::chat::team::{self, Hold, conversation};
@@ -154,7 +154,7 @@ fn level(hub: &Hub, turn: &str, owner: &BotConfig, task: &Task) -> Result<Hold> 
 pub fn is_under_own_row(hub: &Hub, asker: &str, side: &str) -> bool {
     let cfg = hub.store.bot(asker).ok().flatten().map(|row| row.config);
     let thread = cfg.filter(|cfg| cfg.in_box() && cfg.owner() == side);
-    thread.is_some_and(|cfg| super::external::of_thread(&hub.store, &cfg).is_none())
+    thread.is_some_and(|cfg| external::of_thread(&hub.store, &cfg).is_none())
 }
 
 /// Whether `task`, in the box of bot `owner`, takes part: work, whoever started it (a routine's run too), but not a
@@ -394,7 +394,15 @@ fn works(target: &Task, label: &str) -> Result<()> {
     Ok(())
 }
 
-/// A message an outside party may send a thread it didn't start ([`from_outside`]).
+/// The outside party that asks a thread something, and what the rules leave it there.
+pub struct Outside<'a> {
+    pub by: &'a StartedBy,
+    /// It started that thread.
+    pub own: bool,
+    pub level: Access,
+}
+
+/// What an outside party may ask a thread ([`from_outside`]).
 pub struct FromOutside {
     pub thread: BotConfig,
     pub title: String,
@@ -402,55 +410,106 @@ pub struct FromOutside {
     pub lead: String,
     /// The outside party started that thread.
     pub own: bool,
+    /// The thread's own work is over, and stays so.
+    pub ended: bool,
 }
 
-/// Whether the thread of task `id` in bot `owner`'s box answers `text` from the outside party `by`, at `level`: as for
-/// another thread's message ([`check`]), only one that works now, from its side session. One it started itself (`own`)
-/// answers after its work ended too. The rules let `by` in already.
+/// Whether the thread of task `id` in bot `owner`'s box answers `text` from `party`: as for another thread's message
+/// ([`check`]), only one that works now, from its side session. One the party started itself answers after its work ended
+/// too, however that ended and out of the archive as well: the work stays as it is. `may` sees the task first, under the
+/// box's lock. The rules let the party in already.
 pub fn from_outside(
     hub: &Hub,
     owner: &BotConfig,
     id: &str,
-    (by, own): (&StartedBy, bool),
-    level: Access,
+    party: &Outside,
     text: &str,
+    may: impl Fn(&Target) -> Result<()>,
 ) -> Result<FromOutside> {
+    let side = |target: &Task| {
+        may(&external::target_of(hub, &owner.id, target))?;
+        side_of(hub, owner, target, party)
+    };
+    if party.own {
+        // A side session is one of a thread in the box: its thread comes back there, once it may be asked.
+        archive::bring_back_if(hub, &owner.id, id, |archived| side(archived).map(drop))?;
+    }
     tasks::change(hub, &owner.id, |tasks| {
-        let archived = own.then(|| super::archive::task(&hub.store, &owner.id, id)).flatten();
-        let Some(target) = tasks.iter().find(|t| t.id == id).or(archived.as_ref()) else {
+        let Some(target) = tasks.iter().find(|t| t.id == id) else {
             // Only the archive has it (`external::target` found it).
             return Err(Refused::error("ended", "that thread has ended: nothing was sent".to_owned()));
         };
-        let label = format!("\"{}\"", target.title);
-        if !talks(target) {
-            return Err(Refused::error(
-                "excluded",
-                format!("{label} is a plan thread: it takes no messages from apps"),
-            ));
-        }
-        if !own || target.thread.is_none() {
-            works(target, &label)?;
-        }
-        let thread = thread_of(&hub.store, target)?;
-        let held = access::stricter(level, super::ceiling_of(hub, &thread).0);
-        if !hub.ceilings.can_hold(&hub.store, &thread, held) {
-            return Err(Refused::error("cant_hold", "its agent has no mode careful enough".to_owned()));
-        }
-        let said = "It wrote this to your thread: not the user, and not your chat. Your reply is the answer and goes \
-                    back to it. Your own session goes on with its task meanwhile, and nothing here changes that task.";
-        let mut element = super::external::element(&by.label).ours(said);
-        if own {
-            element = element.ours(
+        let (thread, held) = side(target)?;
+        Ok(FromOutside {
+            title: target.title.clone(),
+            lead: from_party(target, party, held, text),
+            thread,
+            own: party.own,
+            ended: target.status.ended(),
+        })
+    })
+}
+
+/// The thread of `owner`'s task `target`, parked or not, whose side session answers `party`, and what holds that one; why
+/// it doesn't otherwise.
+fn side_of(hub: &Hub, owner: &BotConfig, target: &Task, party: &Outside) -> Result<(BotConfig, Access)> {
+    let label = format!("\"{}\"", target.title);
+    if !talks(target) {
+        return Err(Refused::error("excluded", format!("{label} is a plan thread: it takes no messages from apps")));
+    }
+    if !party.own || target.thread.is_none() {
+        works(target, &label)?;
+    }
+    let thread = target.thread.as_deref().and_then(|thread| archive::thread(&hub.store, &owner.id, thread));
+    let Some(thread) = thread else {
+        let why = format!(
+            "{label} ended too long ago: its thread is gone, so nothing there can answer. thread_read has what it came \
+             to, and thread_launch starts a new one"
+        );
+        return Err(Refused::error("gone", why));
+    };
+    let held = access::stricter(party.level, super::ceiling_of(hub, &thread).0);
+    if !hub.ceilings.can_hold(&hub.store, &thread, held) {
+        return Err(Refused::error("cant_hold", "its agent has no mode careful enough".to_owned()));
+    }
+    Ok((thread, held))
+}
+
+/// What the side session of the thread that works, or worked, on `target` is asked: `text` from `party`, held to `held`,
+/// after how that work stands and what `party` may still have done to it.
+fn from_party(target: &Task, party: &Outside, held: Access, text: &str) -> String {
+    let (stands, change) = match target.status {
+        Status::Stopped if target.stopper() == Party::User => (
+            "The user stopped your task, and only they start it again: answer from what you know of it, and do none of \
+             its work here.",
+            None,
+        ),
+        status if status.ended() => (
+            "Your task ended and stays as it is: answer from what you know of it, and take none of it up again here.",
+            Some(
+                "It started your thread: when it wants more done, say what that would take, and that thread_update has \
+                 your task go on with it.",
+            ),
+        ),
+        _ => (
+            "Your own session goes on with its task meanwhile, and nothing here changes that task.",
+            Some(
                 "It started your thread: when it wants the task changed, say how far it is and what that would take, \
                  and that thread_update puts it into the task.",
-            );
-        }
-        let caution = team::caution(held).trim_start();
-        if !caution.is_empty() {
-            element = element.ours(caution);
-        }
-        Ok(FromOutside { title: target.title.clone(), lead: element.data(text).to_string(), thread, own })
-    })
+            ),
+        ),
+    };
+    let said = format!(
+        "It wrote this to your thread: not the user, and not your chat. Your reply is the answer and goes back to it. \
+         {stands}"
+    );
+    let mut element = external::element(&party.by.label).ours(said);
+    if let Some(change) = change.filter(|_| party.own) {
+        element = element.ours(change);
+    }
+    let caution = team::caution(held).trim_start();
+    let element = if caution.is_empty() { element } else { element.ours(caution) };
+    element.data(text).to_string()
 }
 
 /// `thread` of `owner` was just asked something from its side session: unless its task ended in between, which leaves

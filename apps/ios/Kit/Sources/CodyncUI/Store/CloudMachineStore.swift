@@ -7,7 +7,7 @@ private let log = Logger(subsystem: "com.pokai.Codync", category: "CloudMachine"
 
 /// The account's Codync Cloud computers, for Computers → Codync Cloud: the providers they can run on with the keys to
 /// the user's own accounts there, whether this account may create them, creating another on a provider with a working
-/// key, and renaming one, deleting its snapshots or the whole machine (docs/plans/codync-cloud.md).
+/// key, and renaming one, deleting its snapshots or the whole machine (docs/features/codync-cloud.md).
 @MainActor
 @Observable
 public final class CloudMachineStore {

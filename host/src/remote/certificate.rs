@@ -1,6 +1,6 @@
-//! Device certificates (docs/plans/require-sign-in.md, phase 2): the Codync cloud vouches that a device key
-//! is in an account. Checking one is a signature check with a key compiled in, so pairing in person works
-//! with the cloud off, on a private relay, or with no network at all.
+//! Device certificates (docs/architecture/connections/sign-in-and-pairing.md): the Codync cloud vouches that a device
+//! key is in an account. Checking one is a signature check with a key compiled in, so pairing in person works with the
+//! cloud off, on a private relay, or with no network at all.
 
 use super::crypto;
 #[cfg(not(test))]

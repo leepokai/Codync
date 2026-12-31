@@ -6,9 +6,9 @@ description: Read when you ask why background tasks were first one at a time wit
 
 Archived 2026-11-15. This was the plan for background tasks as merged in 2.48.0: one task at a time, started and
 steered by the bot with four task tools. Before any release it became a queue of items
-([the event box](../plans/event-box.md)), which replaced those tools, the `stopTask` method, the bot's `tasks` list,
+([the event box](event-box.md)), which replaced those tools, the `stopTask` method, the bot's `tasks` list,
 the `task_*` analytics events and the limits by bot and by computer. **Current:**
-[the event box](../plans/event-box.md) (the design and what is left) and
+[the event box](event-box.md) (the design and what is left) and
 [background tasks](../features/work.md) (what is built). What stays here is the reasoning that still
 holds: why a task is a bot of its own, fork or brief, the report, and the spikes.
 
@@ -67,7 +67,7 @@ Its first turn opens its session one of two ways:
   (`compaction.<bot>.<session>`) is under half its window. The request carries the main session's frozen
   instructions (`context::snapshot(main).system`, Claude `_meta` or ACP `systemPrompt`) and the same MCP server list,
   so the prompt cache is shared; then `context::adopt` and `memory::opened` with the parent's memory revision. This
-  is the fork reply threads used ([threads](../plans/threads-for-teams.md#session-fork-as-it-was-implemented)) with a
+  is the fork reply threads used ([threads](threads-for-teams.md#session-fork-as-it-was-implemented)) with a
   different caller.
 - **Brief** (`session/new`). Used when a condition fails, or the fork errors or times out (logged, counted, never
   shown as a failure). Instructions are a fresh `context::render`; the first prompt carries what a fork would have
@@ -96,7 +96,7 @@ counted (`hops`, as bot requests) and refused past the limit.
 - **Who wrote it.** Because the tools run as the bot, a task's `edit_memory` is credited to the bot's runtime: the
   chat's session. A task's edits through its agent's file tools aren't tracked as a turn's (the tracker keeps one
   turn per bot); the bot's next scan takes them as changes made outside a turn. Turn tracking per session fixes both
-  ([still open](../plans/event-box.md#stages)).
+  ([the event box](event-box.md#parts), stage 9).
 - **Hearing each other.** Change notices are per session (`memory.announced.<bot>.<session>`): each session gets a
   `<memory_update>` at its next turn after the other wrote.
 - **Dreaming** stays the bot's: a task bot spawns no dreamer, and a task's transcript is not read.

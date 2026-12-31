@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.codync.android.core.*
 import com.codync.android.design.*
@@ -44,16 +43,14 @@ import com.kyant.shapes.RoundedRectangle
  * A bot's own browser (iOS `BrowserView`): the tab of chat or thread [id] as the bot works in it, and the user's touches and
  * keys in it once they take over. Closing it gives it back.
  */
-@Composable private fun BrowserView(id: String, name: String, store: AppStore) {
+@Composable internal fun BrowserView(id: String, name: String, store: AppStore, watching: Boolean = false) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.OwnBrowser))
-    val state by store.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val session = remember(id) { BrowserSession(id, store, scope) }
     val frame = session.frame
     val open = frame?.open == true
-    // The event tells of a change before the next picture does.
-    val control = state.openBrowser(id)?.control ?: frame?.control ?: "bot"
-    val mine = open && control == "user"
+    val control = frame?.control ?: "bot"
+    val mine = open && control == "user" && id in store.browserGrants
     var keyboard by remember { mutableStateOf(false) }
     // In the background nobody looks; the user keeps the browser, and has it back in front.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -61,11 +58,11 @@ import com.kyant.shapes.RoundedRectangle
     LaunchedEffect(mine) { if (!mine) keyboard = false }
     // Closing gives the browser back: the user has it (also before the first picture: opening the browser takes it over),
     // or asked for it and the computer hasn't answered yet.
-    var givesBack by remember(id, control) { mutableStateOf(control == "user") }
+    var givesBack by remember(id, control) { mutableStateOf(!watching && id in store.browserGrants) }
     val givesBackNow by rememberUpdatedState(givesBack)
     DisposableEffect(id) { onDispose { if (givesBackNow) store.controlBrowser(id, take = false) } }
     Column(Modifier.fillMaxSize()) {
-        ModalHeader("Browser") { if (open) IconButton("Close the browser", "power") { store.stopBrowser(id) } }
+        ModalHeader("Browser") { if (open && !watching) BrowserStop(id, store) }
         BrowserBar(frame?.url.orEmpty(), mine, { keyboard = false }) { session.send(listOf(it)) }
         Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Space.s12, vertical = Space.s8).clip(RoundedRectangle(Radius.m)).background(Palette.surface),
             contentAlignment = Alignment.Center) {
@@ -76,9 +73,9 @@ import com.kyant.shapes.RoundedRectangle
             }
             PageQuestion(frame?.dialog.takeIf { open }, mine) { session.send(listOf(it)) }
         }
-        if (frame?.open != false) BrowserFooter(session, BrowserState.controlNote(control, name, translator()), open, mine, keyboard, { keyboard = !keyboard }) {
-            if (!mine) givesBack = true
-            store.controlBrowser(id, take = !mine)
+        if (frame?.open != false) BrowserFooter(session, if (watching && frame?.instance == null) null else BrowserState.controlNote(control, name, translator()), open && (control != "elsewhere" || id in store.interruptedBrowsers), mine, keyboard, { keyboard = !keyboard }) {
+            if (!mine && !watching) givesBack = true
+            store.controlBrowser(id, take = !mine, instance = frame?.instance)
         }
     }
 }
@@ -112,12 +109,13 @@ import com.kyant.shapes.RoundedRectangle
 }
 
 /** What went wrong, who has the browser, and the button that changes that; the keyboard's while the user has it. */
-@Composable private fun BrowserFooter(session: BrowserSession, note: String, open: Boolean, mine: Boolean, keyboard: Boolean,
+@Composable private fun BrowserFooter(session: BrowserSession, note: String?, open: Boolean, mine: Boolean, keyboard: Boolean,
     toggleKeyboard: () -> Unit, takeOver: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, bottom = Space.s8), Arrangement.spacedBy(Space.s8)) {
         (session.error ?: "The connection to the browser was lost. Trying again…".takeIf { session.lost })?.let {
             Text(tr(it), style = Type.footnote, color = Palette.danger)
         }
+        if (note == null) return@Column
         Text(note, style = Type.footnote, color = Palette.secondary)
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.s8), Alignment.CenterVertically) {
             if (mine) {

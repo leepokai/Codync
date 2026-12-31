@@ -3,6 +3,7 @@
 //! (`chat::group::across::prompt`). And how a bot here talks in such a group of another computer ([`how`]).
 
 use super::{FROM_GROUP, LINE_CHARS, Past, TALK, Told};
+use crate::chat::group::across::files::Named;
 use crate::chat::group::{self, HISTORY_LINES, WITHHELD};
 use crate::chat::team::{conclusion, conversation};
 use crate::hub::Hub;
@@ -117,6 +118,10 @@ fn message(hub: &Hub, told: &Told<'_>, e: &Entry, clip: Option<usize>, reads: bo
     let mut message = json!({"from": from, "text": text, "asks": asks});
     if reads && let Some(quoted) = e.data["replyTo"]["text"].as_str() {
         message["quotes"] = quoted.into();
+    }
+    if reads && by_user {
+        // That computer fetches them for its bot.
+        message["files"] = json!(Named::of(&e.data["attachments"]));
     }
     message
 }

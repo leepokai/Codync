@@ -4,7 +4,7 @@ description: Read before you change who may reach a computer, pairing, the accou
 
 # Connections and accounts
 
-Who may reach a computer, how, and what each state is called. Agreed 2026-11-02; [optional sign-in](../plans/optional-sign-in.md) changed rules 2 and 3 on 2026-11-06. [Work](#work) lists what is built and what isn't yet. Wire details stay in [remote relay](../reference/remote-relay.md).
+Who may reach a computer, how, and what each state is called. How the code does it: [sign-in and pairing](connections/sign-in-and-pairing.md). Why: [require sign-in](../archive/require-sign-in.md) (2026-11-02), and [optional sign-in](../plans/optional-sign-in.md), which changed rules 2 and 3 on 2026-11-06. Wire details stay in [remote relay](../reference/remote-relay.md).
 
 **People sign in; computers join an account.** An app someone uses (iPhone, Android, desktop) may sign in. A host never signs in: it may be *in* an account, which the cloud records as the computer's owner. The computer keeps no account credentials, so a compromised server gives up its own bots, never the account.
 
@@ -19,7 +19,7 @@ Who may reach a computer, how, and what each state is called. Agreed 2026-11-02;
 - [Headless computers](#headless-computers)
 - [States](#states)
 - [Not doing](#not-doing)
-- [Work](#work)
+- [Not built](#not-built)
 - [Prior art (checked 2026-11-02)](#prior-art-checked-2026-11-02)
 
 ## Terms
@@ -169,23 +169,11 @@ Words retired with this design:
 - **Locking a managed computer's settings.** It can't hold against the CLI, and the managed computer stays its own.
 - **Managed computers managing others.** A guideline, not enforced: nothing records "I am managed", chains and cycles add no power, and the manager list lives in the app.
 
-## Work
+## Not built
 
-Phases, file-level steps, tests and risks: [require sign-in](../plans/require-sign-in.md).
-
-| Order | Change | Status |
-| --- | --- | --- |
-| 1 | Delete the account from inside the apps (App Store 5.1.1(v), Google Play). The cloud already cleans up on Clerk's `user.deleted` | Built (2.35.0) |
-| 2 | Sign-out stops the phone's alerts and keeps its key (the desktop revokes its cloud device); Start over and Delete account hand it back | Built (2.36.0) |
-| 3 | Sign-in required in every app (optional again, row 11); the phone's signed-out pairings move into the account on first sign-in (with their device and push keys when the account context is new on that phone, otherwise a list to scan again). Builds without Clerk keep the signed-out context | Built (2.35.0) |
-| 4 | Same-account QR: the cloud-signed account proof, the host recording each device's account, joining an unowned computer on first scan with a confirmation, short codes, the refusal message | Built (2.36.0) |
-| 5 | Changing accounts drops every old-account device; the move dialog's text says so | Built (2.36.0); joining a first account keeps the phones paired before 2.36.0 |
-| 6 | The main-window notice for an app and computer in different accounts; the phone's refusal text | Built (2.35.0, 2.36.0) |
-| 7 | One-click host install over SSH, then the app asks about **Add to account** | Built (2.41.0) |
-| 8 | Honor the 15-minute lease when the relay drops | Not built: account devices are refused until the cloud state syncs again |
-| 9 | The renames above, in every client | Not built |
-| 10 | Desktop apps as devices (encrypted channel), so one computer can use another's bots | Not built |
-| 11 | [Optional sign-in](../plans/optional-sign-in.md): signed-out phones, computers in no account, the relay only within an account | Built (2.41.0); the relay check is off on the main cloud until the release steps run |
+- Honoring the 15-minute lease when the relay drops: account devices are refused until the cloud state syncs again.
+- The [words retired](#states) with this design, in every client.
+- Desktop apps as devices (encrypted channel), so one computer can use another's bots.
 
 ## Prior art (checked 2026-11-02)
 

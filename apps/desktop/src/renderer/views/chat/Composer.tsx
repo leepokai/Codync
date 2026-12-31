@@ -168,13 +168,14 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
 
   const suggestions = mentionSuggestions(draft, members)
   const mention = (member: Bot) => {
-    setDraft(withMention(draft, member))
+    setDraft(withMention(draft, member, members))
     field.current?.focus()
   }
   const mentionMenu = useComposerMenu(draft, draft.length, suggestions, mention, (m) => returnMentions(m, draft))
 
   const trigger = caret && caret.start !== caret.end ? null : slashTrigger(draft, caret?.end ?? draft.length)
-  const allCommands = slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads)
+  // A group on another computer runs that one's commands, which it takes from nobody else.
+  const allCommands = bot?.ownedBy ? [] : slashCommands(bot, '', plugins.installedSkills, members, store.hasPlanThreads)
   const offered = chatCommands(allCommands, !!thread)
   const capsules = capsulesOf(offered, tr)
   const commands = trigger === null ? [] : offeredAt(matching(offered, trigger.query), trigger.place)

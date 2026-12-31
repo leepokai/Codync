@@ -100,3 +100,23 @@ async fn cursor_asks_before_trusting_a_folder_and_remembers_the_answer() {
     drop(host);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn a_workflow_folder_trust_request_is_visible_in_the_bots_chat() {
+    let root = std::env::temp_dir().join(format!("codync-workflow-trust-{}", uuid::Uuid::new_v4()));
+    let bin = root.join("bin");
+    write_cursor(&bin);
+    let host = Host::start_with(&[(common::PATH_FIRST, bin.as_os_str())]).await;
+    let bot = host.call("createBot", json!({"name":"Reader","backend":"cursor","connectors":[],"notify":false})).await;
+    let id = bot["bot"]["id"].as_str().unwrap();
+    let script = r#"export const meta = {name:"Trust"}
+return await agent("Read", {bot:"BOT",required:true});"#
+        .replace("BOT", id);
+    let made = host.call("createWorkflow", json!({"title":"Trust","script":script})).await;
+    host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"trust"})).await;
+    let card =
+        wait_for(&host, id, "workflow trust card", |e| e["data"]["connectionRequest"]["kind"] == "folderTrust").await;
+    assert_eq!(card["data"]["connectionRequest"]["status"], "pending");
+    drop(host);
+    std::fs::remove_dir_all(root).unwrap();
+}

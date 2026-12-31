@@ -1,7 +1,7 @@
-//! What the call's voice hears from the computer while the call lasts (`docs/plans/voice-architecture.md`, stage
-//! 2): the bot's final replies, approvals and choices waiting, failures, and short progress while it works, in its
-//! chat or on a task in the background (`chat::work`). Each goes out as a
-//! `call` event that only the app holding the call receives (`api::events`), worded for the call's voice (a
+//! What the call's voice hears from the computer while the call lasts
+//! (`docs/features/voice-call.md#how-the-voice-talks`): the bot's final replies, approvals and choices waiting,
+//! failures, and short progress while it works, in its chat or on a task in the background (`chat::work`). Each goes
+//! out as a `call` event that only the app holding the call receives (`api::events`), worded for the call's voice (a
 //! realtime model relays it; on-device and speech-to-text calls read it aloud); the app hands it to its voice.
 
 use super::speech::spoken;

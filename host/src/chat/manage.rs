@@ -7,11 +7,11 @@
 
 use crate::actions::{Ask, Gate, Kind};
 use crate::chat::naming::MAX_NAME_CHARS;
-use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction};
+use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction, notice};
 use crate::chat::profile::{MAX_INSTRUCTIONS_CHARS, checked_instructions, checked_name};
 use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
-use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Lane, LimitKey};
+use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, LimitKey};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -152,7 +152,7 @@ fn check_manages(caller: &BotConfig, bot: &BotConfig) -> Result<()> {
 
 /// What a new bot takes over from `manager`, as its approval card was built on it.
 fn handed_on(manager: &BotConfig) -> Value {
-    json!({"mode": manager.mode, "connectors": manager.connectors, "skills": manager.skills})
+    json!({"mode": manager.mode, "connectors": manager.connectors, "skills": manager.skills, "harnessMcp": manager.harness_mcp})
 }
 
 /// Refuses another bot of `manager`'s once it, or a bot up its `createdBy` line, has as many bots under it (the bots it
@@ -222,6 +222,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     let mut body = Value::Object(fields.clone());
     body["connectors"] = json!(source.connectors);
     body["skills"] = json!(source.skills);
+    body["harnessMcp"] = source.harness_mcp.into();
     body["createdBy"] = source.id.clone().into();
     let mut cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
     // Its id before its card: a host cut off while making it finds the bot by it (`check_create`).
@@ -310,7 +311,7 @@ pub(crate) async fn execute_create(hub: &Arc<Hub>, payload: &Value) -> Result<Va
                 let bot = still_manages(&hub, &asked)?;
                 if handed_on(&bot) != asked["handedOn"] {
                     return Err(writes::stale(
-                        "The user changed your mode, connectors or skills",
+                        "The user changed your mode, connectors, agent MCP setting or skills",
                         "this bot wasn't created",
                         "create it, if it's still needed,",
                     ));
@@ -653,12 +654,6 @@ fn save_routines(hub: &Arc<Hub>, bot: &str, routines: &[Value]) -> Vec<Value> {
     // One saved as paused cancels its waiting runs: those leave `bot`'s box.
     crate::chat::work::routines_changed(hub, bot);
     saved
-}
-
-/// A line in the managing bot's chat, where it works now.
-fn notice(hub: &Hub, bot: &str, data: &Value) {
-    let lane = hub.runtime(bot).lane.unwrap_or_else(|| Lane::main(bot));
-    hub.add_entry(&lane, EntryKind::Notice, hub.store.max_turn(bot), data);
 }
 
 #[cfg(test)]

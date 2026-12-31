@@ -136,6 +136,8 @@ fn task_update(task: &Task) -> Value {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": task.id, "taskType": task_type(*kind),
             "name": name, "description": description, "toolCallId": tool_call,
         }),
+        TaskChange::Workflow { activity, steps } => json!({"sessionUpdate":"async_task_progress","asyncTaskId":task.id,
+            "description":activity,"workflowProgress":steps}),
         TaskChange::Progress { activity } => {
             json!({"sessionUpdate": "async_task_progress", "asyncTaskId": task.id, "description": activity})
         }
@@ -155,6 +157,7 @@ fn task_type(kind: TaskKind) -> &'static str {
         TaskKind::Workflow => "workflow",
         TaskKind::Monitor => "monitor",
         TaskKind::Turn => "turn",
+        TaskKind::Goal => "goal",
         TaskKind::Other => "other",
     }
 }

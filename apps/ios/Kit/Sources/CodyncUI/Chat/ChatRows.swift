@@ -41,6 +41,9 @@ struct ChatRow: View {
         case "user":
             VStack(alignment: .trailing, spacing: Space.s4) {
                 if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary) }
+                if let computer = entry.data.fromComputer {
+                    Text(L10n.fill(L10n.tr("From {computer}"), ["computer": computer])).font(.caption).foregroundStyle(Palette.secondary)
+                }
                 UserBubble(entry: entry, reply: reply, selectText: selectText, openQuote: openQuote, rewind: rewind)
                 ReactionsRow(entry: entry)
             }
@@ -193,7 +196,7 @@ private struct AskedName: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = one.bot.flatMap { model.bot($0) }
+        let bot = one.bot.flatMap { model.side($0) }
         HStack(spacing: Space.s4) {
             if let bot { PartyMark(bot: bot.id) }
             Text(one.name)
@@ -249,7 +252,7 @@ struct AnsweringRows: View {
     }
 
     private func name(_ one: Answering) -> some View {
-        let bot = one.bot.flatMap { model.bot($0) }
+        let bot = model.side(one.bot ?? one.id)
         return HStack(spacing: Space.s8) {
             if let bot { CharacterAvatar(bot: bot, size: AuthorLabel.face, animated: false) }
             Text(one.name)
@@ -273,7 +276,7 @@ struct AuthorLabel: View {
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = botId.flatMap(model.bot) ?? from?.botId.flatMap(model.bot)
+        let bot = botId.flatMap(model.side) ?? from?.botId.flatMap(model.bot)
         HStack(spacing: Space.s8) {
             if let bot { CharacterAvatar(bot: bot, size: Self.face, animated: false) }
             let color = bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary
@@ -692,7 +695,7 @@ struct ReactionsRow: View {
     var body: some View {
         let mine = entry.data.reactions ?? []
         let theirs = entry.data.botReactionGroups
-            .map { (emoji: $0.emoji, bots: $0.bots.compactMap(model.bot)) }
+            .map { (emoji: $0.emoji, bots: $0.bots.compactMap(model.side)) }
             .filter { !$0.bots.isEmpty }
         if !mine.isEmpty || !theirs.isEmpty {
             WrapLayout(spacing: Space.s4, fill: .greedy) {

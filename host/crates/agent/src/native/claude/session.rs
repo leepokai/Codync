@@ -180,6 +180,7 @@ impl Session {
         let env = launch::env(params);
         let bypass = bypass_allowed(&env);
         let mut args = launch::args(id, start, params, bypass);
+        launch::add_schema(&mut args, bin, params);
         let (files, named) = Files::write(&launch_files::dir(), id, &launch::files(params, bypass))
             .map_err(|e| RpcError::kind("launch_files", format!("Claude Code didn't start: {e:#}")))?;
         args.extend(named);
@@ -642,6 +643,11 @@ fn own_turn_started() -> TaskChange {
 fn answer(end: &TurnEnd, result: &Value, cancelled: bool) -> Result<Value, RpcError> {
     let reason = |r: &str| {
         let mut answer = json!({"stopReason": r});
+        if r == "end_turn"
+            && let Some(value) = result.get("structured_output")
+        {
+            answer["_meta"]["structuredOutput"] = value.clone();
+        }
         if let Some(usage) = usage(&result["usage"]) {
             answer["usage"] = usage;
         }
@@ -655,6 +661,10 @@ fn answer(end: &TurnEnd, result: &Value, cancelled: bool) -> Result<Value, RpcEr
         (_, Some("max_tokens"), _) => reason("max_tokens"),
         (TurnOutcome::Completed, ..) => reason("end_turn"),
         (TurnOutcome::Interrupted, ..) => reason("cancelled"),
+        // No validated output survived. Let the workflow validator request a correction.
+        (TurnOutcome::Failed, _, Some("error_max_structured_output_retries")) => {
+            Ok(json!({"stopReason":"end_turn","_meta":{"schemaMiss":true}}))
+        }
         (TurnOutcome::Failed, _, Some("error_max_turns")) => reason("max_turn_requests"),
         (TurnOutcome::Failed, ..) => {
             let message = end.error.clone().unwrap_or_else(|| "Claude Code couldn't finish the turn".to_owned());
@@ -868,6 +878,25 @@ mod tests {
         assert!(turn.take_dequeued(&json!({"cancelled": ["m2"]})).is_none(), "another message dequeued");
         assert!(turn.take_dequeued(&json!({"still_queued": [], "cancelled": ["m1"]})).is_some());
         assert!(turn.waiting.is_none() && turn.unread.is_empty() && !turn.cancelled, "the next prompt starts clean");
+    }
+
+    #[test]
+    fn exhausted_schema_attempts_allow_a_host_correction_but_other_errors_do_not() {
+        let end = TurnEnd { outcome: TurnOutcome::Failed, reason: None, error: None, category: None };
+        let result = json!({"subtype":"error_max_structured_output_retries"});
+        let missed = answer(&end, &result, false).unwrap();
+        assert_eq!(missed["stopReason"], "end_turn");
+        assert_eq!(missed["_meta"]["schemaMiss"], true);
+        assert_eq!(answer(&end, &result, true).unwrap()["stopReason"], "cancelled");
+        assert!(answer(&end, &json!({"subtype":"error_during_execution"}), false).is_err());
+    }
+
+    #[test]
+    fn only_a_finished_turn_delivers_the_structured_answer() {
+        let end = TurnEnd { outcome: TurnOutcome::Completed, reason: None, error: None, category: None };
+        let result = json!({"subtype":"success","structured_output":{"count":3}});
+        assert_eq!(answer(&end, &result, false).unwrap()["_meta"]["structuredOutput"]["count"], 3);
+        assert!(answer(&end, &result, true).unwrap().get("_meta").is_none());
     }
 
     #[test]

@@ -155,7 +155,7 @@ struct ConnectionRequestCard: View {
                     if let backend = model.hello?.backends.first(where: { $0.id == request.backend }) {
                         withAnimation(Motion.layout) { agent = backend }
                     } else {
-                        error = "Open \(request.title) in Extensions to sign in."
+                        error = "Open \(request.title) in Marketplace to sign in."
                     }
                 } else if request.kind == "app", let toolkit = request.toolkit {
                     withAnimation(Motion.layout) { app = ComposioApp(slug: toolkit, name: request.title) }

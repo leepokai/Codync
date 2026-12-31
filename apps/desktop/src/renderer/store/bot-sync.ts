@@ -1,4 +1,5 @@
 import { isChat, unseen, type AccessRequest, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
+import { isUndelivered, type GroupReach } from '@shared/groups-across'
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
 import { HostClient, HostError, type HostEvent } from '../client/host-client'
@@ -22,8 +23,8 @@ const MISMATCH_RECHECK = 30_000
 /** The mismatch recheck while an update asked from here runs, so the notice leaves soon after. */
 const UPDATE_RECHECK = 5_000
 /** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`;
- *  5: a plan's `hold`, whose `sandbox` older apps left out of their copy). */
-const MIRROR_FORMAT = 5
+ *  5: a plan's `hold`, whose `sandbox` older apps left out of their copy; 6: a group's `remoteMembers`). */
+const MIRROR_FORMAT = 6
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const same = (a: Connection, b: Connection) => a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)
@@ -247,6 +248,9 @@ export class BotSync extends BotMirror {
               if (catchUpLeft > 0) return
               this.fellBehindWatch.endCatchUp()
               this.finishRefetch()
+              // More may have been said in another computer's group than its catch-up holds.
+              for (const bot of this.bots.values()) if (bot.ownedBy) this.toRead.add(bot.id)
+              this.changed()
             },
             (error) => (error ? reject(error) : resolve()),
           )
@@ -498,7 +502,7 @@ export class BotSync extends BotMirror {
     await this.loadWorkflowSummaries()
     const session = this.workflowSession
     if (!session) return
-    if (!session.dirty) void this.pullWorkflowDetail(session.id)
+    if (!session.dirty && !session.id.startsWith('claude:')) void this.pullWorkflowDetail(session.id)
     if (session.runId) void this.pullWorkflowRun(session.runId)
     else if (session.followLive) {
       const client = this.live
@@ -620,6 +624,40 @@ export class BotSync extends BotMirror {
     if (!kept) return
     this.refetched = null
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-') || kept.has(e.id))
+  }
+
+  /** How the group `botId`, which another computer has, stands, where its newest messages are to be read for that now
+   * (`readGroup`); null: not now. */
+  reachToRead(botId: string): GroupReach | null {
+    const reach = this.live && this.toRead.has(botId) ? this.bots.get(botId)?.ownedBy?.reach : null
+    return reach && reach !== 'connecting' ? reach : null
+  }
+
+  /** Reads them: this app keeps none, so it asks after each catch-up and once that computer is back. One that failed waits
+   * for the next of those. While it can't be read, what waits for it, or what it refused, is all there is, and the rest is
+   * read once it is back. */
+  async readGroup(botId: string) {
+    const reach = this.reachToRead(botId)
+    if (!this.live || !reach) return
+    const asked = this.rev
+    try {
+      const page = await this.live.history(botId, Number.MAX_SAFE_INTEGER, 100)
+      if (reach !== this.bots.get(botId)?.ownedBy?.reach) return
+      if (reach !== 'here') {
+        for (const e of page) this.upsert(e)
+        return this.changed()
+      }
+      this.toRead.delete(botId)
+      // Taken in while it was asked, or not there yet.
+      const kept = (this.entries.get(botId) ?? []).filter((e) => e.rev > asked || e.id.startsWith('local-') || isUndelivered(e))
+      this.entries.set(botId, kept)
+      if (page.length < 100) this.historyComplete.add(botId)
+      else this.historyComplete.delete(botId)
+      for (const e of page) this.upsert(e)
+      this.changed()
+    } catch (error) {
+      console.warn('group history failed', error)
+    }
   }
 
   private isBelowFloor(e: Entry) {

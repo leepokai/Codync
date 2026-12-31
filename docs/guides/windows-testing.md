@@ -8,15 +8,16 @@ Codync ships x64 and ARM64 Windows apps (Electron + the matching bundled `codync
 checked in CI by default: `desktop-e2e.yml` runs the whole desktop Playwright suite, and the app's own host
 replacement, on a `windows-latest` runner on release pull requests, every night and on pull requests into `dev` that
 touch Windows ([Windows in CI](test-stack/desktop.md#windows-in-ci)); to run it on a branch before its pull request,
-`gh workflow run desktop-e2e.yml --ref <branch> -f windows_only=true`. Everyday end-to-end checks stay on the Mac
-(minimal e2e).
+`gh workflow run desktop-e2e.yml --ref <branch> -f windows_only=true`. Everyday end-to-end checks run in the app of the
+computer a change is made on ([who tests what](test-stack/who-tests-what.md)).
 
 The UTM virtual machine on the Mac below is optional: use it only for what a runner can't show (the packaged installer
 and its update, a real agent signed in with the user's account, Windows on ARM, the screen of a signed-in session), or
 to dig into a CI failure by hand. The VM slows the whole Mac down: start it for the check and stop it as soon as the
 check is done.
 
-Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`), in an empty
+Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`), on Windows and
+Linux split over four machines each ([what runs, and when](test-stack/host-tests.md#what-runs-and-when)), in an empty
 home of its own ([`tools/temp-home.mjs`](test-stack/host-tests.md#tests-never-see-the-real-home)):
 each test runs in its own process, so fixture hosts no longer contend on process-global memory scan
 locks and Windows runs them in parallel too. A test that fails and then passes on a retry is
@@ -137,7 +138,7 @@ $r | ConvertTo-Json -Depth 12
 ## Agents
 
 - *Install* in the agent sheet runs the CLI's native installer. Agents whose ACP adapter comes from
-  npm (Claude, Codex, Gemini, Qwen, …) need Node.js: without one on the VM, Extensions shows *Add
+  npm (Claude, Codex, Gemini, Qwen, …) need Node.js: without one on the VM, Marketplace shows *Add
   Node.js*, which puts Codync's own copy in `%USERPROFILE%\.codync\node` (see
   [agent setup](../features/marketplace.md)). To test the computer's own Node instead,
   `winget install OpenJS.NodeJS` (the VM has Node 24, ARM64).
@@ -285,10 +286,13 @@ only once a bot answers, leave `--cdp` out, which opens the app's window and sen
 
 - Agent launches in the VM depend on its network (see [agents](#agents)); a check that needs an
   npm adapter to start may not finish.
-- CI builds Windows only for pull requests and tags (`.github/workflows/host.yml`); a direct push
-  to `dev` gets no Windows compile. Clippy the whole host for Windows on the Mac with the
-  cross-build variables above and
-  `"$T/cargo" clippy --locked --target x86_64-pc-windows-gnu --all-targets -- -D warnings`.
+- `.github/workflows/host.yml` tests the host on Windows at a pull request's
+  [final run](pr-loops.md#which-jobs-run-when), on every push of a release pull request, and on
+  [a run by hand](test-stack/host-tests.md#what-runs-and-when) of the whole suite: not on the pushes before the final
+  run, nor on a direct push to `dev`. What doesn't compile or lint there shows on every push of a pull request
+  ([`lint for Windows`](test-stack/host-tests.md#windows-errors-on-every-push)). To know sooner, clippy the whole host for
+  Windows on the Mac with the cross-build variables above and
+  `"$T/cargo" clippy --locked --workspace --target x86_64-pc-windows-gnu --all-targets -- -D warnings`.
 
 Investigations done this way:
 

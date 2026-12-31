@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { api, attach, expectPlanUnavailable, openDetails, openPage, planUnavailable, taskRow, withPrefs, workBot } from './sandbox.ts'
 import { PLAN_HOLD } from '../src/shared/plans.ts'
 
-// Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it in the panel beside
+// Plan threads (docs/features/plan-threads.md): `/plan` from the chat opens one, its notice opens it in the panel beside
 // the chat (the Threads page has it too),
 // it lists with its group's threads (grouped by bot, under its bot's Plans; elsewhere marked a plan; Needs you while its
 // start card waits), shows its plan in the panel beside it with the version

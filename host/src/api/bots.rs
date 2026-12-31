@@ -493,9 +493,17 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let root = uploads_root(hub, str_arg(&b, "botId")?, b["taskId"].as_str())?;
             let id = str_arg(&b, "uploadId")?.to_owned();
             let offset = b["offset"].as_u64().unwrap_or(0);
-            let (data, size) =
-                tokio::task::spawn_blocking(move || crate::chat::uploads::read(&root, &id, offset, 384 * 1024))
-                    .await??;
+            let upload = id.clone();
+            let here = move || crate::chat::uploads::read(&root, &upload, offset, crate::chat::files::CHUNK_SIZE);
+            let (data, size) = match tokio::task::spawn_blocking(here).await? {
+                Ok(here) => here,
+                // One of another computer's group is there, unless it waits here to be sent.
+                Err(error) => {
+                    let Some((_, owner)) = across::reading::row(hub, str_arg(&b, "botId")?) else { return Err(error) };
+                    let which = across::files::Which::Upload(&id);
+                    across::files::get(hub, &owner, &owner.group, which, offset).await?
+                }
+            };
             json!({"data": base64::engine::general_purpose::STANDARD.encode(data), "size": size})
         }
         "send" => {
@@ -822,12 +830,13 @@ fn pasted_in<'a>(b: &'a Value, text: &str) -> Vec<&'a str> {
 
 /// A `send` to `row`, a group of another computer: the message as that one has it, or as it waits here.
 async fn send_elsewhere(hub: &Arc<Hub>, row: &BotConfig, b: &Value) -> Result<Entry> {
-    if !attachment_ids(b).is_empty() || !b["call"].is_null() {
-        bail!("only text can be sent to a group of another computer");
+    if !b["call"].is_null() {
+        bail!("a call with a group works on the computer that has it");
     }
     let text = b["text"].as_str().unwrap_or_default().trim();
-    let mut data =
-        json!({"text": text, "clientNonce": b["clientNonce"], "attachments": [], "pasted": pasted_in(b, text)});
+    let attachments = crate::chat::uploads::resolve_all(&crate::chat::uploads::root(row), &attachment_ids(b))?;
+    let mut data = json!({"text": text, "clientNonce": b["clientNonce"], "attachments": attachments,
+        "pasted": pasted_in(b, text)});
     if let Some(id) = b["replyTo"].as_str().filter(|id| !id.is_empty()) {
         data["replyTo"] = across::writing::quote(hub, row, id, b["replyPart"].as_str()).await?;
     }

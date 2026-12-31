@@ -1,8 +1,8 @@
 # Signed out, a phone pairs with a computer in no account and connects only over Wi-Fi or Tailscale
-# (docs/plans/optional-sign-in.md). Needs a sandbox host in no account (`npm run dev` without `--cloud`) that the phone
-# can reach and a signed-out phone (tools/maestro-run.mjs empties a simulator's Keychain first). signed-out-pairing.js
-# asks the host for the link, and signed-out-approve.js answers the computer's question once the phone shows what to
-# compare.
+# (docs/architecture/connections/sign-in-and-pairing.md). Needs a sandbox host in no account (`npm run dev` without
+# `--cloud`) that the phone can reach and a signed-out phone (tools/maestro-run.mjs empties a simulator's Keychain
+# first). signed-out-pairing.js asks the host for the link, and signed-out-approve.js answers the computer's question
+# once the phone shows what to compare.
 # Pairing finishes setup, so it runs on its own, apart from `smoke`:
 #   node tools/maestro-run.mjs --flows signed-out-pairing.yaml --phones ios
 # maestro-run: not in CI: tools/ci-e2e-pair.sh runs it.

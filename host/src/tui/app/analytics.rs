@@ -59,6 +59,7 @@ impl App {
     /// The screen the user is on, other than the conversation: the topmost overlay that is one.
     fn screen_on_top(&self) -> Option<Screen> {
         self.overlays.iter().rev().find_map(|o| match o {
+            Overlay::Browsers { .. } => Some(Screen::BrowserSessions),
             Overlay::Usage(_) | Overlay::UsageChooser { .. } => Some(Screen::Usage),
             Overlay::Pair(_) => Some(Screen::Pairing),
             Overlay::Network(_) => Some(Screen::Network),

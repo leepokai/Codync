@@ -114,6 +114,8 @@ try {
   rmSync(scratch, { recursive: true, force: true })
 }
 
+const workflow = readFileSync(join(dirname(script), '../.github/workflows/prove.yml'), 'utf8')
+
 // The workflow's copy of the base's script holds all of tools/: a script that starts importing another one still runs.
 const runner = mkdtempSync(join(tmpdir(), 'codync-prove-'))
 try {
@@ -128,12 +130,28 @@ try {
   git('add', '-A')
   git('commit', '-qm', 'base')
   git('commit', '-q', '--allow-empty', '-m', 'fix')
-  const workflow = readFileSync(join(dirname(script), '../.github/workflows/prove.yml'), 'utf8')
   const step = workflow.match(/- name: The base's copy of the script.*\n {8}run: \|\n((?: {10}.*\n)+)/)[1]
   execFileSync('bash', ['-e', '-c', step], { cwd: repo, env: { ...process.env, RUNNER_TEMP: runner, GIT_CONFIG_GLOBAL: join(runner, 'gitconfig') } })
   assert.deepEqual(tools.filter((name) => !existsSync(join(runner, 'base/tools', name))), [], 'left out of the copy')
 } finally {
   rmSync(runner, { recursive: true, force: true })
+}
+
+// The job's own condition, read as JavaScript: an edited description runs the tests again only when that can change the answer.
+{
+  const [, condition] = workflow.match(/\n {2}prove:\n {4}if: >-\n((?: {6}.*\n)+)/)
+  const holds = new Function('github', 'startsWith', 'contains', `return Boolean(${condition.replace(/\.(?=[a-z])/g, '?.')})`)
+  const runs = (event) => holds({ event }, (text, start) => (text ?? '').startsWith(start), (text, part) => (text ?? '').includes(part))
+  const edited = (changes, pull_request = { title: 'fix: x', body: 'new evidence' }) => runs({ action: 'edited', changes, pull_request })
+  for (const title of ['fix: x', 'fix(host): x', 'fix!: x']) assert.ok(runs({ action: 'synchronize', pull_request: { title, body: null } }), title)
+  assert.ok(!runs({ action: 'opened', pull_request: { title: 'feat: x' } }), 'only a fix')
+  assert.ok(!edited({ body: { from: 'old evidence' } }), 'the evidence alone')
+  assert.ok(edited({ title: { from: 'feat: x' } }), 'a title')
+  assert.ok(edited({ base: { ref: { from: 'main' } } }), 'a base')
+  assert.ok(edited({ body: { from: '' } }, { title: 'fix: x', body: 'Prove: N/A: UI only' }), 'a waiver written')
+  assert.ok(edited({ body: { from: 'Prove: N/A: UI only' } }), 'a waiver taken out')
+  // A group for the whole workflow would let the run of an edit that skips the job cancel the one still going.
+  assert.ok(!/^concurrency:/m.test(workflow) && /\n {4}concurrency:\n {6}group: /.test(workflow), 'the job has the group')
 }
 
 console.log('pr-prove: ok')

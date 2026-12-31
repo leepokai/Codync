@@ -81,7 +81,7 @@ struct InstallSheet: View {
             underway = !Task.isCancelled
         }
         .onDisappear { model.runsSetups ? session.leave() : session.close() }
-        // Watching it is seeing how it went: no notice for it in Extensions.
+        // Watching it is seeing how it went: no notice for it in Marketplace.
         .onChange(of: [session.term ?? "", model.setupNotices.map(\.term).joined()]) {
             if let term = session.term, model.setupNotices.contains(where: { $0.term == term }) { model.dismissSetupNotice(term) }
         }

@@ -2,7 +2,8 @@
 //! then the user's other computers it may work on (`botComputers`). The cursor picks a line; the keys act on the
 //! computer it belongs to: Space its switch, `f` / `s` / `u` Files, Shell, Use the computer, `a` adds a folder, `x`
 //! removes a folder or stops a job. On this computer `b` / `t` / `d` are the bot's own browser: its switch, trying a
-//! failed download again, deleting its data. The apps' live picture of the screen isn't here: a terminal can't draw it.
+//! failed download again, deleting its data. `i` changes idle time and `r` changes sign-in reminders.
+//! The apps' live picture of the screen isn't here: a terminal can't draw it.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
@@ -89,7 +90,7 @@ impl App {
                 return Some(Overlay::Computer(page));
             }
             KeyCode::Char(' ' | 'u') if line == Line::Own => self.switch_own(&page.bot),
-            KeyCode::Char(c @ ('b' | 't' | 'd' | 'h' | 'c')) if line == Line::Own => {
+            KeyCode::Char(c @ ('b' | 't' | 'd' | 'c' | 'i' | 'r')) if line == Line::Own => {
                 if let Some(confirm) = self.browser_key(&page.bot, c) {
                     self.overlays.push(Overlay::Computer(page));
                     self.overlays.push(Overlay::Confirm(confirm));
@@ -118,20 +119,24 @@ impl App {
     }
 
     /// The bot's own browser: `b` turns it on or off, `t` tries its download again, `d` asks to delete what it
-    /// keeps, `h` gives it back to the bot, `c` closes it.
+    /// keeps and `c` closes it.
     fn browser_key(&self, id: &str, key: char) -> Option<Confirm> {
         let on = self.bots.get(id).is_some_and(|b| b.browser);
         match key {
             'b' if on || browser::supported(&self.browser) => {
                 self.call("updateBot", json!({"id": id, "browser": !on}), After::Nothing);
             }
+            'i' | 'r' if on && self.browser["preferences"].is_object() => {
+                let prefs = &self.browser["preferences"];
+                let body = if key == 'i' {
+                    json!({"idleMinutes": if prefs["idleMinutes"] == 30 { 10 } else { 30 }})
+                } else {
+                    json!({"botId": id, "reminders": !browser::reminds(prefs, id)})
+                };
+                self.call("browserPreferences", body, After::Nothing);
+            }
             't' if on && browser::failed(&self.browser) => self.call("browserInstall", json!({}), After::Nothing),
-            'h' if browser::yours(&self.browser, id) => {
-                self.call("browserControl", json!({"botId": id, "take": false}), After::Nothing);
-            }
-            'c' if browser::open(&self.browser, id).is_some() => {
-                self.call("browserStop", json!({"botId": id}), After::Nothing);
-            }
+            'c' => return self.confirm_browser_stop(id),
             'd' if on && !self.browser.is_null() => {
                 let gone = tr(
                     "{name} is signed out of every site, and its cookies and downloads are deleted. This can't be undone.",
@@ -148,6 +153,30 @@ impl App {
             _ => {}
         }
         None
+    }
+
+    pub(in crate::tui) fn confirm_browser_stop(&self, id: &str) -> Option<Confirm> {
+        let current = browser::open(&self.browser, id)?;
+        let mut names = Vec::new();
+        let mut body = json!({"botId":id});
+        for row in self.browser["open"].as_array()? {
+            let chat = row["botId"].as_str()?;
+            if chat != id && (current["ownerId"].is_null() || current["ownerId"] != row["ownerId"]) {
+                continue;
+            }
+            names.push(browser::conversation(self, chat));
+            if current["instance"].is_string() {
+                body["instances"][chat] = row["instance"].clone();
+            }
+        }
+        Some(Confirm {
+            title: tr("Close all tabs?").into_owned(),
+            detail: names.join(" · "),
+            note: String::new(),
+            button: "Close all tabs",
+            act: ConfirmAct::StopBrowser(body),
+            scroll: Scroll::default(),
+        })
     }
 
     /// A key on another computer's lines: what it changes there, unless that computer can't be changed now.
@@ -575,6 +604,21 @@ mod tests {
         press(&mut app, ' ');
         let sent = next_request(&mut requests).await;
         assert!(sent.contains("updateBot") && sent.contains(r#""computer":false"#), "only off is sent: {sent}");
+    }
+
+    #[tokio::test]
+    async fn idle_time_goes_to_the_computer_and_reminders_to_just_the_selected_bot() {
+        let (mut app, mut requests) = listed(json!([])).await;
+        app.bots.insert("b".into(), Bot::parse(&json!({"id": "b", "name": "B", "browser": true})).expect("a bot"));
+        app.browser = json!({"supported": true, "setup": {"state": "ready"}});
+        press(&mut app, 'r'); // An older host does not offer these controls.
+        app.browser["preferences"] = json!({"idleMinutes":10,"mutedBots":["b"]});
+        press(&mut app, 'i');
+        let idle = next_request(&mut requests).await;
+        assert!(idle.contains("browserPreferences") && idle.contains(r#""idleMinutes":30"#) && !idle.contains("botId"));
+        press(&mut app, 'r');
+        let reminders = next_request(&mut requests).await;
+        assert!(reminders.contains(r#""reminders":true"#) && reminders.contains(r#""botId":"b""#));
     }
 
     #[tokio::test]

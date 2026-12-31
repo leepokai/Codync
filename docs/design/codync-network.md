@@ -110,8 +110,8 @@ passes `aws_lc_rs::default_provider()` directly to `Endpoint::builder()`, so the
 `X25519MLKEM768` key share and two computers agree on it even when both TLS features are compiled in; without it rustls
 lists ML-KEM last and two rustls peers settled on classical X25519, which a recorder on the path (an iroh relay
 included) could open once quantum computers can. `computers_agree_on_ml_kem` in `node/endpoint.rs` checks the negotiated
-group. ring has no ML-KEM, so the crate's `tls-ring` default stays classical. A newer and an older computer still
-connect, on X25519.
+group. iroh's `tls-ring` has no ML-KEM (its separate `tls-ring-ml-kem`, new in 1.7, adds it, and the crate doesn't turn
+it on), so the crate's default stays classical. A newer and an older computer still connect, on X25519.
 
 iroh stays at 1.7 or later: before that, its UDP layer (`noq-udp`) set the IPv4 source address in a way macOS ignores,
 so a Mac reachable on two IPv4 addresses (Wi-Fi and Ethernet on one network, a VM's gateway) answered a handshake from
@@ -235,5 +235,5 @@ network. A computer can be in several networks.
 2. Hellos that carry only what changed, lifting the roster's per-computer cap.
 3. Account networks; per-network lists of offered bots, for networks shared with other people.
 4. A control channel for the standalone daemon on Windows (named pipe).
-5. Cloud assistants with an address and mailbox each, and one access table per computer:
-   [plan](../plans/cloud-assistant-addresses.md).
+5. Removing the names kept for apps from before the one access table:
+   [cloud assistant addresses](../plans/cloud-assistant-addresses.md).

@@ -104,7 +104,7 @@ fn joining(hub: &Hub) -> bool {
 }
 
 /// A private relay is the user's own; the Codync relay is for a computer in an account
-/// (docs/plans/optional-sign-in.md).
+/// (docs/architecture/connections/sign-in-and-pairing.md).
 fn relay_is_open(hub: &Hub, address: &cloud::Address) -> bool {
     address.kind == RelayKind::Private || owner(&hub.store).is_some()
 }

@@ -6,7 +6,7 @@ description: Read when an iPhone crash arrives in PostHog, or when its frames ar
 
 How an iPhone crash reaches PostHog with readable frames, how to read one, and what to do when
 it isn't readable. What the reports may contain: [usage analytics](../features/analytics.md#error-tracking).
-Why it is built this way: [error tracking detail](../plans/error-tracking-detail.md) (A1, A2).
+Why it is built this way: [error tracking detail](../archive/error-tracking-detail.md) (A1, A2).
 
 ## Contents
 

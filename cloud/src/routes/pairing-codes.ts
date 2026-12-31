@@ -1,5 +1,5 @@
-// Short pairing codes (docs/plans/require-sign-in.md, phase 3): a computer registers its pairing link under a code
-// people can type where scanning a terminal is awkward; a signed-in app trades the code for the link once.
+// Short pairing codes (docs/architecture/connections/sign-in-and-pairing.md): a computer registers its pairing link
+// under a code people can type where scanning a terminal is awkward; a signed-in app trades the code for the link once.
 // The computer's own check (the 6-digit code it shows when it asks) catches a cloud that hands out another link.
 
 import { ApiError, body, host, user, type Ctx } from "./common";

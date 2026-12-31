@@ -325,6 +325,7 @@ impl Actor {
         let (hub, cfg) = (self.hub.clone(), self.cfg.as_owner());
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
         let rebuilt = self.settle_session().await?;
+        self.prompted(!entry_ids.is_empty() || self.active_group.is_some());
         if !hidden {
             self.tell_moved();
         }
@@ -417,6 +418,14 @@ impl Actor {
         } else {
             self.compose(&sid, text).await?
         };
+        let prompt = if let Some(step) = &self.active_workflow
+            && !self.conn.as_ref().is_some_and(|c| c.adapter() == acp::Adapter::Claude)
+            && let Some(profile) = crate::workflows::worker::profile(&self.hub.store, step, &self.cfg.id)?
+        {
+            format!("{}\n\n{prompt}", profile.portable()?)
+        } else {
+            prompt
+        };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         let doing = if self.compacting.is_some() { super::compaction::SUMMARIZING } else { "Thinking…" };
         self.hub.set_runtime(&self.id(), |r| r.activity = doing.into());
@@ -437,7 +446,18 @@ impl Actor {
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
         self.network.turn_began();
-        let answer = acp.session(&sid).prompt(prompt).await?;
+        let schema = if self.conn.as_ref().is_some_and(|c| c.adapter() == acp::Adapter::Codex)
+            && let Some(step) = &self.active_workflow
+        {
+            crate::workflows::output_schema(&self.hub, step)?
+        } else {
+            None
+        };
+        let answer = acp.session(&sid).prompt_with_schema(prompt, schema).await?;
+        if let Some(step) = &self.active_workflow {
+            let name = crate::agent::fallback::called(&self.hub.store, &self.base, &self.cfg);
+            crate::workflows::record_executor(&self.hub, step, &name);
+        }
         work::round_started(&self.hub, &self.cfg);
         self.prompt_id = Some(answer.id());
         if !self.records.is_empty() {
@@ -723,8 +743,8 @@ impl Actor {
                 && self.stopped_for_message
                 && self.queue.iter().any(|q| matches!(q, Queued::User { .. })) => {}
             // A stopped turn says so even when its agent still ended it normally: its reply is withheld above.
-            (_, "cancelled") | (Err(_), _) => self.stop_notice("Stopped.", "cancelled"),
-            (Ok(_), _) if self.stop_requested => self.stop_notice("Stopped.", "cancelled"),
+            (_, "cancelled") | (Err(_), _) => self.say_stopped(),
+            (Ok(_), _) if self.stop_requested => self.say_stopped(),
             (_, reason) if cut_short(reason).is_some() => {
                 self.stop_notice(cut_short(reason).unwrap_or_default(), reason);
             }
@@ -746,7 +766,16 @@ impl Actor {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
             let failed_step = timed_out || (!stopped_step && (failed || stop_reason != "end_turn"));
-            let output = (!stopped_step && !failed_step).then(|| final_text.clone()).flatten();
+            let output = if stopped_step || failed_step || done.as_ref().is_ok_and(|v| v["_meta"]["schemaMiss"] == true)
+            {
+                None
+            } else {
+                done.as_ref()
+                    .ok()
+                    .and_then(|v| v["_meta"].get("structuredOutput"))
+                    .map(Value::to_string)
+                    .or_else(|| final_text.clone())
+            };
             let error = if timed_out {
                 Some("This step took too long".into())
             } else {
@@ -755,7 +784,12 @@ impl Actor {
                     Ok(_) => cut_short(&stop_reason).unwrap_or("The agent didn't finish.").into(),
                 })
             };
-            self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
+            self.settle_step(
+                output.as_deref(),
+                error.as_deref(),
+                stopped_step,
+                done.as_ref().ok().and_then(|a| a.get("usage")),
+            );
         }
         if stopped || failed || stop_reason != "end_turn" {
             self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")), false);
@@ -912,7 +946,7 @@ impl Actor {
     }
 
     /// Says why the running turn ended early; `stopReason` tells scripts (`codync-host send`) without the words.
-    fn stop_notice(&self, text: &str, reason: &str) {
+    pub(super) fn stop_notice(&self, text: &str, reason: &str) {
         self.notice_data(json!({"text": text, "style": NoticeStyle::Info, "stopReason": reason}));
     }
 
@@ -970,11 +1004,21 @@ impl Actor {
 
     /// The workflow step this turn ran is over: its run goes on from the `output`, or from the `error` that kept it from
     /// one. The step's session goes too, unless the run asks in it again.
-    pub(super) fn settle_step(&mut self, output: Option<&str>, error: Option<&str>, stopped: bool) {
+    pub(super) fn settle_step(
+        &mut self,
+        output: Option<&str>,
+        error: Option<&str>,
+        stopped: bool,
+        usage: Option<&Value>,
+    ) {
         let Some(step) = self.active_workflow.take() else { return };
         self.routine_deadline = None;
         self.routine_timed_out = false;
-        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped) {
+        let usage = usage.map(|report| crate::workflows::Usage {
+            report,
+            cumulative_session: self.turn_session.as_deref().filter(|_| self.cfg.backend == "copilot"),
+        });
+        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped, usage) {
             let slot = crate::workflows::session_slot(&step);
             self.set_session(Some(&slot), None);
         }

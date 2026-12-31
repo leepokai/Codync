@@ -112,7 +112,7 @@ macro_rules! sheets {
 sheets! {
     Goto Help LeadAgent Confirm NewBot Folder Form ProjectFiles Group Usage UsageChooser Pair Memory Thread Plan TaskWords CutIn
     AllWork DevServers Details Routine Computer Library Gear Market Agent Fields KeyImport Skill Connector Analytics
-    Network Mcp WhatsNew Workflows Kofi
+    Network Mcp WhatsNew Browsers Workflows Kofi
 }
 
 /// Dev servers in every state: the story's bots keep none running.
@@ -416,6 +416,7 @@ fn screens() -> Vec<Screen> {
             open: |app| app.overlays.push(Overlay::Kofi(KofiSheet::third())),
             ..on("Kofi", "the invitation", "scout", "")
         },
+        on("Browsers", "browser sessions", "scout", "Z"),
         on("Workflows", "the workflows", "scout", "f"),
         on("Workflows", "a workflow", "scout", "f↵"),
         on("Workflows", "a workflow as lines", "scout", "f↵m"),

@@ -321,6 +321,7 @@ impl Hub {
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
             assistant: crate::chat::team::assistant::Replies::default(),
+            browsers: crate::browser::Browsers::load(&store),
             store,
             host_id,
             identity,
@@ -346,7 +347,6 @@ impl Hub {
             adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,
-            browsers: crate::browser::Browsers::default(),
             terms,
             model_lists: crate::agent::auth::InFlight::default(),
             mcp_views: crate::agent::auth::InFlight::default(),
@@ -485,6 +485,14 @@ impl Hub {
         let bots = self.bots.locked();
         let h = bots.get(bot_id).ok_or(ActorGone::Unknown)?;
         Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
+    }
+
+    /// [`Self::send_cmd`] to every actor that runs: the bots', their threads' and group chats'.
+    pub fn send_each(&self, cmd: impl Fn() -> Cmd) {
+        for actor in self.bots.locked().values() {
+            // One that ended has no agent.
+            let _ = actor.tx.send(cmd());
+        }
     }
 
     /// Stops `bot_id`: its turn, what it has queued, and the messages its chat already shows that haven't reached its
@@ -754,6 +762,9 @@ impl Hub {
         };
         if added {
             self.order_on_message(&entry);
+            if entry.waits_on_user() {
+                self.cards_changed(&entry.bot_id);
+            }
         }
         Ok((entry, added))
     }
@@ -925,6 +936,36 @@ impl Hub {
 mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
+
+    #[tokio::test]
+    async fn inserting_a_pending_card_once_broadcasts_one_waiting_badge() {
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Ada", "/tmp")).unwrap();
+        let mut events = hub.events.subscribe();
+        for _ in 0..2 {
+            hub.add_entry_once(
+                "workflow-approval-step",
+                &Lane::main("b1"),
+                EntryKind::Permission,
+                1,
+                &json!({"status":"pending"}),
+            )
+            .unwrap();
+        }
+        let badges: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter(|e| e["type"] == "bot")
+            .map(|e| e["bot"]["waiting"].clone())
+            .collect();
+        assert_eq!(badges, [json!(1)]);
+    }
+
+    #[tokio::test]
+    async fn what_is_sent_to_each_reaches_the_threads_at_work_too() {
+        let hub = hub();
+        let mut heard = ["b1", "thread-1"].map(|id| hub.attach_bot_for_test(id));
+        hub.send_each(|| Cmd::KeeperRestarted);
+        assert!(heard.iter_mut().all(|actor| matches!(actor.try_recv(), Ok(Cmd::KeeperRestarted))));
+    }
 
     #[tokio::test]
     async fn only_a_threads_background_work_is_told_to_the_clients() {

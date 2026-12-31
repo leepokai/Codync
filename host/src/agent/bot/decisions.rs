@@ -71,7 +71,7 @@ impl Actor {
             && !self.stop_requested
             && self.in_own_chat()
             && self.host_turn.is_none()
-            && self.lane.chat == self.cfg.id
+            && (self.lane.chat == self.cfg.id || (self.active_workflow.is_some() && self.lane.workflow_log()))
     }
 
     /// Whether the running turn is a side's on a page, whose card is on that page (`rounds::cards`).
@@ -111,16 +111,18 @@ impl Actor {
         let on_page = decision::is_on_page(card);
         let bot = on_page.then(|| self.hub.store.bot(self.cfg.owner()).ok().flatten()).flatten();
         let chat = bot.map_or_else(|| self.alert_target(self.chat_of(card)), |row| row.config);
-        push::notify(
-            &self.hub,
-            &chat,
-            None,
-            Words::Theirs(&chat.name),
-            Words::Theirs(&acp::truncate(question, 120)),
-            AlertKind::NeedsInput,
-            AlertSource::Card,
-            None,
-        );
+        if card.data["quietBrowserRequest"] != true {
+            push::notify(
+                &self.hub,
+                &chat,
+                None,
+                Words::Theirs(&chat.name),
+                Words::Theirs(&acp::truncate(question, 120)),
+                AlertKind::NeedsInput,
+                AlertSource::Card,
+                None,
+            );
+        }
         analytics::capture(
             &self.hub,
             Event::DecisionAsked,

@@ -34,8 +34,9 @@ n0-watcher = "1"
 noq-proto = { version = "1.7", default-features = false }
 
 # The TLS library under iroh. An app that already uses rustls with aws-lc-rs takes `tls-aws-lc-rs`
-# (with default-features = false): rustls can't pick a provider by itself when both are built in. Only aws-lc-rs has
-# ML-KEM, so `tls-aws-lc-rs` also makes computers agree on X25519MLKEM768 instead of classical X25519.
+# (with default-features = false): rustls can't pick a provider by itself when both are built in. iroh's
+# `tls-ring` has no ML-KEM (`tls-ring-ml-kem` adds it, not used here), so only `tls-aws-lc-rs` makes computers agree on
+# X25519MLKEM768 instead of classical X25519.
 [features]
 default = ["tls-ring"]
 tls-ring = ["iroh/tls-ring"]

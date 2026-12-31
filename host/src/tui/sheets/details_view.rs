@@ -1,5 +1,5 @@
 //! A bot's Details page: what it does. Threads (the tasks its threads work on now), the event box (what waits for
-//! one), what it does later, its routines, and what ended in the last day (`docs/plans/event-box.md`).
+//! one), what it does later, its routines, and what ended in the last day (`docs/features/work/in-the-apps.md`).
 
 use ratatui::style::Style;
 use serde_json::Value;

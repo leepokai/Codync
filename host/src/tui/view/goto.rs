@@ -111,7 +111,7 @@ pub(super) fn goto(buf: &mut Buffer, area: Rect, app: &mut App, g: &super::super
                     let kind = if b.group { tr("Group") } else { app.agent_name(&b.backend).into() };
                     put(buf, inner.x + 16, y, 11, &kind, t.secondary.patch(base));
                     let cwd = if b.group {
-                        fill(&tr("{count} bots"), &[("count", &b.members.len().to_string())])
+                        fill(&tr("{count} bots"), &[("count", &b.everyone().count().to_string())])
                     } else {
                         b.folder(&app.home)
                     };
@@ -167,7 +167,7 @@ fn picked(app: &App, item: &GotoItem) -> Option<String> {
     let GotoItem::Bot(id) = item else { return None };
     let b = app.bots.get(id)?;
     if b.group {
-        let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
+        let names: Vec<String> = b.everyone().map(|m| app.author_name(Some(m))).collect();
         return Some(format!("{} · {} · {}", b.name, tr("Group chat"), names.join(", ")));
     }
     Some(format!("{} · {} · {}", b.name, app.agent_name(&b.backend), b.folder(&app.home)))

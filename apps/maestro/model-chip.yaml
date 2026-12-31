@@ -51,25 +51,11 @@ onFlowComplete:
     file: model-chip.js
     env:
       STEP: saved
+- runFlow: subflows/start-app.yaml
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          stopApp: true
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-          stopApp: true
-- extendedWaitUntil:
-    visible: ${output.group.name}
-    timeout: 60000
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.group.name}"
 - tapOn: ${output.group.name}
 - extendedWaitUntil:
     visible: "Message · @ to pick.*"

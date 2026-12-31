@@ -39,6 +39,12 @@ import com.codync.android.design.*
                 }
             }
         }
+        if (on && bot != null) browser.preferences?.let { prefs ->
+            SwitchRow("Sign-in reminders", isOn = bot.id !in prefs.mutedBots,
+                onChange = { store.setBrowserReminders(bot.id, it) }, enabled = online)
+            SwitchRow("Keep idle tabs for 30 minutes", "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.",
+                prefs.idleMinutes == 30, { store.setBrowserIdle(if (it) 30 else 10) }, enabled = online)
+        }
     }
     if (bot != null) BrowserSheet(bot.id, bot.name, viewing, store) { viewing = false }
     if (bot != null) ConfirmationDialog("Delete browser data?", confirming, { confirming = false },

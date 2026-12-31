@@ -25,12 +25,28 @@ impl Session<'_> {
     /// Starts a turn on `prompt` (ACP content blocks). Written before this returns, so a [`cancel`](Self::cancel)
     /// sent after it reaches the agent after the prompt; the answer is the turn's end ([`StopReason::of`]).
     pub async fn prompt(&self, prompt: Value) -> Result<Answer> {
-        self.acp.send("session/prompt", json!({"sessionId": self.id, "prompt": prompt})).await
+        self.prompt_with_schema(prompt, None).await
+    }
+
+    /// A schema applies to just this prompt in the native Codex adapter.
+    pub async fn prompt_with_schema(&self, prompt: Value, schema: Option<Value>) -> Result<Answer> {
+        let mut params = json!({"sessionId":self.id,"prompt":prompt});
+        if let Some(schema) = schema {
+            params["_meta"]["outputSchema"] = schema;
+        }
+        self.acp.send("session/prompt", params).await
     }
 
     /// Asks the agent to stop the running turn, which then ends as `cancelled`.
     pub async fn cancel(&self) -> Result<()> {
         self.acp.notify("session/cancel", json!({"sessionId": self.id})).await
+    }
+
+    /// Asks the agent to stop turn `id`, which it began by itself. Codync's adapter for Codex reads which one is meant: a
+    /// cancel that finds nothing running is the next prompt's to it ([`cancel`](Self::cancel)).
+    pub async fn cancel_own(&self, id: &str) -> Result<()> {
+        let params = json!({"sessionId": self.id, "_meta": {"codync": {"ownTurn": id}}});
+        self.acp.notify("session/cancel", params).await
     }
 
     /// Hands `prompt` to the running turn (`_session/steering`, where [`Capabilities::steering`](super::Capabilities)

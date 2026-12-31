@@ -672,6 +672,8 @@ fn post(hub: &Hub, source: &BotConfig, turn: &str, group: &BotConfig, text: &str
         home: Some(thread.as_ref().unwrap_or(source)),
         levels: &levels,
         nonce: None,
+        files: &[],
+        voice: false,
     };
     rounds::post(hub, &post)?;
     Ok(json!({"sent": true, "name": group.name, "note": SAID}))

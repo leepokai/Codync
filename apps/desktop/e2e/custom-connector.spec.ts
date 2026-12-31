@@ -11,7 +11,7 @@ test('a custom connector can’t take an installed connector’s name, and the s
   try {
     await page.reload()
     botId = (await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], skills: [], notify: false })).bot.id
-    await openPage(page, 'Extensions')
+    await openPage(page, 'Marketplace')
     await page.getByRole('tab', { name: 'Connectors' }).click()
     const sheet = page.locator('.modal-content', { has: page.getByPlaceholder('npx -y @scope/server') })
     const add = async (command: string) => {
@@ -36,7 +36,7 @@ test('a custom connector can’t take an installed connector’s name, and the s
     await page.keyboard.press('Escape')
     for (const c of await named().catch(() => [])) await api(page, 'removeConnector', { id: c.id }).catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
-    await page.reload() // Leaves Extensions, which would cover what the next spec clicks.
+    await page.reload() // Leaves Marketplace, which would cover what the next spec clicks.
     await browser.close()
   }
 })

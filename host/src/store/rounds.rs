@@ -335,6 +335,8 @@ pub enum Cause {
     Answers,
     /// These reports, on tasks handed out there, came back. It has them in hand: their tasks may have the next by now.
     Report(Vec<Report>),
+    /// A run this chat started has a result for its fork.
+    Workflow(String),
     /// The follow-up of this id, set there, came due.
     FollowUp(String),
     /// This message of the user's, on the page, answers a card it had put up there.
@@ -353,6 +355,7 @@ impl Cause {
             Self::Question => "question",
             Self::Answers => "answers",
             Self::Report(_) => "report",
+            Self::Workflow(_) => "workflow",
             Self::FollowUp(_) => "followUp",
             Self::Choice(_) => "choice",
             Self::Watchdog(_) => "watchdog",
@@ -371,7 +374,9 @@ impl Cause {
             Self::Watchdog(stuck) => Some(Looks::At(&stuck.turn)),
             Self::Answers => Some(Looks::On(GoesOn::Answers)),
             Self::Background => Some(Looks::On(GoesOn::Background)),
-            Self::User | Self::Question | Self::Report(_) | Self::FollowUp(_) | Self::Choice(_) => None,
+            Self::User | Self::Question | Self::Workflow(_) | Self::Report(_) | Self::FollowUp(_) | Self::Choice(_) => {
+                None
+            }
         }
     }
 
@@ -547,7 +552,8 @@ pub enum Via {
     ToBot,
     /// `send_message` to another thread of the box (`work::asks`), or from outside to one.
     ToThread,
-    /// `send_message` from a bot to its own thread, whose work goes on, or ended.
+    /// `send_message` to a thread from whoever has it work, its bot or the outside party that started it: that work goes
+    /// on, or ended.
     OwnThread,
 }
 

@@ -4,10 +4,11 @@
 //! The next message starts the agent again and reopens the session, so the conversation carries on.
 //! Agents that can't reopen a session keep everything: stopping them would lose the conversation.
 //! An agent whose keeper grants are gone (a cloud computer's keeper started again) starts again too, and so does one
-//! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
+//! whose sign-in was replaced, whose keys were changed or whose connector was edited ([`Actor::restart_stale`]).
 
 use super::background_work::{background_work, what_holds};
 use super::{Actor, Conn};
+use crate::agent::login_profiles::Login;
 use crate::analytics::{IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
 use crate::chat::work::SettleWhy;
 use codync_mem::cache_ttl::CacheTtl;
@@ -221,11 +222,20 @@ impl Actor {
         }
     }
 
-    /// The process is stale (the sign-in it started with was replaced, or a connector it runs was edited and its old
-    /// proxy refuses): the next turn starts a new one. An agent that can reopen its session goes on in it, so a thread
-    /// keeps its brief and what it did; one that can't starts a new session, told the conversation so far as after a
-    /// move to another agent (a thread, of its own work alone). With no process (it quit, or couldn't
-    /// start), the next turn starts one and reopens the session where it can, as after any exit.
+    /// The user changed the keys of `login` (`Cmd::KeysChanged`): an agent that started with them keeps the ones it
+    /// was started with, being variables of its process, so the next turn starts a new one.
+    pub(super) fn keys_changed(&mut self, login: &Login) {
+        if self.conn.is_some() && Login::of(&self.hub.store, &self.cfg).starts_with(login) {
+            crate::analytics::agent_retired(&self.hub, &login.backend, Retired::KeysChanged, None);
+            self.restart_stale();
+        }
+    }
+
+    /// The process is stale (the sign-in or a key it started with was replaced, or a connector it runs was edited and
+    /// its old proxy refuses): the next turn starts a new one. An agent that can reopen its session goes on in it, so a
+    /// thread keeps its brief and what it did; one that can't starts a new session, told the conversation so far as
+    /// after a move to another agent (a thread, of its own work alone). With no process (it quit, or couldn't start),
+    /// the next turn starts one and reopens the session where it can, as after any exit.
     pub(super) fn restart_stale(&mut self) {
         let Some(conn) = &self.conn else { return };
         if conn.sessions.reopen().is_some() {
@@ -393,6 +403,7 @@ impl Actor {
                 conn.mode_set.remove(sid);
                 conn.usage.remove(sid);
                 conn.renamed.remove(sid);
+                self.goal_disarmed(Some(sid));
             }
             Err(error) => {
                 tracing::warn!(bot = %self.cfg.id, session = sid, method, error = format!("{error:#}"), "couldn't end a session");

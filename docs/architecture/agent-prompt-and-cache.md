@@ -2,9 +2,9 @@
 
 How what Codync tells an agent reaches the model, why the prompt cache decides where it goes, and the design the
 maintainer approved on 2026-12-20 for keeping a long-lived bot both current and cheap: the warm patch, the rebase and
-the one condition that runs it. Each decision comes with its reason and a worked example. The build plan, scenario
-table and per-agent research are in [warm patch and rebase](../plans/cold-rebase.md); the idle stop and the
-measurements behind it in [idle stop and the prompt cache](../plans/idle-and-prompt-cache.md).
+the one condition that runs it. Each decision comes with its reason and a worked example. How each change to a bot
+reaches its session is in [changes in a session](../features/context-and-memory/changes-in-a-session.md), why it was decided in
+[warm patch and rebase](../archive/cold-rebase.md); the idle stop and the measurements behind it in [idle stop and the prompt cache](../plans/idle-and-prompt-cache.md).
 
 ## 1. How a turn reaches the model
 
@@ -112,7 +112,7 @@ sends the model its stored history of the first two turns plus the new message.
   announces.
 - **MCP server instructions** (the `instructions` a server returns at `initialize`) may go into the agent's system
   prompt, so a server's own text is part of the front too: a host update that changes Codync's servers' instructions
-  costs a write once ([scenario 28](../plans/cold-rebase.md#every-scenario)).
+  costs a write once ([every change](../features/context-and-memory/changes-in-a-session.md)).
 
 **Example.** The user turns a GitHub connector on for a Claude bot in the middle of a conversation: the agent restarts
 into the same session with the new server, Claude Code tells the model the GitHub tools are available, the cache is
@@ -130,8 +130,8 @@ only as a note with its next message (memory, memory switches, computers and con
 `memory_switch`, `profile`, `instructions`, `computers`, `connectors`, `settings`). Tools and system stay as the cache
 holds them.
 
-**Built** (phase 4): `PatchKind` in `host/src/prompt/attrs.rs`; every kind but `settings` is sent (its scenarios still
-restart the agent until the rebase folds them in). Memory, memory switches, computers and connectors go in front of
+**Built** (phase 4): `PatchKind` in `host/src/prompt/attrs.rs`; every kind but `settings` is sent (that one only
+waits for the rebase). Memory, memory switches, computers and connectors go in front of
 the message, the profile and the instructions after it, where they were before they moved onto `warm_patch`. Each
 kind keeps its ledger (memory's revisions and switches, `snapshot.announced` and `snapshot.told`, the computers told,
 `market::told` for connectors), is said once its turn went through and again after a compaction. An agent stopped
@@ -310,7 +310,7 @@ it came from. The first source that says something counts
 2. **Set**: a time the agent was started with (Claude Code's environment variables).
 3. **Observed**: a turn after a pause surely still read the chat from the cache, which raises `warm_for`, or surely
    read none of it on the same prefix, which lowers `cold_after`. Agents count a turn's tokens in different ways, so
-   only what holds in each of them counts ([the rule](../plans/cold-rebase.md#live-ttl)).
+   only what holds in each of them counts ([the rule](../features/context-and-memory/cache-lifetime.md#what-a-turn-after-a-pause-shows)).
 4. **Stated**: what the provider's own pages say, for the agent, its sign-in and its model, from one file with its
    sources and dates. For Codex that is at least 30 minutes, with 24 hours as the bound: OpenAI documents it for
    GPT-5.6+ with a key and nothing for a ChatGPT sign-in, whose Codex logs show the same (505 of 507 requests within an
@@ -342,7 +342,7 @@ costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps
 
 **Remote computers.** The `<computers>` block (which of the user's computers the bot may use, and their state) lives
 in Codync's instructions; while warm, a change to it is a `computers` warm patch, and the rebase renders the block
-anew ([remote computers and groups](../plans/remote-computers-and-groups.md)).
+anew ([remote computers](../features/remote-computers.md)).
 
 ## Conversation submissions
 

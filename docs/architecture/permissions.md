@@ -67,11 +67,11 @@ computer over [codync-network](../features/codync-network.md). Each call acts at
   (`Principal::level_anywhere`). `Caller::ceiling_in` (`control/mod.rs`) takes the lower of that and the level the
   call was admitted at.
 - `accessLimit` (`control/mod.rs`, `level_arg(args, "accessLimit")`) can only narrow a call, never widen it.
-- An action on an existing thread other than `send_message` passes `access::within(thread level, caller level)`
-  (`threads::resolve_to_act`): a thread above the caller is refused `mode_escalation_denied`. `send_message` to
-  `thread:<taskId>` goes under `min(caller level, recipient mode)` instead: into a thread the caller started, stamped with
-  its identity and level; any other answers from a side session held to it, and its own turns are untouched
-  ([who answers](../features/conversations.md#an-outside-party-and-a-thread)).
+- An action on an existing thread passes `access::within(thread level, caller level)` (`threads::may_act`): a thread
+  above the caller is refused `mode_escalation_denied`. Words for one go under `min(caller level, recipient mode)`
+  instead: a side session held to it answers a `send_message` to `thread:<taskId>`, and the thread's own turns are
+  untouched ([who answers](../features/conversations.md#an-outside-party-and-a-thread)); a `thread_update` goes into a
+  thread the caller started, stamped with its identity and level.
 
 ## A thread's level
 
@@ -186,9 +186,8 @@ rather than being blocked by `Ceilings::check_tool`.
 
 ## Who talks to whom
 
-Under [trust domains](../plans/trust-domains.md) a message carries its source's level, and the turn that handles it is
-held to `min(source level, recipient mode)`. Message levels (`send_message` to `thread:<taskId>`, an outside app's included, and to
-`bot:<id>` from threads) are built, and so are the rows between two outside apps.
+A message carries its source's level, and the turn that handles it is
+held to `min(source level, recipient mode)`. The fields that say so: [message fields](permissions/message-fields.md). Why: [trust domains](../archive/trust-domains.md).
 
 Between threads of one bot (`work::asks`, [details](../features/work.md#who-talks-to-whom)):
 

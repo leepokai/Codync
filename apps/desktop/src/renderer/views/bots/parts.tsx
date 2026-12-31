@@ -7,6 +7,7 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
 import { fill } from '@shared/fill'
+import type { GroupCandidate } from '@shared/groups-across'
 import './bots.css'
 
 /** A labeled input inside a section row: label (and an optional note) over the field, which they name. */
@@ -27,6 +28,13 @@ export function SwitchRow({ title, detail, on, disabled = false, onChange }: { t
       <RowLabel label={title} detail={detail} />
     </Switch>
   )
+}
+
+/** Under the name of a cloud computer whose bots a group can take in: who else reads the group then. */
+export function CloudNote({ bots }: { bots: GroupCandidate[] }) {
+  const tr = useTr()
+  if (!bots.some((bot) => bot.cloud)) return null
+  return <Text size="caption" tone="tertiary">{tr('A cloud computer: its provider can read what is said in the group.')}</Text>
 }
 
 /** Names a group of rows inside a card. */

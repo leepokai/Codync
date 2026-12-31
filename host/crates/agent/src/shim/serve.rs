@@ -332,7 +332,7 @@ impl Agent {
     }
 
     /// The app's connection ended, or broke as the shim wrote to it: whether the agent stays. It does, for the next
-    /// app (decision 1 of docs/plans/host-handoff-state.md), unless what the app still sent asks to stop it; a write that
+    /// app (why: docs/plans/host-handoff-state.md), unless what the app still sent asks to stop it; a write that
     /// failed as the app closed may have come before its last messages, still unread.
     async fn app_left(&mut self, app: Option<App>) -> bool {
         let Some(mut app) = app else { return true };

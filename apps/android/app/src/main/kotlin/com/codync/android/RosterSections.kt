@@ -16,7 +16,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** One line of the roster as it shows: a bot, a section's header, or the "Bots" label (docs/plans/roster-sections.md). */
+/** One line of the roster as it shows: a bot, a section's header, or the "Bots" label
+ *  (docs/features/computer-order.md#bot-order). */
 internal sealed interface RosterLine {
     val key: String
 

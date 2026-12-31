@@ -1,9 +1,9 @@
 import Foundation
 import Network
 
-/// Finds computers in no account on the local network (docs/plans/optional-sign-in.md). They have no relay to tell a
-/// phone their new address, so they advertise it over Bonjour. Nothing found here is trusted: the phone dials the
-/// address and the handshake checks the computer's pinned key.
+/// Finds computers in no account on the local network (docs/architecture/connections/sign-in-and-pairing.md). They have
+/// no relay to tell a phone their new address, so they advertise it over Bonjour. Nothing found here is trusted: the
+/// phone dials the address and the handshake checks the computer's pinned key.
 public actor LocalDiscovery {
     public static let shared = LocalDiscovery()
 

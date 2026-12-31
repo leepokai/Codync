@@ -1,23 +1,14 @@
-# Opens `LINK` in the app and waits for `EXPECT` (text on the page it opens). Both tries are optional: on a busy
-# CI simulator `simctl openurl` itself can time out (exit 60), even while the app opens the page, so only the page
-# decides. iOS doesn't ask "Open in “Codync Dev”?" first: tools/maestro-run.mjs answers that before the flows
-# (`answerSystem`).
+# Opens `LINK` in the running app and waits for `EXPECT` (text on the page it opens). `FROM` is text on the page the app is
+# on before that, and the link waits for it: iOS gives an app 10 s to take a link, and one that has just been started on
+# a busy CI simulator needs longer. `simctl openurl` then fails ("Operation timed out"), and with it the flow, though the
+# page comes up seconds later; `optional: true` doesn't cover an error of simctl's. iOS doesn't ask "Open in “Codync Dev”?"
+# first: tools/maestro-run.mjs answers that before the flows (`answerSystem`).
 appId: com.pokai.Codync.ios.dev
 ---
-- openLink:
-    link: ${LINK}
-    optional: true
+- extendedWaitUntil:
+    visible: ${FROM}
+    timeout: 60000
+- openLink: ${LINK}
 - extendedWaitUntil:
     visible: ${EXPECT}
-    timeout: 10000
-    optional: true
-- runFlow:
-    when:
-      notVisible: ${EXPECT}
-    commands:
-      - openLink:
-          link: ${LINK}
-          optional: true
-- extendedWaitUntil:
-    visible: ${EXPECT}
-    timeout: 20000
+    timeout: 30000

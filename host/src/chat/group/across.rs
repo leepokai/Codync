@@ -1,4 +1,4 @@
-//! A group with bots of several of the user's computers (docs/plans/remote-computers-and-groups/groups.md). The computer
+//! A group with bots of several of the user's computers (docs/features/groups-across-computers.md). The computer
 //! it was made on owns it: it has the transcript and says whose turn it is. Here is the side of a computer whose bots
 //! take part: which it let in ([`joining`]), the turns the owner gives them ([`turns`]), what is said there, which it
 //! reads from the owner ([`reading`]), and what is written there from here ([`writing`]). The owner's is in
@@ -9,6 +9,7 @@
 //! permission. Every call is checked against it, and that it comes from one of the user's own computers, by the key the
 //! connection proved and never by a name.
 
+pub mod files;
 mod joining;
 pub mod members;
 mod posting;
@@ -31,6 +32,7 @@ use codync_network::{CallError, MAX_CHUNK, Peer};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 
 pub use joining::join;
 pub use turns::{Served, Turns, ended};
@@ -56,6 +58,8 @@ pub enum Op {
     Seen,
     /// A message of the user's or a bot's there.
     Post,
+    /// A piece of a file of its.
+    File,
     /// The user stopped the group there, reacted to a message, or took a bot out of it.
     Act,
 }
@@ -72,12 +76,14 @@ impl Op {
             Self::History => "group_history",
             Self::Seen => "group_seen",
             Self::Post => "group_post",
+            Self::File => "group_file",
             Self::Act => "group_act",
         }
     }
 }
 
 /// The computer that calls: its key, and what its network calls it now.
+#[derive(Clone)]
 struct Caller {
     network: String,
     key: String,
@@ -110,15 +116,16 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     let caller = Caller { network, key: call.peer.to_string(), computer: visible(&call.computer) };
     let answer = answer(hub, op, &caller, &call.args).await;
     let sent = async {
-        let mut result = match answer {
-            Ok(result) => result,
+        let (mut result, mut data) = match answer {
+            Ok(answer) => answer,
             Err(error) => return call.fail(format!("{error:#}")).await,
         };
         // Beside the result, which holds less.
         if let Some(messages) = result.get_mut(MESSAGES).map(Value::take) {
-            for piece in serde_json::to_vec(&messages)?.chunks(MAX_CHUNK) {
-                call.chunk(piece).await?;
-            }
+            data = serde_json::to_vec(&messages)?;
+        }
+        for piece in data.chunks(MAX_CHUNK) {
+            call.chunk(piece).await?;
         }
         call.done(result).await
     };
@@ -127,15 +134,17 @@ pub async fn serve(hub: &Arc<Hub>, op: Op, incoming: Incoming) {
     }
 }
 
-async fn answer(hub: &Arc<Hub>, op: Op, caller: &Caller, args: &Value) -> Result<Value> {
+/// What a call comes to, and the data beside it.
+async fn answer(hub: &Arc<Hub>, op: Op, caller: &Caller, args: &Value) -> Result<(Value, Vec<u8>)> {
     if op == Op::Join && own_computers::is_switched_off(hub, &caller.key) {
-        return joining::off(args);
+        return Ok((joining::off(args)?, Vec::new()));
     }
     ensure!(
         own_computers::is_own(hub, &caller.key),
         "only computers in the same Codync account can share a group: sign in to the same account on both"
     );
-    match op {
+    let result = match op {
+        Op::File => return files::piece(hub, caller, args).await,
         Op::Join => joining::asked(hub, caller, args),
         Op::Turn => turns::turn(hub, caller, args),
         Op::Wait => turns::wait(hub, caller, args).await,
@@ -144,9 +153,10 @@ async fn answer(hub: &Arc<Hub>, op: Op, caller: &Caller, args: &Value) -> Result
         Op::Follow => telling::follow(hub, caller, args).await,
         Op::History => telling::history(hub, caller, args),
         Op::Seen => telling::seen(hub, caller, args),
-        Op::Post => posting::post(hub, caller, args),
+        Op::Post => posting::post(hub, caller, args).await,
         Op::Act => posting::act(hub, caller, args),
-    }
+    };
+    Ok((result?, Vec::new()))
 }
 
 /// The part of an answer that goes as its data, and the most of it.
@@ -155,7 +165,7 @@ const MAX_MESSAGES: usize = 16 * 1024 * 1024;
 
 /// One of the user's other computers, by what never changes and what it was called last.
 #[derive(Clone, Copy)]
-struct There<'a> {
+pub struct There<'a> {
     network: &'a str,
     key: &'a str,
     computer: &'a str,
@@ -167,6 +177,12 @@ impl<'a> From<&'a GroupOwner> for There<'a> {
     }
 }
 
+impl<'a> From<&'a Caller> for There<'a> {
+    fn from(caller: &'a Caller) -> Self {
+        Self { network: &caller.network, key: &caller.key, computer: &caller.computer }
+    }
+}
+
 impl<'a> From<&'a RemoteMember> for There<'a> {
     fn from(member: &'a RemoteMember) -> Self {
         Self { network: &member.network, key: &member.key, computer: &member.computer }
@@ -175,10 +191,22 @@ impl<'a> From<&'a RemoteMember> for There<'a> {
 
 const NOT_OWN: &str = "Only computers in your Codync account can share a group: sign in to the same account on both.";
 
-/// Asks the computer `there` `op`. It is found by its key, whatever it is called now, and hears nothing once it isn't the
-/// user's own any more.
+/// Asks the computer `there` `op`.
 async fn ask<'a>(hub: &Hub, there: impl Into<There<'a>>, op: Op, args: Value) -> Result<Value, CallError> {
-    let There { network, key, computer } = there.into();
+    let (mut answer, data) = call(hub, there.into(), op, args).await?;
+    if !data.is_empty() {
+        answer[MESSAGES] = serde_json::from_slice(&data).map_err(|error| CallError::Lost(error.to_string()))?;
+    }
+    Ok(answer)
+}
+
+/// How long the owner has for a message with files, which it fetches before it answers.
+const WITH_FILES: Duration = Duration::from_mins(20);
+
+/// [`ask`], with the data beside the answer. The computer is found by its key, whatever it is called now, and hears
+/// nothing once it isn't the user's own any more.
+async fn call(hub: &Hub, there: There<'_>, op: Op, args: Value) -> Result<(Value, Vec<u8>), CallError> {
+    let There { network, key, computer } = there;
     let away = || CallError::Away(computer.to_owned());
     let slot = hub.network.slot(Some(network)).map_err(|_| away())?;
     let peer = peer(&slot, key).ok_or_else(away)?;
@@ -187,12 +215,12 @@ async fn ask<'a>(hub: &Hub, there: impl Into<There<'a>>, op: Op, args: Value) ->
     }
     let computer = format!("{}.{}", peer.name, slot.name);
     let caller = codync_network::Caller { agent: AGENT.to_owned(), session: String::new() };
-    let ask = Ask { max: MAX_MESSAGES, ..Ask::new(caller, calls::Op::Group(op), args) };
-    let (mut answer, data) = calls::ask(hub, &computer, ask).await?;
-    if !data.is_empty() {
-        answer[MESSAGES] = serde_json::from_slice(&data).map_err(|error| CallError::Lost(error.to_string()))?;
+    let brings = op == Op::Post && args["files"].as_array().is_some_and(|files| !files.is_empty());
+    let mut ask = Ask { max: MAX_MESSAGES, ..Ask::new(caller, calls::Op::Group(op), args) };
+    if brings {
+        ask.limit = WITH_FILES;
     }
-    Ok(answer)
+    calls::ask(hub, &computer, ask).await
 }
 
 /// The other computer of `slot`'s network with `key`.
@@ -290,6 +318,9 @@ pub fn is_left_empty(store: &Store, group: &str) -> bool {
 pub fn over(hub: &Hub, row: &str) {
     reading::forget(hub, row);
     for page in crate::chat::team::conversation::with_peer(&hub.store, &side_id(row)) {
+        for bot in page.members.iter().filter_map(|bot| hub.store.bot(bot).ok().flatten()) {
+            files::forget(&bot.config, row);
+        }
         remove(hub, &page.id);
     }
 }

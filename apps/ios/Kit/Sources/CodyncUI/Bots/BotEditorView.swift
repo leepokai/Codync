@@ -273,17 +273,22 @@ struct BotSettingsForm: View {
                     SwitchRow("Reachable by cloud assistants", detail: "ChatGPT or Claude in your Codync account can see and message this bot.",
                               isOn: Binding(get: { draft.reachableByAssistants ?? true }, set: { draft.reachableByAssistants = $0 }))
                 }
+                if let on = draft.harnessMcp {
+                    let hint = on ? nil : model.hello?.backends.first { $0.id == draft.backend }?.agentMcpOffHint
+                    SwitchRow("Use the agent's MCP servers", detail: hint ?? "Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.",
+                              isOn: Binding(get: { draft.harnessMcp ?? true }, set: { draft.harnessMcp = $0 }))
+                }
             }
 
             PluginToggles(
                 title: "Connectors",
-                empty: "No connectors yet. Add GitHub, Linear, Notion and more from Extensions.",
+                empty: "No connectors yet. Add GitHub, Linear, Notion and more from Marketplace.",
                 items: model.installedConnectors.map { ($0.id, $0.name, $0.command ?? $0.url ?? "") },
                 selection: Binding(get: { draft.connectors ?? [] }, set: { draft.connectors = $0 })
             )
             PluginToggles(
                 title: "Skills",
-                empty: "No skills yet. Get some from Extensions, or write your own.",
+                empty: "No skills yet. Get some from Marketplace, or write your own.",
                 items: model.installedSkills.map { ($0.id, $0.name, "") },
                 selection: Binding(get: { draft.skills ?? [] }, set: { draft.skills = $0 }),
                 info: { id in viewingSkill = model.installedSkills.first { $0.id == id }.map(SkillRef.init) }

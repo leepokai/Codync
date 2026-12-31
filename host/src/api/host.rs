@@ -4,6 +4,7 @@
 use super::devices::Caller;
 use super::str_arg;
 use crate::LockExt;
+use crate::browser::user::Viewer;
 use crate::hub::Hub;
 use crate::usage;
 use anyhow::{Context, Result, anyhow, bail};
@@ -172,6 +173,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // A thread's permissions, Fast mode and compaction change in its model panel (`setThreadOptions`), and
             // Thread settings have their own (`threadMode`, `threadFastMode`, `threadCompaction`).
             hello["threadOptions"] = true.into();
+            // A group here takes bots of the user's other computers (`groupBots`, a bot's `remoteMembers`).
+            hello["groupsAcross"] = true.into();
             hello
         }
         "refreshBackends" => {
@@ -319,7 +322,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "agentAuthenticate" => crate::agent::auth::authenticate(hub, backend, str_arg(&b, "method")?).await?,
                 _ => {
                     let vars = b["vars"].as_object().ok_or_else(|| anyhow!("`vars` is required"))?;
-                    crate::agent::auth::set_env(&hub.store, backend, vars).await?
+                    crate::agent::auth::set_env(hub, backend, vars).await?
                 }
             };
             if method != "agentAuth" {
@@ -428,25 +431,55 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             crate::browser::delete_data(hub, str_arg(&b, "botId")?).await?;
             json!({})
         }
+        "browserPreferences" => {
+            crate::browser::preferences::change(hub, &b)?;
+            json!({})
+        }
+        "browserShare" => {
+            crate::browser::share::share(hub, str_arg(&b, "botId")?, str_arg(&b, "address")?).await?;
+            json!({})
+        }
         "browserSession" => crate::browser::user::session(hub, str_arg(&b, "botId")?).await?,
         "browserFrame" => {
-            crate::browser::user::frame(hub, str_arg(&b, "botId")?, b["after"].as_u64().unwrap_or(0)).await?
+            crate::browser::user::frame(
+                hub,
+                str_arg(&b, "botId")?,
+                b["after"].as_u64().unwrap_or(0),
+                Viewer::read(caller.device_key(), &b)?,
+            )
+            .await?
         }
         "browserInput" => {
-            crate::browser::user::input(hub, str_arg(&b, "botId")?, &b["inputs"]).await?;
+            crate::browser::user::input(
+                hub,
+                str_arg(&b, "botId")?,
+                &b["inputs"],
+                Viewer::read(caller.device_key(), &b)?,
+            )
+            .await?;
             json!({})
         }
         "browserControl" => {
             let take = b["take"].as_bool().context("take must be a boolean")?;
-            crate::browser::user::control(hub, str_arg(&b, "botId")?, take).await?;
-            json!({})
+            crate::browser::user::control(hub, str_arg(&b, "botId")?, take, Viewer::read(caller.device_key(), &b)?)
+                .await?
         }
         "browserOpen" => {
-            crate::browser::user::open(hub, str_arg(&b, "botId")?).await?;
+            crate::browser::user::open(
+                hub,
+                str_arg(&b, "botId")?,
+                Viewer::read(caller.device_key(), &b)?,
+                b["leased"] == true,
+            )
+            .await?
+        }
+        "browserCloseTab" => {
+            crate::browser::user::close_tab(hub, str_arg(&b, "botId")?, str_arg(&b, "instance")?, str_arg(&b, "tab")?)
+                .await?;
             json!({})
         }
         "browserStop" => {
-            crate::browser::user::stop(hub, str_arg(&b, "botId")?).await?;
+            crate::browser::user::stop(hub, str_arg(&b, "botId")?, b.get("instances")).await?;
             json!({})
         }
         "browserCall" => {

@@ -1,9 +1,9 @@
 //! The agent's own keep-warm pings, per bot: *Keep the cache warm*, off unless the user turns it on
-//! ([cold rebase](../../../docs/plans/cold-rebase.md#keep-the-cache-warm)). Off by default because pings spend usage
-//! to keep a cache a bot may never read again, and Codync compacts an idle chat before its cache goes cold instead.
-//! Which agents ping, how each is set for one process and what the user set in the agent's own config are the agent
-//! crate's (`codync_agent::warming`); what the user set there wins, and the apps show it as coming from their agent
-//! config.
+//! ([pings](../../../docs/features/context-and-memory/agents-own-settings.md#keep-warm-pings)). Off by default because
+//! pings spend usage to keep a cache a bot may never read again, and Codync compacts an idle chat before its cache goes
+//! cold instead. Which agents ping, how each is set for one process and what the user set in the agent's own config are
+//! the agent crate's (`codync_agent::warming`); what the user set there wins, and the apps show it as coming from their
+//! agent config.
 
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};

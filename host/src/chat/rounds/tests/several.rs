@@ -481,6 +481,8 @@ async fn words_put_in_a_group_wake_nobody() {
         home: Some(&setup(&talk.hub, "a")),
         levels: &Levels::of_others(Access::Ask),
         nonce: None,
+        files: &[],
+        voice: false,
     };
     talk.hub.rounds.locked().held = false;
     post(&talk.hub, &words).unwrap();

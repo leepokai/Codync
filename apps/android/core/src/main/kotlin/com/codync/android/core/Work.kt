@@ -193,8 +193,8 @@ data class WorkTask(
     val pr: PullRequest? = null,
     /** How full its thread's conversation is; null until its agent says (and for an agent that never does), and from an older host. */
     val context: WorkContext? = null,
-    /** How much of its plan the account its thread runs on has used: its header's ring ([PlanRing]); null without a
-     *  reading of that plan, and from an older host. */
+    /** How much of its plan the account its thread runs on has used ([PlanRing]), Usage in its ⋯; null without a reading
+     *  of that plan, and from an older host. */
     val plan: PlanRing? = null,
     /** Who started it ([ThreadOrigin]); null from a host before dots, where no thread notifies. */
     val origin: ThreadOrigin? = null,
@@ -259,11 +259,6 @@ data class WorkTask(
 /** The host holds the box to one thread at a time because its agent is near a usage limit: a task waits for that. */
 fun heldByUsage(work: List<WorkTask>): Boolean = work.any { it.status == WorkStatus.Waiting && it.wait?.kind == WaitKind.Usage }
 
-/** The one action a thread's header keeps a tap away beside its ⋯, by how it stands (iOS `ThreadMenu.quickAction`): Try
- *  again once it failed or was stopped. Stop is the composer's, and the rest wait in the menu. */
-fun quickAction(task: WorkTask, work: List<WorkTask>, maxThreads: Int?): WorkAction? =
-    WorkAction.Retry.takeIf { it in workActions(task, work, maxThreads) }
-
 /** The most threads a bot may be set to run at once (the host's `MAX_THREADS`); a host before `hello.maxThreadsLimit` takes [OLD_MAX_THREADS]. */
 const val MAX_THREADS = 99
 const val OLD_MAX_THREADS = 6
@@ -302,7 +297,7 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val pr = pullRequest(fields["pr"])
             val context = fields["context"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(WorkContext.serializer(), JsonObject(it)) }.getOrNull() }
                 ?.takeIf { it.size > 0 }
-            // One this app can't read (a level a newer host adds) shows no ring rather than failing the row.
+            // One this app can't read says nothing rather than failing the row.
             val plan = fields["plan"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(PlanRing.serializer(), JsonObject(it)) }.getOrNull() }
             // One this app doesn't know (a newer host's) reads as none.
             val origin = ThreadOrigin.of((fields["origin"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
@@ -724,7 +719,7 @@ fun folderName(path: String): String = path.split('/', '\\').lastOrNull { it.isN
  *  which the caller names in its language; or (an older host) its project folder's name. */
 val Bot.folderName: String? get() = projects.firstOrNull()?.let(::folderName) ?: if (managedWorkspace) null else folderName(cwd)
 
-/** What a working task's thread does (docs/plans/thread-lifecycle-and-mailbox.md): whose move it is. */
+/** What a working task's thread does (docs/features/work.md#phases-and-whose-move-it-is): whose move it is. */
 @Serializable
 enum class ThreadPhase(val wire: String) {
     /** A turn runs. */

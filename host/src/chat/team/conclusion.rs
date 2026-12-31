@@ -153,6 +153,32 @@ pub fn report_home(hub: &Hub, bot: &str, page: Option<&str>, report: &work::Repo
     }
 }
 
+/// Keep the outcome of a run even if no side conversation could take it.
+/// Treat script output as untrusted, including when the script was approved.
+pub(crate) fn workflow(hub: &Hub, home: &str, run: &str, title: &str, result: Option<&Value>) -> anyhow::Result<()> {
+    let id = format!("workflow-{run}");
+    let added = hub.change_rounds(|c| {
+        if !c.take_workflow_result(run, home)? {
+            return Ok(false);
+        }
+        let Some(result) = result else { return Ok(false) };
+        if c.record(home, &id)?.is_some() {
+            return Ok(false);
+        }
+        let text = truncate(&result.to_string(), MAX_BYTES);
+        let to = json!({"id":null,"name":title,"work":true,"state":result["status"],"words":text,
+            "workflowId":result["workflowId"],"runId":run});
+        let mut news = News::new(How::Original, title, text, codync_network::Access::Ask);
+        news.work = true;
+        c.bring(home, &id, "", &to, news)?;
+        Ok(true)
+    })?;
+    if added {
+        wake(hub, home);
+    }
+    Ok(())
+}
+
 /// How `question` ended comes to `home`, a bot's chat or a thread, as it came: no fork of its could read it. Whoever asked
 /// has it then.
 pub(in crate::chat) fn answer_home(hub: &Hub, home: &str, question: &Question) {

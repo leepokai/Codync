@@ -16,6 +16,7 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 
 ## Contents
 
+- [On a Linux computer](#on-a-linux-computer)
 - [Menu shortcuts and System Events](#menu-shortcuts-and-system-events)
 - [Temporary files](#temporary-files)
 - [What a spec leaves and finds in the sandbox](#what-a-spec-leaves-and-finds-in-the-sandbox)
@@ -23,6 +24,28 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 - [A shard of the desktop e2e](#a-shard-of-the-desktop-e2e)
 - [Windows in CI](#windows-in-ci)
 - [The app's own host on Windows](#the-apps-own-host-on-windows)
+
+## On a Linux computer
+
+The app and its specs run there as on a Mac, once the computer has three things. `tools/desktop-here.mjs` looks for them, and [the plan](../after-code-change/tiers-and-tests.md#how-tests-are-picked) names what is missing beside the specs it picks (`e2e.lacks`).
+
+1. **A user that isn't root**: Electron doesn't start as root.
+2. **A display.** A cloud VM has none, so give it one that is only in memory, as CI does: `Xvfb :99 -screen 0 1920x1080x24 &`, then `export DISPLAY=:99`. `tools/untrusted-vm.yaml` lists the packages for Ubuntu 24.04 (`xvfb`, and the libraries Electron needs).
+3. **Leave for Chromium's sandbox**, the one around the app's pages. Ubuntu 23.10 and later keep user namespaces, which it is made of, from every program no AppArmor profile names, and the app quits as it starts. Our profile names the Electron of a checkout in your home folder:
+
+```sh
+sudo install -m 644 apps/desktop/tools/codync-dev-app.apparmor /etc/apparmor.d/codync-dev-app
+sudo apparmor_parser -r /etc/apparmor.d/codync-dev-app
+```
+
+Install that rather than switch the protection off for the whole computer (`kernel.apparmor_restrict_unprivileged_userns=0`), as many guides say: then every program on it can make user namespaces, which "have been repeatedly used to exploit kernel vulnerabilities" ([Ubuntu](https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007)).
+
+What to know of the profile:
+
+- **It goes by the path**, so whatever can write a checkout's `node_modules/electron` gets the same leave.
+- **A checkout outside your home folder gets none**: the plan says so, and the way out is to work from one inside it.
+- **Tried on GitHub's Ubuntu 24.04** ([run](https://github.com/leepokai/Codync/actions/runs/52769545922), 2026-12-30): a checkout's Electron opened a test window with the profile and quit without it, and `unshare` was still refused user namespaces. Not yet on a Linux computer someone works on.
+- **CI's Linux job installs the same file** before it starts the app (`desktop-e2e-platform.yml`), so a profile that stops working fails a pull request's final run.
 
 ## Menu shortcuts and System Events
 
@@ -35,6 +58,8 @@ Every unpackaged sandbox app is a process named "Electron", so `find.spec.ts` pi
 ## Temporary files
 
 A run's temporary files (Playwright's trace recordings of each test, about 10 GB over a full run) go in a folder of its own that its teardown deletes; what an interrupted run leaves, the daily [cleanup](../dev-app/cleaning-up.md) deletes.
+
+A spec that needs a folder outside the temporary ones, which a bot's [Codync sandbox](../../features/codync-sandbox.md#a-bots-sandbox-setting) leaves writable, makes it in the user's cache folder (`newFolder` in `bot-sandbox.spec.ts`), never in the worktree: a Codync task's worktree lies in the data folder of the Codync that runs the task, and the host refuses to add a folder in any Codync's data folder to a bot's sandbox.
 
 | When you | Read |
 |---|---|
@@ -54,7 +79,7 @@ A login profile a spec made is removed with `dropLoginProfile`, which first leav
 
 **The spelling dictionary.** Electron downloads one on Linux, so there `npm run dev -- --cdp` first copies the one in `apps/desktop/e2e/spelling/` into the sandbox's app data (`desktop/Dictionaries`), and no spec waits for the network. When an Electron update asks for another version, `text-menu.spec.ts` fails; [its README](../../../apps/desktop/e2e/spelling/README.md) says how to replace it. macOS and Windows check with the system's dictionary.
 
-**A crashed page.** `window-recovery.spec.ts` crashes the app's page on purpose, for which macOS keeps a crash report and shows its "quit unexpectedly" window: on a Mac it is skipped and left to CI. Run it with `CI=1` after a change to the reload after a crash (`renderer-recovery.ts`).
+**A crashed page.** `window-recovery.spec.ts` crashes the app's page on purpose, for which macOS keeps a crash report and shows its "quit unexpectedly" window: on a Mac it is skipped and left to CI. It is skipped on Linux too, where the app didn't come back from the crash (seen in CI under Xvfb). Run it with `CI=1` after a change to the reload after a crash (`renderer-recovery.ts`). It checks that the page loads again, not what `window_recovery` says about the crash.
 
 **The host.** A spec can freeze the sandbox's host (`freezeHost`), not restart it: once that host exits, `npm run dev` stops the app too (`apps/desktop/tools/dev.mjs`). What a host restart does is tested in the host's own end-to-end tests (`host/tests/handoff_e2e.rs`, `agent_kept_e2e.rs`). To walk one in the app, start the sandbox with `CODYNC_HOST_BIN` naming a script that runs the real host with the arguments it gets, stops and starts it again when told, and passes on the signal `npm run dev` ends it with, so the app stays open in between (done on macOS for #1476).
 
@@ -95,7 +120,7 @@ Each spec has to pass on a fresh sandbox, whichever specs ran before it in its s
 The same suite runs on a `windows-latest` runner (the `windows` job, free on this public repository), so no one needs a local Windows VM to see a change on Windows ([Windows testing](../windows-testing.md)). Its host job builds `codync-host.exe` with its service runner `codync-dev-hostw.exe` (`tools/native-host.mjs dev`), and three shards run the specs (`Desktop Windows · 1 of 3`; a Windows runner is slower over the suite than Linux and macOS ones). It runs:
 
 - on every release pull request into `main`, every night and by hand (`gh workflow run desktop-e2e.yml`, with `-f windows_only=true` to leave macOS out);
-- on a pull request into `dev` only when it touches what behaves differently on Windows: the job `scope` reads the pull request's files and runs it for what [after-code-change's full tier](../after-code-change/tiers-and-tests.md#tiers) names for Linux and Windows (the desktop main process and preload, its packaging files, `host/src/service/`, `host/src/screen/`, `crates/computer/`, `crates/screen-protocol/`, `crates/agent/src/shell.rs`), the host's binaries (`host/src/bin/`), the app's host check (`src/shared/host-*`), the cua-driver its host build bundles (`packaging/cua-driver/`), the sandbox and these workflows, a file under `apps/desktop/` or `host/` named for Windows, or a changed line with Windows-only code (`cfg(windows)`, `target_os = "windows"`, `win32`, `isWindows`). Other pull requests into `dev` leave Windows to the release pull request and the nightly run.
+- on a pull request into `dev` only when it touches what behaves differently on Windows: the job `scope` reads the pull request's files and runs it for what [after-code-change's full tier](../after-code-change/tiers-and-tests.md#tiers) names for Linux and Windows (the desktop main process and preload, its packaging files, `host/src/service/`, `host/src/screen/`, `crates/computer/`, `crates/screen-protocol/`, `crates/agent/src/shell.rs`), the host's binaries (`host/src/bin/`), the app's host check (`src/shared/host-*`), the cua-driver its host build bundles (`packaging/cua-driver/`), the sandbox and these workflows, a file under `apps/desktop/` or `host/` named for Windows, a changed line with Windows-only code (`cfg(windows)`, `target_os = "windows"`, `win32`, `isWindows`), or a Windows-only crate's line in a `Cargo.toml` (any `windows-…` crate, `junction`, `mxc-sdk`; the `cfg(windows)` heading above it isn't a changed line). Other pull requests into `dev` leave Windows to the release pull request and the nightly run: an update in `host/Cargo.lock` alone too, and `keyring`'s line, a crate other systems use as well. A new Windows-only crate with another name is added to `CODE` in that job.
 
 ### Specs on Windows
 

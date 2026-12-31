@@ -118,10 +118,10 @@ once when the update arrives. It includes no field name or value.
   `from` and `to`, Claude Code's model family or the model's id), `handoff_carried` (what the agent taking over
   was told first, by size; `kind: move` after the user moved the bot to another folder, `kind: chat` for a thread or group chat whose session couldn't be a fork), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
   agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
-  turns to give back its processes, or because it dropped Codync's MCP servers or refused a new session or a message, and why; an idle stop also says what set
+  turns to give back its processes, or because it dropped Codync's MCP servers, refused a new session or a message or its keys changed, and why; an idle stop also says what set
   its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached, and what kind of program that is, or for work it reports running; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `agent_build_installed` (a registry build, an archive or an npm or Python package, installed on its first start or failing to, and why), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
   2.x build standing in for it, or why it couldn't be) and `agent_server_started` (whether Antigravity started on
-  `agy acp` or on its registry build, and why not `agy`; Kimi Code's start that skipped the archived Kimi CLI's `kimi`), the phone channel
+  `agy acp` or on its registry build, and why not `agy`; Kimi Code's start that skipped the archived Kimi CLI's `kimi`; which OpenCode ran where the installed one is 1.x), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event
   carries its own `timestamp` and `uuid` (a resent batch counts once) and the computer's key
   (`computer`, a hash of its id); batches go to `/batch/` every 30 s and once more when the
@@ -181,13 +181,14 @@ builds PostHog frames itself (oldest first, the failing one last): generic `cust
   (`NotificationFailed`, `main/notifications.ts`: the step Electron names and its HRESULT,
   `Toast failed 0x803E0207`, once per run and value), and a chat's *Load earlier messages* that lost the row
   the reader was at (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the row's kind as its value, #1385:
-  `views/chat/chat-pages.ts`), through `reportError`. A toast Windows
+  `views/chat/chat-pages.ts`), and a bot's settings opened for a group chat (`GroupInBotSettings`, as the sidebar's
+  *Edit Profile…* once did), through `reportError`. A toast Windows
   settings turned off (`0x803E0111`, `0x803E0114`) is a setting, not a fault: it goes out as
   `notifications_blocked` (once per run and HRESULT) and Settings says Windows notifications are off.
   A host call that failed reports as `HostError` with its method and status
   (`sendMessage · status 403`), never its message. A window whose page crashed loads
   it again (`renderer-recovery.ts`), at most twice in a row before it has stayed up a minute, and
-  says what came of it (`window_recovery`). Not
+  says what came of it and what the page was like (`window_recovery`). Not
   reported: error events that carry no error (the ResizeObserver loop notice), and helpers that
   exited normally or were ended from outside (`clean-exit`, `killed`: logout, shutdown, an update),
   a GPU process that couldn't launch (the app goes on with software rendering) or crashed with
@@ -234,7 +235,7 @@ older hosts still report it as `failed` with `error` `sign_in`/`not_installed`. 
 tracking's own issue alerts (new, reopened, spiking) need a Slack or Discord destination.
 
 Errors traced to a root cause are written up in [investigations](../investigations/README.md);
-ways to record more detail are proposed in [error tracking detail](../plans/error-tracking-detail.md).
+other ways to record more detail, and why not, are in [error tracking detail](../archive/error-tracking-detail.md).
 
 ## Metrics
 

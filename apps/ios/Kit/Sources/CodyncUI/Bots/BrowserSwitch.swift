@@ -17,6 +17,15 @@ struct BrowserSwitch: View {
             SwitchRow("Browser", detail: browser.note, isOn: $isOn.animation(Motion.layout))
                 .disabled(!browser.supported && !isOn)
             if isOn { state.transition(.opacity) }
+            if isOn, let bot, let prefs = browser.preferences {
+                SwitchRow("Sign-in reminders", isOn: Binding(
+                    get: { !prefs.mutedBots.contains(bot.id) }, set: { model.setBrowserReminders(bot.id, on: $0) }))
+                    .disabled(model.isOffline)
+                SwitchRow("Keep idle tabs for 30 minutes",
+                          detail: "Applies to all bots on this computer. When off, idle tabs close after 10 minutes.",
+                          isOn: Binding(get: { prefs.idleMinutes == 30 }, set: { model.setBrowserIdle($0 ? 30 : 10) }))
+                    .disabled(model.isOffline)
+            }
         }
         .animation(Motion.layout, value: browser.setup.state)
     }

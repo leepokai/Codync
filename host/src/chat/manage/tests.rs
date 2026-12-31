@@ -25,6 +25,7 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
     let dir = std::env::temp_dir().join(format!("codync-manage-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     let hub = hub(&dir);
+    hub.update_bot(&json!({"id": "lead", "harnessMcp": false})).unwrap();
     let team = call(&hub, "lead", "list_team", &json!({})).await.unwrap();
     let team: Vec<_> = team["bots"]
         .as_array()
@@ -55,6 +56,7 @@ async fn a_manager_creates_and_changes_bots_that_record_who_made_them() {
     let refused = call(&hub, "lead", "create_bot", &other).await.unwrap_err().to_string();
     assert!(refused.contains("bypassPermissions mode, which Codex may not have"), "{refused}");
     // And reaches only the connectors and skills it does, not every installed one.
+    assert!(!cfg.harness_mcp);
     assert_eq!((cfg.connectors, cfg.skills), (vec!["github".to_owned()], vec![]));
     assert_eq!(made["routines"][0]["triggerDescriptions"][0], "Every 30 minutes");
 
@@ -324,12 +326,17 @@ async fn an_allowed_change_keeps_to_what_the_manager_may_do_by_then() {
     };
     let category = |e: anyhow::Error| crate::analytics::category(&e);
 
-    for (key, value) in [("connectors", json!([])), ("skills", json!(["review"])), ("mode", json!("plan"))] {
+    for (key, value) in [
+        ("connectors", json!([])),
+        ("skills", json!(["review"])),
+        ("mode", json!("plan")),
+        ("harnessMcp", json!(!lead.harness_mcp)),
+    ] {
         hub.update_bot(&json!({"id": "lead", key: value})).unwrap();
         let refused = execute_create(&hub, &create("scout")).await.unwrap_err();
         let said = format!("{refused:#}");
         assert_eq!(category(refused), "stale", "{key}: {said}");
-        hub.update_bot(&json!({"id": "lead", "connectors": lead.connectors, "skills": lead.skills, "mode": lead.mode}))
+        hub.update_bot(&json!({"id": "lead", "connectors": lead.connectors, "skills": lead.skills, "mode": lead.mode, "harnessMcp": lead.harness_mcp}))
             .unwrap();
     }
     execute_create(&hub, &create("scout")).await.expect("nothing it hands on changed");

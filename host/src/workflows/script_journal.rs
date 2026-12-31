@@ -8,8 +8,30 @@ use rusqlite::{Transaction, params};
 use sha2::{Digest, Sha256};
 
 pub(crate) const TABLES: &str = "
+CREATE TABLE IF NOT EXISTS workflow_worktrees(step_id TEXT PRIMARY KEY,run_id TEXT NOT NULL,tree TEXT,settled INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS workflow_tree_run ON workflow_worktrees(run_id);
+CREATE TRIGGER IF NOT EXISTS workflow_tree_cleanup AFTER DELETE ON workflow_steps
+BEGIN DELETE FROM workflow_worktrees WHERE step_id=OLD.id AND (tree IS NULL OR settled=1); END;
+CREATE TABLE IF NOT EXISTS workflow_budgets(run_id TEXT PRIMARY KEY,tokens INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS workflow_usage(step_id TEXT PRIMARY KEY,tokens INTEGER NOT NULL,incomplete INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS workflow_usage_baselines(
+    step_id TEXT NOT NULL REFERENCES workflow_usage(step_id) ON DELETE CASCADE,
+    session TEXT NOT NULL, tokens INTEGER NOT NULL, PRIMARY KEY(step_id,session));
+CREATE TRIGGER IF NOT EXISTS workflow_budget_cleanup AFTER DELETE ON workflow_runs
+BEGIN DELETE FROM workflow_budgets WHERE run_id=OLD.id; END;
+CREATE TRIGGER IF NOT EXISTS workflow_usage_cleanup AFTER DELETE ON workflow_steps
+BEGIN DELETE FROM workflow_usage WHERE step_id=OLD.id; END;
+CREATE TABLE IF NOT EXISTS workflow_returns(run_id TEXT PRIMARY KEY, home TEXT NOT NULL, title TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS workflow_return_cleanup AFTER DELETE ON workflow_runs
+BEGIN DELETE FROM workflow_returns WHERE run_id=OLD.id; END;
 CREATE TABLE IF NOT EXISTS workflow_run_workers(run_id TEXT PRIMARY KEY,plan TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_workers(step_id TEXT PRIMARY KEY,request TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS workflow_transcript_live BEFORE INSERT ON entries
+WHEN NEW.bot_id GLOB 'thread-workflow-log-*' AND NOT EXISTS
+ (SELECT 1 FROM workflow_steps WHERE id=substr(NEW.bot_id,length('thread-workflow-log-')+1))
+BEGIN SELECT RAISE(IGNORE); END;
+CREATE TRIGGER IF NOT EXISTS workflow_transcript_cleanup AFTER DELETE ON workflow_steps
+BEGIN DELETE FROM entries WHERE bot_id='thread-workflow-log-' || OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS workflow_worker_cleanup AFTER DELETE ON workflow_steps
 BEGIN DELETE FROM workflow_workers WHERE step_id=OLD.id; END;
 CREATE TRIGGER IF NOT EXISTS workflow_worker_plan_cleanup AFTER DELETE ON workflow_runs
@@ -65,6 +87,7 @@ pub(super) fn record(tx: &Transaction<'_>, step: &str, fresh: &WorkerFresh, stat
 }
 
 pub(super) struct Recorded {
+    pub id: String,
     pub superseded: bool,
     pub call: WorkerCall,
     pub output: bool,
@@ -75,13 +98,13 @@ pub(super) fn history(store: &Store, run: &str) -> Result<Vec<Recorded>> {
     store.with_immediate(|tx| {
         // Before journaling, a run only had step times. Preserve its stable order.
         let mut query = tx.prepare(
-            "SELECT s.node_id,s.status,s.output,s.error,s.schema_json,c.digest,s.kind
+            "SELECT s.node_id,s.status,s.output,s.error,s.schema_json,c.digest,s.kind,COALESCE(u.tokens,0),s.id
             FROM (
               SELECT id,node_id,status,output,error,schema_json,kind,ended_at,rowid AS position FROM workflow_steps WHERE run_id=?1
               UNION ALL
               SELECT id,'call-'||call,status,NULL,NULL,NULL,'timer',NULL,rowid FROM workflow_timers WHERE run_id=?1
             ) s LEFT JOIN workflow_script_calls c ON c.step_id=s.id
-            LEFT JOIN workflow_script_settled e ON e.step_id=s.id
+            LEFT JOIN workflow_usage u ON u.step_id=s.id LEFT JOIN workflow_script_settled e ON e.step_id=s.id
             ORDER BY e.seq,s.ended_at,s.position",
         )?;
         let mut rows = query.query([run])?;
@@ -92,13 +115,14 @@ pub(super) fn history(store: &Store, run: &str) -> Result<Vec<Recorded>> {
             let (node, superseded) = node.split_once('#').map_or((node.as_str(), false), |(node, _)| (node, true));
             let Some(index) = node.strip_prefix("call-").and_then(|n| n.parse().ok()) else { continue };
             history.push(Recorded {
+                id: row.get(8)?,
                 superseded,
                 call: WorkerCall {
                     index,
                     status: row.get(1)?,
                     output: row.get(2)?,
                     error: row.get(3)?,
-                    schema: row.get(4)?,
+                    schema: row.get(4)?, tokens: row.get(7)?,
                 },
                 digest: row.get(5)?,
                 output: row.get::<_, String>(6)? == "output",

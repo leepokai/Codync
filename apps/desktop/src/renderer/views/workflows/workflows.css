@@ -12,7 +12,10 @@
   right: 16px;
   bottom: 16px;
   z-index: 3;
-  width: 280px;
+  width: min(360px, calc(100% - 32px));
+  max-height: calc(100% - 96px);
+  overflow: auto;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -566,12 +569,28 @@
   max-height: calc(100vh - 48px);
 }
 .workflow-script {
-  min-height: 360px;
+  width: 100%;
+  min-width: 0;
   height: min(62vh, 640px);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: var(--text-callout);
-  line-height: 1.5;
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--field);
+  color: var(--text);
 }
+.workflow-script .cm-editor { height: 100%; }
+.workflow-script .cm-editor.cm-focused { outline: none; }
+.workflow-script .cm-editor .cm-scroller {
+  font: var(--text-callout)/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  overflow: auto;
+}
+.workflow-script .cm-editor .cm-gutters {
+  color: var(--secondary);
+  background: var(--panel);
+  border: none;
+}
+.workflow-script .cm-editor .cm-lineNumbers .cm-gutterElement { padding-inline: var(--space-12); }
+.workflow-script .cm-editor .cm-content { padding-block: var(--space-12); }
+.workflow-script .cm-editor .cm-line { padding-inline-end: var(--space-12); }
 
 .workflow-input {
   width: 100%;
@@ -702,4 +721,21 @@
   .workflow-search,
   .workflow-empty,
   .workflow-banner { animation: none; }
+}
+
+.workflow-node .workflow-source {
+  width: 100%;
+  height: auto;
+  justify-content: space-between;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.workflow-observation {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--space-24);
 }

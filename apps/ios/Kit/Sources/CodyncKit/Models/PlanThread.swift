@@ -1,6 +1,6 @@
 import Foundation
 
-// Plan threads (docs/plans/plan-threads.md): a thread that reads and plans with the user, held read only by the OS
+// Plan threads (docs/features/plan-threads.md): a thread that reads and plans with the user, held read only by the OS
 // sandbox, saving its plan in versions (`readPlan`); work starts from it on the user's word (its start card, or `/start` typed in it). What a
 // plan's or a working thread's row adds, what its entries carry, and what `readPlan` answers. The same rules read the
 // same on Android (`Plans.kt`) and the desktop (`shared/plans.ts`).

@@ -13,7 +13,7 @@ that already cover one part in depth are linked instead of repeated:
 
 | Part | Its page |
 |---|---|
-| What the apps show for installing, signing in, models, Fast mode and modes | [extensions and agent setup](marketplace.md) |
+| What the apps show for installing, signing in, models, Fast mode and modes | [Marketplace and agent setup](marketplace.md) |
 | More than one login per agent | [login profiles](login-profiles.md) |
 | Plan limits in the apps | [usage limits](usage-limits.md) |
 | An agent that keeps working through a host restart | [agent shim](../architecture/agent-shim.md) |
@@ -39,14 +39,14 @@ usage: the test hosts' default, so a test never starts one on the user's login) 
 `INVOCATION_ID` (a host run by systemd starts its shims in a scope of their own). It sets `CODYNC_AGENT_ACCOUNT` on
 an agent that runs on an account, so its helpers know they don't report for the computer's own login.
 
-Cargo features: `usage` (the plan readers, and `opencode`: OpenCode's data folder and the import that hands an OpenCode 2
-database the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `portable-pty` and `rusqlite`, whose linking is left
-to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
+Cargo features: `usage` (the plan readers, and what `opencode` does in an OpenCode 2 database: whose logins it holds, and
+the import of the `auth.json` logins an OpenCode 1.x beside it added later; pulls in `portable-pty` and `rusqlite`, whose
+linking is left to the app) and `test-support` (what an app's own tests use: `backends::TestSearchPath`, `shell::python`,
 `codex_app::fixture`). The host turns on `usage`, and both in its tests.
 
 ## Supported agents
 
-Two lists make up what a bot can run on (`backends::list`, which Extensions shows; an agent picker
+Two lists make up what a bot can run on (`backends::list`, which Marketplace shows; an agent picker
 lists those with a [login](login-profiles.md) to run on):
 
 1. **The catalog** (`backends/catalog.rs` `HARNESSES`): 30 agents Codync knows by name, each with its CLI names, its
@@ -138,9 +138,9 @@ named `codebuddy`, so it is looked up only under a WorkBuddy install (macOS and 
 `list()` leaves out an agent whose CLI doesn't ship for this computer (`catalog::offered`): WorkBuddy off macOS and
 Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 
-`backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
-(path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
-downloaded). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
+`backends::install_info` (the agent's sheet, on the desktop only; `api/marketplace.rs`) says where one agent comes from: the CLI found
+(path, `--version`, whether Codync added it) and the registry build (version, whether it is downloaded) that runs it, or
+runs in place of one too old (`replacesCli`: `agy`, OpenCode 1.x). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
 downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npm or Python package once
 its `.installed` names the package the registry lists now. `registry::Candidate::on_computer` says whether one way to
 start an agent downloads nothing first: the host reads an agent's models only in those ways, or when a bot has run on
@@ -191,7 +191,7 @@ its build ([model selection](marketplace.md#model-selection)).
 
 `backends::launch_candidates(id)` returns the ways to start an agent, best first: the installed CLI's own ACP mode
 (`Candidate::Ready`), then its registry build (`Candidate::Build`, resolved, which can mean a download, only when it
-is tried). An installed CLI that starts never downloads a second copy; one that is missing, has no ACP mode or is too
+is tried). An installed CLI that starts never downloads a second copy, except [OpenCode 1.x](../upstream-agents/opencode.md); one that is missing, has no ACP mode or is too
 old for it falls through to the build. With neither, the error is `FailureKind::NotSetUp` with the catalog's setup
 sentence. The host tries them in order (`agent/bot/launch.rs` `start_first`; `agent/auth/agent.rs` for sign-in
 checks and model lists).
@@ -256,8 +256,9 @@ a channel of `Incoming`:
 
 - **Requests to the agent**: `request` (write and wait), `send` (write and get the pending `Answer`, so what is
   written next, a `session/cancel`, reaches the agent after it) and `notify`. `Acp::session(id)` gives a session's
-  controls: `prompt`, `cancel` and `steer` (`_session/steering`: a message joins the running turn; `Steered` says
-  whether it did). `StopReason::of` reads why a turn ended; a reason the crate doesn't know is kept as sent.
+  controls: `prompt`, `cancel` (`cancel_own` for one turn the agent began by itself) and `steer` (`_session/steering`: a
+  message joins the running turn; `Steered` says whether it did). `StopReason::of` reads why a turn ended; a reason the
+  crate doesn't know is kept as sent.
 - **Requests from the agent** (`acp/request.rs`): a `Request` is answered once (`respond`, `refuse`, `choose` for a
   permission). **Dropped unanswered, it answers by itself**: a permission as `cancelled`, a question
   (`elicitation/create`) as `cancel`, anything else as not supported, so an agent never waits on a request no one
@@ -279,7 +280,8 @@ a channel of `Incoming`:
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `InstallFailed`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
   whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
-  CodeBuddy's `data.category`), kept only when it is an identifier. From those:
+  CodeBuddy's `data.category`, kept only when it is an identifier; OpenCode's `data.errorName`, by the table in
+  `acp/opencode_failure.rs`). From those:
   `needs_sign_in` / `signed_out` (ACP's `-32000`, or an adapter's category; a named category is believed over the
   words), and `may_end_session` (an internal error with no category, after which Claude's adapter answers every
   prompt on that session with "session has ended": the host closes it, `agent/bot/lifecycle.rs`).
@@ -340,7 +342,7 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 | `ConfigOptions` | `config_option_update` | the options as sent, which `Modes::from_session` reads |
 | `ModeChanged` | `current_mode_update` | the mode |
 | `Commands` | `available_commands_update` | the `/` commands offered |
-| `Task` | `async_task_*` (Claude's adapter) | background work that began, moved on or ended: a command, a workflow, a subagent, a monitor, a turn the agent began by itself |
+| `Task` | `async_task_*` (Codync's adapters), or `acp/own_turns.rs` | background work that began, moved on or ended: a command, a workflow, a subagent, a monitor, [a turn of the agent's own](chat-messages/own-turns.md) |
 | `HookFailed` | `hook_failed` (Codync's Claude Code adapter, when the session asks for `include-hook-events`) | a hook that failed, not one that refused a call (exit 2): the event it ran on, its exit code, the start of its stderr |
 | `Other` | anything else | the update as sent |
 
@@ -434,7 +436,7 @@ Two agents lose servers an app asks for, and the crate gets them through.
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the
   folder's own, which file stands in for another (`stands_in_for`: Claude Code reads `AGENTS.md` only where there is
-  no `CLAUDE.md`; `item_at` looks an item up by path) and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
+  no `CLAUDE.md`; `item_at` looks an item up by path; `sets_up_model`: OpenCode's files there are why one started elsewhere lacks a model) and which need Codex's trust. Each item has a `Category` (instructions, settings, mcp, skills, agents,
   commands, rules; serialized lowercase) and `Found::name()` gives an entry's name within it (`review` for
   `.claude/skills/review`), for an app that groups them; `project_mcp::parse` reads Claude Code's `.mcp.json` (local and remote
   servers), `expand` fills in its `${VAR}` / `${VAR:-default}` as Claude Code does, and `disabled` gives the servers
@@ -462,18 +464,18 @@ be:
 
 `shared(id)` names the two that keep **one memory for all their sessions that can't be turned off** (Gemini CLI's
 `~/.gemini/GEMINI.md`, Hermes Agent's `~/.hermes/memories`). Whether a bot keeps its harness's memory on is the
-host's (`agent/own_memory.rs`; [harness memory](../plans/harness-memory.md)).
+host's (`agent/own_memory.rs`; [context and memory](context-and-memory.md#memory-hostsrcchatmemory-crate-hostcratesmemory)).
 
 ## The agent's own MCP servers
 
-`own_servers.rs`: an app whose sessions must reach only the servers it sends leaves the harness's own out of a launch:
+`own_servers.rs`: an app can ask the agent to skip its own servers for one launch where supported:
 the ones in its config files, its plugins' and its account's connectors, by the harness's own switch for one run.
 `configured(id, env, cwd)` reads the servers in its config files where they go by name, and `turn_off` applies the
 switch:
 
 | Agent | How | What stays |
 |---|---|---|
-| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | none |
+| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | built-in tools such as Claude Artifacts may remain |
 | Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG`, with a stand-in for its command or address: `configured` also finds servers in files Codex may not load, and Codex [won't start](../upstream-agents/codex.md) on an override for one of those that has neither | none |
 | OpenCode, Kilo | each configured server, in the inline config | one OpenCode gets from an organization's remote or managed config |
 | Copilot | `--disable-builtin-mcps`, `--disable-mcp-server` for each | a plugin's |
@@ -485,8 +487,8 @@ Checked on the real CLI (macOS, December 2026) by the servers each session lists
 (its latest version again in every run of the [upstream check](../guides/test-stack/upstream-agents.md), `test-host`) and
 Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
 launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
-Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
-[a test's host](../guides/test-stack/real-agents.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
+Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync uses these switches for
+[a bot that opts out](marketplace/agent-mcp.md) and [a test's host](../guides/test-stack/real-agents.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
 
 ## Accounts
 
@@ -497,7 +499,8 @@ token to use it, never stores one and never asks a provider who an account is; t
 Seven agents can have accounts (`accounts/agents.rs`): Claude Code, Codex, OpenCode, Devin, Google Antigravity, Pi
 and Gemini CLI. For each, `Agent` says which variables point at the slot, which keys must be cleared so they don't
 choose another login, how it signs in (its CLI in a terminal, or ACP `authenticate`), how to tell it is signed in
-(the CLI's check, a CLI listing, a file) and where its files say who it is (`identity`, never a provider call).
+(the CLI's check, or the login's own files) and where its files say who it is (`identity`, never a provider call).
+An OpenCode account signs in on [a server of its own](login-profiles/opencode.md) (`Agent::sign_in_flag`, `end_service`).
 
 `Agent::share` runs before each start and gives the slot the user's own setup, everything but the login: folders
 are linked (a junction on Windows, which needs no privilege) and files an agent rewrites by rename are copied.

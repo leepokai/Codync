@@ -37,19 +37,44 @@ internal class BrowserSession(private val id: String, private val store: AppStor
         var after = 0L
         while (true) {
             try {
-                val next = WireJson.decodeFromJsonElement<BrowserFrame>(store.callHost("browserFrame", buildJsonObject { put("botId", id); put("after", after) }))
+                val grant = store.browserGrants[id]
+                val active = store.ready()
+                val next = WireJson.decodeFromJsonElement<BrowserFrame>(active.call("browserFrame", buildJsonObject {
+                    put("botId", id)
+                    put("after", after)
+                    frame?.instance?.let { put("instance", it) }
+                    grant?.takeIf { it.isNotEmpty() }?.let { put("lease", it) }
+                }, 20_000))
+                check(active === store.channel && active.state.value is LinkState.Ready)
+                if (grant != store.browserGrants[id]) {
+                    after = 0L
+                    continue
+                }
+                if (!next.open || next.control == "bot") store.interruptedBrowsers.remove(id)
+                if (next.control != "user") {
+                    queue = emptyList()
+                    store.browserGrants.remove(id)
+                }
+                val unchanged = next.instance == frame?.instance && next.number == after
                 lost = false
-                frame = next
-                val unchanged = next.number == after
+                frame = if (next.control == "user" && grant == null) next.copy(control = "elsewhere") else next
                 val new = next.picture
-                if (new != null) decode(new.jpeg)?.let { picture = it to ScreenSize(new.width, new.height) } else if (!unchanged) picture = null
+                if (new != null) picture = decode(new.jpeg)?.let { it to ScreenSize(new.width, new.height) }
+                else if (!unchanged) picture = null
                 after = next.number
                 if (next.open) {
                     if (unchanged) delay(SAME_MILLIS)
                     continue
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { lost = true }
+            catch (_: Exception) {
+                lost = true
+                frame = null
+                queue = emptyList()
+                picture = null
+                store.browserGrants.remove(id)?.takeIf { it.isNotEmpty() }?.let { store.interruptedBrowsers[id] = it }
+                after = 0L
+            }
             delay(RETRY_MILLIS)
         }
     }
@@ -61,6 +86,9 @@ internal class BrowserSession(private val id: String, private val store: AppStor
 
     /** Sends what the user does, one call after another. */
     fun send(inputs: List<BrowserInput>) {
+        val active = store.channel?.takeIf { it.state.value is LinkState.Ready } ?: return
+        val grant = store.browserGrants[id] ?: return
+        if (frame?.control != "user") return
         queue = inputs.fold(queue, BrowserInput::queued)
         if (sending || queue.isEmpty()) return
         sending = true
@@ -70,10 +98,15 @@ internal class BrowserSession(private val id: String, private val store: AppStor
                     val batch = queue
                     queue = emptyList()
                     error = try {
-                        store.callHost("browserInput", buildJsonObject { put("botId", id); put("inputs", WireJson.encodeToJsonElement(batch)) })
+                        if (store.channel !== active || grant != store.browserGrants[id] || active.state.value !is LinkState.Ready) break
+                        active.call("browserInput", buildJsonObject {
+                            put("botId", id)
+                            if (grant.isNotEmpty()) put("lease", grant)
+                            put("inputs", WireJson.encodeToJsonElement(batch))
+                        }, 20_000)
                         null
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (failure: Exception) { failure.message ?: "Couldn't complete the action." }
+                    catch (failure: Exception) { queue = emptyList(); failure.message ?: "Couldn't complete the action." }
                 }
             } finally { sending = false }
         }

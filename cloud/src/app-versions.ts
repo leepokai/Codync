@@ -1,4 +1,4 @@
-// App and host versions for Codync Cloud (docs/plans/codync-cloud.md, cloud soft and hard updates). Each app
+// App and host versions for Codync Cloud (docs/features/codync-cloud/updates.md). Each app
 // sends `Codync-App: <platform>/<version>; minHost=<version>`; the Worker keeps the latest per device, moves an
 // account's cloud computer to the host its apps need, and refuses apps and self-hosted hosts below an
 // emergency floor.

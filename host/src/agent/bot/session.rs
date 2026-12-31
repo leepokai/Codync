@@ -261,7 +261,7 @@ impl Actor {
     }
 
     /// Whether the running agent has session `sid` open.
-    fn holds(&self, sid: &str) -> bool {
+    pub(super) fn holds(&self, sid: &str) -> bool {
         self.conn.as_ref().is_some_and(|c| c.loaded.contains_key(sid))
     }
 
@@ -353,7 +353,7 @@ impl Actor {
         env.push((crate::mcp::BOT_ENV.into(), self.cfg.id.clone()));
         self.hub.set_runtime(&self.id(), |r| r.activity = "Starting agent…".into());
         own_memory::apply(&self.cfg, &mut env, &mut command).await;
-        own_servers::apply(&self.cfg.backend, &self.cfg.cwd, &mut env, &mut command).await?;
+        own_servers::apply(&self.cfg, &self.cfg.cwd, &mut env, &mut command).await?;
         crate::agent::session_messaging::apply(&self.cfg, &mut env).await?;
         crate::agent::warming::apply(&self.hub, &self.cfg, &mut env).await;
         crate::agent::idle_compaction::apply(&self.hub, &self.cfg, &mut env).await;
@@ -621,7 +621,7 @@ impl Actor {
                     }
                     self.relay.must_reopen = None;
                     self.turn_session = Some(sid);
-                    self.settle_picked(picked);
+                    self.settle_picked(picked).await;
                     return Ok(());
                 }
                 Err(e) => {
@@ -787,16 +787,31 @@ impl Actor {
         self.unfiled.opened(conn.adapter(), &sid);
         let (options, picked) = model_refused::select_or_default(&conn.acp, res, &sid, &self.cfg, may_drop).await?;
         self.note_options(&sid, &options, Listing::Session);
-        self.settle_picked(picked);
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;
         self.turn_session = Some(sid.clone());
+        self.settle_picked(picked).await;
         Ok(sid)
     }
 
     /// A session request the agent doesn't answer in time stops the agent: a hung one
     /// would otherwise hold the bot, and its Stop, forever.
-    pub(super) async fn session_request(&mut self, method: &str, params: Value) -> Result<Value> {
+    pub(super) async fn session_request(&mut self, method: &str, mut params: Value) -> Result<Value> {
+        if let Some(step) = &self.active_workflow
+            && acp::opens_session(method)
+        {
+            let profile = crate::workflows::worker::profile(&self.hub.store, step, &self.cfg.id)?;
+            if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Claude) {
+                if let Some(profile) = profile {
+                    profile.claude(&mut params)?;
+                }
+                if let Some(schema) = crate::workflows::output_schema(&self.hub, step)? {
+                    params["_meta"]["claudeCode"]["options"]["outputSchema"] = schema;
+                }
+            } else if let Some(profile) = profile {
+                profile.portable()?;
+            }
+        }
         let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
         conn.opening = acp::opens_session(method);
         let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;

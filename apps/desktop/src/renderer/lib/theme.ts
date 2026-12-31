@@ -69,7 +69,8 @@ export function usePixelRatio() {
 }
 
 export const isDark = darkQuery.get
-export const reduceMotion = motionQuery.get
+/** Whether a motion about to start is left out: the user asked for less, or the window is hidden and has no frames to play it. */
+export const reduceMotion = () => document.hidden || motionQuery.get()
 
 /** Palette values for drawing code (canvas) that can't read CSS variables; they match theme.css. */
 export const palette = (dark: boolean) => ({

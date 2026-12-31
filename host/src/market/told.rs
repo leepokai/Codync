@@ -1,9 +1,10 @@
 //! What a session knows of the bot's connectors: the ones it opened with, and what it heard since. A connector turned
 //! on, paused or back while the session's cache is warm reaches it as a `<warm_patch kind="connectors">` on its next
 //! message, and its tools come when the conversation is next folded in; the session's tool list stays as the cache
-//! holds it ([warm patch](../../../docs/plans/cold-rebase.md#warm-patch)). An agent that restarts into the session
-//! with the current servers opens with them ([`opened`]), so it hears nothing: on an agent that defers its MCP tools
-//! (Claude Code), the agent's own notice of new tools says it ([decision 1](../../../docs/plans/cold-rebase.md#decisions)).
+//! holds it ([warm patch](../../../docs/architecture/agent-prompt-and-cache.md#5-warm-patch)). An agent that restarts
+//! into the session with the current servers opens with them ([`opened`]), so it hears nothing: on an agent that defers
+//! its MCP tools (Claude Code), the agent's own notice of new tools says it ([a tool
+//! given](../../../docs/features/context-and-memory/changes-in-a-session.md#a-tool-given)).
 
 use super::Connector;
 use crate::prompt::PatchKind;

@@ -25,13 +25,13 @@ struct BrowserStateTests {
         let asks = try open(#""site":"example.com","control":"bot","asks":true"#)
         #expect(asks.needsYou && asks.label.contains(L10n.tr("Needs you")))
         let mine = try open(#""site":null,"control":"user","asks":true"#)
-        #expect(!mine.needsYou && mine.label.contains(L10n.tr("Blank page")) && mine.label.contains(L10n.tr("You have it")))
+        #expect(!mine.needsYou && mine.label.contains(L10n.tr("Blank page")) && mine.label.contains(L10n.tr("Taken over")))
     }
 
     @Test func `the view says who has the browser, also when the user took it over in another conversation`() {
         let notes = [BrowserState.Control.bot, .user, .elsewhere].map { $0.note("Pilot") }
         #expect(Set(notes).count == 3 && notes.allSatisfy { $0.contains("Pilot") })
-        #expect(notes[2] == L10n.fill(L10n.tr("You have it in another chat or thread of {name}. Take over to use it here."), ["name": "Pilot"]))
+        #expect(notes[2] == L10n.fill(L10n.tr("{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving."), ["name": "Pilot"]))
     }
 
     @Test func `a frame brings the page's picture and its question`() throws {

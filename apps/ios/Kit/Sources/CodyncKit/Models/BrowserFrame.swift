@@ -21,6 +21,7 @@ public struct BrowserFrame: Decodable, Sendable {
     }
 
     public var open: Bool
+    public var instance: String?
     public var number: UInt64?
     public var control: BrowserState.Control?
     public var url: String?

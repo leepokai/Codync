@@ -47,7 +47,8 @@ jobs:
       # The same targets and profile as tools/native-host.mjs builds for the release.
       - run: cargo build --release --target aarch64-apple-darwin --target x86_64-apple-darwin
 
-  # The same build steps as host.yml's `test` job, without running anything.
+  # What host.yml's jobs build of the host, clippy (none runs on Windows) and the tests, without running anything: they
+  # read this cache.
   host-test:
     strategy:
       # One OS failing still saves the others.
@@ -68,7 +69,8 @@ jobs:
         with:
           workspaces: host
           shared-key: host-test
-      - run: cargo clippy --workspace --all-targets
+      - if: runner.os != 'Windows'
+        run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace --no-run
 
   # The host desktop-e2e-platform.yml builds for its sandbox, on Linux and Windows (the OSes a PR into dev runs it on).

@@ -1,6 +1,7 @@
 //! `codync-host pair` and `codync-host access`: letting phones and devices in from a terminal. A computer in no
-//! account asks before a phone comes in, and whether to join its account (docs/plans/optional-sign-in.md): `pair`
-//! answers in a terminal, `access approve` / `deny` anywhere (scripts, SSH without a terminal).
+//! account asks before a phone comes in, and whether to join its account
+//! (docs/architecture/connections/sign-in-and-pairing.md): `pair` answers in a terminal, `access approve` / `deny`
+//! anywhere (scripts, SSH without a terminal).
 
 use crate::local_api::local_call;
 use crate::remote::pairing_requests::Answer;

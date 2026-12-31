@@ -4,11 +4,20 @@ description: Read before you change workflows, their script, triggers or webhook
 
 # Workflows
 
-A workflow belongs to one computer. It is a graph of triggers, prompts, agents, conditions, approvals and outputs, and the same workflow is a script. The desktop app draws and edits the graph. The terminal UI edits the same graph as a step list when the shape is an outline, and edits settings only when it is not. The iPhone and Android apps only view workflows (the list and its search by title or id, a workflow's steps, triggers and run history, its runs, pins on the bot list) and answer an approval step in a run (Approve or Reject); they create, edit, run, stop, retry, pause, rename, delete, restore and rotate nothing. A notification with a `runId` opens that run on the phone, one with only a `stepId` opens that standalone step, else the workflow's detail. The host (`host/src/workflows/`) saves the graph, validates it, runs it, and owns schedules and webhooks.
+A workflow belongs to one computer. It is a graph of triggers, prompts, agents, conditions, approvals and outputs, and the same workflow is a script. The desktop app draws and edits the graph. The terminal UI edits the same graph as a step list when the shape is an outline, and edits settings only when it is not. The iPhone and Android apps can start a manual run, stop a running or waiting run, retry a failed step and answer approvals. Editing the definition stays on the computer. A notification with a `runId` opens that run on the phone, one with only a `stepId` opens that standalone step, else the workflow's detail. The host (`host/src/workflows/`) saves the graph, validates it, runs it, and owns schedules and webhooks.
 
 Routines stay per bot (`host/src/routines/`). A workflow can call more than one bot on this computer in one run. The two are not merged and nothing is migrated between them.
 
 The implementation spec is [the design](../design/workflows.md). A script the canvas can draw runs as the graph. Anything else (parallel, pipeline, loops, phases) runs in a dedicated child that keeps the script alive between steps. A bot can read and rewrite only the workflows it created. Saving or running one waits for the user to allow it. A save changes the next run.
+
+## Contents
+
+- [What a run does](#what-a-run-does)
+- [Where a definition lives](#where-a-definition-lives)
+- [Who can change a script](#who-can-change-a-script)
+- [Saving](#saving)
+- [Events](#events)
+- [Webhooks](#webhooks)
 
 ## What a run does
 
@@ -19,9 +28,15 @@ A failed optional call resolves to `null`. Start a new run to try that call agai
 
 A manual run is allowed while the workflow is paused. A schedule or webhook does not start a paused workflow. Pausing does not cancel the run that is already going, and it does not bump the graph revision.
 
-An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`, with a notice in the bot's chat. The bot's reply is the step's output. A step whose agent can't start, neither the bot's own nor the next in its list, fails with the reason, which the bot's chat says too, and the bot goes on with what waited behind it. Incoming trigger text is labeled as untrusted event content, not a new instruction. When the workflow was created by a different bot, the prompt says so. A step that repeats more than 20 times fails with `This step repeated too many times`.
+The four clients show a phase heading when the phase changes and an arrow between successive agent names. Run and step details use the script label as the title when supplied. They include the phase and an ordered list of up to 64 executor display names (`agents`). The host appends a name after dispatch, skipping consecutive duplicates. Older runs have an empty list when no such record exists.
+
+An agent step is a turn on that bot, in its own session slot `workflow-{stepId}`, with a separate transcript. The paired client can page it with `workflowStepEntries` (stepId and optional before sequence, 50 entries). Tool calls, thoughts and answers stay with the step even when a one-off actor is removed. Deleting the step removes its transcript. The named bot’s chat keeps a workflow notice, questions, permissions, sign-in and folder trust cards. Late writes after step deletion are ignored. The bot's reply is the step's output. A step whose agent can't start, neither the bot's own nor the next in its list, fails with the reason, and the bot goes on with what waited behind it. Incoming trigger text is labeled as untrusted event content, not a new instruction. When the workflow was created by a different bot, the prompt says so. A step that repeats more than 20 times fails with `This step repeated too many times`.
 
 An approval step waits until someone accepts or rejects it. Rejecting stops the run. An output step either posts a notice into a bot's chat or sends a done notification. The notification's `userInfo` carries the workflow, run and step ids.
+
+For a dynamic script, workflow detail may include a read-only `preview` alongside the saved `graph`. It contains copies of triggers, inferred calls and branches. Node fields `previewKind`, `label` and `sourceLine` describe the call site (one-based, when known). A runtime marker means the host cannot determine the steps statically, for example in a loop. The parser uses bounded traversal without evaluating JavaScript. Invalid source has no preview. Desktop uses the existing canvas in read-only mode and links to the matching script revision. Phones and the terminal use the preview for detail rows only. Never save the preview or pass it to the runner.
+
+The desktop Script dialog keeps the opened revision and its own draft until a successful save or cancellation. Errors and conflicts leave the editor open. CodeMirror shows logical lines and indents continuations visually. Cancel discards the draft. A newer revision cannot be overwritten by a draft opened against an older one.
 
 The local user can inspect a script without saving or evaluating it. `previewWorkflowExecution` takes `script` and an optional starter bot id (`starter`). It lists literal agent requests in source order, including branches that may never run. A named bot uses its own chain. A one-off request specifies a harness, a Claude model name, or neither (the starter's chain). A missing bot or unlisted model gives the step a problem. Catalog checks use the last local model list without starting an agent. Preview does not grant permission to run.
 
@@ -33,7 +48,11 @@ Preview and binding accept local `overrides.workflow` and `overrides.steps` (by 
 
 The computer admits six agent steps at once by default. Local `workflowSettings` reads `stepsAtOnce`, and `setWorkflowStepsAtOnce` accepts an integer from 1 through 16. The host rebuilds the queue from running steps on restart. Runs take turns, skipping busy workflow actors. Approval steps and timers use no place. An agent waiting for a permission card can let another agent start. Lowering the limit leaves work in progress alone. This setting is independent of a bot's thread limit.
 
+With a JSON Schema, the first prompt and every retry describe the required JSON. For closed objects up to 8 KiB with every field required, the host also passes a conservative subset to the native adapter. It accepts plain strings, numbers, integers, booleans, arrays and closed objects, up to 100 properties and five levels below the root. Other schemas use prompt instructions and local validation. Codex receives `outputSchema` for that turn only (app-server 0.167.0). Claude Code receives `--json-schema` when the step opens or reopens its session, except through batch launchers. Exhausted structured retries count as a missing answer for the host validator. In a local test Claude Code 2.1.354 accepted streaming JSON input and returned `structured_output` alongside the text result. The host uses the structured value when present, checks every answer locally and requests a correction up to four times. A fallback gets the same constraints through its own adapter.
+
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
+
+See [workflow execution](workflows/execution.md) for Claude Code native runs, nested workflows, project sources, agent restrictions, isolation and budgets.
 
 ## Where a definition lives
 
@@ -66,7 +85,11 @@ their own snapshots.
 
 ## Who can change a script
 
-A workflow a person creates has no owner bot. The workflows tools do not list, read, save or run it. A workflow a bot creates stores that bot as `owner_bot_id` and starts enabled, on the `triggers` the bot gave it, or only by hand when it gave none. `list_workflows` and `read_workflow` return that bot's workflows only. `save_workflow` and `run_workflow` wait on an approval card even when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). The card is a stored action (`host/src/actions/`): it outlives a host restart, a save checks its `baseRevision` when it runs, and a run's request key, made before the card, keeps one approval from starting two runs. A named agent step in a bot-saved script can use only that bot. A one-off agent can use only that same bot as its local starter. Starting a script step checks the bot id again, so `const run = agent; await run("other-bot", ...)` does not start the other bot. Another bot's workflow is reached with `send_message` to `bot:<id>`, which asks that bot to use its own `run_workflow`.
+A workflow a person creates has no owner bot. The workflows tools do not list, read, save or run it. A workflow a bot creates stores that bot as `owner_bot_id` and starts enabled, on the `triggers` the bot gave it, or only by hand when it gave none. `list_workflows` and `read_workflow` return that bot's workflows only. For the bot's own workflows, `save_workflow` (including creation) and `run_workflow` use `Gate::Own`. If the caller's current mode asks nothing and no network ceiling holds it, the host records the approval in chat after success. When the save supplies triggers, the notice lists their descriptions, including schedule times and webhook labels, without copying the script or webhook credentials. Other modes and a ceiling require a card. The chat beside the canvas always requires a card because it can reach other bots. The local starter binding and any explicit approval step still apply. The card is a stored action (`host/src/actions/`): it outlives a host restart, a save checks its `baseRevision` when it runs, and a run's request key, made before the card, keeps one approval from starting two runs. A named agent step in a bot-saved script can use only that bot. A one-off agent can use only that same bot as its local starter. Starting a script step checks the bot id again, so `const run = agent; await run("other-bot", ...)` does not start the other bot. Another bot's workflow is reached with `send_message` to `bot:<id>`, which asks that bot to use its own `run_workflow`.
+
+A run a chat starts with `run_workflow` pins the revision and file path before checking the gate. The host saves that chat and title with the run. A conversation fork reads the terminal result at Ask and can send a conclusion to the starting chat. If it sends none, the host delivers the original result. The record key belongs to the run. Delivery waits for conversation restoration on restart. For a graph run, the snapshot pins the agent nodes named by the script's return, so an unrelated later step cannot replace the answer. A client starting a run directly cannot choose a destination chat. Inputs and intermediate answers stay out of the result unless the script returns them explicitly.
+
+A chat-launched run also shows its approval steps in the starting chat. The card id includes the step attempt id. A chat press and `decideWorkflowStep` both decide that same step under the workflow lock. The host reconciles unanswered cards with step status after restart. Agent permission requests follow the starting chat too, with the executing actor retained for routing the answer. If the starting chat was deleted, permission requests stay with the executor. Choices, notices and files always stay with the executor. Runs without a starting chat continue to use the run view for approval steps.
 
 ## Saving
 
@@ -84,10 +107,8 @@ Changes go out as a live `workflow` event (`graph`, `enabled`, `run`, `step`, `d
 
 ## Webhooks
 
-A workflow webhook is one more row in the hook list the computer already publishes to the cloud (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. No new cloud route.
+A workflow webhook is one more row in the hook list the computer already publishes to the cloud (`{"t":"hooks"}`). The public URL stays `POST /v1/hooks/{computerId}/{hookId}`. On the computer the path is `POST /hooks/workflows/{hookId}`. A private relay does not serve public webhooks. The host publishes routine and workflow hooks together after a complete read, including an empty set. A deferred read retries on the next change or heartbeat. When a workflow key lookup fails, the relay retries delivery and the local endpoint returns HTTP 503.
 
 The signature is checked before the workflow gate, and before a paused workflow is distinguished from an unknown one. An unknown hook and a bad signature are both unauthorized. A GitHub `ping` does not start a run. The run stores the parsed event, and the agent sees it as untrusted trigger data. A delivery id is remembered. A body with no delivery id is not stored as a permanent receipt, so the same body can run again.
 
-## Next
-
-Still to walk on the real apps: desktop create, connect, run and history; on the iPhone simulator and, where the SDK is installed, the Android emulator, the list, a workflow, a run and an approval. Still out of this version: a phone canvas, a model node, image nodes, message triggers, output beyond a notification or a chat, a condition that asks a bot, a script that calls another workflow, a token budget, and a worktree per step. Details are in the design.
+Walk the list, workflow detail, runs and approvals on the iPhone simulator and on [Android in the cloud](../guides/test-stack/in-the-cloud.md).

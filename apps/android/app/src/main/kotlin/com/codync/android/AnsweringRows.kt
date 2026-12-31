@@ -23,7 +23,7 @@ import com.codync.android.design.*
 }
 
 @Composable private fun AnsweringRow(one: Answering, steps: List<Entry>, details: Boolean, state: AppState) {
-    val bot = state.bots.firstOrNull { it.id == one.bot }
+    val bot = state.bots.side(one.bot ?: one.id)
     // On the name's line, whatever its steps take below.
     Row(horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         Row(Modifier.alignByBaseline().atMost(NAME_SHARE), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {

@@ -1,5 +1,5 @@
 -- The app version each device last reported (`Codync-App: <platform>/<version>; minHost=<version>`), so a
--- cloud computer can move to the host its owner's apps need (docs/plans/codync-cloud.md, cloud soft update).
+-- cloud computer can move to the host its owner's apps need (docs/features/codync-cloud/updates.md).
 ALTER TABLE devices ADD COLUMN app_version TEXT;
 ALTER TABLE devices ADD COLUMN min_host TEXT;
 ALTER TABLE devices ADD COLUMN app_seen_at INTEGER;

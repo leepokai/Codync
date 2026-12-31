@@ -28,7 +28,7 @@ struct OtherComputersSection: View {
                     .animation(Motion.reduced(Motion.layout, reduceMotion), value: state)
             }
             .task(id: readKey) { await read() }
-            .codyncSheet(isPresented: $showsNetwork) { NetworkSheet().environment(model) }
+            .codyncSheet(isPresented: $showsNetwork) { NetworkPage(inSheet: true).environment(model) }
         }
     }
 

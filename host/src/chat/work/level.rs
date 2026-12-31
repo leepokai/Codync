@@ -1,5 +1,5 @@
-//! A message's level ([trust domains](../../../../docs/plans/trust-domains.md)): how far its sender may go with the
-//! bot it reaches, kept on the message (`data.level`). The turn that handles it is held to it
+//! A message's level ([message levels](../../../../docs/architecture/permissions.md#message-levels)): how far its
+//! sender may go with the bot it reaches, kept on the message (`data.level`). The turn that handles it is held to it
 //! (`Actor::hold_turn`), on whatever agent runs that turn and after a restart too, and what that turn sends on
 //! carries it (`Ceilings::carried`). This computer's own words carry none.
 

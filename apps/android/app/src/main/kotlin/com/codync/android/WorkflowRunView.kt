@@ -94,15 +94,37 @@ import kotlinx.coroutines.launch
         catch (failure: Exception) { error = failure.message }
     }
     val shown = run
-    WorkflowScreen(tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString()), back) {
+    val title = if (shown?.source == "claude") "Claude Code" else tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString())
+    WorkflowScreen(title, back) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary)
             else {
+                fun control(step: String? = null) {
+                    if (busy) return
+                    busy = true
+                    scope.launch {
+                        try {
+                            if (step == null) store.stopWorkflowRun(runId) else store.retryWorkflowStep(step)
+                            run = store.fetchWorkflowRun(runId)
+                            error = null
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (failure: Exception) { error = failure.message }
+                        finally { busy = false }
+                    }
+                }
                 RunOverview(shown)
+                if (shown.source == "claude") {
+                    Text(tr("Read only"), style = Type.caption, color = Palette.secondary)
+                } else if (shown.status == "running" || shown.status == "approval") {
+                    SecondaryButton("Stop", enabled = !busy) { control() }
+                }
                 shown.error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
                 val names = state::workflowBotName
-                for (step in shown.steps) {
+                for ((index, step) in shown.steps.withIndex()) {
+                    step.phase?.takeIf { it.isNotBlank() && it != shown.steps.getOrNull(index - 1)?.phase }?.let {
+                        Text(it, style = Type.body.semibold, color = Palette.text)
+                    }
                     val node = shown.graph.nodes.firstOrNull { it.id == step.nodeId }
                     val title = node?.let { stepHeading(it, names) } ?: step.shownTitle(translator())
                     RunStep(step, title, step.id in openOutput, step.id in openInput, busy, onToggle = {
@@ -112,6 +134,10 @@ import kotlinx.coroutines.launch
                     }, onDecide = { approved ->
                         scope.decideStep(store, step.id, approved, { busy = it }, { error = it })
                     })
+                    if (shown.source != "claude" && shown.status in setOf("failed", "stopped") && step.status == "failed" &&
+                        '#' !in step.nodeId && shown.steps.lastOrNull { it.nodeId == step.nodeId }?.id == step.id) {
+                        PrimaryButton("Retry", enabled = !busy) { control(step.id) }
+                    }
                 }
             }
         }
@@ -183,6 +209,9 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
             WordsRow(Modifier.weight(1f), words = {
                 Text(title, style = Type.body.medium, color = Palette.text, maxLines = 2)
             }) { RunPill(step.status, ink) }
+        }
+        if (step.agents.isNotEmpty()) {
+            Text(step.agents.joinToString(" → "), style = Type.caption, color = Palette.secondary)
         }
         step.error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
         if (step.status == "approval") SideBySide {

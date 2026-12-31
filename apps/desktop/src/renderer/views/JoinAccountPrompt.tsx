@@ -7,8 +7,9 @@ import { useApp } from '../store/context'
 import { useJoinRemoves } from './use-join-removes'
 
 /**
- * Signed in, with a computer in no account: add it, or keep it out (docs/plans/optional-sign-in.md). Asked once for this
- * computer (`joinOffer`), and whenever the user asks to add one.
+ * Signed in, with a computer in no account: add it, or keep it out
+ * (docs/architecture/connections/sign-in-and-pairing.md). Asked once for this computer (`joinOffer`), and whenever the
+ * user asks to add one.
  */
 export function JoinAccountPrompt() {
   const tr = useTr()

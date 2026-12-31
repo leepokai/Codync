@@ -1,28 +1,60 @@
 ---
 description: "Read before you plan work on the roadmap's first milestone, the personal agent: intended behavior, order and acceptance."
+status: building
+updated: 2026-12-28
 ---
 
 # Personal agent: daily and project work
 
-Status: **in progress**, planned 2026-11-13. First product milestone in the [roadmap](../roadmap.md). Built so far:
-[bots, projects and threads](bots-projects-threads.md) (on `dev` since 2026-11-25).
-This document defines intended behavior and acceptance; it does not describe a shipped project-task model.
+First product milestone in the [roadmap](../roadmap.md). It defines intended behavior and acceptance; what is shipped is said by the feature pages.
 
 ## Contents
 
-- [Outcome](#outcome)
+- [Goal](#goal)
+- [Decided](#decided)
+- [Parts](#parts)
+- [Open decisions](#open-decisions)
+- [Not doing](#not-doing)
+- [The flow](#the-flow)
 - [Existing foundation](#existing-foundation)
 - [Intended boundaries](#intended-boundaries)
 - [Delivery sequence](#delivery-sequence)
 - [Acceptance scenarios](#acceptance-scenarios)
-- [Scope and follow-through](#scope-and-follow-through)
+- [Follow-through](#follow-through)
 
-## Outcome
+## Goal
 
-A user can keep a personal bot for daily tasks, enter a project for coding work, inspect the result and return to
-daily conversation. They should not need a separate bot for every repository merely to preserve work contexts.
+A user keeps one personal bot for daily tasks, enters a project for coding work, inspects the result and returns to the daily conversation, without a separate bot for every repository. Done when the [acceptance scenarios](#acceptance-scenarios) pass on the desktop, iPhone, Android and the terminal UI, with the evidence recorded here.
 
-The milestone flow is:
+## Decided
+
+- 2026-11-13: The personal agent comes first, multiplayer AI later. Why: shared agents and projects need the personal workflows and their context boundaries to be dependable first ([roadmap](../roadmap.md#3-multiplayer-ai)).
+- 2026-11-13: Personal bot, project, task, computer and harness session are product concepts, not promised database entities or wire names. Why: schemas and session reuse need a design grounded in what the runtime does.
+- 2026-11-13: Entering a project task never silently changes the bot's defaults or an unrelated routine's context, and switching the visible work never cancels, restarts or moves a running task. Why: not recorded.
+- 2026-11-13: Personal preferences may carry across tasks; a project's knowledge, instructions, credentials and permissions are not shared without being asked for. Why: one project's private knowledge and access must not reach another ([scenarios](#acceptance-scenarios)).
+- 2026-11-13: The computer and the project show wherever the user starts or approves work. Why: a path only means something on its computer.
+- 2026-11-13: One vertical flow on one computer first, then other computers and the cloud. Why: not recorded.
+- 2026-11-25: A bot lives in its own folder and hands project work to threads, each in a project with a brief of its own: the design of step A ([bots, projects and threads](../archive/bots-projects-threads.md)). Why: the bot's chat stays free, and a thread is told only what its task needs.
+
+## Parts
+
+| Part | State | Pull request |
+|---|---|---|
+| [A. Audit and decide](#a-audit-and-decide): the design is made ([bots, projects and threads](../archive/bots-projects-threads.md)); no audit of the four clients is on record | building | |
+| [B. One vertical flow](#b-implement-one-vertical-flow): threads and projects are in the four clients; the scenarios haven't been walked end to end | building | |
+| [C. Harden and expand](#c-harden-and-expand) | open | |
+
+## Open decisions
+
+None.
+
+## Not doing
+
+- Shared ownership and team roles: the roadmap's third stage.
+- Moving a live session to another computer by itself, or another sandbox provider, as a condition for this milestone.
+- Reading parallel tasks or worktrees into the word "project": each needs a design decision of its own.
+
+## The flow
 
 1. Start with a daily conversation in the bot's personal workspace.
 2. Choose a project and execution computer explicitly.
@@ -38,7 +70,7 @@ project in settings deliberately reconfigures the agent session. These capabilit
 they do not by themselves provide the complete interaction described here.
 
 Existing [memory](../features/context-and-memory.md), [routines](../features/routines.md),
-[network](../features/codync-network.md) and [cloud computers](codync-cloud.md) remain authoritative for current behavior.
+[network](../features/codync-network.md) and [cloud computers](../features/codync-cloud.md) remain authoritative for current behavior.
 
 ## Intended boundaries
 
@@ -117,12 +149,8 @@ cross-computer handoff and cloud execution under roadmap stage 2.
 Use synthetic data for memory and isolation fixtures. Test process behavior below the UI and walk the full interaction
 on the real apps. Apply repository cross-platform validation requirements; record checks that could not run and why.
 
-## Scope and follow-through
+## Follow-through
 
-This milestone does not add shared ownership, team roles, automatic live-session migration, or another sandbox provider
-as a prerequisite. Existing features remain maintained. User-requested parallel tasks and Git worktree automation need
-explicit design decisions rather than being assumed by the word "project".
-
-Track implementation through issues using the [maintenance guide](../guides/roadmap-maintenance.md). Update this plan
+Existing features remain maintained. Track implementation through issues using the [maintenance guide](../guides/roadmap-maintenance.md). Update this plan
 with linked issues/PRs, acceptance evidence and the release carrying each completed step. Update affected feature docs
 and the [user manual](../guides/user-docs.md) in implementation changes, not as though this proposal already shipped.

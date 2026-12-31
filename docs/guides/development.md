@@ -39,7 +39,7 @@ Before launching a new build, quit only that variant. Production and Dev may coe
 tools/stop-desktop.sh "/Applications/Codync Dev.app"
 ```
 
-On macOS the installer uses the same helper locally and over SSH. It matches the executable path, sends TERM to that PID and waits up to ten seconds before replacing the bundle. An absent app is fine. Stopping by name can also quit an iPhone simulator's app. For an isolated worktree use `node tools/stop-port.mjs --sandbox` instead.
+On macOS the installer uses the same helper locally and over SSH. It matches the executable path, sends TERM to that PID and waits up to ten seconds before replacing the bundle. An absent app is fine. An app that macOS paused when memory ran out never handles TERM: that one is then force-closed, and the output says so (tested with a stand-in for the pause; unverified on an app macOS itself paused). One that is only slow stays, and the install fails. Stopping by name can also quit an iPhone simulator's app. For an isolated worktree use `node tools/stop-port.mjs --sandbox` instead.
 
 The website's live demo (`src/renderer/demo/`, served at `/demo/desktop/`) is rebuilt into `web/public/demo/` with `npm run build:demo` (macOS only: it exports the SF Symbols first); commit the rebuilt bundle with the change. Its fake host (`demo/fake-host.ts`, data in `story.ts`, `network.ts`, `catalog.ts`, …) answers every screen's reads with demo data; what only the installed app can do (sign in, pair a phone, install an agent) shows the demo's notice ("Install Codync to do this", `demo/notice.ts`) and does nothing, never an error dialog. A new host method a screen reads on open needs a demo answer there, or the page opens with that notice.
 
@@ -77,7 +77,7 @@ When the user says **install** without naming a device, it means this Mac, the c
 
 For a second private install site, see [Mirror Codync Dev for iPhone](ios-ota-mirror.md). The mirror publishes completed IPAs independently of the tailnet service.
 
-To check a change to `tools/install-dev.sh` or `tools/ios-ota.sh` without installing anything, run `node tools/install-dev-test.mjs` (CI runs it on every pull request). It runs both in a made-up checkout, with stand-ins for the builds, the phone lookup and the tailnet, and checks the build order, a Codync Screen that fails to build (both Macs keep their old app, the iPhone still gets its try) and the iPhone line with its page. Replacing the apps and hosts, the phone's own install and a tap on the page's button show only in a real install. On a Mac each run leaves two small log folders in the temp folder: `mktemp -d` there ignores the `TMPDIR` the test sets.
+To check a change to `tools/install-dev.sh` or `tools/ios-ota.sh` without installing anything, run `node tools/install-dev-test.mjs` (CI runs it on every pull request). It runs both in a made-up checkout, with stand-ins for the builds, the phone lookup and the tailnet, and checks the build order, a Codync Screen that fails to build (both Macs keep their old app, the iPhone still gets its try) and the iPhone line with its page. Replacing the apps and hosts, the phone's own install and a tap on the page's button show only in a real install. On a Mac each run leaves two small log folders in the temp folder: `mktemp -d` there ignores the `TMPDIR` the test sets. For a change to `tools/stop-desktop.sh`, `node tools/stop-desktop-test.mjs` (in CI too) checks how the running app is stopped, on apps of its own.
 
 For a requested **build and install on the Mac mini** only, run `tools/install-dev-mac-mini.sh`:
 [Mac mini testing](mac-mini-testing.md).
@@ -142,20 +142,21 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Component | Commands | Requirements |
 | --- | --- | --- |
 | Host | `cd host && cargo build` | rustup; `host/rust-toolchain.toml` pins the version CI uses (a Homebrew `rust` ahead of rustup on PATH ignores it) |
-| Host checks | `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` | Local agent credentials are unnecessary for unit tests |
+| Host checks | `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`. Our tests run [in the cloud](test-stack/in-the-cloud.md): `node tools/cloud-tests.mjs --rust` | Local agent credentials are unnecessary for unit tests |
 | iOS Kit | `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,id=<sim-id>'` | Swift 6 / Xcode; iOS-only package |
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test` | Node and npm; CI uses Node 24 |
 | Apple speech | `swift test --package-path apps/speech-apple` ([and the rest](../features/on-device-speech/checking.md)) | macOS |
 | iOS app | `xcodegen generate --spec apps/project.yml`, then the build in [iOS app](#ios-app) | Xcode; `brew install xcodegen` |
-| iOS lint | `cd apps/ios && swiftlint lint --strict` | `brew install swiftlint`; rules in [lint rules](clean-code/lint-rules.md) |
-| Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev. On a Mac: `node tools/android-cloud.mjs --gradle all` ([in the cloud](test-stack/android-in-the-cloud.md)) | JDK 21, Android SDK 37.2 (`platforms;android-37.2`) |
-| Android lint | `cd apps/android && ./gradlew :app:detekt`; on a Mac `node tools/android-cloud.mjs --gradle :app:detekt` | JDK 21 |
+| iOS lint | `node tools/swiftlint/run.mjs` | Xcode, or Docker on Linux: [its rules](clean-code/lint-rules.md#the-iphones-ui-rules) |
+| Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev. Ours run [in the cloud](test-stack/in-the-cloud.md): `node tools/cloud-tests.mjs --gradle all` | JDK 21, Android SDK 37.2 (`platforms;android-37.2`) |
+| Android lint | `node tools/cloud-tests.mjs --gradle :app:detekt` (`cd apps/android && ./gradlew :app:detekt`) | JDK 21 |
 | Repository lint | `node tools/repo-lint.mjs` | Node; rules no language linter reaches: [lint rules](clean-code/lint-rules.md) |
 | Package and tool pins | `GH_TOKEN=$(gh auth token) python3 tools/check-pins.py` (`--offline` for the agreement check alone) | Python 3; pins Dependabot can't read: [Swift packages](dependency-updates.md#swift-packages-in-appsprojectyml), [command-line tools](dependency-updates/tools.md#command-line-tools-we-download) |
 | Desktop e2e | `cd apps/desktop && npm run dev -- --cdp`, then `npm run e2e` in a second shell | macOS; CI runs it on a headless sandbox ([in CI](test-stack/desktop.md#desktop-e2e-in-ci)) |
 | Cloud | `cd cloud && npm ci && npm test && npm run typecheck`; integration checks: [Cloudflare testing](cloudflare-testing.md) | Node and npm; CI uses Node 24 |
 | Cloud integration | `cd cloud && env -u CODYNC_CLOUD npm run e2e` | Built host; see [Cloudflare testing](cloudflare-testing.md) |
 | APNs relay | `cd relay && npm ci && npm test && npm run typecheck` | Separate package from `cloud/` |
+| Website | `cd web && npm ci && npm run lint && npm run check:docs` | Node |
 | Dependency vulnerabilities | `git ls-files \| grep -E '(Cargo\.lock\|package-lock\.json\|Package\.resolved\|bun\.lock)$' \| sed 's/^/--lockfile=/' \| xargs osv-scanner scan source --config=osv-scanner.toml` | `brew install osv-scanner`. Fix with the smallest upgrade (in range, then an `overrides` entry or `cargo update -p`); what can't be fixed yet goes in the root `osv-scanner.toml` with a reason and an `effectiveUntil` date |
 
 The macOS helper's socket lifecycle and candidate rule checks run without capture permissions:
@@ -178,7 +179,7 @@ Develop on that same pinned toolchain (now 1.99.0), so local clippy, tests and b
 
 ### Pre-commit checks
 
-Turn the hooks on once per checkout with `git config core.hooksPath .githooks`, and never skip one. A commit takes seconds; clippy, the whole test suites and builds run in CI, so run only the tests of what you change (a push that changes `host/` needs `python3 tools/host-tests.py` to pass first). [What each hook and CI job checks](development/pre-commit-checks.md#pre-commit-checks).
+Turn the hooks on once per checkout with `git config core.hooksPath .githooks`, and never skip one. A commit takes seconds; clippy, the whole test suites and builds run in CI, so run only the tests of what you change (on a Mac, a push that changes Rust only macOS runs needs `python3 tools/host-tests.py` to pass first). [What each hook and CI job checks](development/pre-commit-checks.md#pre-commit-checks).
 
 ## Visual checks
 

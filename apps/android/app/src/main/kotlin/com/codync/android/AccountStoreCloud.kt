@@ -6,7 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.withLock
 
-// Codync Cloud: the computers Codync runs for this account (Computers → Codync Cloud, docs/plans/codync-cloud.md).
+// Codync Cloud: the computers Codync runs for this account (Computers → Codync Cloud, docs/features/codync-cloud.md).
 
 /** The account's cloud computers and whether it may have them; while one is being prepared, until it joins the account. */
 fun AccountStore.refreshCloudMachines() = action("cloudMachines") {

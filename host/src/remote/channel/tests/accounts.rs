@@ -1,4 +1,4 @@
-//! Pairing proves the phone's account (docs/plans/require-sign-in.md, phase 2).
+//! Pairing proves the phone's account (docs/architecture/connections/sign-in-and-pairing.md).
 
 use super::*;
 use crate::store::DeviceAccount;

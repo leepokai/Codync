@@ -51,7 +51,7 @@ test("an allowed team change is made on the manager's settings as they are then"
     expect(await update(page, kept)).toMatchObject({ name: made('Kept'), createdBy: leadId, mode: 'auto' })
 
     await allow('create_bot', { name: made('Moved') }, () => update(page, leadId, { mode: 'ask' }),
-      'Refused: The user changed your mode, connectors or skills while your approval card waited')
+      'Refused: The user changed your mode, connectors, agent MCP setting or skills while your approval card waited')
 
     const details = await openDetails(page, 'Settings')
     const manages = details.getByRole('switch', { name: /Manage the team/ })

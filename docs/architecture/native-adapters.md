@@ -65,7 +65,10 @@ the prompt's answer when that work ended after the turn's last model request beg
 for sure; [work](../features/work.md#background-work-its-agent-reports)). One that crossed a new prompt goes out at its
 own `result`, before that prompt's answer. A client that asks for them apart
 (`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, after the prompt's answer, with
-the background work as it starts and ends, subagents too; `session/cancel` interrupts one as it does a prompt's. A background task Claude Code stops
+the background work as it starts and ends, subagents too; `session/cancel` interrupts one as it does a prompt's. A turn Codex starts with no prompt waiting
+goes out as a `goal` task while the thread has an active goal, else as a `turn` one, to a client that asks for either;
+`session/cancel` interrupts it too, and nothing else when it names it (`_meta.codync.ownTurn`)
+(`codex/session/own_turn.rs`; [own turns](../features/chat-messages/own-turns.md)). A background task Claude Code stops
 listing, or every one when it exits, ends `lost`; its compaction
 summary as the compaction's `summary`: the user line the `compact_boundary` names as its kept messages' anchor
 (`compact_metadata.preserved_segment.anchor_uuid`; Claude Code 2.1.345 streams it as a plain synthetic user line), else

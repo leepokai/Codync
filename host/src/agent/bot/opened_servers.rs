@@ -3,8 +3,8 @@
 //! still holds (its idle stop, a crash, a host restart) reopens with that set, so the tool list the cache holds stays
 //! as it was; a server added since waits for the conversation to be folded in (a set that differs from the current one
 //! is a warm patch to fold, `Actor::waiting_patches`), and one taken away never comes back
-//! ([warm reopen](../../../../docs/plans/cold-rebase.md#the-rule)). A rebase forgets the session's record, so it
-//! reopens with the current set and records that ([`forget_session`]).
+//! ([warm reopen](../../../../docs/features/context-and-memory/changes-in-a-session.md#warm-reopen)). A rebase forgets
+//! the session's record, so it reopens with the current set and records that ([`forget_session`]).
 
 use crate::store::Store;
 use serde::{Deserialize, Serialize};

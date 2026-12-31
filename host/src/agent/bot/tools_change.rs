@@ -1,10 +1,11 @@
-//! How a change to the bot reaches a session that is already live ([every scenario](../../../../docs/plans/cold-rebase.md#every-scenario)):
-//! now (the agent restarts into the same session before its next turn, with its launch settings and servers as they
-//! are now: a tool taken away, permissions, credentials, a repair, tools on an agent that defers them, a connection
-//! the conversation waits on), or at the rebase, the session going on as it opened meanwhile (a tool given to an
-//! agent that loads its tools upfront while its cache is warm, a setting the agent reads only as it starts)
-//! ([decision 1](../../../../docs/plans/cold-rebase.md#decisions)). A change waits only where a rebase can come
-//! (`Actor::can_rebase`); anywhere else it applies now.
+//! How a change to the bot reaches a session that is already live ([every
+//! change](../../../../docs/features/context-and-memory/changes-in-a-session.md)): now (the agent restarts into the
+//! same session before its next turn, with its launch settings and servers as they are now: a tool taken away,
+//! permissions, credentials, a repair, tools on an agent that defers them, a connection the conversation waits on), or
+//! at the rebase, the session going on as it opened meanwhile (a tool given to an agent that loads its tools upfront
+//! while its cache is warm, a setting the agent reads only as it starts) ([a tool
+//! given](../../../../docs/features/context-and-memory/changes-in-a-session.md#a-tool-given)). A change waits only
+//! where a rebase can come (`Actor::can_rebase`); anywhere else it applies now.
 
 /// What changed in the bot's connectors, or in one of Codync's own servers it switches (computer use, team
 /// management, Codync's memory, the project's linked servers).

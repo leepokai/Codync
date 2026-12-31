@@ -11,56 +11,56 @@ import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { useBrowserFrames } from './use-browser-frames'
 import { useBrowserInput, useBrowserSend } from './use-browser-input'
+import { BrowserStop } from './BrowserStop'
 import './browser-view.css'
 
 /**
  * A bot's own browser in a sheet over the window: the tab of chat or thread `id` as the bot works in it, and the mouse
  * and keyboard over it once the user takes over. Closing the sheet gives it back.
  */
-export function BrowserView({ id, name }: { id: string; name: string }) {
+export function BrowserView({ id, name, watching = false }: { id: string; name: string; watching?: boolean }) {
   const tr = useTr()
   const store = useStore()
   useScreenViewed('own_browser')
   const { frame, picture, lost } = useBrowserFrames(store, id)
-  const { send, error } = useBrowserSend(store, id)
   const open = frame?.open ? frame : null
-  // The event tells of a change before the next picture does.
-  const control = store.openBrowser(id)?.control ?? open?.control ?? 'bot'
-  const mine = control === 'user' && open !== null
+  // Only a reply to this viewer can confirm ownership. The broadcast is shared by all devices.
+  const control = open?.control ?? 'bot'
+  const blocked = control === 'elsewhere' && !store.canRetakeBrowser(id)
+  const mine = control === 'user' && !lost
+  const { send, error } = useBrowserSend(store, id, mine)
   const stage = useRef<HTMLDivElement>(null)
   const keys = useRef<HTMLTextAreaElement>(null)
-  useBrowserInput({ stage, keys, picture, enabled: mine, send })
+  useBrowserInput({ stage, keys, picture, enabled: mine && !open?.dialog, send })
   // The answer to a page's question was given on a button of the view: the keyboard goes back to the page.
   const asked = !!open?.dialog
   useEffect(() => {
     if (mine && !asked) keys.current?.focus({ preventScroll: true })
   }, [mine, asked])
-  // Closing gives the browser back: the user has it (also before the first picture: opening the browser takes it over),
-  // or asked for it and the computer hasn't answered yet.
-  const givesBack = useRef(false)
-  useEffect(() => { givesBack.current = control === 'user' }, [control])
+  // A grant can arrive before the first broadcast. The store waits for a pending one and ignores a missing one.
   useEffect(() => () => {
-    if (givesBack.current) void store.controlBrowser(id, false)
-  }, [store, id])
-  const takeOrGive = () => {
-    if (!mine) givesBack.current = true
-    void store.controlBrowser(id, !mine)
-  }
+    if (!watching) void store.controlBrowser(id, false)
+  }, [store, id, watching])
+  const takeOrGive = () => { void store.controlBrowser(id, !mine, open?.instance) }
   const note = error ?? (lost ? 'The connection to the browser was lost. Trying again…' : null)
   return (
     <SheetPage className="browser-view">
-      <ModalHeader
+      {!watching && <ModalHeader
         icon="globe"
         title={tr('Browser')}
         subtitle={frame?.open === false ? undefined : browserControlNote(control, name, tr)}
         trailing={open ? (
           <>
-            <Button kind={mine ? 'primary' : 'secondary'} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
-            <IconButton title="Close the browser" icon="power" onClick={() => store.stopBrowser(id)} />
+            <Button kind={mine ? 'primary' : 'secondary'} disabled={blocked} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
+            <BrowserStop id={id} />
           </>
         ) : null}
-      />
-      <BrowserBar url={open?.url ?? ''} mine={mine} send={send} />
+      />}
+      {watching && open && <HStack gap={8} className="browser-view-bar">
+        <Text size="caption" role="status">{browserControlNote(control, name, tr)}</Text>
+        <Button disabled={!open.instance || blocked} onClick={takeOrGive}>{mine ? 'Hand back' : 'Take over'}</Button>
+      </HStack>}
+      <BrowserBar url={open?.url ?? ''} mine={mine && !open?.dialog} send={send} />
       <div ref={stage} className="browser-view-stage">
         {open && picture ? <img className="browser-view-picture" src={`data:image/jpeg;base64,${picture.jpeg}`} alt={tr('The page in the browser')} draggable={false} /> : null}
         <TextArea ref={keys} className="browser-view-keys" aria-label={tr('Keyboard for the browser')} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1} data-captures-keys={mine ? '' : undefined} />

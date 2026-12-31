@@ -53,8 +53,7 @@ pub async fn on_start(hub: Arc<Hub>) {
 /// Keeps this process's memory from its agents, which run as the same user: not dumpable, a process of the same user
 /// can't attach to it or read `/proc/<pid>/mem`, whatever the kernel's Yama setting (some providers' kernels have none).
 /// It holds a secret only on its way to the keeper. This guards the running process only: an agent can still change
-/// what runs as the host next (docs/plans/codync-cloud.md, "Agents and the host's secrets"). Agents start dumpable again
-/// (`exec`).
+/// what runs as the host next. Agents start dumpable again (`exec`).
 fn shield() {
     #[cfg(target_os = "linux")]
     {
@@ -104,7 +103,7 @@ async fn watch(hub: &Arc<Hub>, mut boot: Option<String>) {
         tokio::time::sleep(CHECK_EVERY).await;
         if restarted(hub, &mut boot).await {
             tracing::info!("this computer's keeper started again; restarting the agents that used its grants");
-            restart_agents(hub);
+            hub.send_each(|| Cmd::KeeperRestarted);
         }
     }
 }
@@ -120,39 +119,9 @@ async fn restarted(hub: &Arc<Hub>, boot: &mut Option<String>) -> bool {
     again
 }
 
-fn restart_agents(hub: &Hub) {
-    for id in agents(&hub.store) {
-        // A bot without a running actor has no agent to restart.
-        let _ = hub.send_cmd(&id, Cmd::KeeperRestarted);
-    }
-}
-
-/// The actors whose agent may hold the keeper's grants: every bot, the threads at work (a thread's agent holds
-/// them as its bot's does) and the group chats, whose agent waits for the room's next turn.
-fn agents(store: &crate::store::Store) -> Vec<String> {
-    let bots = store.bots().unwrap_or_else(|e| {
-        tracing::warn!(error = format!("{e:#}"), "couldn't list the bots to restart their agents");
-        Vec::new()
-    });
-    let bots = bots.into_iter().filter(|row| !row.deleted).map(|row| row.config);
-    let rooms = crate::chat::group::chats::all(store);
-    bots.chain(crate::chat::work::working_threads(store)).chain(rooms).map(|cfg| cfg.id).collect()
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_thread_at_work_restarts_its_agent_with_the_bots() {
-        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
-        let save = |cfg: serde_json::Value| store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
-        save(serde_json::json!({"id": "own", "name": "Own", "backend": "claude"}));
-        save(serde_json::json!({"id": "thread-1", "name": "Own", "backend": "claude", "threadOf": "own"}));
-        save(serde_json::json!({"id": "thread-2", "name": "Own", "backend": "claude", "threadOf": "own"}));
-        crate::chat::work::put_working_for_test(&store, "own", "thread-1");
-        assert_eq!(agents(&store), ["own", "thread-1"], "a thread that ended has no agent");
-    }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_keeper_that_started_again_is_noticed_once() {

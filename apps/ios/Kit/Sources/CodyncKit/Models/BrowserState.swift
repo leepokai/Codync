@@ -18,7 +18,7 @@ public struct BrowserState: Codable, Sendable, Equatable {
             let note = switch self {
             case .bot: "{name} is using it. Take over to click and type."
             case .user: "You have it. {name} waits until you hand it back."
-            case .elsewhere: "You have it in another chat or thread of {name}. Take over to use it here."
+            case .elsewhere: "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving."
             }
             return L10n.fill(L10n.tr(note), ["name": name])
         }
@@ -28,6 +28,8 @@ public struct BrowserState: Codable, Sendable, Equatable {
     public struct Open: Codable, Sendable, Equatable {
         /// The chat or thread.
         public var botId: String
+        public var ownerId: String?
+        public var instance: String?
         /// The site in front; nil on a blank page.
         public var site: String?
         public var control: Control
@@ -39,10 +41,15 @@ public struct BrowserState: Codable, Sendable, Equatable {
         /// What the capsule over the message box says, translated.
         public var label: String {
             let site = site ?? L10n.tr("Blank page")
-            return control == .user ? "\(site) · \(L10n.tr("You have it"))" : needsYou ? "\(site) · \(L10n.tr("Needs you"))" : site
+            return control == .user ? "\(site) · \(L10n.tr("Taken over"))" : needsYou ? "\(site) · \(L10n.tr("Needs you"))" : site
         }
     }
 
+    public struct Preferences: Codable, Sendable, Equatable {
+        public var idleMinutes: Int
+        public var mutedBots: [String]
+    }
+    public var preferences: Preferences?
     public var supported: Bool
     public var setup: Setup
     /// The conversations that have the browser of their bot open.

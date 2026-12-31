@@ -389,9 +389,34 @@ private let claudeJSON = #"{"id":"claude","name":"Claude Code","available":true,
     #expect(b.resting.rest(of: claude, model: "claude-opus-4-5")?.model == "opus")
     #expect(b.resting.rest(of: claude, model: "claude-sonnet-4-5") == nil)
     #expect(b.resting.rest(of: AgentLogin(backend: "claude", loginProfile: "w"), model: "claude-opus-4-5") == nil)
-    #expect(b.resting.rest(of: claude, model: nil) == nil)
     #expect(b.resting.first?.shortLine.hasPrefix("Resets ") == true)
     #expect(AgentRest(agent: "claude", until: 0, reason: "signedOut").shortLine == "Signed out")
+    let refused = AgentRest(agent: "opencode", until: soon, reason: "providerAuth", model: "gateway/glm")
+    #expect(refused.shortLine == "Provider refused", "the provider of that model refused its key")
+}
+
+@Test func aModelOfAnotherAgentRestsByItsId() throws {
+    let soon = Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
+    let b = try bot("""
+    {"id":"b","backend":"opencode","resting":[{"agent":"opencode","until":\(soon),"reason":"usageLimit","model":"gateway/glm"}]}
+    """)
+    let openCode = AgentLogin(backend: "opencode")
+    #expect(b.resting.rest(of: openCode, model: "gateway/glm") != nil)
+    #expect(b.resting.rest(of: openCode, model: "gateway/glm-5") == nil, "another model whose id starts the same")
+    #expect(b.resting.rest(of: openCode, model: nil) == nil)
+}
+
+/// No model picked is the agent's default, which is Opus on Claude Code.
+@Test(arguments: [nil, "", "default"]) func anAgentWithNoModelPickedRestsWithItsDefault(none: String?) throws {
+    let soon = Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
+    let b = try bot("""
+    {"id":"b","backend":"claude","resting":[{"agent":"claude","until":\(soon),"reason":"usageLimit","model":"opus"},
+    {"agent":"claude","loginProfile":"w","until":\(soon),"reason":"usageLimit","model":"fable"},
+    {"agent":"kimi","until":\(soon),"reason":"usageLimit","model":"default"}]}
+    """)
+    #expect(b.resting.rest(of: AgentLogin(backend: "claude"), model: none) != nil)
+    #expect(b.resting.rest(of: AgentLogin(backend: "claude", loginProfile: "w"), model: none) == nil, "another family rests")
+    #expect(b.resting.rest(of: AgentLogin(backend: "kimi"), model: none) != nil)
 }
 
 @Test func resendAndModelFallbackNoticesDecodeLeniently() throws {

@@ -22,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** What a page that shows a working bot costs: each of its frames blurs what lies behind the glass again (#347). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class)
+@Config(sdk = [37], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class WorkingBotFramesTest {

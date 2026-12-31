@@ -42,7 +42,7 @@ export type AccountMismatch = { email: string | null }
 
 /**
  * Whether this computer is in another account than the one signed in here. Null when they match, when it's in none (a
- * choice, not a problem: docs/plans/optional-sign-in.md), or when the host can't say (offline).
+ * choice, not a problem: docs/architecture/connections/sign-in-and-pairing.md), or when the host can't say (offline).
  */
 export function accountMismatch(host: ClaimCandidate, userId: string): AccountMismatch | null {
   const owner = host.online ? host.cloud?.owner : null

@@ -82,7 +82,7 @@ returning-user login, cancellation, restoration, account switching and sign-out
 on a real device before release. Build success and enabled dashboard settings do
 not prove that an Apple authorization completed successfully.
 
-Signing in is optional on the phone and the desktop app ([optional sign-in](../../plans/optional-sign-in.md)).
+Signing in is optional on the phone and the desktop app ([without an account](../../architecture/connections/sign-in-and-pairing.md#without-an-account)).
 A signed-in phone proves its account with a device certificate from the cloud (or a self-hosted cloud, with
 `CODYNC_DEVICE_CERT_KEY` on the host). A signed-out phone, and any phone in a build without Clerk, pairs without one,
 only with a computer in no account and only directly. A computer in an account lets in phones of that account only
@@ -99,7 +99,7 @@ request the network lost doesn't leave it waiting: a cloud computer the account 
 request for it is asked again, and such a request fails without a dialog. **Back** in any stage returns to the pages
 and stops waiting for that one, **Skip** finishes setup. A cloud
 computer of the account still preparing, made on another device too, also leads there
-([Codync Cloud](../../plans/codync-cloud.md)). A computer that joins the account meanwhile brings up the first page the next
+([Codync Cloud](../../features/codync-cloud.md)). A computer that joins the account meanwhile brings up the first page the next
 time the app is opened, unless the user already chose to pair or moved on to scanning. Only
 reaching a computer or **Skip** finishes setup. The first page and the scan step always offer
 **Skip**. Skipping finishes onboarding and opens the main

@@ -2,10 +2,11 @@ name: Android e2e
 
 # The Android app's end-to-end tests on GitHub's machines (docs/guides/test-stack/phones-in-ci.md): the instrumented
 # suite and every Maestro flow CI can run (apps/maestro), on emulators each with a host of its own, for every pull
-# request and push to dev that touches the phones, their flows or the host. The nightly run is android-e2e-nightly.yml,
-# which calls this file. CI is where Android is built and checked for a change developed on a Mac: before its pull
-# request too, when tools/android-cloud.mjs starts this on its branch with the flows and tests the change picks, and
-# only those run (docs/guides/test-stack/android-in-the-cloud.md). The iPhone's side is ios-e2e.yml.
+# request that touches the phones, their flows or the host. Not again once it is merged
+# (docs/guides/test-stack/phones-in-ci.md#decisions-about-the-phones-runs): what dev has runs at night
+# (android-e2e-nightly.yml calls this file), or by hand. No computer builds or checks Android itself, so a change's pull
+# request waits for this too: tools/cloud-tests.mjs starts it on the branch with the flows and tests the change picks,
+# and only those run (docs/guides/test-stack/in-the-cloud.md). The iPhone's side is ios-e2e.yml.
 on:
   pull_request:
     # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
@@ -20,28 +21,10 @@ on:
       - "host/**"
       - "tools/maestro*"
       - "!tools/maestro*-test.mjs"
+      - "tools/pinned-tool.mjs"
       - "tools/android-emulator.mjs"
-      - "tools/sandbox-phones.mjs"
-      - "tools/test-phone.mjs"
-      - "tools/work-queue.mjs"
-      - "tools/until.mjs"
-      - "tools/ci-burn-in.mjs"
-      - "tools/ci-e2e-summary.mjs"
-      - "tools/ci-e2e-*.sh"
-      - "tools/ci-android-*"
-  push:
-    branches: [dev]
-    paths:
-      - ".github/workflows/android-e2e.yml"
-      - ".github/gradle/**"
-      - "apps/android/**"
-      - "apps/ios/**"
-      - "apps/maestro/**"
-      - "apps/shared/**"
-      - "host/**"
-      - "tools/maestro*"
-      - "!tools/maestro*-test.mjs"
-      - "tools/android-emulator.mjs"
+      - "tools/open-simulators.mjs"
+      - "tools/queue-db.mjs"
       - "tools/sandbox-phones.mjs"
       - "tools/test-phone.mjs"
       - "tools/work-queue.mjs"
@@ -59,7 +42,7 @@ on:
     secrets:
       CODYNC_CLERK_SECRET_KEY:
         required: false
-  # With no input, everything; with any, only what they name (tools/android-cloud.mjs fills them in).
+  # With no input, everything; with any, only what they name (tools/cloud-tests.mjs fills them in).
   workflow_dispatch:
     inputs:
       flows:
@@ -75,11 +58,13 @@ on:
         type: string
         default: ""
 
-# A newer push to the same pull request supersedes the run in progress, and so does a newer manual run of the same branch;
-# runs on dev each finish. Another label's run (which runs nothing) has a group of its own, so it never cancels one.
+# A newer push to the same pull request supersedes the run in progress, and so does a newer manual run of the same branch.
+# Two kinds have a group of their own, so none waits for another or cancels it: another label's run (which runs nothing),
+# and a run on dev or main, where each shows whether a test fails without somebody's change
+# (docs/guides/test-stack/ci-jobs.md#shown-to-fail-on-dev-too).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !contains(fromJSON('["refs/heads/dev", "refs/heads/main"]'), github.ref)) }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' || contains(fromJSON('["refs/heads/dev", "refs/heads/main"]'), github.ref)) && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -278,7 +263,7 @@ jobs:
             adb logcat > "$RUNNER_TEMP/logcat.txt" 2>&1 &
             tools/ci-android-no-error-dialog.sh
             tools/ci-android-instrumented.sh "$APKS/debug/app-debug.apk" "$APKS/androidTest/debug/app-debug-androidTest.apk" "$RUNNER_TEMP/instrumented.txt" "$TESTS"
-      # Also from a run of chosen tests that passed: android-cloud.mjs brings it back.
+      # Also from a run of chosen tests that passed: cloud-tests.mjs brings it back.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() || (!cancelled() && needs.plan.outputs.whole != 'true') }}
         with:

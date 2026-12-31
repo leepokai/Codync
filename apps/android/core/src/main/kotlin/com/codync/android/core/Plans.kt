@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 
-// Plan threads (docs/plans/plan-threads.md): a thread that reads and plans with the user, held read only by the OS sandbox, saving its plan in
+// Plan threads (docs/features/plan-threads.md): a thread that reads and plans with the user, held read only by the OS sandbox, saving its plan in
 // versions; work starts from it on the user's word. What a plan's row, its entries and `readPlan` carry.
 
 /** What a task is (its row's `kind`): work, or a plan thread's plan. One this app doesn't know reads as work. */

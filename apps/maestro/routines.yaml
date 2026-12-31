@@ -31,9 +31,10 @@ onFlowComplete:
           appId: com.pokai.Codync.android.dev
           arguments:
             appLanguage: "it"
-- extendedWaitUntil:
-    visible: ${output.bot.name}
-    timeout: 30000
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.bot.name}"
 - tapOn: ${output.bot.name}
 - tapOn: ${output.bot.name}
 - scrollUntilVisible:

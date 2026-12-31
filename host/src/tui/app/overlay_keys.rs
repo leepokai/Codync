@@ -135,6 +135,7 @@ impl App {
                         ConfirmAct::DeleteRoutine(bot, id) => {
                             self.call("deleteRoutine", json!({"botId": bot, "id": id}), changed);
                         }
+                        ConfirmAct::StopBrowser(body) => self.call("browserStop", body.clone(), After::Nothing),
                         ConfirmAct::DeleteBrowserData(bot) => {
                             self.call("browserDeleteData", json!({"botId": bot}), After::Nothing);
                         }
@@ -224,6 +225,58 @@ impl App {
                 self.decide_pairing(k.code);
                 // Answering the last question closes a sheet opened only for it.
                 (!(matches!(o, Overlay::Pair(PairCode::QuestionOnly)) && self.pairing_requests.is_empty())).then_some(o)
+            }
+            Overlay::Browsers { mut row, mut details } => {
+                let rows = self.browser["open"].as_array().map_or(&[][..], Vec::as_slice);
+                row = row.min(rows.len().saturating_sub(1));
+                match k.code {
+                    KeyCode::Esc if details.is_none() => return,
+                    KeyCode::Esc => details = None,
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        row = (row + 1).min(rows.len().saturating_sub(1));
+                        details = None;
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        row = row.saturating_sub(1);
+                        details = None;
+                    }
+                    KeyCode::Char('t') if self.online && crate::tui::view::browser::failed(&self.browser) => {
+                        self.call("browserInstall", json!({}), After::Nothing);
+                    }
+                    KeyCode::Char('c') if self.online => {
+                        if let Some(confirm) =
+                            rows.get(row).and_then(|r| self.confirm_browser_stop(r["botId"].as_str()?))
+                        {
+                            self.overlays.push(Overlay::Browsers { row, details });
+                            self.overlays.push(Overlay::Confirm(confirm));
+                            return;
+                        }
+                    }
+                    KeyCode::Char('x') if self.online => {
+                        if let (Some(r), Some((id, data))) = (rows.get(row), &details)
+                            && r["botId"] == *id
+                            && r["control"] == "bot"
+                            && r["instance"].is_string()
+                            && r["instance"] == data["instance"]
+                            && let Some(tab) = data["tabs"][0]["id"].as_str()
+                        {
+                            self.call(
+                                "browserCloseTab",
+                                json!({"botId":id,"instance":r["instance"],"tab":tab}),
+                                After::Nothing,
+                            );
+                            details = None;
+                        }
+                    }
+                    KeyCode::Enter if self.online => {
+                        if let Some(id) = rows.get(row).and_then(|r| r["botId"].as_str()) {
+                            details = Some((id.to_owned(), json!(null)));
+                            self.call("browserSession", json!({"botId": id}), After::BrowserDetails(id.to_owned()));
+                        }
+                    }
+                    _ => {}
+                }
+                Some(Overlay::Browsers { row, details })
             }
             Overlay::Workflows(sheet) => self.workflows_key(*sheet, k),
             // A new code: after a failure, or in place of the one shown.
@@ -436,6 +489,31 @@ mod tests {
     use super::super::{Action, Bot, Editor, Goto, GotoItem, test_app};
     use crate::tui::{appearance::Appearance, l10n::set_language};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn closing_a_browser_confirms_only_the_selected_bots_conversations() {
+        let mut app = test_app();
+        app.browser = json!({"open":[{"botId":"a","ownerId":"a","instance":"1"},{"botId":"b","ownerId":"a","instance":"2"},{"botId":"c","ownerId":"c","instance":"3"}]});
+        let super::ConfirmAct::StopBrowser(body) = app.confirm_browser_stop("b").expect("stop confirmation").act else {
+            panic!()
+        };
+        assert_eq!(body, json!({"botId":"b","instances":{"a":"1","b":"2"}}));
+    }
+
+    #[tokio::test]
+    async fn leaving_a_browser_row_ignores_its_late_details() {
+        use super::{After, KeyCode, KeyEvent, KeyModifiers, Overlay};
+        use crate::tui::app::Msg;
+        let mut app = test_app();
+        app.online = true;
+        app.browser = json!({"open": [{"botId":"a"}, {"botId":"b"}]});
+        app.overlays.push(Overlay::Browsers { row: 0, details: Some(("a".into(), json!(null))) });
+        app.overlay_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        app.on_msg(Msg::Reply(After::BrowserDetails("a".into()), Ok(json!({"open":true}))));
+        assert!(matches!(app.overlays.last(), Some(Overlay::Browsers { row: 1, details: None })));
+        app.overlay_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert_eq!(app.overlays.len(), 0);
+    }
 
     #[tokio::test]
     async fn the_finder_takes_the_words_it_shows_and_their_english() {

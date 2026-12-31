@@ -33,6 +33,7 @@ import { QueuedMessages } from './QueuedMessages'
 import { WorkCapsule } from './WorkCapsule'
 import { BrowserCapsule } from '../browser/BrowserCapsule'
 import { fill } from '@shared/fill'
+import { unreadable } from '@shared/groups-across'
 import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { WindowBarSlots } from '../WindowBar'
@@ -165,6 +166,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => (bot ? talkName(bot, store.bots) : tr('Conversation')))} title={tr('View conversation details')}>
             {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
             {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
+            {bot?.ownedBy ? <Text size="body" tone="secondary" truncate>{fill(tr('on {computer}'), { computer: bot.ownedBy.computer })}</Text> : null}
             <DevServerTitle summary={devServers} />
             {/* Grok Bot's hint on hover: the pill opens the details. */}
             <span className="title-pill-chevron">
@@ -189,9 +191,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
               botId={botId}
               reply={replyTo}
               cancelReply={cancelReply}
-              recallLast={() => store.recallLast(waitingMessages(hidingCalls(store.allEntries(botId)), !!bot && isWorking(bot)).at(-1), { draftKey: botId, restoreReply: setReplyTo })
+              recallLast={() => store.recallLast(waitingMessages(hidingCalls(store.allEntries(botId)), !!bot && isWorking(bot)).filter((e) => e.kind === 'user').at(-1), { draftKey: botId, restoreReply: setReplyTo })
                 || store.recallStopped(bot, { draftKey: botId, restoreReply: setReplyTo })}
-              onCall={!calling && bot ? () => setCalling(true) : null}
+              onCall={!calling && bot && !bot.ownedBy ? () => setCalling(true) : null}
               onInterrupt={callSpeaking ? () => interruptCall.current?.() : null}
             />
             {bot?.conversation ? <HeldCaption conversation={bot} home={homeChat ? () => store.setSelection(homeChat) : undefined} /> : null}
@@ -306,6 +308,7 @@ type Reveal = { taskId: string }
 /** The chat's messages: every loaded one (`ChatLog`), without what voice calls carried and what waits for the bot. */
 const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { botId: string; reveal: Reveal | null; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
   const store = useStore()
+  const tr = useTr()
   const bot = store.bots.get(botId) ?? null
   const live = !!bot && isWorkingIn(bot, botId) && !store.isOffline
   // Rebuilt only when this chat changes: the store replaces a chat's list on every change.
@@ -318,7 +321,11 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
   const [details] = usePref(prefs.thinkingDetails)
   const steps = details && !!bot && isGroup(bot)
   const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns), { steps }), [working, routineRuns, steps])
-  const all = useMemo(() => chatOf(entries), [chatOf, entries])
+  // Another computer's group shows only while that one can be read.
+  const away = bot?.ownedBy ? unreadable(bot.ownedBy, tr) : null
+  const all = useMemo(() => (away ? [] : chatOf(entries)), [chatOf, entries, away])
+  const reach = store.reachToRead(botId)
+  useEffect(() => { if (reach) void store.readGroup(botId) }, [reach, botId])
   const jump = store.conversationJump
   // `reveal`: a task's card loads older pages until the chat has it.
   const [revealed, setRevealed] = useState<{ entryId: string } | null>(null)
@@ -350,11 +357,11 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
   return (
       <ChatLog
         items={all}
-        fresh={() => chatOf(store.allEntries(botId))}
-        canLoadOlder={store.canLoadOlder(botId)}
+        fresh={() => (away ? [] : chatOf(store.allEntries(botId)))}
+        canLoadOlder={!away && store.canLoadOlder(botId)}
         loadOlder={() => store.loadOlder(botId)}
         revealed={revealed}
-        intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
+        intro={!bot || bot.conversation ? null : away ? <AwayCard group={bot} words={away} /> : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
         row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
         working={bot ? <WorkingTransition bot={bot} visible={live} entries={entries} /> : null}
       />
@@ -375,6 +382,18 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
   return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
+}
+
+/** In place of the messages of a group whose computer can't be read now: why. */
+function AwayCard({ group, words }: { group: Bot; words: string }) {
+  const store = useStore()
+  return (
+    <div className="intro-card">
+      <GroupAvatar members={store.members(group)} size={72} animated={false} />
+      <Text as="div" size="title2" weight="semibold" tone="text">{group.name}</Text>
+      <Text as="div" size="callout" tone="secondary" className="intro-card-hint balanced">{words}</Text>
+    </div>
+  )
 }
 
 /** The start of an empty group chat: who's in it and how the room works. */

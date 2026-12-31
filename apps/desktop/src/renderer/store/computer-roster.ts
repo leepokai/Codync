@@ -7,7 +7,7 @@ import { byStatusGroup, foldsAfterRename, hiddenSection, keepPlaces, rosterGroup
 import type { BotStore } from './bot-store'
 import { analytics } from './analytics'
 import { refKey, sameRef, type BotRef } from '../lib/bot-ref'
-import { rosterItem, type AppModel, type RosterItem } from './app-model'
+import type { AppModel, RosterItem } from './app-model'
 import type { BotStatusGroup } from '@shared/work'
 
 /** Device-local section ordering and folding, matching the iPhone roster. */
@@ -21,7 +21,8 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
   const [mergedOrder, setMergedOrder] = usePref(prefs.mergedBotOrder)
   const [openHidden, setOpenHidden] = usePref(prefs.openHiddenSections)
   const computers = orderedComputers(app.computers, order)
-  const sections = computerSections(computers.filter((c) => shown.has(c.id)), app.roster)
+  const shownComputers = computers.filter((c) => shown.has(c.id))
+  const sections = computerSections(shownComputers, app.botsOf(shownComputers, (store) => store.roster))
     .map((section) => ({ ...section, store: app.store(section.computer.id) }))
     .filter((section): section is typeof section & { store: BotStore } => section.store !== null)
   // Grouped by status, the bots in no section stand by what they do, each group in the user's order.
@@ -37,9 +38,9 @@ export function useComputerRoster(app: AppModel, shown: Set<string>) {
   const blocks = mergedManual && merged ? [{ scope: MERGED, items: merged, manual: mergedManual }]
     : sections.map((s, i) => ({ scope: s.computer.id, items: shownSections[i]!.items, manual: s.items }))
   /** Each block's Hidden section (`hiddenSection`), by scope: the shown computers' hidden bots, never in its order. */
-  const hiddenOf = (stores: BotStore[]): RosterItem[] => stores.flatMap((store) => store.hiddenBots.map((bot) => rosterItem(store, bot)))
+  const hiddenItems = app.botsOf(shownComputers, (store) => store.hiddenBots)
   const hidden = new Map(blocks.map((block) => [block.scope, hiddenSection(
-    hiddenOf(block.scope === MERGED ? sections.map((s) => s.store) : sections.filter((s) => s.computer.id === block.scope).map((s) => s.store)),
+    hiddenItems.filter((item) => block.scope === MERGED || item.ref.computerId === block.scope),
     openHidden.includes(block.scope))]))
   const sectionStores = (name: string) => sections.filter((s) => s.items.some((item) => item.bot.section === name)).map((s) => s.store)
   /** With Group by status on, each of `items`' bots' status group by `refKey`, for `reorder`; else undefined. */

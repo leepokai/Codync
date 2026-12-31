@@ -62,6 +62,13 @@ fn own_rows(app: &App, bot: &str) -> Vec<Shown> {
         let on = app.bots.get(bot).is_some_and(|b| b.browser);
         let (mark, mark_style) = switch(on);
         rows.push(Shown::text(format!("  {}", tr("Browser")), t.text).right(mark, mark_style));
+        if on && app.browser["preferences"].is_object() {
+            let prefs = &app.browser["preferences"];
+            let (mark, style) = switch(browser::reminds(prefs, bot));
+            rows.push(Shown::text(format!("    r {}", tr("Sign-in reminders")), t.text).right(mark, style));
+            let (mark, style) = switch(prefs["idleMinutes"] == 30);
+            rows.push(Shown::text(format!("    i {}", tr("Keep idle tabs for 30 minutes")), t.text).right(mark, style));
+        }
         if let Some(state) = browser::state(&app.browser).filter(|_| on) {
             let style = if browser::failed(&app.browser) { t.red } else { t.secondary };
             rows.push(Shown::text(format!("    {state}"), style));
@@ -129,7 +136,6 @@ fn keys(app: &App, page: &ComputerPage) -> String {
         ComputerLine::Own if on && browser::failed(&app.browser) => {
             "b browser · t try again · d delete browser data · "
         }
-        ComputerLine::Own if browser::yours(&app.browser, &page.bot) => "h hand back · c close the browser · ",
         ComputerLine::Own if browser::open(&app.browser, &page.bot).is_some() => "b browser · c close the browser · ",
         ComputerLine::Own if on && !app.browser.is_null() => "b browser · d delete browser data · ",
         ComputerLine::Own if browser::supported(&app.browser) => "b browser · ",
@@ -175,7 +181,7 @@ pub(super) mod tests {
         open["control"] = "user".into();
         app.browser["open"] = json!([open]);
         let yours = shown(&app, &page);
-        assert!(yours.contains("shop.test · You have it") && yours.contains("h hand back"), "{yours}");
+        assert!(yours.contains("shop.test · Taken over") && !yours.contains("h hand back"), "{yours}");
     }
 
     #[tokio::test]

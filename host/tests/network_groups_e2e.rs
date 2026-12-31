@@ -1,7 +1,8 @@
-//! A group with a bot of another of the user's computers (docs/plans/remote-computers-and-groups/groups.md): two real
+//! A group with a bot of another of the user's computers (docs/features/groups-across-computers.md): two real
 //! hosts on this machine in one network and one account, with scripted agents. The laptop owns the group; the desk's
 //! Reviewer is let in there, works there and answers in the group, also when either host restarts meanwhile.
 
+use base64::Engine as _;
 use common::host::Host;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -328,6 +329,11 @@ async fn a_bot_stays_in_the_group_while_the_cloud_is_switched_off() {
 #[tokio::test]
 async fn a_bot_whose_user_declines_is_taken_out() {
     let two = Two::asked().await;
+    let offered = two.laptop.call("groupBots", json!({})).await;
+    let mut bots = offered["bots"].as_array().expect("bots is a list").iter();
+    let listed = bots.find(|bot| bot["id"] == REVIEWER).expect("the editor lists it");
+    assert_eq!((&listed["name"], &listed["computer"]), (&json!("Reviewer"), &json!("desk")));
+    assert_eq!((&listed["online"], &listed["cloud"]), (&json!(true), &json!(false)));
     let card = two.card().await;
     two.desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "deny"})).await;
     two.notes("Reviewer isn't allowed into this group on desk, so it was taken out.").await;
@@ -409,4 +415,69 @@ async fn work_it_hands_out_is_told_in_the_group_once_it_is_done() {
     two.settles().await;
     let texts: Vec<String> = two.said().await.into_iter().map(|(_, text)| text).collect();
     assert_eq!(texts, ["On it", "Dug three nuggets"], "each once");
+}
+
+/// A file the user sends in the group is there for the bot on the other computer, which shares one back.
+#[tokio::test]
+async fn files_go_both_ways() {
+    let two = Two::new().await;
+    let shares = json!(["chat", "send_file", {"path": "answer.txt"}]);
+    script(
+        &two.desk,
+        &two.reviewer,
+        &json!([{"when": ["Read this", "notes.txt"], "calls": [shares], "say": "Read, and here is mine."}]),
+    );
+    std::fs::write(two.desk.workspace(&two.reviewer).join("answer.txt"), "forty-two").expect("write the file");
+    let id = uuid::Uuid::new_v4().to_string();
+    let data = base64::engine::general_purpose::STANDARD.encode("the notes");
+    let upload =
+        json!({"botId": two.group, "uploadId": id, "name": "notes.txt", "offset": 0, "data": data, "done": true});
+    two.laptop.call("upload", upload).await;
+    let text = "@Reviewer Read this";
+    two.laptop.call("send", json!({"botId": two.group, "text": text, "attachments": [id]})).await;
+    two.hears(REVIEWER, "Read, and here is mine.").await;
+    two.settles().await;
+    let prompt = prompts(&two.desk, &two.reviewer).pop().expect("a turn");
+    let path = prompt.lines().find_map(|line| line.strip_prefix("- ").filter(|path| path.ends_with("notes.txt")));
+    let path = path.unwrap_or_else(|| panic!("no path of the file: {prompt}"));
+    assert_eq!(std::fs::read_to_string(path).expect("the file on the desk"), "the notes");
+
+    // On the laptop, and through it on the desk.
+    let row = two.row().await;
+    for (host, chat) in [(&two.laptop, &two.group), (&two.desk, &row)] {
+        let entries = host.call("history", json!({"botId": chat})).await["entries"].clone();
+        let entries = entries.as_array().expect("entries is a list");
+        let at = entries.iter().position(|e| e["data"]["files"].is_array()).expect("the shared file");
+        let entry = &entries[at];
+        assert!(entries[at + 1..].iter().any(|e| e["data"]["text"] == "Read, and here is mine."), "before the answer");
+        let file = &entry["data"]["files"][0];
+        assert_eq!(file["name"], "answer.txt");
+        let read = json!({"entryId": entry["id"], "fileId": file["id"], "offset": 0});
+        let data = host.call("readFile", read).await["data"].as_str().expect("data").to_owned();
+        let data = base64::engine::general_purpose::STANDARD.decode(data).expect("base64");
+        assert_eq!(data, b"forty-two");
+    }
+}
+
+/// A turn that only shares a file or speaks has said all it says there: the group has each once, the voice note as one.
+#[tokio::test]
+async fn a_file_or_a_voice_note_alone_is_in_the_group_once() {
+    let two = Two::new().await;
+    let shares = json!(["chat", "send_file", {"path": "answer.txt"}]);
+    let speaks = json!(["chat", "send_file", {"path": "note.m4a", "text": "All is well."}]);
+    let rules = json!([{"when": "Send it", "calls": [shares], "say": ""}, {"when": "Tell me", "calls": [speaks]}]);
+    script(&two.desk, &two.reviewer, &rules);
+    let workspace = two.desk.workspace(&two.reviewer);
+    std::fs::write(workspace.join("answer.txt"), "forty-two").expect("write the file");
+    std::fs::write(workspace.join("note.m4a"), b"\0\0\0\x18ftypM4A voice").expect("write the voice note");
+    for (asked, says) in [("@Reviewer Send it", "answer.txt (9 bytes)"), ("@Reviewer Tell me", "All is well.")] {
+        two.say(asked).await;
+        two.hears(REVIEWER, says).await;
+        two.settles().await;
+    }
+    let entries = two.entries().await;
+    let said: Vec<_> = entries.iter().filter(|e| e["kind"] == "agent").map(|e| &e["data"]).collect();
+    let has = |data: &&Value| (data["files"][0]["name"].clone(), data["voiceNote"] == true);
+    let all = [(json!("answer.txt"), false), (json!("note.m4a"), true)];
+    assert_eq!(said.iter().map(has).collect::<Vec<_>>(), all, "{said:#?}");
 }

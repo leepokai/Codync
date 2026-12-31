@@ -30,6 +30,10 @@ class AppStore internal constructor(
     /** A usage read finished (the account refreshes the Usage widget). */
     internal val usageRead: suspend (AppStore) -> Unit = {},
 ) {
+    internal val interruptedBrowsers = mutableMapOf<String, String>()
+    internal val browserGrants = mutableMapOf<String, String>()
+    internal val browserTaking = mutableSetOf<String>()
+    internal val browserLeaving = mutableSetOf<String>()
     val id: String = computer.id
     private val job = SupervisorJob(parent)
     internal val contextScope = CoroutineScope(job + Dispatchers.Main.immediate)
@@ -221,9 +225,10 @@ class AppStore internal constructor(
         floors.keys.retainAll(oldest.keys)
         floors.putAll(oldest)
         published = wanted
-        // Rows the window no longer reaches are paged back from the phone again, even after the host had nothing older.
+        // Rows the window no longer reaches are paged back again, even after the host had nothing older: from the phone, or
+        // from the host those of another computer's group, which the phone doesn't keep.
         val open = state.value.selectedBot
-        val stranded = open != null && state.value.historyEnd[open] == HistoryEnd.Complete && floors[open]?.let { withContext(Dispatchers.IO) { mirror.hasOlder(open, it) } } == true
+        val stranded = open != null && state.value.historyEnd[open] == HistoryEnd.Complete && floors[open]?.let { withContext(Dispatchers.IO) { mirror.hasOlder(open, it) || !mirror.historyComplete(open) } } == true
         val retainedDraftFiles = state.value.drafts.values.flatMap { it.files }.map { it.path }.toSet()
         val retired = state.value.pending.filter { old -> snapshot.pending.none { it.nonce == old.nonce } }.flatMap { it.files }.filter { it.path !in retainedDraftFiles }
         withContext(Dispatchers.IO) { retired.forEach(attachments::discard) }
@@ -262,14 +267,15 @@ class AppStore internal constructor(
         @Suppress("UNREACHABLE_CODE") error("Unreachable") // The loop only leaves by return; the compiler still wants the block to end in a value.
     } ?: throw waitedTooLong(channel?.state?.value)
 
-    /** Runs [operation] as [key], its error shown; not while loading or while [key] still runs. Whether it started. */
-    internal fun action(key: String, operation: suspend () -> Unit): Boolean {
+    /** Runs [operation] as [key], its error shown ([quiet]: only logged, and one that shows stays); not while loading or while [key] still runs.
+     *  Whether it started. */
+    internal fun action(key: String, quiet: Boolean = false, operation: suspend () -> Unit): Boolean {
         if (state.value.loading || key in state.value.busy) return false
-        mutableState.update { it.copy(busy = it.busy + key, error = null) }
+        mutableState.update { it.copy(busy = it.busy + key, error = it.error.takeIf { quiet }) }
         val job = contextScope.launch(start = CoroutineStart.LAZY) {
             try { operation() }
             catch (error: CancellationException) { throw error }
-            catch (error: Exception) { showError(error) }
+            catch (error: Exception) { if (quiet) android.util.Log.i("Codync", "$key failed: ${error.message}") else showError(error) }
             finally { actions.remove(key); mutableState.update { it.copy(busy = it.busy - key) } }
         }
         actions[key] = job

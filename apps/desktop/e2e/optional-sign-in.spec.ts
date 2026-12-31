@@ -3,7 +3,7 @@ import type { CloudStatus } from '../src/shared/models.ts'
 import { pairAsSignedOutPhone } from './phone.ts'
 import { api, attach, freezeHost, openPage, sandbox, setPref } from './sandbox.ts'
 
-// docs/plans/optional-sign-in.md.
+// docs/architecture/connections/sign-in-and-pairing.md.
 
 const status = (page: Page) => api<CloudStatus>(page, 'cloudStatus', {})
 const owner = async (page: Page) => (await status(page)).owner?.userId ?? null

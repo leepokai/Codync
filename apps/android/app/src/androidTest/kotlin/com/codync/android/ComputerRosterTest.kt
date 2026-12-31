@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -27,6 +28,22 @@ class ComputerRosterTest {
         connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = bots.map { Bot(it, it) })
     private fun heading(name: String) = hasContentDescription("$name,", substring = true) and isHeading()
 
+    @Test fun browserDetailsStayBelowTheToolbarAfterSelectingASession() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        val hello = WireJson.parseToJsonElement(
+            """{"browser":{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"Shop","control":"bot","site":"shop.test"}]}}"""
+        ).jsonObject
+        val hosts = listOf(state(mac, "Shop").copy(hello = hello), state(linux))
+        compose.setContent { Hosted { BrowserManager(hosts, accounts, 0.dp) {} } }
+        compose.onNodeWithText("2 connected").assertIsDisplayed()
+        compose.onNodeWithText("Shop").performClick()
+        compose.onNodeWithContentDescription("Watch").assertIsDisplayed()
+        val buttons = compose.onNodeWithContentDescription("Close the browser").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = compose.onNodeWithText("Shop").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val site = compose.onNodeWithText("shop.test", substring = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("The title must not reach under the buttons, nor either of them over the site",
+            title.right <= buttons.left && maxOf(title.bottom, buttons.bottom) <= site.top)
+    }
+
     @Test fun eachComputerHasAHeadingThatFoldsAndTheFilterShowsSomeOrOne() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val context = compose.activity
         val hidden = RosterComputers.hidden(context)
@@ -36,7 +53,7 @@ class ComputerRosterTest {
             compose.setContent {
                 Hosted {
                     var shown by remember { mutableStateOf("") }
-                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
+                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, {}, {}, { _, _ -> }, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
                 }
             }
             compose.onNode(heading("Mac fixture")).assertIsDisplayed()
@@ -70,7 +87,7 @@ class ComputerRosterTest {
         try {
             compose.setContent {
                 Hosted {
-                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, 0.dp,
+                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, {}, {}, { _, _ -> }, 0.dp,
                         "", {}, mutableMapOf(), false, {}, saved) { saved = it }
                 }
             }
@@ -107,7 +124,7 @@ class ComputerRosterTest {
         // The account's own state, as the app shows it: Back clears it there.
         compose.setContent {
             val live by accounts.state.collectAsState()
-            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, {}, AppTab.Bots, {}, covered = true, status = {}, usage = {}) {} }
+            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}, status = {}, usage = {}) {} }
         }
         compose.onNodeWithText("This computer was removed").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()

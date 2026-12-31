@@ -116,7 +116,7 @@ async fn a_thread_on_a_fallback_goes_back_to_another_login_picked() {
     hub.store.save_bot(&cfg).expect("saved");
     // The login it goes back to was resting: picking it ends that, as Switch back does.
     let picked = login::key("claude", None, Some("p1"));
-    let now = crate::store::now_ms();
+    let now = now_ms();
     crate::agent::fallback::rest::record(
         &hub.store,
         &picked,
@@ -150,6 +150,27 @@ async fn a_thread_on_a_fallback_goes_back_to_another_login_picked() {
     let Ok(Cmd::Reconfigure(cfg)) = actor.try_recv() else { panic!("reconfigured") };
     assert_eq!(cfg.login_profile, None);
     assert!(matches!(actor.try_recv(), Ok(Cmd::SwitchBack)), "it goes back to its own login");
+}
+
+/// One model can rest alone on its login (another bot hit its limit there): the user asked for it, so a pick ends that as
+/// it ends a login's, and the thread runs on it, not on its fallback.
+#[tokio::test]
+async fn a_pick_of_a_resting_model_ends_its_rest() {
+    use crate::agent::fallback::{Reason, rest};
+    let hub = box_with_a_thread();
+    let now = now_ms();
+    let limit = || rest::record_model(&hub.store, "claude", "sonnet", Reason::UsageLimit, now, None).expect("it rests");
+    let pick = || set_model(&hub, "b1", "i1", &Pick::Model(sonnet(), None)).expect("picked");
+
+    limit();
+    pick();
+    assert_eq!(rest::model_resting(&hub.store, "claude", "sonnet", now), None, "no actor runs the thread");
+
+    limit();
+    let mut actor = hub.attach_bot_for_test("thread-1");
+    pick();
+    assert!(matches!(actor.try_recv(), Ok(Cmd::Reconfigure(_))));
+    assert!(matches!(actor.try_recv(), Ok(Cmd::SwitchBack)), "its actor ends the rest and goes there");
 }
 
 #[test]

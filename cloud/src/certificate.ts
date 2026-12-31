@@ -1,5 +1,5 @@
 // Device certificates: the cloud vouches that a device key belongs to an account, so a computer can
-// check a pairing phone's account offline (docs/plans/require-sign-in.md, phase 2).
+// check a pairing phone's account offline (docs/architecture/connections/sign-in-and-pairing.md).
 
 import { b64url, utf8 } from "./auth";
 

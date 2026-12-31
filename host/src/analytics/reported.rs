@@ -98,6 +98,9 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         cause: Option<SignInCause>,
     },
+    DesktopAuthIssue {
+        reason: DesktopAuthIssue,
+    },
     SignedIn {
         #[serde(skip_serializing_if = "Option::is_none")]
         provider: Option<Provider>,
@@ -232,8 +235,21 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         searches: Option<u32>,
     },
+    /// `outcome` alone comes from desktop apps before 2.67.0.
     WindowRecovery {
         outcome: WindowRecoveryOutcome,
+        /// Which of the app's windows crashed.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        window: Option<CrashedWindow>,
+        /// Whole minutes since its page loaded.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        minutes_up: Option<u32>,
+        /// Its page's memory as last read, at most a minute before.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        memory_mb: Option<u32>,
+        /// Nobody was at the computer: locked, or no input for 10 minutes.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        away: Option<bool>,
     },
     /// The desktop chat window sat at its minimum with its page below the floor (#476, #1268); once per run.
     ChatWindowPageShort,
@@ -660,6 +676,17 @@ pub enum WindowRecoveryOutcome {
     Other,
 }
 
+/// The desktop app's window whose page crashed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CrashedWindow {
+    Chat,
+    Island,
+    Pairing,
+    #[serde(other)]
+    Other,
+}
+
 /// What a tap on a computer's heading did; the desktop sends only Reconnect (an offline computer tried again at once).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -798,12 +825,27 @@ pub enum SecretKind {
     Other,
 }
 
+/// The desktop app couldn't restore a session or wasn't the default for its browser callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopAuthIssue {
+    CallbackNotDefault,
+    RestoreRejected,
+    RestoreInactive,
+    RestoreNetwork,
+    RestoreService,
+    RestoreOther,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a secret wasn't kept: no OS encryption on this computer, or its saved copy couldn't be unsealed (deleted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NotKept {
     NoEncryption,
     Unreadable,
+    ReadFailed,
     #[serde(other)]
     Other,
 }
@@ -864,7 +906,7 @@ pub enum ImageFrom {
     Other,
 }
 
-/// Where a connector's detail sheet was opened: Extensions' catalog, or a connection request in a chat.
+/// Where a connector's detail sheet was opened: Marketplace's catalog, or a connection request in a chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorFrom {
@@ -956,6 +998,7 @@ pub enum Screen {
     BotBrowser,
     /// The live view of a bot's own browser.
     OwnBrowser,
+    BrowserSessions,
     Memory,
     Routines,
     Marketplace,
@@ -1719,6 +1762,28 @@ mod tests {
     }
 
     #[test]
+    fn desktop_auth_reports_only_known_reasons_and_drops_private_fields() {
+        for reason in [
+            "callback_not_default",
+            "restore_rejected",
+            "restore_inactive",
+            "restore_network",
+            "restore_service",
+            "restore_other",
+            "untrusted text",
+        ] {
+            let body = json!({"event": "desktop_auth_issue", "reason": reason, "url": "private", "token": "private"});
+            let (event, properties) = read_json(&body).unwrap();
+            assert_eq!(event.name(), "desktop_auth_issue");
+            let expected = if reason == "untrusted text" { "other" } else { reason };
+            assert_eq!(properties, json!({"app": "desktop", "reason": expected}));
+        }
+        let file = json!({"event": "secret_not_kept", "kind": "session", "reason": "read_failed"});
+        let (_, properties) = read_json(&file).unwrap();
+        assert_eq!(properties, json!({"app": "desktop", "kind": "session", "reason": "read_failed"}));
+    }
+
+    #[test]
     fn every_reported_event_keeps_its_properties() {
         let cases = [
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
@@ -1882,6 +1947,11 @@ mod tests {
                 Event::ConnectorConnectFinished,
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
+            (
+                json!({"event": "window_recovery", "app": "desktop", "outcome": "reloaded", "window": "island",
+                    "minutes_up": 75, "memory_mb": 3900, "away": true}),
+                Event::WindowRecovery,
+            ),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
             (json!({"event": "chat_window_page_short", "app": "desktop"}), Event::ChatWindowPageShort),
             (

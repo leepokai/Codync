@@ -30,7 +30,7 @@ pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str, compac
         acp::claude::set_compact_window(&mut options["settings"], tokens);
     }
     codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
-    crate::agent::own_servers::claude_options(&mut options);
+    crate::agent::own_servers::claude_options(cfg, &mut options);
     acp::claude::session_meta(system, &options)
 }
 
@@ -245,6 +245,7 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
                     return Ok(conn);
                 }
                 tracing::info!("OpenCode 1.x: starting the registry build");
+                trail = LaunchTrail::new(&cfg.backend, Some(backends::antigravity::Fallback::TooOld));
                 let db = dir.join("opencode.db");
                 importing = Some(super::opencode_logins::import_new(hub, &db, &env).await);
                 env.push(("OPENCODE_DB".into(), db.to_string_lossy().into_owned()));
@@ -273,6 +274,7 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
     if let Some(conn) = superseded {
         let error = last_err.map(|e| format!("{e:#}")).unwrap_or_default();
         tracing::warn!(error, "OpenCode 1.x: the registry build didn't start, so the installed one runs");
+        crate::analytics::agent_server_started(hub, &cfg.backend, trail.started(Server::Cli));
         return Ok(conn);
     }
     crate::analytics::agent_server_started(hub, &cfg.backend, trail.gave_up());

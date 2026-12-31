@@ -16,6 +16,13 @@ onFlowComplete:
 - runScript: computer-tab.js
 - runFlow:
     file: subflows/bot-list.yaml
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Browser"
+- assertVisible: ".*[0-9]+ connected.*"
+- takeScreenshot: ${maestro.platform}-browser-header
+- tapOn: "Bots"
 - longPressOn: ${output.bot.name}
 - tapOn: "Edit profile"
 # Near the end of a long page.
@@ -37,6 +44,25 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "The browser couldn't be downloaded.*"
     timeout: 10000
+- runFlow:
+    file: subflows/show-rows.yaml
+    env:
+      FIRST: "Sign-in reminders.*"
+      LAST: "Keep idle tabs for 30 minutes.*"
+# iOS can report the bottom switch before the sheet has scrolled past its rounded edge.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: "50%, 75%"
+          end: "50%, 52%"
+- assertVisible: "Sign-in reminders.*"
+- assertVisible: "Keep idle tabs for 30 minutes.*"
+- takeScreenshot: ${maestro.platform}-browser-preferences
+- scrollUntilVisible:
+    element: "Try again"
+    direction: UP
 - takeScreenshot: ${maestro.platform}-browser-switch-failed
 - tapOn: "Try again"
 - assertVisible: "The browser couldn't be downloaded.*"

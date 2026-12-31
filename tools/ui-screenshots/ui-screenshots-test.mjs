@@ -121,6 +121,25 @@ const same = compared({ 'light/a': drawn(9, 9) }, { 'light/a': drawn(9, 9) }).re
 const one = compared({ 'light/chat': drawn(400, 400), 'dark/chat': drawn(400, 400), 'light/usage': drawn(400, 400) }, { 'light/chat': drawn(400, 400, [[1, 1]]), 'dark/chat': drawn(400, 400, [[1, 1], [2, 2]]), 'light/usage': drawn(400, 400, [[5, 5]]) })
 const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(400, 400, [[7, 7]]) }, { platform: 'android' })
 
+// Release and nightly runs keep the iPhone functional tests without scheduling pictures.
+{
+  const workflow = (name) => readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8')
+  const pictures = workflow('ui-screenshots')
+  assert.match(pictures, /branches: \[dev\]/)
+  assert.doesNotMatch(pictures, /ui-screenshots-ios|IOS_|needs\.ios|^  ios:/m)
+  for (const job of ['desktop', 'desktop-text', 'android', 'android-text']) assert.ok(pictures.includes(`\n  ${job}:`))
+  for (const shared of ['CodyncKit/Resources/Languages', 'CodyncUI/Resources/Announcements']) {
+    assert.ok(pictures.includes(`apps/ios/Kit/Sources/${shared}/**`), 'shared strings still trigger CI')
+  }
+  const nightly = workflow('ios-e2e-nightly')
+  assert.match(nightly, /ios-e2e\.yml@dev/)
+  assert.doesNotMatch(nightly, /ui-screenshots|pictures:/)
+  const functional = workflow('ios-e2e')
+  assert.match(functional, /branches: \[main\]/)
+  assert.match(functional, /^  iphone:/m)
+  assert.match(functional, /^  iphone-reconnect:/m)
+}
+
 // CI's comment: none while nothing changed, one when something did, and the same one brought up to date after.
 {
   const env = { REPO: 'o/r', NUMBER: '7', DESKTOP_PAGE: 'https://github.com/o/r/actions/runs/3/artifacts/4' }
@@ -142,12 +161,8 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   assert.notEqual(elsewhere.status, 0)
   assert.deepEqual(written(elsewhere), [], 'an address that is no artifact of the repository writes nothing')
 
-  // A platform CI leaves to a Mac is asked for by what it is to be drawn from, also when no other screen changed.
-  const [[, asked]] = written(comment(one.report, null, { IOS_ASKED: '0123456789ab' }))
-  assert.equal(asked.split('\n')[0], `<!-- ui-screenshots desktop:${one.report.digest} ios:0123456789ab -->`)
-  assert.match(asked, /### iPhone screens: drawn on a Mac/)
-  assert.match(written(comment(same, null, { IOS_ASKED: '0123456789ab' }))[0][1], /^<!-- ui-screenshots ios:0123456789ab -->\n### Desktop screens: none changed, 1 the same\n/)
-  assert.notEqual(comment(same, null, { IOS_ASKED: '@someone' }).status, 0)
+  // Even an older caller must not ask the Mac running a PR to draw the iPhone.
+  assert.deepEqual(written(comment(same, null, { IOS_ASKED: '0123456789ab' })), [])
 }
 
 // The reasons: every changed screen needs one, and a pattern may give many the same.
@@ -298,7 +313,8 @@ export async function take(root, out, head) {
     return JSON.parse(stdout)
   }
   assert.deepEqual(changed(first), [])
-  write(join(repo, 'ios/deep/unit.test'), 'x')
+  write(join(repo, 'ios/deep/Screen.swift'), 'x')
+  assert.deepEqual(changed(first), [], 'iPhone-only edits start no automatic picture jobs')
   write(join(repo, 'android/Screen.kt'), 'x')
   assert.deepEqual(changed(first), ['android'])
   write(join(repo, 'app/screen'), 'two')

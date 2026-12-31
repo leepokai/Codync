@@ -5,21 +5,25 @@ import kotlinx.serialization.json.JsonElement
 
 /** The browser bots of a computer get (`hello.browser`, then the `browser` event): whether it can have one there, and how its
  *  download goes, once for all of them (iOS `BrowserState`). */
-@Serializable data class BrowserState(val supported: Boolean, val setup: Setup, val open: List<Open> = emptyList()) {
+@Serializable data class BrowserState(val supported: Boolean, val setup: Setup, val open: List<Open> = emptyList(),
+    val preferences: Preferences? = null) {
+    @Serializable data class Preferences(val idleMinutes: Int, val mutedBots: List<String>)
+
     /** [state] is `missing`, `downloading`, `ready` or `failed`; [text] says why it failed, in the computer's words (English, a phrase of the catalogs). */
     @Serializable data class Setup(val state: String, val percent: Int? = null, val text: String? = null)
 
     /** One conversation's tabs in its bot's browser: [botId] is the chat or thread, [site] the one in front (null: a blank page), [control]
      *  who has it (`bot`, `user`, or `elsewhere`: the user, in another conversation of the bot), and [asks] that the bot asked
      *  the user to do something there. */
-    @Serializable data class Open(val botId: String, val site: String? = null, val control: String, val asks: Boolean = false) {
+    @Serializable data class Open(val botId: String, val site: String? = null, val control: String, val asks: Boolean = false,
+        val ownerId: String? = null, val instance: String? = null) {
         val mine: Boolean get() = control == "user"
         val needsYou: Boolean get() = asks && !mine
 
         /** What the capsule over the message box says, through [tr]. */
         fun label(tr: (String) -> String): String {
             val site = site ?: tr("Blank page")
-            return if (mine) "$site · ${tr("You have it")}" else if (needsYou) "$site · ${tr("Needs you")}" else site
+            return if (mine) "$site · ${tr("Taken over")}" else if (needsYou) "$site · ${tr("Needs you")}" else site
         }
     }
 
@@ -37,7 +41,7 @@ import kotlinx.serialization.json.JsonElement
         /** What the view says of who has the browser of the bot [name] ([Open.control]), through [tr]. */
         fun controlNote(control: String, name: String, tr: (String) -> String): String = fill(tr(when (control) {
             "user" -> "You have it. {name} waits until you hand it back."
-            "elsewhere" -> "You have it in another chat or thread of {name}. Take over to use it here."
+            "elsewhere" -> "{name} is controlled elsewhere. Hand back there first or wait five minutes after leaving."
             else -> "{name} is using it. Take over to click and type."
         }), "name" to name)
 

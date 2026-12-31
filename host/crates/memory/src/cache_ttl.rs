@@ -1,9 +1,10 @@
 //! How long a provider keeps one session's prompt cached, as two bounds rather than one guess: until `warm_for` past
 //! the session's last model call the cache is certainly there, and after `cold_after` it is certainly gone. An exact
 //! signal (a turn's own usage saying what TTL it wrote) makes them equal; a provider's documented default is a lower
-//! bound only; learning from turns tightens both ([cold rebase, live TTL](../../../../docs/plans/cold-rebase.md#live-ttl)).
-//! Whatever must never throw a warm cache away (a cold rebase, a rollover for a cold cache) reads the upper bound;
-//! whatever must act before the cache goes (idle compaction, how long an agent waits for it) reads the lower one.
+//! bound only; learning from turns tightens both ([cache
+//! lifetime](../../../../docs/features/context-and-memory/cache-lifetime.md)). Whatever must never throw a warm cache
+//! away (a cold rebase, a rollover for a cold cache) reads the upper bound; whatever must act before the cache goes
+//! (idle compaction, how long an agent waits for it) reads the lower one.
 
 use serde::{Deserialize, Serialize};
 

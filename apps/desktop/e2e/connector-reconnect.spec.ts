@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { api, appPage, attach, openPage } from './sandbox.ts'
+import { api, attach, openInstalled, openPage } from './sandbox.ts'
 
 type Connector = { id: string; name: string; needsReconnect?: boolean }
 
@@ -43,10 +43,10 @@ async function mcpServer(oauth = false) {
 
 const listed = async (page: Page, id: string) => (await api<{ items: Connector[] }>(page, 'connectors', {})).items.find((c) => c.id === id)
 
-async function openInstalled(page: Page) {
+async function reopenInstalled(page: Page) {
   await page.reload()
-  await openPage(page, 'Extensions')
-  await appPage(page).locator('.market-installed').click()
+  await openPage(page, 'Marketplace')
+  await openInstalled(page)
 }
 
 const installedRow = (page: Page, name: string) => page.locator('.market-row', { has: page.getByText(name, { exact: true }) })
@@ -68,7 +68,7 @@ test("an installed connector's page shows its tools, and a refused key asks to r
   let id: string | undefined
   try {
     id = (await api<{ connector: Connector }>(page, 'installConnector', { name, command: null, url: mock.url, env: {}, headers: { Authorization: GOOD_KEY } })).connector.id
-    await openInstalled(page)
+    await reopenInstalled(page)
     await installedRow(page, name).click()
     const sheet = connectorPage(page)
     await expect(sheet.getByRole('heading', { name })).toBeVisible()
@@ -115,7 +115,7 @@ test('a signed-out OAuth connector shows Reconnect in its row and on its page', 
   try {
     id = (await api<{ connector: Connector }>(page, 'installConnector', { name, url: mock.url })).connector.id
     expect((await listed(page, id))?.needsReconnect).toBe(true)
-    await openInstalled(page)
+    await reopenInstalled(page)
     const row = installedRow(page, name)
     await expect(row.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible()
     await row.click()

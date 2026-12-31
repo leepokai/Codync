@@ -10,7 +10,7 @@ use crate::LockExt;
 use crate::hub::Hub;
 use crate::remote::push::{AlertKind, Words, WorkflowLink};
 use crate::store::{EntryKind, Lane, Store, now_ms, run_session_key};
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -48,7 +48,8 @@ enum Begun {
 #[derive(Clone, Copy)]
 pub(super) enum Input<'a> {
     Text(&'a str),
-    Args(&'a Value),
+    Request(&'a Value),
+    Chat(&'a Value),
 }
 
 fn allows_overlap(source: RunSource, definition: Option<&str>) -> bool {
@@ -89,28 +90,44 @@ pub(super) fn start(
         if !allows_overlap(source, summary["source"].as_str()) && open_run(&hub.store, id)?.is_some() {
             bail!("A run is already in progress");
         }
-        let encoded;
-        let payload = match input {
-            Input::Text(text) => text,
-            Input::Args(value) => {
-                encoded = serde_json::to_string(value)?;
-                if encoded.chars().count() > super::limits::MAX_INPUT {
-                    bail!("A step's text is too long");
+        let (home, input) = match input {
+            Input::Chat(card) => {
+                if card["revision"] != summary["revision"] || card["file"] != super::worker::file(&hub.store, id)? {
+                    bail!("workflow changed after the request, ask to run it again");
                 }
-                &encoded
+                let home = card["home"].as_str().context("missing workflow chat")?;
+                if hub.store.bot(home)?.is_none_or(|row| row.deleted) {
+                    bail!("the chat was deleted");
+                }
+                (Some(home), Input::Request(card))
+            }
+            other => (None, other),
+        };
+        let encoded;
+        let (payload, json_args, budget) = match input {
+            Input::Chat(_) => unreachable!("chat input decoded above"),
+            Input::Text(text) => (text, false, None),
+            Input::Request(params) => {
+                let budget = super::budget::limit(params)?;
+                if let Some(value) = params.get("args") {
+                    encoded = serde_json::to_string(value)?;
+                    if encoded.chars().count() > super::limits::MAX_INPUT {
+                        bail!("A step's text is too long");
+                    }
+                    (encoded.as_str(), true, budget)
+                } else {
+                    (params["input"].as_str().unwrap_or(""), false, budget)
+                }
             }
         };
         let snapshot = graph.clone();
-        let new = NewRun { workflow: id, from, source, payload, scheduled_for, key: &key };
+        let new = NewRun { workflow: id, from, source, payload, scheduled_for, home, key: &key };
         if summary["source"].as_str() == Some("script") {
-            Begun::Script(super::script_run::start_script(
-                hub,
-                &new,
-                &summary,
-                &snapshot,
-                matches!(input, Input::Args(_)),
-            )?)
+            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot, json_args, budget)?)
         } else {
+            if budget.is_some() {
+                bail!("Only script runs accept a token budget");
+            }
             Begun::Graph(start_graph(hub, &new, &summary, &snapshot)?)
         }
     };
@@ -133,11 +150,14 @@ pub(super) struct NewRun<'a> {
     pub payload: &'a str,
     pub scheduled_for: Option<i64>,
     pub key: &'a str,
+    pub home: Option<&'a str>,
 }
 
 fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -> Result<Value> {
-    let NewRun { workflow: id, from, source, payload, scheduled_for, key } = *new;
+    let NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     let scope = scope_of(snapshot, from)?;
+    let mut frozen = serde_json::to_value(snapshot)?;
+    frozen["returnNodes"] = json!(super::script::returned_agents(summary["script"].as_str().unwrap_or(""), snapshot));
     check_ready(snapshot, &scope)?;
     let run_id = new_id();
     let now = now_ms();
@@ -157,11 +177,12 @@ fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -
                 scheduled_for,
                 key,
                 summary["revision"].as_i64().unwrap_or(0),
-                serde_json::to_string(snapshot)?,
+                serde_json::to_string(&frozen)?,
                 payload,
                 now,
             ],
         )?;
+        super::results::remember(tx, &run_id, home, summary)?;
         if from.is_some_and(|node| snapshot.nodes.iter().any(|n| n.id == node && n.kind != NodeKind::Trigger)) {
             reuse(tx, id, &run_id, snapshot, &scope, now)?;
         }
@@ -579,11 +600,24 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
     }
     let steps = load_steps(&hub.store, &run.id)?;
     let (status, error) = outcome(stopping, &steps);
+    let frozen: Value = serde_json::from_str(&run.graph)?;
+    let output = frozen["returnNodes"].as_array().and_then(|ids| {
+        steps
+            .iter()
+            .filter(|step| {
+                status == RunStatus::Done
+                    && step.kind == "agent"
+                    && step.status == StepStatus::Done
+                    && ids.iter().any(|id| id == &step.node_id)
+            })
+            .max_by_key(|step| step.attempt)
+            .and_then(|step| step.output.as_deref())
+    });
     let now = now_ms();
     hub.store.with_immediate(|tx| {
         tx.execute(
-            "UPDATE workflow_runs SET status = ?2, error = ?3, ended_at = ?4, updated_at = ?4 WHERE id = ?1",
-            params![run.id, status.as_str(), error, now],
+            "UPDATE workflow_runs SET status = ?2, error = ?3, ended_at = ?4, updated_at = ?4, output = ?5 WHERE id = ?1",
+            params![run.id, status.as_str(), error, now, output],
         )?;
         Ok(())
     })?;
@@ -764,6 +798,8 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
     let steps = load_steps(&hub.store, run_id)?;
     let graph: Graph =
         serde_json::from_str(&run.graph).unwrap_or(Graph { nodes: vec![], edges: vec![], strokes: vec![] });
+    let mut shown = steps.iter().map(|s| step_json(s, &graph)).collect::<Vec<_>>();
+    let worktrees = super::isolation::list(&hub.store, run_id, &mut shown)?;
     Ok(json!({
         "run": {
             "id": run.id,
@@ -771,22 +807,29 @@ pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
             "number": run.number,
             "source": run.source,
             "status": run.status,
-            "exec": run.exec,
+            "worktrees": worktrees,
+            "exec": run.exec, "budget": super::budget::detail(&hub.store, run_id)?,
             "output": run.output,
             "startedAt": run.started,
             "endedAt": run.ended,
             "error": run.error,
             "graph": graph,
-            "steps": steps.into_iter().map(|s| step_json(&s, &graph)).collect::<Vec<_>>(),
+            "steps": shown,
         }
     }))
 }
 
 fn step_json(step: &StepRow, graph: &Graph) -> Value {
-    let title = graph.nodes.iter().find(|n| n.id == step.node_id).map_or_else(|| step.kind.clone(), step_title);
+    let title = step.label.as_deref().filter(|s| !s.is_empty()).map_or_else(
+        || graph.nodes.iter().find(|n| n.id == step.node_id).map_or_else(|| step.kind.clone(), step_title),
+        str::to_owned,
+    );
+
     json!({
         "id": step.id,
         "nodeId": step.node_id,
+        "phase":step.phase,
+        "agents":step.agents,
         "attempt": step.attempt,
         "requestId": step.request_id,
         "kind": step.kind,
@@ -853,6 +896,9 @@ struct RunRow {
 }
 
 struct StepRow {
+    label: Option<String>,
+    phase: Option<String>,
+    agents: Vec<String>,
     id: String,
     node_id: String,
     attempt: i64,
@@ -900,30 +946,43 @@ fn load_run(store: &Store, id: &str) -> Result<Option<RunRow>> {
     })
 }
 
+const STEP_SELECT: &str = "SELECT id, node_id, attempt, request_id, kind, bot_id, status, input, output,
+    branch, passes, truncated, error, started_at, ended_at, label, phase, COALESCE(agents, '[]')
+    FROM workflow_steps LEFT JOIN workflow_executions ON step_id=id";
+
+fn read_step(r: &rusqlite::Row<'_>) -> rusqlite::Result<StepRow> {
+    Ok(StepRow {
+        id: r.get(0)?,
+        node_id: r.get(1)?,
+        attempt: r.get(2)?,
+        request_id: r.get(3)?,
+        kind: r.get(4)?,
+        bot: r.get(5)?,
+        status: StepStatus::parse(&r.get::<_, String>(6)?).unwrap_or(StepStatus::Failed),
+        input: r.get(7)?,
+        output: r.get(8)?,
+        branch: r.get::<_, Option<String>>(9)?.as_deref().and_then(|b| match b {
+            "yes" => Some(Branch::Yes),
+            "no" => Some(Branch::No),
+            _ => None,
+        }),
+        passes: r.get(10)?,
+        truncated: r.get::<_, i64>(11)? == 1,
+        error: r.get(12)?,
+        started: r.get(13)?,
+        ended: r.get(14)?,
+        label: r.get(15)?,
+        phase: r.get(16)?,
+        agents: serde_json::from_str(&r.get::<_, String>(17)?).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(17, rusqlite::types::Type::Text, Box::new(error))
+        })?,
+    })
+}
+
 fn load_steps(store: &Store, run: &str) -> Result<Vec<StepRow>> {
     store.with_immediate(|tx| {
-        let mut st = tx.prepare(
-            "SELECT id, node_id, attempt, request_id, kind, bot_id, status, input, output, branch, passes, truncated, error, started_at, ended_at FROM workflow_steps WHERE run_id = ?1 ORDER BY created_at, id",
-        )?;
-        let rows = st.query_map([run], |r| {
-            Ok(StepRow {
-                id: r.get(0)?,
-                node_id: r.get(1)?,
-                attempt: r.get(2)?,
-                request_id: r.get(3)?,
-                kind: r.get(4)?,
-                bot: r.get(5)?,
-                status: StepStatus::parse(&r.get::<_, String>(6)?).unwrap_or(StepStatus::Failed),
-                input: r.get(7)?,
-                output: r.get(8)?,
-                branch: r.get::<_, Option<String>>(9)?.as_deref().and_then(|b| match b { "yes" => Some(Branch::Yes), "no" => Some(Branch::No), _ => None }),
-                passes: r.get(10)?,
-                truncated: r.get::<_, i64>(11)? == 1,
-                error: r.get(12)?,
-                started: r.get(13)?,
-                ended: r.get(14)?,
-            })
-        })?.collect::<Result<Vec<_>, _>>()?;
+        let mut st = tx.prepare(&format!("{STEP_SELECT} WHERE run_id=?1 ORDER BY created_at, workflow_steps.rowid"))?;
+        let rows = st.query_map([run], read_step)?.collect::<Result<Vec<_>, _>>()?;
         Ok(in_attempt_order(rows))
     })
 }
@@ -1315,6 +1374,9 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
         let snapshot: String =
             tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
         super::script::draws(&snapshot)?;
+        if row.kind == "agent" && super::budget::exhausted(tx, run_id)? {
+            bail!("Workflow token budget exhausted");
+        }
         // An optional failure resolved to null. Later calls may have consumed it.
         if row.status == StepStatus::Failed
             && tx.query_row(
@@ -1393,6 +1455,9 @@ pub fn step_value(hub: &Hub, step: &str) -> Result<Value> {
         None => live_graph(hub, &meta.workflow)?,
     };
     let row = load_steps_one(&hub.store, step)?.unwrap_or_else(|| StepRow {
+        label: None,
+        phase: None,
+        agents: Vec::new(),
         id: step.to_owned(),
         node_id: meta.node,
         attempt: 1,
@@ -1422,35 +1487,7 @@ fn empty_graph() -> Graph {
 
 fn load_steps_one(store: &Store, id: &str) -> Result<Option<StepRow>> {
     store.with_immediate(|tx| {
-        tx.query_row(
-            "SELECT id, node_id, attempt, request_id, kind, bot_id, status, input, output, branch, passes, truncated, error, started_at, ended_at FROM workflow_steps WHERE id = ?1",
-            [id],
-            |r| {
-                Ok(StepRow {
-                    id: r.get(0)?,
-                    node_id: r.get(1)?,
-                    attempt: r.get(2)?,
-                    request_id: r.get(3)?,
-                    kind: r.get(4)?,
-                    bot: r.get(5)?,
-                    status: StepStatus::parse(&r.get::<_, String>(6)?).unwrap_or(StepStatus::Failed),
-                    input: r.get(7)?,
-                    output: r.get(8)?,
-                    branch: r.get::<_, Option<String>>(9)?.as_deref().and_then(|b| match b {
-                        "yes" => Some(Branch::Yes),
-                        "no" => Some(Branch::No),
-                        _ => None,
-                    }),
-                    passes: r.get(10)?,
-                    truncated: r.get::<_, i64>(11)? == 1,
-                    error: r.get(12)?,
-                    started: r.get(13)?,
-                    ended: r.get(14)?,
-                })
-            },
-        )
-        .optional()
-        .map_err(Into::into)
+        tx.query_row(&format!("{STEP_SELECT} WHERE id=?1"), [id], read_step).optional().map_err(Into::into)
     })
 }
 
@@ -1607,6 +1644,9 @@ mod tests {
 
     fn row(id: &str, node: &str, status: StepStatus, error: Option<&str>) -> StepRow {
         StepRow {
+            label: None,
+            phase: None,
+            agents: Vec::new(),
             id: id.into(),
             node_id: node.into(),
             attempt: 1,

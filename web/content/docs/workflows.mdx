@@ -10,6 +10,30 @@ Use the Codync editor for changes. The apps cannot yet approve outside edits. If
 new runs stop, including schedules and webhooks. Save any outside edits separately and restore the original file
 from your backup. Back up the Codync data folder and any linked files together.
 
+## Runs started by Claude Code
+
+Claude Code controls runs it starts with its own Workflow tool. Codync can record the steps and models
+Claude Code reports while connected. Open **Workflows** and select a **Claude Code** entry to see the phases, models and statuses it reported. The list includes up to 50 recent Claude Code runs. These records are read-only. A missing update doesn’t mean a step failed.
+If Codync reconnects to the same agent after a restart, its running workflows keep their history. Stopping a thread that’s waiting for a workflow marks the run as stopped.
+If Codync loses contact before it sees the result, the final status is unknown.
+
+The host keeps the reported task title, steps, models and statuses locally with the bot. It leaves prompt and
+output previews out of these records. Deleting the bot also deletes its records.
+
+## Call another workflow
+
+Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.
+Codync looks in the project first, then on this computer. Give each workflow a distinct name.
+The called workflow shares the caller’s run and token limit. It can’t call a third workflow.
+Changing a project branch or a called script requires a new review before the next run.
+
+## Existing Claude workflows
+
+The local host can open an existing `.claude/workflows/*.js` file after you review its contents.
+The apps don’t yet offer that review. Codync leaves these files in the project. Edit them there.
+Removing an approved workflow from Codync leaves the original file in place. Each computer keeps its own
+triggers and history. Changes to the script require another review before the next run.
+
 ## Move a workflow into a project
 
 In **Workflows**, look below the workflow name for **This computer** or the project name.
@@ -30,6 +54,10 @@ keeps the order you supplied.
 If an agent fails, its step shows the error and the script receives `null`. Use `required: true` to stop on failure.
 Steps drawn on the canvas already use this setting. Declining an approval still stops the run.
 
+Opening a workflow lets Codync inspect its script without starting a run or changing the file. On the desktop, select a step with a line number on the read-only canvas to open its source. You can pan, search, zoom and use the minimap. The phone and terminal show possible steps in the workflow details. “Determined at runtime” marks steps the script decides as it runs. Only a run can tell you which branches it takes and how many times a loop repeats.
+
+The desktop Script editor shows line numbers and highlights JavaScript. Long prompts wrap without adding line breaks to the file. If saving fails, your draft stays open. Correct the script and save again. If someone else saved first, copy your edits before you choose Cancel and reopen Script to see the new version.
+
 In the script editor, name the bot for each agent step. A script without a named bot needs a starter approved on this computer through the local API before it can run.
 
 Model names such as `opus` and `sonnet` refer to Claude Code by default. The computer keeps its own model choices. Moving a script to a project leaves those choices, sign-ins and commands on this computer. A step that names a bot uses that bot’s own settings.
@@ -40,12 +68,34 @@ You or a bot can start the same dynamic script several times at once. Each run k
 Pass a JSON value in `args` to `run_workflow`, or use `input` for text. A timer keeps its deadline after restart.
 Returning from the script cancels unused timers. An error in a timer callback fails the run.
 If an optional agent failed and the script continued, start a new run to try that agent again.
-An agent with a JSON Schema has up to five attempts to answer. Keep references inside the schema file.
+
+An agent with a JSON Schema has up to five attempts to answer. Every agent gets the schema in its instructions. Codex and Claude Code can also enforce simple object schemas up to 8 KiB when every field is required and extra fields are forbidden. Claude Code launched through a Windows batch file uses the instructions alone. Codync checks the answer even if the agent changes. Keep references inside the schema file.
+
+## Work in a separate checkout
+
+Use `agent("Review the change", { agentType: "checker" })` to reuse a Markdown agent.
+Codync looks for `.claude/agents/checker.md` in the project, then your home folder.
+After changing that file, approve the starter again. Runs already underway keep the approved instructions.
+Claude Code can enforce tool lists such as `disallowedTools: ["Bash"]`. With a `tools` list, the step can use only the listed built-in tools and no MCP servers. Other agents get the instructions
+before the prompt and refuse a step that requires tool restrictions. Command clamps aren’t supported.
+
+Use `await agent("Check the patch", { isolation: "worktree" })` for a one-off agent.
+Codync starts from the current commit, without uncommitted edits. It uses the workflow’s linked project
+or the starter’s default Git project. The starter must have access to that project.
+If Codync restarts during setup, it checks that the checkout belongs to the same project and step before using it again. A clean checkout is removed. If the agent leaves changes or unmerged commits, the run keeps the folder and branch. Find both at the top of the step’s output.
+
+## Limit token use for one run
+
+You can give the bot a token limit to pass as `budget` to `run_workflow` for scripts that run outside the canvas. If the canvas can draw the script, the bot gets an explanation before you see an approval card. Retrying a step keeps the tokens already used.
+The script can check `budget.spent()` and `budget.remaining()`. Once reported use reaches the limit,
+the next call to `agent()` throws an error. Steps already in progress can still finish.
+Some agents don’t report token use. Codync marks those counts as incomplete and counts missing reports as zero.
+The limit applies to reported tokens, so it cannot guarantee a maximum bill.
 
 ## Open workflows
 
-- **Desktop:** choose **Workflows** in the bar of icons at the left of the window, or the branch icon next to Extensions on a computer's row. The list beside the canvas shows every computer, each with its workflows under its name; a workflow being run has a mark. Click one to open it. **+** at the top starts a new workflow; with more than one computer it first asks which one. Click a computer's name to fold its workflows away or show them again. The search button finds a workflow by name or computer, and the filter button chooses which computers the list shows. The workflow's name at the top of the canvas opens its versions, rename, copy, pin and delete. A workflow opens with the hand tool, so dragging moves around the canvas; press V or choose the arrow to select and move steps.
-- **iPhone and Android:** open the Workflows tab. Its title names the computer shown; with more than one computer, the filter button at the top right shows another computer's workflows. The search button beside it finds a workflow by name. On iPhone, the workflow icon next to Extensions on a computer's heading in the bot list opens them too. On the phone you look at workflows and answer their approvals: tap one to see its steps, its triggers and its run history, and tap a run to follow it. Creating, editing, running, pausing, renaming and deleting a workflow happen on the desktop or in the terminal UI.
+- **Desktop:** choose **Workflows** in the bar of icons at the left of the window, or the branch icon next to Marketplace on a computer's row. The list beside the canvas shows every computer, each with its workflows under its name; a workflow being run has a mark. Click one to open it. **+** at the top starts a new workflow; with more than one computer it first asks which one. Click a computer's name to fold its workflows away or show them again. The search button finds a workflow by name or computer, and the filter button chooses which computers the list shows. The workflow's name at the top of the canvas opens its versions, rename, copy, pin and delete. A workflow opens with the hand tool, so dragging moves around the canvas; press V or choose the arrow to select and move steps.
+- **iPhone and Android:** open the **Extensions** tab and tap **Workflows**. The card says how many there are, or how many need you; then it and the tab have an amber dot. The title names the computer shown; with more than one computer, the button at the top right shows another computer's workflows, and has the amber dot while one of those needs you. The search button beside it finds a workflow by name. Tap a workflow for its steps, triggers and history. **Run now** starts a manual run. Open a run to **Stop** it, **Approve** or **Reject** a request, or **Retry** a failed step. A retry can repeat actions that already took effect. Creating, editing, pausing, renaming and deleting a workflow happen on the desktop or in the terminal UI.
 - **Terminal UI:** open the workflow list from the computer screen. The help page names the key.
 
 The icon is hidden when that computer is offline, or when it is running a Codync that does not have workflows yet.
@@ -62,7 +112,7 @@ When upgrading, retry any run interrupted by the upgrade. Codync converts older 
 
 Start with `export const meta = { name: "Review" }`, then write the steps directly. For example, `return await agent(args.input, { bot: "bot-id", required: true })` sends the input to the bot you specify. Replace `bot-id` with its ID.
 
-A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. A script it can't draw, such as one that decides its steps while it runs, keeps its trigger on the canvas, and the steps show up on the run. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
+A workflow is also a script. On the desktop, the script button opens it. A script the canvas can draw stays a graph, a condition with several steps on a side included. For a dynamic script, you can still change the trigger. The inferred steps are read-only and the run shows which ones actually ran. Saving the script changes the next run. If it was saved somewhere else, the message is "This workflow was edited somewhere else".
 
 ## Build it by talking
 
@@ -70,9 +120,13 @@ On the desktop, a chat sits beside the canvas (the button at the top right of th
 
 ### From a bot's chat
 
-You can also ask any bot in its own chat to make a workflow or run one. The bot asks before every save and every run with an approval card, even when its permissions are set to skip approvals. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
+You can also ask any bot in its own chat to make a workflow or run one. If you set the bot to skip approvals, it can create, save and run its own workflows without waiting for you. The chat notice lists any triggers the bot sets, including when a schedule runs or whether a webhook can start the workflow.
+
+Other modes, network restrictions and the chat beside the canvas still require approval. A step that asks for your approval still waits for you. The card for a new workflow says what starts it: a time, a webhook or only you (Manual). A bot sees and changes only the workflows it made; the ones you made in the apps stay out of its reach. To use another bot's workflow, ask that bot.
 
 ## Run
+
+A script can give each step a label and a phase. In a run, look under the phase heading for the step. An arrow between agent names shows where one handed work to another. Codync keeps the names of the agents that handled the step in order, even when one takes over from another. Older runs may have no agent history.
 
 On the desktop, choose Run to start the whole workflow, or run one trigger or one assistant from its card. A workflow only runs one at a time. While one is going, the button stops it.
 
@@ -80,7 +134,11 @@ If the computer restarts while a script waits for approval, the same request is 
 
 Pause keeps schedules and webhooks from starting a new run. You can still run it yourself. Pausing does not stop the run that is already going.
 
-An assistant step shows up in that bot's chat as its own turn. If its agent can't start, the step fails with the reason, and the bot goes on with your next message. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.
+When you ask a bot to run a workflow in chat, its result comes back to that chat. You get one record for the run. If your script returns an agent’s answer, you get that answer even when another step finishes later. If the file moves or the workflow changes before you approve, ask the bot to run it again so you can review the current version.
+
+If you started a run from chat, you can approve or decline a step there or in the run. Answer once. When a step needs permission to use a tool, its request comes to the starting chat too. If you deleted that chat, look in the running bot’s chat. That’s also where you’ll find choices and shared files.
+
+An assistant step runs in its own session. Look in the run for its answer. The bot’s chat shows a workflow notice and anything you need to answer. Intermediate replies stay with the step. If its agent can't start, the step fails with the reason, and the bot goes on with your next message. An approval waits until you accept or reject it. Rejecting stops the run. On iPhone and Android, open the run (a notification for it opens it too) and tap **Approve** or **Reject** on the step; that is the one thing a phone does in a run. A step you ran on its own from the desktop has no run: its notification opens the step by itself, with the same two buttons. On the desktop, clicking a workflow's system notification opens that workflow. An output either posts into a bot's chat or sends you a notification.
 
 A step that runs more than 20 times in one run (a loop that never ends) fails with "This step repeated too many times".
 
@@ -91,6 +149,8 @@ A trigger can be manual, a schedule, or a webhook. The schedule uses the same ti
 A schedule or a webhook runs the steps its trigger leads to. A workflow made in a chat or from a script has a line from the trigger to its first step; on the canvas, you draw it. If a scheduled run ends without doing anything, that line is missing.
 
 A schedule skips a time if the workflow is already running. Someone calling a workflow’s webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
+
+If your computer temporarily can’t read the webhook secret, Codync Cloud retries the delivery automatically. If you use the local URL, your sender gets HTTP 503 and should try again later with the same delivery ID.
 
 ## Versions
 

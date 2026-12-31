@@ -5,7 +5,7 @@ for plan threads, `/side` questions, outside apps' threads below Allow and, sinc
 it on ([a bot's Sandbox setting](#a-bots-sandbox-setting), Beta), its [network](#a-bots-network) included. What isn't built
 yet (outside sources at every level) and every decision about it, decided or open, is in
 the [plan](../plans/codync-sandbox.md); how Codex, Gemini CLI and Antigravity sandbox their agents is in
-[the study](../plans/codync-sandbox-upstream.md).
+[the study](../plans/codync-sandbox/upstream.md).
 
 This page is about the **OS sandbox around an agent's process tree**. Other things are also called a sandbox in
 these docs and are unrelated: a worktree's dev sandbox (its own Codync Dev, host and port:
@@ -17,7 +17,7 @@ The same OS sandbox keeps plan threads read-only across agents. The design study
 Cowork sandbox agents, and measured each option on this Mac mini and Ubuntu 24.04. The principles it was built on are
 the plan's [decided](../plans/codync-sandbox.md#decided) list.
 
-Sources of truth: [plan threads](../plans/plan-threads.md) (read-only enforcement, what each agent gets),
+Sources of truth: [plan threads](plan-threads/read-only.md) (what holds them, what each agent gets),
 [native adapters](../architecture/native-adapters.md), [agent shim](../architecture/agent-shim.md),
 [permissions](../architecture/permissions.md) (levels, ceilings, outside apps' threads),
 [upstream agents](../upstream-agents/README.md) (Antigravity, Claude Code, Codex), [analytics](analytics.md),
@@ -65,8 +65,8 @@ that don't exist yet (directly or by moving a folder in), a hooks folder or left
 revealed ones can, a hidden folder made outside after the start stays unreadable (inside a revealed folder too), a locked file inside a hidden folder stays unreadable, and a revealed folder deep in a hidden one still resolves; secret-looking environment variables
 don't arrive; truncation (Linux 6.2+); a Unix socket outside the roots (macOS); a hidden socket (macOS, bubblewrap);
 existing locked files refused outright (bubblewrap); x32 sockets with the network off (bubblewrap, x86-64); a VM socket with the network on (Linux); a tree
-killed with the thread that spawned it (bubblewrap's `--die-with-parent`, see below); network on and off; setup time. CI's Linux host job runs them
-under Landlock with the rest of the host's tests, then again under bubblewrap (installed, AppArmor's restriction
+killed with the thread that spawned it (bubblewrap's `--die-with-parent`, see below); network on and off; setup time. On Linux, CI runs them
+under Landlock with the rest of the host's tests, and at [the final gate](../guides/test-stack/host-tests.md#what-runs-and-when) again under bubblewrap, in a job of its own (installed, AppArmor's restriction
 lifted, `CODYNC_TEST_BUBBLEWRAP=1` so they fail instead of skipping).
 
 Measured setup (`setup_takes_milliseconds`, 20 runs, median):
@@ -284,7 +284,7 @@ above it is denied, even one revealed for reading, and starts in `C:\`); and for
 writes, such as a `CODEX_HOME` above it, read from the agent's launch variables on its login profile (`agent_folder`). Every
 client shows Plan as unavailable with the host's words (`planUnavailable` on the bot: "Plan mode isn't available
 here: bubblewrap isn't installed (`sudo apt install bubblewrap`)", …), and the host refuses a plan thread there, a
-turn of one opened before included ([plan threads](../plans/plan-threads.md#read-only-enforcement)). The row's `hold` is
+turn of one opened before included ([plan threads](plan-threads/read-only.md#read-only-enforcement)). The row's `hold` is
 always `sandbox`.
 
 **Which agents it holds.** The upstream check's `plan` scenario (`tools/agent-upstream`, [upstream
@@ -331,7 +331,7 @@ mode and its `save_plan` goes through as in any thread; where the sandbox can't 
 
 **Analytics** ([events](../reference/analytics-events.md)): `sandbox_started` (`kind`: `plan`; `agent`, `backend`,
 `support`), `sandbox_start_failed` (`failure`), `sandbox_lock_restored` (`count`, `failed`; Linux and Windows), `plan_unavailable`
-(`reason`, and where: [plan threads](../plans/plan-threads.md#analytics)); the Antigravity `save_plan`
+(`reason`, and where: [plan threads](plan-threads/host.md#analytics)); the Antigravity `save_plan`
 bug: `plan_saved` by agent, and its *Bug fixes* insight.
 
 **Tests**: unit tests for the policy builder, the scoped token and which plan threads the sandbox holds; the crate's
@@ -396,9 +396,10 @@ choices ([decided 9, 13, 14 and 15](../plans/codync-sandbox.md#decided)), saved 
   is off. Settings that can't be read count as not known, and the bot stays in Codync's.
 - **Folders** (`Profile::Bot`): the bot's own folder, its projects, a thread's worktree and up to 32 the user adds. A
   folder is saved as its real path. Refused, when added and again at each start: a relative path or one with `..`, a
-  drive's root, the home folder, system folders, Codync's data folder, credentials, agents' own folders, or any folder
-  that holds one of these. The [locked files](#host-integration) stay read only inside them. A project that fails
-  the check stays in the list, read only, with the reason.
+  drive's root, the home folder, system folders, Codync's data folder and any other Codync's in the home folder (the
+  worktrees in them too), credentials, agents' own folders, or any folder that holds one of these. The
+  [locked files](#host-integration) stay read only inside them. A project that fails the check stays in the list,
+  read only, with the reason.
 - **Threads, routines and groups** run as their bot does; plan threads and `/side` keep their read-only profiles. A
   fallback follows the setting too: an agent the sandbox can't hold doesn't run.
 - **It never runs outside instead.** A sandbox that can't start or can't hold the agent, or a folder outside the list, ends

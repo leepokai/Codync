@@ -2,9 +2,9 @@ import CodyncKit
 import SwiftUI
 
 extension MarketplaceView {
-    var extensionRail: some View {
+    var sectionRail: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            ForEach(ExtensionSection.allCases) { item in
+            ForEach(MarketplaceSection.allCases) { item in
                 let on = section == item
                 Button {
                     withAnimation(Motion.morph) { section = item }
@@ -27,7 +27,7 @@ extension MarketplaceView {
         }
         .frame(width: 168)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(L10n.tr("Extensions sections"))
+        .accessibilityLabel(L10n.tr("Marketplace sections"))
     }
 
     @ViewBuilder var tabBody: some View {

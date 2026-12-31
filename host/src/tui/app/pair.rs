@@ -1,5 +1,5 @@
 //! The pair-a-phone sheet: its code, whether the computer is in an account, and the phones waiting for it to
-//! let them in, and whether it joins their account (docs/plans/optional-sign-in.md).
+//! let them in, and whether it joins their account (docs/architecture/connections/sign-in-and-pairing.md).
 
 use crossterm::event::KeyCode;
 use serde_json::{Value, json};

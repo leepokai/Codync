@@ -167,7 +167,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         } else {
             crate::agent::own_memory::turn_off(&cfg.backend, workspace, &mut env, &mut command).await;
         }
-        crate::agent::own_servers::apply(&cfg.backend, workspace, &mut env, &mut command).await?;
+        crate::agent::own_servers::apply(cfg, workspace, &mut env, &mut command).await?;
         if let Some(policy) = policy {
             command[0] = crate::sandbox::wrap_command(&std::env::current_exe()?, &command[0], policy, &mut env)?;
         }
@@ -281,7 +281,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         while let Ok(inc) = conn.rx.try_recv() {
             collect(Some(inc), &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit);
         }
-        reply(answer, out, pending_limit).map_err(|e| acp::provider_auth::prompt_error(e, &cfg.backend, on.as_deref()))
+        crate::agent::auth::prompt_result(hub, cfg, workspace, reply(answer, out, pending_limit), on.as_deref()).await
     };
     // The ceiling first: once a stricter one came, the agent is given nothing more.
     let result = tokio::select! {
@@ -397,7 +397,7 @@ async fn claude_job(
     } else {
         acp::claude::job_meta(system, settings.env, model)
     };
-    crate::agent::own_servers::claude_options(&mut meta["claudeCode"]["options"]);
+    crate::agent::own_servers::claude_options(cfg, &mut meta["claudeCode"]["options"]);
     Ok((meta, gateway))
 }
 
@@ -636,6 +636,31 @@ mod tests {
             assert_eq!(reply, "on current-a", "{model:?}");
         }
         assert_eq!(hub.store.bot("b").expect("read").expect("bot").config.model.as_deref(), Some("gone-model"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A background job works in Codync's own folder, where `OpenCode` reads none of the configs of the bot's folder: a
+    /// variable only those read is not what its refused provider lacked.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_refused_background_job_names_no_variable_of_a_config_it_never_read() {
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-refused-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let project = json!({"provider": {"gateway": {"options": {"apiKey": "{env:CODYNC_TEST_PROJECT_ONLY_KEY}"}}}});
+        std::fs::write(dir.join("opencode.json"), project.to_string()).expect("write");
+        let refused = json!({"code": -32000, "message": "Authentication required: provider authentication required"});
+        std::fs::write(dir.join("own.error.json"), refused.to_string()).expect("write");
+        let agent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relay_agent.py");
+        let command = format!("{} {}", codync_agent::shell::python(&agent), dir.join("own").display());
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "B", "backend": "opencode", "cwd": dir, "notify": false,
+            "command": command, "model": "gateway/glm",
+        }))
+        .expect("bot");
+        let hub = hub(&dir, &cfg);
+        let job = job(&hub, &cfg, "Sum it up.", "hello", Job::Background(JobModel::AsSet)).await;
+        let failure = job.expect_err("refused").to_string();
+        assert!(failure.contains("The provider gateway refused the request."), "{failure}");
         std::fs::remove_dir_all(dir).ok();
     }
 }

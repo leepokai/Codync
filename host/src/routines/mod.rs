@@ -495,7 +495,8 @@ impl Routines {
         }
         let key = own(&self.state.locked().routines, bot, id)?.webhook_key.clone();
         let cloud = hub.cloud.status();
-        // Public deliveries go through the relay, for a computer in an account (docs/plans/optional-sign-in.md).
+        // Public deliveries go through the relay, for a computer in an account
+        // (docs/architecture/connections/sign-in-and-pairing.md).
         let url = crate::remote::cloud::codync_url(hub)
             .ok()
             .filter(|_| crate::remote::owner::owner(&hub.store).is_some())

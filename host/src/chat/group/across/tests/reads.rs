@@ -58,8 +58,10 @@ async fn a_members_computer_shows_the_group_as_its_owner_has_it_and_saves_none_o
 
     let row = two.row();
     let shown = two.shown();
-    assert_eq!(shown["ownedBy"], json!({"computer": "laptop", "reach": "here"}));
+    let group = row.owned_by.as_ref().unwrap().group.as_str();
+    assert_eq!(shown["ownedBy"], json!({"computer": "laptop", "reach": "here", "group": group}));
     assert_eq!(shown["remoteMembers"][0]["id"], "lead@laptop");
+    assert_eq!(shown["remoteMembers"][0]["avatarColor"], two.laptop.bot_value("l").unwrap()["avatarColor"], "as there");
     assert_eq!(shown["remoteMembers"].as_array().unwrap().len(), 1, "its own bot is a member here");
     assert_eq!(two.desk.store.history(&row.id, i64::MAX, 50).unwrap().len(), 0, "nothing is saved");
     let live = std::iter::from_fn(|| events.try_recv().ok()).any(|e| e["entry"]["id"] == read.id.as_str());
@@ -197,6 +199,24 @@ async fn a_new_app_gets_no_line_older_than_the_messages_it_gets() {
     let caught_up: Vec<Value> = app.take(usize::try_from(hello["catchUp"].as_u64().unwrap()).unwrap()).collect().await;
     let has = |text: &str| caught_up.iter().any(|e| e["entry"]["data"]["text"] == text);
     assert!(has("hello") && has("just now") && !has("long ago"), "{caught_up:?}");
+    two.ends().await;
+}
+
+/// An app saves the row without its last message, so it needs the row again however little changed meanwhile.
+#[tokio::test]
+async fn an_app_that_comes_back_is_told_the_groups_last_message_again() {
+    let two = Two::allowed().await;
+    two.adds(EntryKind::User, &json!({"text": "hello"}));
+    two.reads("hello").await;
+    until("its last message", || (two.shown()["lastMessage"] == "You: hello").then_some(())).await;
+    let id = two.row().id;
+    let told = || {
+        let rows = two.desk.bots_json(two.desk.store.current_rev()).unwrap();
+        rows.into_iter().map(|row| (row["id"].clone(), row["lastMessage"].clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(told(), [(json!(id), json!("You: hello"))], "that row, and none of its own bots'");
+    crate::chat::group::across::remove(&two.desk, &id);
+    assert_eq!(told(), [], "nor one that is gone");
     two.ends().await;
 }
 

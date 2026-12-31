@@ -29,7 +29,7 @@ pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation, DreamModelRule,
-    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, GroupOwner, Invited, Lane, LastMessage, MAX_THREADS,
+    Entry, EntryKind, Face, Fallback, GROUP_CHAT_PREFIX, GroupOwner, Invited, Lane, LastMessage, MAX_THREADS,
     NotificationLevel, Peer, PeerRule, ProjectChoice, RemoteMember, THREAD_PREFIX, WorktreeMode, group_chat_member,
     is_group_chat_id, is_side_id, is_thread_side_id, message_text, run_session_key,
 };

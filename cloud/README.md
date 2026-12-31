@@ -80,7 +80,7 @@ Every secret across the Workers, GitHub and local files, and what to do when one
 | `CLERK_JWT_KEY` | var, dev/e2e only | public key for networkless verification |
 | `ASSISTANT_LIMITER` | rate limit binding | cloud assistant (MCP connector) requests per account, 120 per minute |
 | `PAIRING_CODE_LIMITER` | rate limit binding | short pairing codes typed per account and per IP, 10 per minute, a miss counting twice |
-| `CLOUD_SECRET_KEYS` | secret, optional | Codync Cloud: `id:base64` AES-256 keys (space-separated, the first seals) that seal the provider keys users give it and each cloud computer's keeper vault key (`src/secrets.ts`; [bring your own cloud](../docs/plans/codync-cloud.md#bring-your-own-cloud)); unset = no cloud computers. Make one with `echo "k1:$(openssl rand -base64 32)"`; never reuse one across environments |
+| `CLOUD_SECRET_KEYS` | secret, optional | Codync Cloud: `id:base64` AES-256 keys (space-separated, the first seals) that seal the provider keys users give it and each cloud computer's keeper vault key (`src/secrets.ts`; [provider keys](../docs/features/codync-cloud/provider-keys.md#storage)); unset = no cloud computers. Make one with `echo "k1:$(openssl rand -base64 32)"`; never reuse one across environments |
 | `CLOUD_KEY_LIMITER` | rate limit binding | provider keys saved per account (each save calls the provider), 5 per minute |
 | `BOAT_API_URL`, `INSTABOX_API_URL`, `E2B_API_URL`, `BOXD_API_URL`, `CLOUD_AUTO_STOP_SECONDS` | var, dev/e2e only | The providers' base URLs; provider auto-stop (Boat's trial needs ≤ 7200; InstaBox ignores it and pauses a machine idle for 30 minutes) |
 | `POSTHOG_HOST`, `ANALYTICS_ENV` | var | PostHog's ingestion host for the Worker's own events (`src/analytics.ts`: a Codync Cloud computer's wakes, only while its host shares analytics); unset = nothing sent. `ANALYTICS_ENV=dev` (dev only) marks them `env: dev` |
@@ -92,7 +92,7 @@ Every secret across the Workers, GitHub and local files, and what to do when one
 Cloud computers (`src/routes/cloud-computers.ts`, provider calls in the sans-I/O `machines/` package) are
 tested end to end on a real Boat sandbox with `npm run e2e:cloud`, and with the real apps against a local cloud with
 `npm run cloud:stack` ([cloud computer testing](../docs/guides/cloud-computer-testing.md);
-[trial log](../docs/plans/codync-cloud-boat-trial.md)).
+[trial log](../docs/archive/codync-cloud-providers/boat-trial.md)).
 
 `RELEASE_GATE_TOKEN` is a fine-grained token without expiry. If it's revoked, set a new one with
 `npx wrangler secret put RELEASE_GATE_TOKEN`: without a working token the release gate runs only after

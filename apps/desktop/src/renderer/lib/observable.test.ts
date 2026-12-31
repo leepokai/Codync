@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Observable } from './observable.ts'
+import { Observable, shownVersion } from './observable.ts'
 
 class Counter extends Observable {
   later() {
@@ -41,5 +41,40 @@ test('changedNow() notifies at once, and the pending batch does not notify again
   model.now()
   assert.equal(calls, 1)
   await Promise.resolve()
+  assert.equal(calls, 1)
+})
+
+/** A page to show and hide, in place of `document`. */
+function page() {
+  const fake = Object.assign(new EventTarget(), { hidden: false })
+  Object.defineProperty(globalThis, 'document', { value: fake, configurable: true })
+  return (hidden: boolean) => {
+    fake.hidden = hidden
+    fake.dispatchEvent(new Event('visibilitychange'))
+  }
+}
+
+// A hidden page has no frames, and Chromium keeps what is removed with an animation until the next one: an island that
+// went on drawing while the screen was off ran its page out of memory every hour or two.
+test('a hidden window holds the version it showed, and reads the newest one once it shows', async () => {
+  const hide = page()
+  const model = new Counter()
+  const shown = shownVersion(model)
+  let calls = 0
+  const stop = shown.subscribe(() => calls++)
+  model.later()
+  const seen = shown.getVersion()
+  assert.equal(seen, model.getVersion())
+  hide(true)
+  model.later()
+  model.later()
+  assert.equal(shown.getVersion(), seen)
+  await Promise.resolve()
+  calls = 0
+  hide(false)
+  assert.equal(calls, 1)
+  assert.equal(shown.getVersion(), model.getVersion())
+  stop()
+  hide(true)
   assert.equal(calls, 1)
 })

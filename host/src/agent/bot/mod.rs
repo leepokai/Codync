@@ -17,10 +17,12 @@
 //! workflow step talks in its chat from a session of its own (see `session`).
 
 mod adopt;
+mod after_stop;
 mod answers;
 mod apply_mode;
 mod approval_request;
 mod background_tasks;
+pub(crate) use background_tasks::OwnTurn;
 mod background_work;
 mod cache_ttl;
 mod cmd;
@@ -69,7 +71,9 @@ mod tool_input;
 pub(crate) mod tool_label;
 mod tools_change;
 mod turn;
+mod untold_turns;
 mod updates;
+pub(crate) use updates::approval_card as action_card;
 
 pub(crate) use approval_request::card as approval_card;
 pub(crate) use cache_ttl::{KnownCache, known_cache};
@@ -254,6 +258,9 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         fast_support,
         idle_checked: Instant::now(),
         own_turn_due: None,
+        own_turn_rest: None,
+        untold: untold_turns::Untold::default(),
+        held_stop: None,
         own_turn_unsynced: false,
         detached_checked: Instant::now(),
         row: None,
@@ -681,10 +688,10 @@ struct Actor {
     #[handoff(derived = "not handed over: a taken-over thread's turn counts all it runs detached as its own")]
     detached_before: Option<Vec<i32>>,
     /// The turn its agent began by itself while it runs (`background_tasks`).
-    #[handoff(live = "a turn the agent began by itself ties it to the host (`Tie::AgentTurn`)")]
+    #[handoff(durable)]
     agent_turn: Option<background_tasks::AgentTurn>,
     /// How a turn of the agent's own that joined the running prompt failed, kept for that prompt's end.
-    #[handoff(live = "set only with an agent's own turn, which ties it to the host (`Tie::AgentTurn`)")]
+    #[handoff(live = "while set, a turn the agent began by itself ties it to the host (`Tie::AgentTurn`)")]
     joined_failure: Option<anyhow::Error>,
     /// Where a turn ends (`run`'s own channel), for one the agent began by itself, which no prompt answers.
     #[handoff(derived = "this actor's own channel")]
@@ -794,8 +801,8 @@ struct Actor {
     /// An Antigravity turn ended `end_turn` after a final `"\n⚠ …\n"` chunk naming a limit that wasn't recognized.
     #[handoff(derived = "set and read as a turn ends")]
     end_turn_mentions_limit: bool,
-    /// The agent's process is stale (its tools changed, or the grants or sign-in it started with are gone): a new one
-    /// starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
+    /// The agent's process is stale (its tools changed, or the grants, keys or sign-in it started with are gone): a new
+    /// one starts before the next turn, which reopens its session. An agent that can't reopen one keeps its process.
     #[handoff(live = "a restart it is due for ties it to the host (`Tie::Restart`)")]
     restart_before_turn: bool,
     /// As `restart_before_turn`, unless the agent runs work in the background then, which a restart would end; the
@@ -816,6 +823,15 @@ struct Actor {
     /// report and a chat is free for its rebase.
     #[handoff(derived = "not handed over: the thread is asked for its report through its task (`work::pick_up`)")]
     own_turn_due: Option<Instant>,
+    /// The agent's own turn ended, and it may begin the next at once (`background_tasks::OWN_TURN_REST`).
+    #[handoff(live = "while set, a turn the agent began by itself ties it to the host (`Tie::AgentTurn`)")]
+    own_turn_rest: Option<background_tasks::Rest>,
+    /// What tells of the turns of an agent that begins them by itself without a word (`untold_turns`).
+    #[handoff(derived = "not handed over: its goal tools say it again")]
+    untold: untold_turns::Untold,
+    /// The user's last Stop, which holds until they, or a task, write to the bot again (`after_stop`).
+    #[handoff(derived = "not handed over: the round it is held for begins moments after it")]
+    held_stop: Option<after_stop::HeldStop>,
     /// The agent began a turn by itself on a held side session, or on one still in the mode before the user's last
     /// pick: its live session switches before anything else is handled (`background_tasks::hold_own_turn`).
     #[handoff(derived = "set and read while one update is handled, before a hand-over can come")]
@@ -859,15 +875,18 @@ impl Actor {
         // That includes the text the refusal check below reads (`chat::oneshot` does the same).
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
             match inc {
-                // No agent ends a turn it waits on: a request queued here is for work after it.
-                Incoming::Request(request) => self.answer_outside_turn(request).await,
+                // No agent ends a turn it waits on: a request queued here is for work after it, unless it began a turn
+                // of its own meanwhile, which this one goes on with.
+                Incoming::Request(request) if self.agent_turn.is_none() => self.answer_outside_turn(request).await,
                 inc => self.on_incoming(Some(inc)).await,
             }
         }
-        // One of those began a turn of the agent's own: this one goes on with it (`turn_ended`).
+        self.goal_after(&done);
+        // One of those began a turn of the agent's own: this one, its prompt answered, goes on with it (`turn_ended`).
         if self.agent_turn.is_some() {
-            self.forget_row();
+            self.prompt_id = None;
             self.held_done = Some(done);
+            self.keep_row().await;
             return;
         }
         // Checkpoint updates drained above before async turn-end checks; the prompt answer stays held until finish_turn.
@@ -890,7 +909,8 @@ impl Actor {
             done.as_ref().is_ok_and(|r| r["stopReason"] == "end_turn") && unrecognized_end_turn;
         let done = background_tasks::joined_end(done, self.joined_failure.take());
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
-        let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
+        let done =
+            crate::agent::auth::prompt_result(&self.hub, &self.cfg, &self.cfg.cwd, done, self.session_model()).await;
         if std::mem::take(&mut self.stopped_for_mode) && self.go_on_in_mode(&done, &text, done_tx).await {
             return;
         }
@@ -941,7 +961,7 @@ impl Actor {
             self.take_side(record, &done_tx).await;
         } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
-        } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
+        } else if let Some(kept) = kept.as_ref().filter(|kept| kept.turn.is_none()) {
             self.take_idle(kept).await;
         } else if let Some(kept) = &kept {
             self.drop_kept(kept, Unkept::NotResumed).await;
@@ -1397,6 +1417,9 @@ for line in sys.stdin:
             fast_support: codync_agent::config::FastModeSupport::default(),
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,
+            own_turn_rest: None,
+            untold: super::untold_turns::Untold::default(),
+            held_stop: None,
             own_turn_unsynced: false,
             detached_checked: std::time::Instant::now(),
             row: None,

@@ -2,6 +2,7 @@ use super::super::clients::Inbox;
 use super::*;
 use crate::access::{Row, Sender};
 use crate::chat::calls::context::tests::{bot, hub};
+use crate::store::rounds::{Lead, Question, Via};
 use crate::store::{EntryKind, Lane};
 use codync_network::Access;
 
@@ -36,6 +37,44 @@ pub(in crate::chat::team::control) fn put_task(
 
 pub(in crate::chat::team::control) fn bot_cfg(id: &str) -> BotConfig {
     bot(id, "Mika", "/tmp")
+}
+
+/// `p` with a mailbox, where the answers to what it asks come.
+fn with_inbox(p: Principal) -> Principal {
+    Principal { inbox: Some(Inbox { asker: p.id.clone(), mailbox: format!("mail-{}", p.id) }), ..p }
+}
+
+/// `b1`'s box as it is saved.
+fn boxed(hub: &Hub) -> Vec<Value> {
+    serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap()
+}
+
+/// Task `id` of `b1`'s box as it is saved; null when it isn't there.
+fn in_box(hub: &Hub, id: &str) -> Value {
+    boxed(hub).into_iter().find(|t| t["id"] == id).unwrap_or_default()
+}
+
+/// Saves task `id` of `b1` with `more`.
+fn save_with(hub: &Hub, id: &str, more: &Value) {
+    let mut all = boxed(hub);
+    let task = all.iter_mut().find(|t| t["id"] == id).unwrap();
+    *task = with(task.take(), more.clone());
+    hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
+}
+
+/// Task `id` of `b1`, on `thread`, ended at `ended` and left the box for the archive, its thread parked.
+fn put_in_archive(hub: &Hub, id: &str, thread: &str, ended: i64) {
+    save_with(hub, id, &json!({"status": "done", "endedAt": ended}));
+    let (old, left): (Vec<Value>, Vec<Value>) = boxed(hub).into_iter().partition(|t| t["id"] == id);
+    hub.store.archive_tasks("b1", &[(id.into(), Some(thread.into()), ended, old[0].to_string())]).unwrap();
+    hub.store.kv_set("work.b1", &json!(left).to_string()).unwrap();
+    hub.store.park_thread(&hub.store.bot(thread).unwrap().unwrap().config).unwrap();
+}
+
+/// What `sent`, a `send_message`'s answer, asked: the question that waits for its thread's side session.
+fn asked(hub: &Hub, sent: &Value) -> Question {
+    let id = sent["requestId"].as_str().unwrap_or_else(|| panic!("nothing was asked: {sent}"));
+    hub.store.question(id).unwrap().expect("a question on their page")
 }
 
 fn code(e: &anyhow::Error) -> Code {
@@ -483,11 +522,7 @@ async fn a_refused_message_leaves_an_archived_thread_in_the_archive() {
     let full = app("a", Level::Allow, &[Scope::Threads]);
     // Its own thread that ended long ago, in the archive with its thread bot parked.
     put_task(&hub, "b1", "old", "thread-o", Some(("a", Level::Ask)), json!({}));
-    let mut old: Value = serde_json::from_str::<Vec<Value>>(&hub.store.kv_get("work.b1").unwrap()).unwrap().remove(0);
-    (old["status"], old["endedAt"]) = (json!("done"), json!(5));
-    hub.store.kv_set("work.b1", "[]").unwrap();
-    hub.store.archive_tasks("b1", &[("old".into(), Some("thread-o".into()), 5, old.to_string())]).unwrap();
-    hub.store.park_thread(&hub.store.bot("thread-o").unwrap().unwrap().config).unwrap();
+    put_in_archive(&hub, "old", "thread-o", 5);
     // As many of its threads as it may have are going: the message is refused.
     for n in 0..MAX_LIVE {
         put_task(&hub, "b1", &format!("live-{n}"), &format!("thread-{n}"), Some(("a", Level::Ask)), json!({}));
@@ -496,8 +531,7 @@ async fn a_refused_message_leaves_an_archived_thread_in_the_archive() {
     assert_eq!(refused(&hub, &full, "thread_update", update).await, Code::RateLimited);
     assert!(hub.store.archived_task("b1", "old").unwrap().is_some(), "it stays in the archive");
     assert!(hub.store.parked_thread("thread-o").unwrap().is_some(), "its thread stays parked");
-    let boxed: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
-    assert!(boxed.iter().all(|t| t["id"] != "old"), "and never comes back to the box");
+    assert!(in_box(&hub, "old").is_null(), "and never comes back to the box");
 }
 
 #[tokio::test]
@@ -631,11 +665,12 @@ async fn an_app_never_reaches_the_work_that_followed_its_own_in_the_same_session
     );
     choice["thread"] = json!({"id": "thread-m"});
     let card = hub.add_entry(&Lane::main("b1"), EntryKind::Notice, 1, &choice).unwrap().id;
-    let a = app("a", Level::Ask, &[Scope::Threads]);
-    let update = words("mine", &json!({}));
+    let a = with_inbox(app("a", Level::Ask, &[Scope::Threads]));
+    let (update, question) = (words("mine", &json!({})), say("mine", &json!({})));
     let named = json!({"botId": "b1", "taskId": "mine"});
     let answer = json!({"action": "answer", "requestId": card, "option": "A"});
     for (tool, args) in [
+        ("send_message", question.clone()),
         ("thread_update", update.clone()),
         ("thread_interrupt", named.clone()),
         ("thread_pending", with(named, answer)),
@@ -646,9 +681,150 @@ async fn an_app_never_reaches_the_work_that_followed_its_own_in_the_same_session
     }
     assert!(session.try_recv().is_err(), "nothing reached that session");
     assert!(hub.store.messages_after(&Lane::main("thread-m"), 0, 5).unwrap().is_empty());
+    assert!(hub.store.open_questions().unwrap().is_empty(), "nor was its side session asked");
     end("next");
+    let sent = call(&hub, &a, "send_message", &question).await.unwrap();
+    assert!(asked(&hub, &sent).waits(), "{sent}");
     let again = call(&hub, &a, "thread_update", &update).await.unwrap();
     assert_eq!(again["state"], "ended", "{again}");
+}
+
+/// Its thread ended, however it did, the user's own Stop included: what its app asks waits on their page for the
+/// thread's side session. The work stays as it ended, and its own session neither starts for it nor hears of it.
+#[tokio::test]
+async fn an_app_asks_its_own_thread_after_it_ended_and_nothing_of_it_starts_again() {
+    let hub = hub();
+    // No side session runs, so what is asked stays as it was asked.
+    hub.rounds.hold();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    let a = with_inbox(app("a", Level::Ask, &[Scope::Threads]));
+    let stands = |id: &str| {
+        let task = in_box(&hub, id);
+        ["status", "endedAt", "stoppedBy", "result", "thread"].map(|key| task[key].clone())
+    };
+    for (id, how) in [
+        ("done", json!({"status": "done", "result": "Fixed it."})),
+        ("failed", json!({"status": "failed"})),
+        ("own-stop", json!({"status": "stopped", "stoppedBy": "app"})),
+        ("users-stop", json!({"status": "stopped", "stoppedBy": "user"})),
+    ] {
+        let thread = format!("thread-{id}");
+        put_task(&hub, "b1", id, &thread, Some(("a", Level::Ask)), json!({}));
+        save_with(&hub, id, &with(how, json!({"endedAt": 5})));
+        let ended = stands(id);
+        let sent = call(&hub, &a, "send_message", &say(id, &json!({}))).await;
+        let sent = sent.unwrap_or_else(|error| panic!("{id}: {error:#}"));
+        assert_eq!(sent["status"], "queued", "{id}: {sent}");
+        let question = asked(&hub, &sent);
+        assert!(question.waits() && question.recipient == thread, "{id}: {question:?}");
+        assert_eq!(question.via, Via::OwnThread, "{id}");
+        assert_eq!(stands(id), ended, "{id}: its work stays as it ended");
+        assert!(!hub.has_actor(&thread), "{id}: its own session isn't started for it");
+        assert!(hub.store.messages_after(&Lane::main(&thread), 0, 5).unwrap().is_empty(), "{id}: nor hears of it");
+        // The user's Stop is theirs to undo: the side session isn't told of a way around it.
+        let Some(Lead::Words { prompt }) = &question.lead else { panic!("{id}: words made as it was asked") };
+        assert_eq!(prompt.contains("thread_update"), id != "users-stop", "{id}: {prompt}");
+        assert_eq!(prompt.contains("The user stopped"), id == "users-stop", "{id}: {prompt}");
+        assert!(!prompt.contains("goes on with its task"), "{id}: {prompt}");
+    }
+}
+
+/// A thread that ended over a week ago is in the archive: its app asks it all the same, and it stays done. Whoever is
+/// refused leaves it there.
+#[tokio::test]
+async fn an_app_asks_its_own_thread_in_the_archive_too() {
+    let hub = hub();
+    hub.rounds.hold();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    put_task(&hub, "b1", "old", "thread-o", Some(("a", Level::Ask)), json!({}));
+    put_in_archive(&hub, "old", "thread-o", 5);
+    let question = say("old", &json!({}));
+    let all = [Scope::Threads, Scope::AllThreads];
+    let reader = with_inbox(app("a", Level::Read, &all));
+    assert_eq!(refused(&hub, &reader, "send_message", question.clone()).await, Code::CapabilityDenied);
+    let other = with_inbox(app("b", Level::Allow, &all));
+    assert_eq!(refused(&hub, &other, "send_message", question.clone()).await, Code::InvalidRequest);
+    let archived = || {
+        let parked = hub.store.parked_thread("thread-o").unwrap().is_some();
+        (hub.store.archived_task("b1", "old").unwrap().is_some(), parked)
+    };
+    assert_eq!(archived(), (true, true), "a refused question leaves it there");
+    let a = with_inbox(app("a", Level::Ask, &[Scope::Threads]));
+    let sent = call(&hub, &a, "send_message", &question).await.unwrap_or_else(|error| panic!("{error:#}"));
+    assert!(asked(&hub, &sent).waits(), "{sent}");
+    let task = in_box(&hub, "old");
+    assert_eq!((&task["status"], &task["endedAt"]), (&json!("done"), &json!(5)), "it stays as it ended");
+    assert!(!hub.has_actor("thread-o"), "its own session isn't started for it");
+}
+
+/// An ended thread answers whoever started it and nobody else, held to what the user lets them do. Whoever is refused
+/// leaves nothing behind.
+#[tokio::test]
+async fn an_ended_thread_answers_only_whoever_started_it() {
+    let hub = hub();
+    hub.rounds.hold();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    for (id, by) in [("mine", Some(("a", Level::Ask))), ("users", None), ("sessions", Some(("local", Level::Ask)))] {
+        put_task(&hub, "b1", id, &format!("thread-{id}"), by, json!({}));
+        save_with(&hub, id, &json!({"status": "done", "endedAt": 5}));
+    }
+    let by = with(in_box(&hub, "sessions")["startedBy"].take(), json!({"from": "session:one"}));
+    save_with(&hub, "sessions", &json!({"startedBy": by}));
+    let (own, all) = ([Scope::Threads], [Scope::Threads, Scope::AllThreads]);
+    let session =
+        |s: &str| Principal::new("local", s, Sender::Session(s.into()), vec![Row::new("session:*", "*", Level::Auto)]);
+    let any = json!({});
+    for (who, p, args, why) in [
+        ("another app", app("b", Level::Allow, &own), say("mine", &any), Code::NotFound),
+        ("another app that sees them all", app("b", Level::Allow, &all), say("mine", &any), Code::InvalidRequest),
+        ("the app, of the user's thread", app("a", Level::Allow, &all), say("users", &any), Code::InvalidRequest),
+        ("another session", session("two"), say("sessions", &any), Code::InvalidRequest),
+        ("the app, which may only read", app("a", Level::Read, &own), say("mine", &any), Code::CapabilityDenied),
+        ("the app, denied", app("a", Level::Deny, &own), say("mine", &any), Code::CapabilityDenied),
+        (
+            "the app, which only reads by this call",
+            app("a", Level::Allow, &own),
+            say("mine", &json!({"accessLimit": "read"})),
+            Code::CapabilityDenied,
+        ),
+    ] {
+        let said = call(&hub, &with_inbox(p), "send_message", &args).await.expect_err(who);
+        assert_eq!(code(&said), why, "{who}: {said:#}");
+    }
+    assert!(hub.store.open_questions().unwrap().is_empty(), "nobody was asked anything");
+    for thread in ["thread-mine", "thread-users", "thread-sessions"] {
+        assert!(crate::chat::team::conversation::of(&hub.store, thread).is_empty(), "{thread}: no page is opened");
+    }
+    let sent = call(&hub, &with_inbox(session("one")), "send_message", &say("sessions", &any)).await.unwrap();
+    assert!(asked(&hub, &sent).waits(), "whoever started it: {sent}");
+}
+
+/// A thread that is gone says why it may be, in the words one the app may not see is refused with, which so tell it
+/// nothing of that one.
+#[tokio::test]
+async fn a_thread_that_is_gone_says_why_and_one_it_may_not_see_says_the_same() {
+    let hub = hub();
+    hub.rounds.hold();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    put_task(&hub, "b1", "theirs", "thread-t", Some(("b", Level::Ask)), json!({}));
+    put_task(&hub, "b1", "mine", "thread-m", Some(("a", Level::Ask)), json!({}));
+    save_with(&hub, "mine", &json!({"status": "done", "endedAt": 5}));
+    let a = with_inbox(app("a", Level::Ask, &[Scope::Threads]));
+    let said = async |id: &str| {
+        let refusal = call(&hub, &a, "send_message", &say(id, &json!({}))).await.expect_err("refused");
+        (code(&refusal), refusal.to_string())
+    };
+    let gone = said("gone").await;
+    assert_eq!(gone, said("theirs").await, "it can't tell them apart");
+    assert!(gone.0 == Code::NotFound && gone.1.contains("deleted") && gone.1.contains("30 days"), "{gone:?}");
+    // The user keeps threads for good: none ever goes for its age.
+    work::archive::set_keep_days(&hub, 0).unwrap();
+    let kept = said("gone").await.1;
+    assert!(kept.contains("deleted") && !kept.contains("days"), "{kept}");
+    // Its task is still there, its thread isn't: what it came to can be read, and only a new one answers.
+    hub.store.delete_bot("thread-m").unwrap();
+    let lost = said("mine").await.1;
+    assert!(lost.contains("thread_read") && lost.contains("thread_launch"), "{lost}");
 }
 
 /// Another session here started it: one that sees it (both are "a session on this computer") still only asks

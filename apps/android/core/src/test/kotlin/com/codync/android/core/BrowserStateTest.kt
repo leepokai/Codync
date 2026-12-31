@@ -29,13 +29,13 @@ class BrowserStateTest {
         fun open(rest: String) = browser("""{"supported":true,"setup":{"state":"ready"},"open":[{"botId":"b",$rest}]}""")!!.open.single()
         assertEquals("example.com", open(""""site":"example.com","control":"bot","asks":false""").label(same))
         assertEquals("example.com · Needs you", open(""""site":"example.com","control":"bot","asks":true""").label(same))
-        assertEquals("Blank page · You have it", open(""""site":null,"control":"user","asks":true""").label(same))
+        assertEquals("Blank page · Taken over", open(""""site":null,"control":"user","asks":true""").label(same))
     }
 
     @Test fun `the view says who has the browser, also when the user took it over in another conversation`() {
         assertEquals("Pilot is using it. Take over to click and type.", BrowserState.controlNote("bot", "Pilot", same))
         assertEquals("You have it. Pilot waits until you hand it back.", BrowserState.controlNote("user", "Pilot", same))
-        assertEquals("You have it in another chat or thread of Pilot. Take over to use it here.", BrowserState.controlNote("elsewhere", "Pilot", same))
+        assertEquals("Pilot is controlled elsewhere. Hand back there first or wait five minutes after leaving.", BrowserState.controlNote("elsewhere", "Pilot", same))
     }
 
     @Test fun `a frame brings the page's picture and its question`() {

@@ -2,10 +2,16 @@
 
 #[path = "script_draw.rs"]
 mod draw;
+pub(super) use draw::returned_agents;
 #[path = "script_format.rs"]
 pub(super) mod format;
 #[path = "script_parse.rs"]
 mod parse;
+#[path = "script_preview.rs"]
+mod preview;
+#[path = "preview_graph.rs"]
+mod preview_graph;
+pub(super) use preview_graph::layout as preview_layout;
 #[path = "script_upgrade.rs"]
 pub(super) mod upgrade;
 
@@ -19,7 +25,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-pub use parse::{Meta, phases_of};
+pub use parse::{Meta, presentation};
 
 pub struct Applied {
     pub source: &'static str,
@@ -94,6 +100,10 @@ pub fn draws(script: &str) -> Result<bool> {
     Ok(matches!(parse::check(script, &|_| BotState::Ok)?.kind, Kind::Static(_)))
 }
 
+pub(super) fn children(script: &str) -> Result<std::collections::BTreeSet<String>> {
+    Ok(parse::inspect(script)?.children)
+}
+
 pub(super) fn requests(script: &str) -> Result<Vec<super::executor::Request>> {
     Ok(parse::inspect(script)?.agents)
 }
@@ -137,7 +147,7 @@ fn title_change(meta: &Meta, previous_script: &str) -> Option<String> {
     }
 }
 
-fn triggers_only(previous: &Graph) -> Graph {
+pub(super) fn triggers_only(previous: &Graph) -> Graph {
     Graph {
         nodes: previous
             .nodes

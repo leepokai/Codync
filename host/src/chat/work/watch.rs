@@ -426,7 +426,7 @@ fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<
 /// The first of a thread's `cards` (in its bot's chat, waiting on the user, not reminded of yet, oldest first) that
 /// has waited for [`CARD`] at `now`.
 fn overdue_card(cards: &[Entry], now: i64) -> Option<&Entry> {
-    cards.iter().find(|card| now - card.created_at >= CARD)
+    cards.iter().find(|card| now - card.created_at >= CARD && card.data["quietBrowserRequest"] != true)
 }
 
 /// What `card` asks, and whether that is Codync's own sentence: a call it has one for, its sandbox's question, a plan
@@ -639,6 +639,15 @@ mod tests {
         assert_eq!(signal(&silent, Some(START), NOW - 10 * MINUTE, NOW), None);
         // A turn that never showed a step is timed from its start.
         assert_eq!(look_at(&[]), Some(Signal::Quiet(180)));
+    }
+
+    #[test]
+    fn a_muted_sign_in_never_reminds_or_hides_the_next_overdue_card() {
+        let quiet = entry(EntryKind::Notice, NOW - 3 * HOUR, json!({"quietBrowserRequest":true, "decision":true}));
+        assert!(overdue_card(std::slice::from_ref(&quiet), NOW).is_none());
+        let ordinary = entry(EntryKind::Notice, NOW - 2 * HOUR, json!({"decision":true,"question":"Which?"}));
+        let waiting = [quiet, ordinary];
+        assert_eq!(overdue_card(&waiting, NOW).unwrap().data["question"], "Which?");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Plan threads ([plan threads](../../../../../docs/plans/plan-threads.md)): a thread where the bot plans work with
+//! Plan threads ([plan threads](../../../../../docs/features/plan-threads.md)): a thread where the bot plans work with
 //! the user before anyone does it. It reads and never changes anything, keeps its plan in the host ([`tools`]'s
 //! `save_plan`, the `plans` table), and becomes work only when the user says yes ([`start`]).
 //!

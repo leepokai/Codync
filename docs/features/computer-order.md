@@ -132,3 +132,9 @@ nothing), while a rename made on another device arrives unfolded.
   it out), `W` renames its section (empty removes it), `z` or a click on a section's label folds or
   unfolds it (in the compact strip a click on a folded section unfolds it); the same on the Hidden label folds or unfolds
   Hidden, and `H` unhides the selected hidden bot. Alt+Up/Down moves the selected bot's whole section, including Bots; section order lasts until quitting.
+
+Only the user files bots: one that manages the team can't set a section (`section` isn't among `FIELDS` in
+`host/src/chat/manage.rs`). In each device's section order a renamed section keeps its place, and one merged into
+another takes the other's. One function per client turns the sorted list into its lines, headings and the "Bots"
+label included: `rosterLines` in the desktop's `lib/roster-sections.ts` and in Android's `RosterSections.kt`,
+`RosterSection.lines` on the iPhone, `roster_lines` in the terminal UI's `app/roster.rs`.

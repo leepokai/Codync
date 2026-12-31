@@ -51,6 +51,8 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "setBotComputer" => crate::remote_work::bot_computers::set(hub, &b).await?,
         "stopRemoteWork" => crate::remote_work::bot_computers::stop(hub, &b).await?,
         "remoteBrowse" => crate::remote_work::bot_computers::browse(hub, &b).await?,
+        // The bots of other computers that a group here can take in.
+        "groupBots" => crate::chat::group::across::members::candidates(hub).await,
         "remoteGrantsThere" => {
             crate::remote_work::grants_there(hub, which, str_arg(&b, "computer")?, str_arg(&b, "bot")?).await?
         }

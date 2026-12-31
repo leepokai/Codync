@@ -1,4 +1,4 @@
-// Plan threads (host/src/chat/work/plan/, docs/plans/plan-threads.md): a thread the user plans in with an agent held
+// Plan threads (host/src/chat/work/plan/, docs/features/plan-threads.md): a thread the user plans in with an agent held
 // read only, whose plan is saved in versions (`readPlan`) and turned into working threads by its start card or `/start`.
 // What a plan's or a working thread's row adds to `work.ts`'s task, and what the thread page reads from it.
 

@@ -1,4 +1,4 @@
-//! This computer's own access row (docs/plans/trust-domains.md#default-rules) against a real host, with scripted ACP
+//! This computer's own access row (docs/features/codync-network.md#access-rules) against a real host, with scripted ACP
 //! agents that log every mode switch: how far its threads and bots go with each other, what it never touches, and that
 //! at Allow nothing changes.
 

@@ -6,11 +6,13 @@ import { buttonName, displayPoint, wheelPixels, type ButtonName } from '../../li
 import type { BotStore } from '../../store/bot-store'
 
 /** Sends what the user does to `id`'s tab, one call after another, and says what went wrong with the last one. */
-export function useBrowserSend(store: BotStore, id: string) {
+export function useBrowserSend(store: BotStore, id: string, enabled: boolean) {
   const [error, setError] = useState<string | null>(null)
   const queue = useRef<BrowserInput[]>([])
   const sending = useRef(false)
+  useEffect(() => () => { queue.current = [] }, [enabled, store, id])
   const send = useCallback((input: BrowserInput) => {
+    if (!enabled) return
     queue.current = queued(queue.current, input)
     if (sending.current) return
     sending.current = true
@@ -22,12 +24,13 @@ export function useBrowserSend(store: BotStore, id: string) {
           await store.browserInput(id, inputs)
           setError(null)
         } catch (failure) {
+          queue.current = []
           setError(errorText(failure))
         }
       }
       sending.current = false
     })()
-  }, [store, id])
+  }, [store, id, enabled])
   return { send, error }
 }
 

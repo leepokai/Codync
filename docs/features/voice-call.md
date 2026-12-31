@@ -304,7 +304,7 @@ shows the provider's name next to the dots whenever audio leaves the device.
   desktop app. It reaches the host once, over the encrypted channel, and never leaves it again; it is never
   logged and never sent to the relay or our cloud. On a Codync Cloud computer it goes on to the computer's keeper
   instead (`host/src/voice/keys.rs`, proxied slot `voice:<provider>`), and the host reaches the provider through a
-  10-minute grant that adds the key: [Agents and the host's secrets](../plans/codync-cloud.md#agents-and-the-hosts-secrets).
+  10-minute grant that adds the key: [agents and secrets](codync-cloud/agents-and-secrets.md#grants).
 - Host methods (control scope): `voiceStatus` (which providers have a key; the OpenAI entry's `server`: `""` for
   OpenAI itself, the saved address otherwise, absent for Gemini and on a Codync Cloud computer), `setVoiceKey
   {provider, key}` (checked with one credential mint, or the saved server's `/v1/models`, before it's kept; empty
@@ -324,7 +324,7 @@ shows the provider's name next to the dots whenever audio leaves the device.
 ### The call on the host
 
 Every call, whatever its engine, is run by the host (`host/src/chat/calls/`, stage 1 of
-[host-owned voice](../plans/voice-architecture.md)); the clients' `CallLink` (iPhone, desktop, Android) only
+[host-owned voice](../archive/voice-architecture.md)); the clients' `CallLink` (iPhone, desktop, Android) only
 carries audio and talks to these methods:
 
 - **`startCall`** `{botId, callId, mode: realtime | speech | device, provider?, model?, voice?, language?, googleSearch?}` keeps the
@@ -476,7 +476,7 @@ carries audio and talks to these methods:
 - iPhone: the app owns the call's audio session (`CallAudioSession`): each engine activates it as its audio starts
   and releases it as it stops (OpenAI's WebRTC manages its own with the same options); interruptions and route
   changes come from `AVAudioSession` notifications (above). CallKit carried the call in a build that never shipped and
-  was taken out: [CallKit (archived)](../plans/callkit.md).
+  was taken out: [CallKit (archived)](../archive/callkit.md).
 - iPhone Live Activity: while a call is on, the bot's activity shows it (`ContentState.call`: connecting, listening,
   speaking, paused; `callStartedAt` for its length) and the bot's latest progress line from the computer until its
   reply (`CallActivity`). It uses the bot's activity if one is up and starts one for the call otherwise; a task sent

@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 use super::super::app::{
     AgentSwitch, App, Bot, COLOR_NAMES, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart,
-    ModelOption, SHAPES, SandboxFolder, Scope, Threads, Toggle, network_label, tilde,
+    ModelOption, RemoteBot, SHAPES, SandboxFolder, Scope, Threads, Toggle, network_label, tilde,
 };
 use super::super::l10n::{fill, keys, tr};
 use super::super::manage::Page;
@@ -270,6 +270,7 @@ fn field_label(f: &Form, field: Field) -> &'static str {
         Field::Assistants => "Assistants",
         Field::Color => "Color",
         Field::Shape => "Shape",
+        Field::HarnessMcp => "Use the agent's MCP servers",
         Field::Connectors => "Connectors",
         Field::Skills => "Skills",
     }
@@ -390,16 +391,19 @@ fn details(app: &App, f: &Form, field: Field, vw: u16) -> Vec<(String, Style)> {
 fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
     let bot = app.bots.get(&f.bot_id);
     let sandbox = bot.and_then(|b| b.sandbox.as_ref());
-    let resting = |agent: &str, login: Option<&str>| bot.and_then(|b| super::fallbacks::rest_note(b, agent, login));
+    let resting = |agent: &str, login: Option<&str>, model: Option<&str>| {
+        bot.and_then(|b| super::fallbacks::rest_note(b, agent, login, model))
+    };
     let newer = || update_host(app);
     Some(match field {
         Field::Agent => {
-            Said::choice(&app.agent_name(&f.backend)).warned(resting(&f.backend, f.login_profile.as_deref()))
+            let model = Some(f.model.text.trim());
+            Said::choice(&app.agent_name(&f.backend)).warned(resting(&f.backend, f.login_profile.as_deref(), model))
         }
         Field::ThreadAgent => {
             let agent = f.thread_agent.as_ref()?;
-            Said::choice(&super::fallbacks::step_label(app, agent))
-                .warned(resting(&agent.backend, agent.login_profile.as_deref()))
+            let note = resting(&agent.backend, agent.login_profile.as_deref(), agent.model.as_deref());
+            Said::choice(&super::fallbacks::step_label(app, agent)).warned(note)
         }
         Field::LoginProfile => {
             let own = app
@@ -458,6 +462,7 @@ fn said(app: &App, f: &Form, field: Field) -> Option<Said> {
         Field::Limit(key) => Said::new(f.limit(field).map(|l| limit_value(key, l)).unwrap_or_default()),
         Field::ThreadWorktrees => Said::new(switch(f.thread_worktrees == Some(true))),
         Field::AgentMessaging => Said::new(switch(f.agent_messaging == Some(true))),
+        Field::HarnessMcp => Said::new(switch(f.harness_mcp == Some(true))),
         Field::Permissions(scope) => Said::choice(&app.mode_choice(f, scope).label),
         Field::Compaction(scope) => match f.runs(scope).compaction {
             Some(at) => Said::choice(&compaction_label(at, f.own_size(scope))),
@@ -570,6 +575,12 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         Field::Limit(key) => {
             let group = if key == LimitKey::BackgroundNearLimit { tr("Near usage limit") } else { tr("Work without you") };
             format!("{group} · {}", tr(limit_text(key).1))
+        }
+        Field::HarnessMcp => {
+            let hint = f.harness_mcp.filter(|on| !on)
+                .and_then(|_| app.backends.iter().find(|b| b["id"] == f.backend))
+                .and_then(|b| b["agentMcpOffHint"].as_str());
+            tr(hint.unwrap_or("Off asks the agent to skip servers from its account, plugins and settings where supported. Codync connectors stay available.")).into_owned()
         }
         Field::AgentMessaging => format!(
             "{} · {}",
@@ -691,6 +702,7 @@ fn form_keys(f: &Form) -> &'static str {
         | Field::PauseNearLimit
         | Field::Limit(_)
         | Field::AgentMessaging
+        | Field::HarnessMcp
         | Field::IdleCompaction
         | Field::CacheWarming => "space on/off · tab next",
         Field::Idle(IdlePart::Time) => "←→ change · type a number · tab next",
@@ -999,7 +1011,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
 
 pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm) {
     let t = theme();
-    let bots = app.group_candidates(&g.members);
+    let bots = app.group_candidates(g);
+    // The bot on row `i`, when it is of another computer.
+    let elsewhere = |i: usize| bots.get(i).and_then(|b| app.elsewhere_in(g, &b.id));
     // A new group gets its About afterwards, in the editor.
     let about = g.group_id.is_some();
     let limits: Vec<(LimitKey, Limit)> = g.limits.iter().map(|(k, l)| (*k, *l)).collect();
@@ -1020,6 +1034,12 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
     let help = match (&g.error, g.field) {
         (Some(e), _) => (tr(e), t.red),
         (None, GroupField::Limit(key)) => (tr(limit_text(key).1), t.dim),
+        (None, GroupField::Bots) if elsewhere(g.cursor).is_some_and(|one| one.cloud) => {
+            (tr("A cloud computer: its provider can read what is said in the group."), t.dim)
+        }
+        (None, GroupField::Bots) if elsewhere(g.cursor).is_some() => {
+            (tr("A bot on another computer takes part once you allow it there."), t.dim)
+        }
         _ => (super::transcript::who_answers(), t.dim),
     };
     let width = centered(area, 74, 0).width.saturating_sub(4);
@@ -1100,8 +1120,12 @@ pub(super) fn group_view(buf: &mut Buffer, area: Rect, app: &App, g: &GroupForm)
             let on = g.members.contains(&b.id);
             put(buf, inner.x, y, 2, if on { "☑" } else { "☐" }, if on { t.bold } else { t.dim }.patch(base));
             put_line(buf, inner.x + 2, y, 2, &avatar(app, b));
-            let folder = b.work_folder().map_or_else(|| tr("Own folder").into_owned(), folder_name);
-            let x = rput(buf, inner.right() - inner.width / 3, inner.right(), y, &folder, t.dim.patch(base)) - 1;
+            // Where it works: its folder, or its computer.
+            let place = elsewhere(i).map_or_else(
+                || b.work_folder().map_or_else(|| tr("Own folder").into_owned(), folder_name),
+                RemoteBot::line,
+            );
+            let x = rput(buf, inner.right() - inner.width / 3, inner.right(), y, &place, t.dim.patch(base)) - 1;
             put(buf, inner.x + 5, y, x - inner.x - 5, &b.name, if sel { t.bold } else { t.text }.patch(base));
         }
     });
@@ -1130,6 +1154,29 @@ mod tests {
         form.field = FIELDS.iter().position(|f| *f == field).expect("a field of the form");
         let area = Rect::new(0, 0, width, 44);
         screen(area, |buf| form_view(buf, area, &app, &form))
+    }
+
+    #[tokio::test]
+    async fn mcp_limits_follow_the_selected_agent_only_when_off() {
+        set_language("en");
+        let mut app = test_app();
+        app.backends = vec![json!({"id":"claude"}), json!({"id":"codex"})];
+        crate::agent::mcp_status::annotate(&mut app.backends);
+        let bot = json!({"id":"b","name":"B","backend":"claude","harnessMcp":false});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("bot"));
+        app.edit_bot_of("b");
+        let Some(Overlay::Form(mut form)) = app.overlays.pop() else { panic!("editor opens") };
+        form.field = FIELDS.iter().position(|f| *f == Field::HarnessMcp).expect("switch");
+        let help = |app: &App, f: &Form| field_help(app, f, "").expect("hint").0;
+        assert!(help(&app, &form).starts_with("Claude Code skips"));
+        form.backend = "codex".into();
+        assert!(help(&app, &form).starts_with("Codex disables"));
+        form.harness_mcp = Some(true);
+        let general = help(&app, &form);
+        assert!(general.contains("Codync connectors"));
+        form.harness_mcp = Some(false);
+        app.backends.clear();
+        assert_eq!(help(&app, &form), general);
     }
 
     #[tokio::test]

@@ -1,10 +1,11 @@
 import { chromium, errors, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
+import { binaryOn, listener, localD1 } from './host-process.ts'
 import { SANDBOX_PREFIX, sandboxName } from '../src/shared/dev-sandbox.ts'
 import type { HostSnapshot } from '../src/shared/ipc.ts'
 
@@ -111,32 +112,15 @@ export async function withUsageShown(page: Page, id: string, shown: boolean) {
 }
 
 /** Runs `sql` on the sandbox's own local cloud (`npm run dev -- --local-cloud`, or a branch that changes cloud/). */
-export function d1(sql: string): unknown[] {
-  const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--env', 'local', '--persist-to', join(sandbox().home, 'cloud/wrangler'), '--json', '--command', sql], { cwd: join(root, 'cloud'), encoding: 'utf8' })
-  return (JSON.parse(out.slice(out.indexOf('['))) as { results: unknown[] }[]).flatMap((r) => r.results)
-}
+export const d1 = (sql: string): unknown[] => localD1(join(root, 'cloud'), sandbox().home, sql)
 
 /** The note a frozen host leaves in the sandbox (its pid), so a spec stopped by its timeout before it thawed the host
  * doesn't leave it frozen for every later one: the next `attach()` thaws it. */
 const frozenNote = () => join(sandbox().home, 'e2e-frozen-host')
 
-/** The process listening on TCP `port`: `lsof`, or on Windows `netstat`'s owning PID column. */
-function listener(port: number) {
-  if (process.platform !== 'win32') return Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${port}`], { encoding: 'utf8' }).trim())
-  // "  TCP    0.0.0.0:19300    0.0.0.0:0    LISTENING    4242"
-  const row = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
-    .split(/\r?\n/)
-    .map((line) => line.trim().split(/\s+/))
-    .find((cols) => cols[3] === 'LISTENING' && cols[1]?.endsWith(`:${port}`))
-  if (!row) throw new Error(`Nothing listens on port ${port}.`)
-  return Number(row[4])
-}
-
 /** The binary the sandbox host runs from, for a bot on one of Codync's own adapters (`agent-native`). Not on Windows. */
 export function hostBinary() {
-  const pid = listener(sandbox().port)
-  if (process.platform === 'linux') return realpathSync(`/proc/${pid}/exe`)
-  return execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' }).trim()
+  return binaryOn(sandbox().port)
 }
 
 /**
@@ -389,7 +373,7 @@ export async function loginProfilesOf(page: Page, id: string) {
 export const loginProfileRow = (page: Page, id: string) => page.locator(`.login-profile[data-login-profile="${id}"]`)
 
 /** Opens one of the window's pages from its rail (Settings is the account's avatar). */
-export async function openPage(page: Page, name: 'Bots' | 'Threads' | 'Computers' | 'Network' | 'Extensions' | 'Usage' | 'Settings') {
+export async function openPage(page: Page, name: 'Bots' | 'Threads' | 'Computers' | 'Network' | 'Marketplace' | 'Usage' | 'Settings') {
   const entry = page.locator('.nav-rail').getByRole('button', { name, exact: true })
   // The entry of the page already shown folds its list: only another page is clicked to.
   if ((await entry.getAttribute('aria-current')) !== 'page') await entry.click()
@@ -457,9 +441,9 @@ export async function openDetails(page: Page, view: string) {
   return panel
 }
 
-/** Extensions' Login profiles tab, at the agent's card. */
+/** Marketplace's Login profiles tab, at the agent's card. */
 export async function openLoginProfiles(page: Page, agent: { id: string }) {
-  await openPage(page, 'Extensions')
+  await openPage(page, 'Marketplace')
   await page.getByRole('tab', { name: 'Login profiles' }).click()
   const card = page.locator(`[data-agent="${agent.id}"]`)
   await card.scrollIntoViewIfNeeded()
@@ -649,6 +633,14 @@ export async function animationsDone(locator: Locator) {
       await Promise.all(running.map((a) => a.finished.catch(() => undefined)))
     }
   })
+}
+
+/** Opens Installed from the Marketplace page and waits until it has slid in: a click on a row still moving can land on the
+ * Remove button passing under it. */
+export async function openInstalled(page: Page) {
+  await appPage(page).locator('.market-installed').click()
+  await expect(page.locator('.market-layer:not(.off-trailing) .market-installed-body')).toBeVisible()
+  await animationsDone(page.locator('.market-stack'))
 }
 
 /** A PNG of the whole window. At a window size a test emulates, Chromium resizes the app's real window for each capture, and

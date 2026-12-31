@@ -162,8 +162,9 @@ pub async fn answer(hub: &Arc<Hub>, call: &Value) -> Value {
     }
 }
 
-/// Which assistant app a cloud call came from, as the cloud names it (docs/plans/cloud-assistant-addresses.md §1);
-/// `None`s from a cloud older than per-app addresses, which this computer no longer answers.
+/// Which assistant app a cloud call came from, as the cloud names it
+/// (docs/features/cloud-assistants.md#one-address-per-assistant-app); `None`s from a cloud older than per-app
+/// addresses, which this computer no longer answers.
 pub(super) struct App<'a> {
     /// Its OAuth client (a Client ID Metadata Document's URL).
     client: Option<&'a str>,
@@ -640,7 +641,10 @@ fn ask(hub: &Arc<Hub>, inbox: &Inbox, party: Side<'_>, words: Words<'_>) -> Resu
     let Words { to, name, from, text, via, lead, level } = words;
     let request = uuid::Uuid::new_v4().to_string();
     let page = super::conversation::between(hub, to, party)?;
-    super::runs(hub, to)?;
+    // The asker's own thread answers after its work ended too, which its own actor stopped with: a side session needs none.
+    if via != Via::OwnThread {
+        super::runs(hub, to)?;
+    }
     // Listed before it is asked: an outcome as quick as a refusal finds it.
     remote::keep_reply(hub, Reply::queued(&inbox.asker, &inbox.mailbox, &request, name, from, text))?;
     let back = Back::Mailbox { asker: inbox.asker.clone(), mailbox: inbox.mailbox.clone(), signed: from.to_owned() };

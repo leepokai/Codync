@@ -75,7 +75,7 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
 ## One address per assistant app
 
 Each OAuth client of the account (ChatGPT, Claude, Grok, …) is one assistant with its own address on the account,
-never one per conversation ([plan](../plans/cloud-assistant-addresses.md) §1):
+never one per conversation ([why](../plans/cloud-assistant-addresses.md#decided)):
 
 - **Key**: the client id Clerk puts in the token, which for a CIMD client is its metadata document's URL (checked
   2026-11-29 with Claude Code's document: `https://claude.ai/oauth/claude-code-client-metadata`, the same for every
@@ -100,7 +100,7 @@ never one per conversation ([plan](../plans/cloud-assistant-addresses.md) §1):
 
 ## Mailboxes
 
-Each assistant app has a mailbox on every computer of the account ([plan](../plans/cloud-assistant-addresses.md) §2):
+Each assistant app has a mailbox on every computer of the account ([why](../plans/cloud-assistant-addresses.md#decided)):
 a session-like record of kind `cloud` (`AgentKind::Cloud`) keyed `cloud:<clientId>` in `network_sessions`, under
 its account address, with its letters in `network_mail` beside the sessions' (`host/src/network/sessions/cloud.rs`).
 It is made from the pulled list and from each call (which may come before the pull), follows a rename and goes, with
@@ -121,8 +121,9 @@ for being unseen.
   the session's), and a session in its inbox (only to a session that wrote to it; that link is kept in memory, the
   newest 256).
 - **Bots' replies** to the assistant's requests (and to a session's) are letters too: from the bot's address,
-  `replyTo` the request, `status` `completed`, `failed` or `cancelled`. `read_replies` stays as a deprecated
-  alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s. Both, and a
+  `replyTo` the request, `status` `completed`, `failed` or `cancelled`. Until that letter is there the request shows as
+  running (`queued` or `sent`), so nothing says how it ended before its words can be read. `read_replies` stays as a
+  deprecated alias: the requests still running, then those reply letters, acknowledged like `check_inbox`'s. Both, and a
   [task](mcp-access.md#tasks)'s result, say that a reply isn't the user's words (`mailbox::NOT_THE_USERS`).
 - **Reading** (`check_inbox`): the Cloudflare Worker asks every online computer at once and merges
   `{computers: [{computer, count, letters, more, cursor}], cursor}`; `computer` narrows it. A computer whose Codync
@@ -132,7 +133,8 @@ for being unseen.
   passes it back (the Cloudflare Worker joins every computer's into one; each host ignores the others'), or, for a read made
   without a cursor, until the next read (so a lost cursor-less read isn't recovered). Letters returned and never
   acknowledged count as unread again after a minute, come back once with the next read, marked `again`, and go a day
-  after that. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`).
+  after that. A session's MCP server acknowledges for it once it wrote the result (`ack_inbox`), so a read that
+  reaches the host sooner gets the same letters once more.
 - **Kept** on the host's disk in plain text, like session mail: 100 letters per assistant per computer (the oldest
   dropped first), unread ones for 30 days. The limits hold without a read: every read, new letter and count first lets
   go of what is past its time (`inbox::expire`), so an assistant that never reads again keeps no older mail. A
@@ -155,7 +157,7 @@ The cloud sees these calls in plain text, and a bot can run anything on its comp
   computer joins next is asked again. A computer reached through the network needs this too: its own switch decides
   its letters. All go through the local API
   `setAssistants`, loopback only. The setting is the `assistants` field of `cloudStatus` and of `networkView`, which
-  phones read (they show it in the network sheet and can't change it); the `network` event carries a change. The
+  phones read (they show it on the Network page and can't change it); the `network` event carries a change. The
   view's `assistantsAvailable` says whether the computer is in a Codync account: the terminal UI and the phones show
   the switch only then, as the desktop app does.
 - **Only the computer's own account.** The Cloudflare Worker routes a call only to computers the token's account owns, and
@@ -186,7 +188,7 @@ pass on both instances. A local check of a deployment:
   getting its answers, a bot that keeps its name; `host/src/network/sessions/inbox.rs`: cursors, redelivery, limits;
   `host/src/remote/assistants.rs`: the pulled list and its mailboxes; `host/tests/network_e2e.rs`: a computer
   called `cloud`.
-- `apps/maestro/cloud-assistants.yaml` on both phones, in CI too: the Network sheet's rows and waiting letters, Rename and
+- `apps/maestro/cloud-assistants.yaml` on both phones, in CI too: the Network page's rows and waiting letters, Rename and
   Forget, over a stand-in cloud (`cloud-assistants-setup.mjs`). `apps/desktop/e2e/cloud-assistants.spec.ts` walks the same
   on a sandbox's own local cloud (`--local-cloud`), which CI doesn't start, so no CI job runs it.
 - `cloud/test/assistant.test.ts` (tasks): ids named for their computer, `tasks/get`/`update`/`cancel`, `-32021`, a
@@ -198,8 +200,7 @@ pass on both instances. A local check of a deployment:
 
 ## Current limits
 
-What lifts them, and in what order: [what's left](../plans/codync-network-next.md); an address and mailbox per
-assistant: [plan](../plans/cloud-assistant-addresses.md).
+What lifts them, and in what order: [what's left](../plans/codync-network-next.md).
 
 | Limit | Why, and what lifts it |
 |---|---|
@@ -207,7 +208,7 @@ assistant: [plan](../plans/cloud-assistant-addresses.md).
 | Only computers in the account that use the Codync relay; a private relay has no accounts | by design: the account is how the cloud knows whose computer it is |
 | No hidden bots or groups | the same visibility rule as `list_bots` for bots |
 | No callback when a reply is ready, except to a client that listens to its task | MCP can't wake a hosted assistant; it calls `check_inbox`, polls `tasks/get`, or holds a `subscriptions/listen` stream ([tasks](mcp-access.md#tasks)) |
-| Letters and replies on the host's disk in plain text (100 per assistant, 30 days), and read through the cloud | the cost of replies that survive a restart ([plan](../plans/cloud-assistant-addresses.md) §2) |
+| Letters and replies on the host's disk in plain text (100 per assistant, 30 days), and read through the cloud | the cost of replies that survive a restart ([why](../plans/cloud-assistant-addresses.md#decided)) |
 | A bot on another computer can't write to an assistant | by design: a letter waits where it was written |
 | A session's letter to an assistant can be answered only until the host restarts | the link is kept in memory; persist it if that loses answers in practice |
 | 120 requests per account per minute (`ASSISTANT_LIMITER`) | Cloudflare Worker rate limit |

@@ -1,4 +1,4 @@
-// Codync Cloud's keeper (docs/plans/codync-cloud.md, "Agents and the host's secrets"): the vault key a machine gets at
+// Codync Cloud's keeper (docs/features/codync-cloud/agents-and-secrets.md): the vault key a machine gets at
 // create goes only to the keeper its claim named, and is gone with the machine.
 
 import { afterEach, describe, expect, it, vi } from "vitest";

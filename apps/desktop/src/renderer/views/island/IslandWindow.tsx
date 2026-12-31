@@ -3,7 +3,7 @@ import { useRef, type CSSProperties } from 'react'
 import { contentTop, isOpenMode, type IslandMode, type IslandTab } from '@shared/island'
 import { Icon } from '../../components/Icon'
 import { usePresence } from '../../components/Overlay'
-import { useModel } from '../../lib/observable'
+import { useShownModel } from '../../lib/observable'
 import { PINNED_LEAVE_MS, type IslandModel } from './island-model'
 import { useCrossFade } from './island-motion'
 import { Approval, Empty, Message, Notice, Overview, Wings } from './IslandViews'
@@ -18,7 +18,7 @@ const FOLD_MS = 340
 /** The notch island: a black shape that grows out of the notch and folds back into it. */
 export function IslandWindow({ model }: { model: IslandModel }) {
   const tr = useTr()
-  useModel(model)
+  useShownModel(model)
   const { mode, frame } = model
   const open = isOpenMode(mode)
   const winged = mode === 'compact' || mode === 'peek'

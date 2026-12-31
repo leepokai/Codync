@@ -542,6 +542,27 @@ fn made(hub: &Hub, bot: &BotConfig, called: &str, members: &[String], peer: Opti
     Ok(cfg)
 }
 
+/// One read-only source for a result. There is no peer bot or network
+/// address. A peer without a trusted rule always reads at Ask.
+pub(crate) fn workflow(hub: &Hub, bot: &BotConfig, run: &str, title: &str) -> Result<Option<String>> {
+    let _guard = hub.conversations.locked();
+    let id = format!("workflow-result-{run}");
+    let peer = Peer { id: format!("workflow:{run}"), name: title.to_owned(), rule: None };
+    if let Some(row) = hub.store.bot(&id)? {
+        return Ok((!row.deleted
+            && row.config.members == [bot.id.as_str()]
+            && row.config.conversation.as_ref().and_then(|c| c.peer.as_ref()) == Some(&peer))
+        .then_some(id));
+    }
+    let mut cfg: BotConfig = serde_json::from_value(json!({
+        "id":id, "name":title, "kind":BotKind::Group, "members":[bot.id],
+    }))?;
+    cfg.conversation = Some(Conversation { peer: Some(peer), origin: None });
+    cfg.created_at = crate::store::now_ms();
+    save(hub, &cfg)?;
+    Ok(Some(id))
+}
+
 /// The conversation between `bot` and its thread `thread`, which `add_task` opens: made with `task` as its origin.
 pub fn handed(hub: &Hub, bot: &str, thread: &str, task: &str) -> Result<BotConfig> {
     let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config).ok_or_else(|| anyhow!("no bot {id}"));

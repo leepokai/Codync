@@ -139,3 +139,28 @@ fn files_go_in_and_out_only_where_the_bots_sandbox_lets_them() {
     assert_eq!(std::fs::read_dir(base.join("other")).unwrap().count(), 0, "nothing left there");
     std::fs::remove_dir_all(base).unwrap();
 }
+
+#[test]
+fn browser_preferences_survive_restart_and_never_grant_another_bot_access() {
+    let (hub, dir) = hub_with_mika(&json!({"browser":false}));
+    let state = || hub.browsers.state()["preferences"].clone();
+    assert_eq!(state(), json!({"idleMinutes":10, "mutedBots":[]}));
+    for body in [
+        json!({"idleMinutes":0}),
+        json!({"idleMinutes":30,"botId":"mika"}),
+        json!({"botId":"missing","reminders":false}),
+        json!({"botId":"mika","reminders":"false"}),
+    ] {
+        assert!(preferences::change(&hub, &body).is_err());
+    }
+    preferences::change(&hub, &json!({"botId":"mika","reminders":false})).unwrap();
+    preferences::change(&hub, &json!({"idleMinutes":30})).unwrap();
+    let reloaded = Browsers::load(&hub.store);
+    assert_eq!(reloaded.preferences.locked().idle(), Duration::from_mins(30));
+    assert!(!reloaded.reminds("mika"));
+    assert!(reloaded.reminds("other"));
+    assert!(!hub.store.bot("mika").unwrap().unwrap().config.browser);
+    preferences::forget(&hub, "mika");
+    assert_eq!(state(), json!({"idleMinutes":30,"mutedBots":[]}));
+    std::fs::remove_dir_all(dir).unwrap();
+}

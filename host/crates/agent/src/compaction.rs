@@ -13,7 +13,7 @@ const NAMES: [&str; 3] = ["compact", "compress", "summarize"];
 /// Agents that run a compaction command they leave out of their list: Kilo handles `/compact` (checked on 7.8.32).
 const UNLISTED: [(&str, &str); 1] = [("kilo", "compact")];
 
-/// Agents that answer the command before they have compacted, and refuse every prompt until they have: Kimi Code
+/// Agents whose answer alone cannot confirm success: Kimi Code 2.11 may answer early, 2.12 also settles on cancellation
 /// (docs/upstream-agents/kimi-code.md). [`Acp`](crate::acp::Acp) hands their answer on once they said that they are done,
 /// as far as it knows their words.
 const ANSWERS_EARLY: [&str; 1] = ["kimi"];

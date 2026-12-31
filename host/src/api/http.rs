@@ -345,6 +345,7 @@ impl From<crate::routines::hooks::Refused> for ApiError {
         let status = match error {
             Refused::Unauthorized => StatusCode::UNAUTHORIZED,
             Refused::Paused | Refused::Busy => StatusCode::CONFLICT,
+            Refused::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Refused::Invalid(_) => StatusCode::BAD_REQUEST,
         };
         Self(status, error.to_string())

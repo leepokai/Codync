@@ -227,6 +227,7 @@ impl Hub {
                 || cfg.browser != before.browser
                 || cfg.manage_team != before.manage_team
                 || cfg.agent_messaging != before.agent_messaging
+                || cfg.harness_mcp != before.harness_mcp
                 || cfg.compaction != before.compaction
                 || cfg.idle_choice() != before.idle_choice()
                 || cfg.cache_warming != before.cache_warming

@@ -12,6 +12,7 @@ description: Read to find the page on how a part of Codync is built and which pa
 | Need where Codync's instructions and tools reach the model: prompt cache, warm patches, rebase | [Agent prompt and cache](agent-prompt-and-cache.md) |
 | Change how Claude Code or Codex is driven (stream-json, app-server, Codync's own ACP adapter) | [Native adapters](native-adapters.md) |
 | Change how an agent process survives a host restart | [Agent shim](agent-shim.md) |
-| Change what an outside app, a thread or another bot may make a bot do, and at which level | [Permissions](permissions.md) |
-| Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](connections.md) |
+| Add state that must survive a host restart, or change an approval card of Codync's own | [State a new host restores](agent-shim/handoff-state.md), [stored actions](agent-shim/stored-actions.md) |
+| Change what an outside app, a thread or another bot may make a bot do, and at which level | [Permissions](permissions.md), [message fields](permissions/message-fields.md) |
+| Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](connections.md), [sign-in and pairing](connections/sign-in-and-pairing.md) |
 | Work on the desktop app (Electron: macOS, Linux, Windows) | [Desktop app](desktop-app.md), [desktop styles](../guides/desktop-styles.md) |

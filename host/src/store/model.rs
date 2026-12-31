@@ -100,8 +100,34 @@ pub struct RemoteMember {
     pub name: String,
     #[serde(default)]
     pub about: String,
+    #[serde(flatten, default)]
+    pub face: Face,
     #[serde(default)]
     pub state: Invited,
+}
+
+/// How a bot of another computer is drawn: as it is there, or until that one said, as [`Face::of`] picks.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Face {
+    pub avatar_color: String,
+    pub avatar_shape: String,
+}
+
+impl Face {
+    /// One for whatever goes by `address`, always the same.
+    pub fn of(address: &str) -> Self {
+        let sum: usize = address.bytes().map(usize::from).sum();
+        let (color, shape) = (AVATAR_COLORS[sum % AVATAR_COLORS.len()], AVATAR_SHAPES[sum % AVATAR_SHAPES.len()]);
+        Self { avatar_color: color.to_owned(), avatar_shape: shape.to_owned() }
+    }
+
+    /// This one, where another computer sent one that can be drawn; else `other`.
+    pub fn or(self, other: Self) -> Self {
+        let known =
+            AVATAR_COLORS.contains(&self.avatar_color.as_str()) && AVATAR_SHAPES.contains(&self.avatar_shape.as_str());
+        if known { self } else { other }
+    }
 }
 
 /// How far a [`RemoteMember`] is from taking part.
@@ -119,7 +145,9 @@ pub enum Invited {
 impl RemoteMember {
     /// It as a side of the group's rounds, which know a side by its bot's setup. It has no agent here.
     pub fn as_side(&self) -> BotConfig {
-        let side = serde_json::json!({"id": self.id, "name": self.name, "description": self.about});
+        let Face { avatar_color, avatar_shape } = &self.face;
+        let side = serde_json::json!({"id": self.id, "name": self.name, "description": self.about,
+            "avatarColor": avatar_color, "avatarShape": avatar_shape});
         serde_json::from_value(side).expect("a bot needs an id and a name")
     }
 
@@ -322,6 +350,9 @@ pub struct BotConfig {
     /// without a bot keeps it, as the agent has it on its own.
     #[serde(default, deserialize_with = "null_as_false")]
     pub agent_messaging: bool,
+    /// Keep MCP servers the agent loads itself. Off uses its per-launch switches where available.
+    #[serde(default = "yes")]
+    pub harness_mcp: bool,
     /// Other computers in the user's network list this bot and may message it (`network::publish`).
     #[serde(default = "yes")]
     pub offered_to_network: bool,
@@ -562,6 +593,11 @@ impl BotConfig {
         self.is_group_chat() && is_thread_side_id(&self.id)
     }
 
+    /// The thread this row is, or speaks for as its side session; any other row's own id.
+    pub fn thread_id(&self) -> &str {
+        group_chat_member(&self.id).filter(|_| self.is_thread_side()).unwrap_or(&self.id)
+    }
+
     /// A thread whose cards go to its bot's chat, where only a press answers them (a message in the thread answers them
     /// too): every thread but a plan thread, which is a conversation with the user of its own (its cards stay in it).
     pub fn cards_in_chat(&self) -> bool {
@@ -680,6 +716,15 @@ pub struct Lane {
 }
 
 impl Lane {
+    pub(crate) fn workflow_log(&self) -> bool {
+        self.chat.starts_with("thread-workflow-log-")
+    }
+
+    /// A workflow keeps its messages separate. Actions still belong in the bot's chat.
+    pub(crate) fn for_user(&self, bot: &str) -> Self {
+        if self.workflow_log() { Self::main(bot) } else { self.clone() }
+    }
+
     pub fn main(chat: &str) -> Self {
         Self { chat: chat.to_owned() }
     }

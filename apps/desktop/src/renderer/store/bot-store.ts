@@ -1,4 +1,5 @@
 import {
+  type BrowserDetails,
   type BrowserFrame,
   type BrowserInput,
   isGroup,
@@ -24,6 +25,7 @@ import {
 } from '@shared/models'
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
+import { everyone } from '@shared/groups-across'
 import { localEntryId } from '@shared/threads'
 import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup, type WorkTask } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
@@ -821,30 +823,109 @@ export class BotStore extends BotSync {
     return this.browser?.open?.find((open) => open.botId === id) ?? null
   }
 
-  /** The next picture of `id`'s tab after picture `after`: the computer answers once there is one, or after a while. */
-  async browserFrame(id: string, after: number): Promise<BrowserFrame> {
-    const client = await this.ready()
-    return client.call<BrowserFrame>('browserFrame', { botId: id, after })
+  async shareBrowserAddress(id: string, address: string) {
+    const client = this.live
+    if (!client || this.shownConnection.kind !== 'online' || !this.browser?.shareAddress) return false
+    try {
+      await client.call('browserShare', { botId: id, address }, 60_000)
+      return true
+    } catch {
+      return false
+    }
   }
 
-  /** Never through `perform`: what the user types is in no notice. */
+  async inspectBrowser(id: string) {
+    const client = await this.ready()
+    return client.call<BrowserDetails>('browserSession', { botId: id })
+  }
+
+  // In memory only. A pending takeover must finish before an immediate sheet dismissal can return it.
+  private readonly browserGrants = new Map<string, Promise<string | undefined>>()
+
+  private readonly interruptedBrowsers = new Map<string, string>()
+
+  canRetakeBrowser(id: string) { return this.interruptedBrowsers.has(id) }
+
+  async browserFrame(id: string, after: number, instance?: string): Promise<BrowserFrame> {
+    const grant = this.browserGrants.get(id)
+    try {
+      const lease = await grant
+      const client = this.live
+      if (!client) throw new Error('The connection to the browser was lost. Trying again…')
+      const frame = await client.call<BrowserFrame>('browserFrame', { botId: id, after, instance, lease })
+      if (this.live !== client) throw new Error('The connection to the browser was lost. Trying again…')
+      if (grant !== this.browserGrants.get(id)) return this.browserFrame(id, 0)
+      if (!frame.open || frame.control !== 'user') this.browserGrants.delete(id)
+      if (!frame.open || frame.control === 'bot') this.interruptedBrowsers.delete(id)
+      if (frame.open && frame.control === 'user' && !grant) return { ...frame, control: 'elsewhere' }
+      return frame
+    } catch (failure) {
+      const lease = await grant?.catch(() => undefined)
+      if (grant === this.browserGrants.get(id)) {
+        if (lease) this.interruptedBrowsers.set(id, lease)
+        this.browserGrants.delete(id)
+      }
+      throw failure
+    }
+  }
+
+  /** A keystroke never waits for a reconnect or a future takeover. */
   async browserInput(id: string, inputs: BrowserInput[]) {
-    const client = await this.ready()
-    await client.call('browserInput', { botId: id, inputs })
+    const client = this.live
+    const grant = this.browserGrants.get(id)
+    const lease = await grant
+    if (!client || !grant || client !== this.live || grant !== this.browserGrants.get(id)) return
+    await client.call('browserInput', { botId: id, inputs, lease })
   }
 
-  /** Takes a bot's browser over from it, or gives it back. */
-  controlBrowser(id: string, take: boolean) {
-    return this.perform((c) => c.call('browserControl', { botId: id, take }))
+  private acquireBrowser(id: string, method: 'browserOpen' | 'browserControl', instance?: string) {
+    const client = this.live
+    if (!client) return Promise.resolve(false)
+    const prior = this.browserGrants.get(id)
+    if (prior && method !== 'browserOpen') return Promise.resolve(false)
+    const grant = (async () => {
+      const lease = await prior ?? this.interruptedBrowsers.get(id)
+      if (client !== this.live) throw new Error('The connection to the browser was lost. Trying again…')
+      const reply = await client.call<{ lease?: string }>(method, { botId: id, take: true, instance, lease, leased: true }, 60_000)
+      this.interruptedBrowsers.delete(id)
+      return reply.lease
+    })()
+    this.browserGrants.set(id, grant)
+    return this.perform(() => grant, false, () => {
+      if (grant === this.browserGrants.get(id)) this.browserGrants.delete(id)
+    })
   }
 
-  /** Opens a bot's browser for the user, who has it from the start. */
+  async controlBrowser(id: string, take: boolean, instance?: string) {
+    if (take) return this.acquireBrowser(id, 'browserControl', instance)
+    const grant = this.browserGrants.get(id)
+    const client = this.live
+    if (!client || !grant) return false
+    return this.perform(async (current) => {
+      const lease = await grant
+      if (current !== client || grant !== this.browserGrants.get(id)) return
+      await client.call('browserControl', { botId: id, take: false, lease })
+      if (grant === this.browserGrants.get(id)) this.browserGrants.delete(id)
+    })
+  }
+
   startBrowser(id: string) {
-    return this.perform((c) => c.call('browserOpen', { botId: id }, 60_000))
+    return this.acquireBrowser(id, 'browserOpen')
   }
 
-  stopBrowser(id: string) {
-    void this.perform((c) => c.call('browserStop', { botId: id }))
+  stopBrowser(id: string, instances?: Record<string, string>) {
+    void this.perform((c) => c.call('browserStop', { botId: id, instances }))
+  }
+
+  closeBrowserTab(botId: string, instance: string, tab: string, refresh: () => void) {
+    void this.perform(async (c) => {
+      await c.call('browserCloseTab', { botId, instance, tab })
+      refresh()
+    })
+  }
+
+  setBrowserPreference(change: { idleMinutes: 10 | 30 } | { botId: string; reminders: boolean }) {
+    void this.perform((c) => c.call('browserPreferences', change))
   }
 
   /** Tries the browser's download again. */
@@ -959,8 +1040,8 @@ export class BotStore extends BotSync {
   }
 
   /** Creates a group chat (or opens the one these bots already share) and selects it. */
-  async createGroup(name: string, description: string, members: string[]) {
-    const draft: GroupDraft = { kind: 'group', name, description, members }
+  async createGroup(name: string, description: string, { members, remoteMembers }: Pick<GroupDraft, 'members' | 'remoteMembers'>) {
+    const draft: GroupDraft = { kind: 'group', name, description, members, remoteMembers }
     const res = await (await this.ready()).call<{ bot: Bot }>('createBot', draft)
     const bot = this.putHostBot(normalizeBot(res.bot))
     this.selection = bot.id
@@ -978,11 +1059,15 @@ export class BotStore extends BotSync {
   /** Takes one bot out of a group; an automatic "Alice, Bob" name follows the new roster. */
   removeMember(group: Bot, memberId: string) {
     const members = group.members.filter((m) => m !== memberId)
-    const autoName = (ids: string[]) => ids.map((id) => this.bots.get(id)?.name).join(', ')
-    const name = group.name === autoName(group.members) ? autoName(members) : group.name
-    this.bots.set(group.id, { ...group, name, members })
+    const remoteMembers = group.remoteMembers.filter((m) => m.id !== memberId)
+    const autoName = (ids: string[]) => ids.map((id) => this.side(id)?.name).join(', ')
+    const name = group.name === autoName(everyone(group)) ? autoName(everyone({ members, remoteMembers })) : group.name
+    this.bots.set(group.id, { ...group, name, members, remoteMembers })
     this.changed()
-    const draft: GroupDraft = { id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned }
+    const draft: GroupDraft = {
+      id: group.id, kind: 'group', name, description: group.description, members, pinned: group.pinned,
+      ...(group.remoteMembers.length ? { remoteMembers: remoteMembers.map(({ id }) => ({ id })) } : {}),
+    }
     void this.perform((c) => c.call('updateBot', draft), true)
   }
 

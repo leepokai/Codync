@@ -7,8 +7,8 @@ import { useApp } from '../store/context'
 
 /**
  * A phone asks about a computer this app manages that is in no account: let it in, and join its account when it has one
- * (docs/plans/optional-sign-in.md). The phone shows the same code. Unanswered, the host turns the phone away after 90
- * seconds.
+ * (docs/architecture/connections/sign-in-and-pairing.md). The phone shows the same code. Unanswered, the host turns the
+ * phone away after 90 seconds.
  */
 export function PairingRequestPrompt() {
   const tr = useTr()

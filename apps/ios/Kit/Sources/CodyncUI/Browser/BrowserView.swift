@@ -6,6 +6,7 @@ import SwiftUI
 struct BrowserView: View {
     let id: String
     let name: String
+    var watching = false
     @Environment(BotStore.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -17,14 +18,13 @@ struct BrowserView: View {
 
     private var frame: BrowserFrame? { session?.frame }
     private var isOpen: Bool { frame?.open == true }
-    /// The event tells of a change before the next picture does.
-    private var control: BrowserState.Control { model.openBrowser(id)?.control ?? frame?.control ?? .bot }
-    private var mine: Bool { isOpen && control == .user }
+    private var control: BrowserState.Control { frame?.control ?? .bot }
+    private var mine: Bool { isOpen && control == .user && model.browserGrants[id] != nil }
 
     var body: some View {
         VStack(spacing: 0) {
             ModalHeader("Browser") {
-                if isOpen { IconButton("Close the browser", systemImage: "power") { model.stopBrowser(id) } }
+                if isOpen && !watching { BrowserStop(id: id, store: model) }
             }
             BrowserBar(url: frame?.url ?? "", mine: mine, focused: { keyboard = false }) { session?.send([$0]) }
             stage
@@ -45,7 +45,7 @@ struct BrowserView: View {
         }
         .onChange(of: mine) { if !mine { keyboard = false } }
         // Also before the first picture: opening the browser takes it over.
-        .onChange(of: control, initial: true) { givesBack = control == .user }
+        .onChange(of: control, initial: true) { givesBack = !watching && model.browserGrants[id] != nil }
         .onDisappear { if givesBack { model.controlBrowser(id, take: false) } }
     }
 
@@ -79,22 +79,24 @@ struct BrowserView: View {
             if let note = session?.error ?? (session?.lost == true ? "The connection to the browser was lost. Trying again…" : nil) {
                 Text(L10n.tr(note)).font(.footnote).foregroundStyle(Palette.danger)
             }
-            Text(control.note(name))
-                .font(.footnote)
-                .foregroundStyle(Palette.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: Space.s8) {
-                if mine {
-                    IconButton(keyboard ? "Hide keyboard" : "Keyboard", systemImage: keyboard ? "keyboard.chevron.compact.down" : "keyboard") { keyboard.toggle() }
-                    IconButton("Next field", systemImage: "arrow.right.to.line") { session?.send([.key("Tab", shift: false)]) }
+            if !watching || frame?.instance != nil {
+                Text(control.note(name))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Space.s8) {
+                    if mine {
+                        IconButton(keyboard ? "Hide keyboard" : "Keyboard", systemImage: keyboard ? "keyboard.chevron.compact.down" : "keyboard") { keyboard.toggle() }
+                        IconButton("Next field", systemImage: "arrow.right.to.line") { session?.send([.key("Tab", shift: false)]) }
+                    }
+                    Spacer(minLength: Space.s8)
+                    Button(L10n.tr(mine ? "Hand back" : "Take over")) {
+                        if !mine && !watching { givesBack = true }
+                        model.controlBrowser(id, take: !mine, instance: frame?.instance)
+                    }
+                        .buttonStyle(.primary)
+                        .disabled(!isOpen || (control == .elsewhere && model.interruptedBrowsers[id] == nil))
                 }
-                Spacer(minLength: Space.s8)
-                Button(L10n.tr(mine ? "Hand back" : "Take over")) {
-                    if !mine { givesBack = true }
-                    model.controlBrowser(id, take: !mine)
-                }
-                    .buttonStyle(.primary)
-                    .disabled(!isOpen)
             }
         }
         .padding(.horizontal, Space.s16)

@@ -5,15 +5,33 @@ use super::model::{NodeKind, field_str};
 use super::run;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::store::{EntryKind, Lane, now_ms};
+use crate::store::{Lane, now_ms};
 use anyhow::Result;
 use rusqlite::OptionalExtension;
 use rusqlite::params;
-use serde_json::json;
+use serde_json::Value;
 use std::time::Duration;
 
 /// How much of a reply that missed its schema its step is asked again with, in characters.
 const MAX_REPLY_AGAIN: usize = 20_000;
+
+/// Keep only display names from attempts that actually sent a prompt. A schema
+/// correction on the same executor is not a handoff.
+pub(crate) fn record_executor(hub: &Hub, step: &str, name: &str) {
+    let result = hub.store.with_immediate(|tx| {
+        tx.execute(
+            "INSERT INTO workflow_executions(step_id,agents)
+             SELECT id,json_array(?2) FROM workflow_steps WHERE id=?1 AND status='running'
+             ON CONFLICT(step_id) DO UPDATE SET agents=json_insert(agents,'$[#]',?2)
+             WHERE json_extract(agents,'$[#-1]')<>?2 AND json_array_length(agents)<64",
+            params![step, name],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        tracing::warn!(error = format!("{error:#}"), "could not record workflow executor");
+    }
+}
 
 pub struct Prepared {
     pub lane: Lane,
@@ -59,21 +77,29 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
     if row.0 != "running" {
         return Ok(None);
     }
+    let lane = transcript(step_id);
+    let announce = |bot: &str| -> Result<()> {
+        let turn = hub.store.max_turn(bot) + 1;
+        let data = serde_json::json!({"text":format!("Workflow · {}",row.5),"workflowId":row.2,"workflowTitle":row.5,"runId":row.3,"stepId":step_id,"notice":"workflow"});
+        hub.add_entry_once(
+            &format!("workflow-step-{step_id}"),
+            &Lane::main(bot),
+            crate::store::EntryKind::Notice,
+            turn,
+            &data,
+        )?;
+        Ok(())
+    };
     if row.8 == "script" {
         let bot = row.7.trim();
-        if super::worker::begin(hub, bot, step_id)? {
-            let prompt = if row.9 >= 2 { ask_again(&row.1, &row.12, &row.10, &row.13) } else { row.1.clone() };
-            return Ok(Some(Prepared {
-                lane: Lane::main(bot),
-                prompt: frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", true),
-                timeout: STEP_TIMEOUT,
-            }));
-        }
-        if refuses_other_bot(&row.11, bot) {
+        let one_off = super::worker::begin(hub, bot, step_id)?;
+        if !one_off && refuses_other_bot(&row.11, bot) {
             run::fail_step(hub, step_id, "Name your own bot in agent()")?;
             return Ok(None);
         }
-        if bot.is_empty() || !matches!(super::store::bot_state(&hub.store, bot), super::graph::BotState::Ok) {
+        if !one_off
+            && (bot.is_empty() || !matches!(super::store::bot_state(&hub.store, bot), super::graph::BotState::Ok))
+        {
             run::fail_step(hub, step_id, "Choose a bot for this step")?;
             return Ok(None);
         }
@@ -81,12 +107,11 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
             run::fail_step(hub, step_id, "The step didn't include a prompt")?;
             return Ok(None);
         }
-        let prompt = if row.9 >= 2 { ask_again(&row.1, &row.12, &row.10, &row.13) } else { row.1.clone() };
+        if !one_off {
+            announce(bot)?;
+        }
+        let prompt = script_prompt(&row.1, row.9, &row.12, &row.10, &row.13);
         let prompt = frame_prompt(hub, &row.11, bot, &row.5, &prompt, "", true);
-        let lane = Lane::main(bot);
-        let turn = hub.store.max_turn(bot) + 1;
-        let data = json!({"text": format!("Workflow · {}", row.5), "workflowId": row.2, "workflowTitle": row.5, "runId": row.3, "stepId": step_id, "notice": "workflow"});
-        hub.add_entry_once(&format!("workflow-step-{step_id}"), &lane, EntryKind::Notice, turn, &data)?;
         return Ok(Some(Prepared { lane, prompt, timeout: STEP_TIMEOUT }));
     }
     let graph: super::model::Graph = if let Some(raw) = row.4.as_deref().filter(|raw| !raw.is_empty()) {
@@ -109,13 +134,67 @@ pub fn begin(hub: &Hub, step_id: &str) -> Result<Option<Prepared>> {
         run::fail_step(hub, step_id, "This step needs instructions")?;
         return Ok(None);
     }
-    let lane = Lane::main(&bot);
-    let turn = hub.store.max_turn(&bot) + 1;
-    let data = json!({"text": format!("Workflow · {}", row.5), "workflowId": row.2, "workflowTitle": row.5, "runId": row.3, "stepId": step_id, "notice": "workflow"});
-    hub.add_entry_once(&format!("workflow-step-{step_id}"), &lane, EntryKind::Notice, turn, &data)?;
+    announce(&bot)?;
     let prompt = frame_prompt(hub, &row.11, &bot, &row.5, task, incoming, false);
-    let _ = turn;
     Ok(Some(Prepared { lane, prompt, timeout: STEP_TIMEOUT }))
+}
+
+/// The native adapters can constrain an object. Other shapes use the prompt
+/// and the same host validator. Keep large schemas off the command line.
+pub fn output_schema(hub: &Hub, step: &str) -> Result<Option<Value>> {
+    let raw: Option<String> = hub.store.with_immediate(|tx| {
+        Ok(tx
+            .query_row(
+                "SELECT schema_json FROM workflow_steps WHERE id=?1 AND status='running' AND schema_json<>''",
+                [step],
+                |row| row.get(0),
+            )
+            .optional()?)
+    })?;
+    let Some(raw) = raw.filter(|s| s.len() <= 8192) else { return Ok(None) };
+    let schema: Value = serde_json::from_str(&raw)?;
+    Ok((schema["type"] == "object" && native_shape(&schema, 0, &mut 100)).then_some(schema))
+}
+
+// Use only a conservative subset shared by strict providers. Never close a loose object or
+// turn an optional field into a required one. The full schema still goes through check_reply.
+fn native_shape(schema: &Value, depth: usize, left: &mut usize) -> bool {
+    let Some(fields) = schema.as_object() else { return false };
+    if depth > 5 {
+        return false;
+    }
+    match schema["type"].as_str() {
+        Some("object") => {
+            let (Some(properties), Some(required)) = (schema["properties"].as_object(), schema["required"].as_array())
+            else {
+                return false;
+            };
+            if fields.len() != 4
+                || schema["additionalProperties"] != false
+                || properties.len() > *left
+                || required.len() != properties.len()
+                || !properties.keys().all(|key| required.iter().any(|item| item == key))
+            {
+                return false;
+            }
+            *left -= properties.len();
+            properties.values().all(|value| native_shape(value, depth + 1, left))
+        }
+        Some("array") => fields.len() == 2 && native_shape(&schema["items"], depth + 1, left),
+        Some("string" | "integer" | "number" | "boolean") => fields.len() == 1,
+        _ => false,
+    }
+}
+
+// interface-text-ok: the agent reads it
+fn script_prompt(step: &str, pass: i64, reply: &str, why: &str, schema: &str) -> String {
+    if pass >= 2 {
+        ask_again(step, reply, why, schema)
+    } else if schema.is_empty() {
+        step.to_owned()
+    } else {
+        format!("{step}\n\nReply with only the JSON value matching this schema:\n{schema}")
+    }
 }
 
 /// Asks for a script step again whose `reply` didn't match its `schema`, and `why`. It says all of it, whoever answers:
@@ -199,7 +278,14 @@ pub struct Settled {
 }
 
 /// The actor finished. Only a step that is still running changes.
-pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str>, stopped: bool) -> Result<Settled> {
+pub fn settle(
+    hub: &Hub,
+    step_id: &str,
+    output: Option<&str>,
+    error: Option<&str>,
+    stopped: bool,
+    usage: Option<super::Usage<'_>>,
+) -> Result<Settled> {
     let status = if stopped {
         "stopped"
     } else if error.is_some() {
@@ -214,8 +300,14 @@ pub fn settle(hub: &Hub, step_id: &str, output: Option<&str>, error: Option<&str
                 Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?,r.get::<_,String>(2)?))
             })
             .optional()? else { return Ok(None) };
+        super::budget::record(tx, step_id, usage)?;
         // A rejected draft is not a settlement. Never publish it to a concurrent replay.
         let review = if status == "done" { check_reply(tx, step_id, output)? } else { Review::Accept };
+        let review = if matches!(review, Review::Retry { .. })
+            && let Some(run) = &run
+            && super::budget::exhausted(tx, run)? {
+            Review::Reject
+        } else { review };
         if let Review::Retry { why, .. } = &review {
             tx.execute(
                 "UPDATE workflow_steps SET passes = COALESCE(passes, 1) + 1, output = ?2, error = ?3, updated_at = ?4 WHERE id = ?1",
@@ -285,6 +377,12 @@ fn check_reply(tx: &rusqlite::Transaction<'_>, step: &str, output: Option<&str>)
     Ok(if passes >= 5 { Review::Reject } else { Review::Retry { bot, why } })
 }
 
+/// A side transcript, never a bot or a task. One per step across attempts,
+/// distinct from the one-off actor whose temporary bot row is reaped.
+pub(super) fn transcript(step_id: &str) -> Lane {
+    Lane::main(&format!("thread-workflow-log-{step_id}"))
+}
+
 pub fn session_slot(step_id: &str) -> String {
     format!("workflow-{step_id}")
 }
@@ -300,6 +398,32 @@ mod tests {
     use super::{frame_prompt, refuses_other_bot};
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::prompt::{Element, Tag};
+
+    #[test]
+    fn loose_optional_or_constrained_fields_stay_with_the_host_validator() {
+        use serde_json::json;
+        let mut schema = json!({"type":"object","properties":{"tag":{"type":"string"}}});
+        assert!(!super::native_shape(&schema, 0, &mut 100));
+        schema["additionalProperties"] = false.into();
+        schema["required"] = json!([]);
+        assert!(!super::native_shape(&schema, 0, &mut 100));
+        schema["required"] = json!(["tag"]);
+        assert!(super::native_shape(&schema, 0, &mut 100));
+        assert!(!super::native_shape(&schema, 0, &mut 0));
+        schema["properties"]["tag"] = json!({"type":"array","items":{"type":"string","pattern":"x"}});
+        assert!(!super::native_shape(&schema, 0, &mut 100));
+        schema["properties"]["tag"]["items"] = json!({"type":"object","properties":{}});
+        assert!(!super::native_shape(&schema, 0, &mut 100));
+    }
+
+    #[test]
+    fn a_fallback_receives_the_schema_even_on_the_first_attempt() {
+        let schema = r#"{"type":"integer"}"#;
+        assert_eq!(super::script_prompt("Read", 1, "", "", ""), "Read");
+        assert!(super::script_prompt("Read", 1, "", "", schema).contains(schema));
+        let retry = super::script_prompt("Read", 2, "abc", "expected integer", schema);
+        assert!(retry.contains("abc") && retry.contains("expected integer") && retry.contains(schema));
+    }
 
     #[test]
     fn a_steps_prompt_keeps_its_task_and_trigger_apart() {

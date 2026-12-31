@@ -250,7 +250,7 @@ fn a_connector_sign_in_that_ends_names_why_and_nothing_else_is_reported() {
     let ended = crate::market::oauth::SignInEnded {
         reason: crate::market::oauth::Ended::NoRefreshToken,
         connector: "io.github.ComposioHQ/composio".into(),
-        message: "Sign in to Composio in Extensions first.".into(),
+        message: "Sign in to Composio in Marketplace first.".into(),
     };
     let (event, p) = failed(event, p, &ended.into()).expect("reported");
     assert_eq!(event, Event::ConnectorSignInEnded);
@@ -421,6 +421,8 @@ fn a_bot_edit_names_the_settings_it_changes() {
             .unwrap();
     let patch = json!({"id": "b1", "name": "Ada", "model": "gpt-6", "pinned": true, "harnessMemory": null, "agentMessaging": null,
         "sharedMemory": true, "secret": "x", "createdAt": 5});
+    assert!(stored.harness_mcp);
+    assert_eq!(changed_fields(&stored, &json!({"harnessMcp": false})), ["harnessMcp"]);
     assert_eq!(changed_fields(&stored, &patch), ["model", "pinned", "sharedMemory"]);
     assert_eq!(changed_fields(&stored, &json!({"id": "b1", "name": "Ada"})), Vec::<String>::new());
 

@@ -10,23 +10,11 @@ tags:
   - pairing-link
 ---
 - runScript: signed-out-pairing.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/start-app.yaml
 - runFlow:
     file: subflows/open-link.yaml
     env:
+      FROM: ".*Filter conversations.*"
       LINK: ${output.pairingUrl}
       EXPECT: "Pair with .*"
 - assertVisible: "A link or code opened outside this app asks to pair this phone.*"
@@ -49,6 +37,7 @@ tags:
 - runFlow:
     file: subflows/open-link.yaml
     env:
+      FROM: "Voice chat"
       LINK: ${output.pairingUrl}
       EXPECT: "Pair with .*"
 - tapOn: "Pair"

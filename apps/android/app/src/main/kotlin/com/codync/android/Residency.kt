@@ -30,6 +30,16 @@ data class Residency(
         /** The most rows one chat holds in memory, however far the reader has paged back. */
         const val MAX_WINDOW = 3000
 
+        /** Characters of stored payload one chat may hold in memory, so a run of very large rows can't outgrow the heap by itself. */
+        private const val RESIDENT_BYTES = 6_000_000L
+        private const val RESIDENT_BYTES_MAX = 24_000_000L
+        private const val BYTES_PER_SHOWN = 20_000L
+        /** Characters of stored payload a chat that isn't open may hold as its preview. */
+        const val PREVIEW_BYTES = 150_000L
+
+        /** The characters a chat with [target] chat rows may hold: it grows with the window, up to a fixed ceiling. */
+        fun budget(target: Int): Long = (target * BYTES_PER_SHOWN).coerceIn(RESIDENT_BYTES, RESIDENT_BYTES_MAX)
+
         /** Whether the open chat should ask for older rows. [shown] counts rows the chat list shows, not tool or thought rows. */
         fun needsEarlier(shown: Int, complete: Boolean): Boolean = !complete && shown < MAX_WINDOW
     }

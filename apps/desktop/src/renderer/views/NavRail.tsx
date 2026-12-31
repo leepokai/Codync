@@ -13,13 +13,13 @@ import { useAccount } from '../store/account'
 import { useApp } from '../store/context'
 import { ProfileAvatar } from './ProfileAvatar'
 import { UpdateBadge } from './UpdateButton'
-import type { ExtensionFocus } from './marketplace/market-models'
+import type { MarketplaceFocus } from './marketplace/market-models'
 import './nav-rail.css'
 
 /** What the chat window shows: one entry of the rail each. */
-/** Opens Extensions on a computer, from deep in a view (the model panel's add agent, a bot's Add login profile…),
+/** Opens Marketplace on a computer, from deep in a view (the model panel's add agent, a bot's Add login profile…),
  * optionally on one tab and agent. */
-export const OpenExtensions = createContext<((computerId: string, focus?: ExtensionFocus) => void) | null>(null)
+export const OpenMarketplace = createContext<((computerId: string, focus?: MarketplaceFocus) => void) | null>(null)
 
 /** Opens a bot's chat (a group's too) on the Bots page, from deep in a view (a group chat's row). */
 export const OpenBot = createContext<((ref: BotRef) => void) | null>(null)
@@ -27,15 +27,16 @@ export const OpenBot = createContext<((ref: BotRef) => void) | null>(null)
 /** Opens the Network page, from deep in a view (a bot's Other computers, while this computer is in no network). */
 export const OpenNetwork = createContext<(() => void) | null>(null)
 
-export type AppPage = 'bots' | 'threads' | 'workflows' | 'computers' | 'network' | 'extensions' | 'usage' | 'settings'
+export type AppPage = 'bots' | 'threads' | 'workflows' | 'browser' | 'computers' | 'network' | 'marketplace' | 'usage' | 'settings'
 
 const ENTRIES: { id: AppPage; title: string; icon: string }[] = [
   { id: 'bots', title: 'Bots', icon: 'bot' },
   { id: 'threads', title: 'Threads', icon: 'checklist' },
   { id: 'workflows', title: 'Workflows', icon: 'flowchart' },
+  { id: 'browser', title: 'Browser', icon: 'globe' },
   { id: 'computers', title: 'Computers', icon: 'desktopcomputer' },
   { id: 'network', title: 'Network', icon: 'codync.network' },
-  { id: 'extensions', title: 'Extensions', icon: 'square.grid.2x2' },
+  { id: 'marketplace', title: 'Marketplace', icon: 'puzzlepiece.extension' },
   { id: 'usage', title: 'Usage', icon: 'gauge.with.dots.needle.33percent' },
 ]
 
@@ -44,9 +45,9 @@ export const pageIcon = (page: AppPage) => ENTRIES.find((entry) => entry.id === 
 
 /**
  * The window's pages down its leading edge, icons only: Bots, Threads, Workflows (`workflows`: while a computer
- * offers them), Computers, Network, Extensions and Usage,
+ * offers them), Browser, Computers, Network, Marketplace and Usage,
  * then an available update, the account notice, Settings and the account's avatar, which opens the account's menu. `dots`
- * marks an entry with the highest notification dot of what is in it (Bots, Threads, Extensions), no count;
+ * marks an entry with the highest notification dot of what is in it (Bots, Threads, Marketplace), no count;
  * `approvals` counts the devices waiting to be let in (on Computers).
  */
 export function NavRail({ page, go, dots, approvals, workflows }: { page: AppPage; go: (page: AppPage) => void; dots: Partial<Record<AppPage, Dot | null>>; approvals: number; workflows: boolean }) {

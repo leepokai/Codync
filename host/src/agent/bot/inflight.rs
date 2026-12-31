@@ -11,14 +11,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// What the row holds: when the turn started, for a follow-up's turn its place in its chain, for a held turn its
-/// ceiling so a restart resumes it under the same hold (`docs/plans/trust-domains.md`), and how far into its chain it
-/// is.
+/// ceiling so a restart resumes it under the same hold (`docs/architecture/permissions.md#message-levels`), and how far
+/// into its chain it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "Stored", try_from = "Stored")]
 pub(super) struct Inflight {
     pub(super) started: i64,
     /// A follow-up's turn: how many follow-ups led to it.
     pub(super) follow_up: Option<u32>,
+    /// One the agent began by itself in its bot's chat (`HostTurn::Own`).
+    pub(super) own: bool,
     /// The hold of a turn held by its thread's level or a message's (`None` when unheld): its messages' part, since
     /// the thread's own level is worked out again (`hold_turn`).
     pub(super) hold: Option<Hold>,
@@ -35,6 +37,7 @@ pub(super) struct Inflight {
 struct Stored {
     started: i64,
     follow_up: Option<u32>,
+    own: bool,
     hold: Option<Held>,
     own_row: bool,
     hops: u8,
@@ -89,7 +92,8 @@ pub(super) fn keep_background_hold(store: &Store, bot: &str, hold: Hold) -> Resu
 impl From<Inflight> for Stored {
     fn from(turn: Inflight) -> Self {
         let hold = turn.hold.filter(|hold| *hold != Hold::FREE).map(Held::from);
-        Self { started: turn.started, follow_up: turn.follow_up, hold, own_row: turn.own_row, hops: turn.hops }
+        let Inflight { started, follow_up, own, own_row, hops, .. } = turn;
+        Self { started, follow_up, own, hold, own_row, hops }
     }
 }
 
@@ -98,13 +102,14 @@ impl TryFrom<Stored> for Inflight {
 
     fn try_from(row: Stored) -> Result<Self> {
         let hold = row.hold.map(Hold::try_from).transpose()?;
-        Ok(Self { started: row.started, follow_up: row.follow_up, hold, own_row: row.own_row, hops: row.hops })
+        let Stored { started, follow_up, own, own_row, hops, .. } = row;
+        Ok(Self { started, follow_up, own, hold, own_row, hops })
     }
 }
 
 impl Durable for Inflight {
     const KIND: &'static str = "turn";
-    const VERSION: u32 = 3;
+    const VERSION: u32 = 4;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match (from, value) {
@@ -125,6 +130,11 @@ impl Durable for Inflight {
                 row["hops"] = 0.into();
                 Ok(row)
             }
+            // Version 3 marked no turn the agent began by itself.
+            (3, mut row) => {
+                row["own"] = false.into();
+                Ok(row)
+            }
             (from, _) => crate::store::no_upgrade(Self::KIND, from),
         }
     }
@@ -134,6 +144,11 @@ impl Inflight {
     const FOLLOW_UP: &str = "follow_up";
     const HOLD: &str = "hold";
     const ROW: &str = "row";
+
+    /// A turn running since `started` with nothing else to say of it.
+    pub(super) fn plain(started: i64) -> Self {
+        Self { started, follow_up: None, own: false, hold: None, own_row: false, hops: 0 }
+    }
 
     /// The turn of `bot` that is marked as running, if one is and its row reads: one that doesn't isn't resumed.
     pub(super) fn load(store: &Store, bot: &str) -> Option<Self> {
@@ -189,7 +204,7 @@ impl Inflight {
                 _ => return None,
             }
         }
-        Some(Self { started, follow_up, hold, own_row, hops: 0 })
+        Some(Self { follow_up, hold, own_row, ..Self::plain(started) })
     }
 }
 
@@ -221,7 +236,7 @@ pub(crate) fn forget_running_turn(store: &Store, bot: &str) -> Result<()> {
 /// The row that marks a plain turn of `bot`'s as running since `started`, for tests elsewhere.
 #[cfg(test)]
 pub(crate) fn running_row(bot: &str, started: i64) -> Put {
-    Inflight::put(bot, Some(Inflight { started, follow_up: None, hold: None, own_row: false, hops: 0 }))
+    Inflight::put(bot, Some(Inflight::plain(started)))
 }
 
 /// When `bot`'s turn marked running started, for tests elsewhere.
@@ -257,7 +272,7 @@ mod tests {
 
     #[test]
     fn a_follow_ups_turn_and_a_held_turn_keep_their_state_across_a_restart() {
-        let plain = Inflight { started: 42, follow_up: None, hold: None, own_row: false, hops: 0 };
+        let plain = Inflight::plain(42);
         let chain = round_trip("1794650400000 follow_up 7");
         assert_eq!(chain, Inflight { started: 1_794_650_400_000, follow_up: Some(7), ..plain });
         assert_eq!(round_trip("42"), plain);
@@ -277,19 +292,22 @@ mod tests {
         let v3: Value = serde_json::from_str(include_str!("../../../tests/fixtures/durable/turn/v3.json")).unwrap();
         assert_eq!(Inflight::upgrade(1, v1).unwrap(), v2);
         let upgraded = Inflight::upgrade(2, v2).unwrap();
-        assert_eq!(serde_json::from_value::<Inflight>(upgraded).unwrap().hops, 0, "an older row doesn't say");
-        let read: Inflight = serde_json::from_value(v3.clone()).unwrap();
-        assert_eq!(serde_json::to_value(read).unwrap(), v3);
+        assert_eq!(upgraded["hops"], 0, "an older row doesn't say");
+        let v4: Value = serde_json::from_str(include_str!("../../../tests/fixtures/durable/turn/v4.json")).unwrap();
+        let upgraded: Inflight = serde_json::from_value(Inflight::upgrade(3, v3).unwrap()).unwrap();
+        assert!(!upgraded.own, "an older host marked none the agent began by itself");
+        let read: Inflight = serde_json::from_value(v4.clone()).unwrap();
+        assert_eq!(serde_json::to_value(read).unwrap(), v4);
         assert_eq!(read.hold.map(Hold::access), Some(Access::Ask));
     }
 
     #[test]
     fn a_level_this_host_doesnt_know_resumes_nothing() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
-        let row = r#"{"started":42,"follow_up":null,"hold":{"said":"allow","carried":"sometimes","row":"allow"},"own_row":false,"hops":0}"#;
+        let row = r#"{"started":42,"follow_up":null,"own":false,"hold":{"said":"allow","carried":"sometimes","row":"allow"},"own_row":false,"hops":0}"#;
         store
             .with_immediate(|tx| {
-                tx.execute("INSERT INTO durable VALUES('turn', 'b', 3, ?1)", [row])?;
+                tx.execute("INSERT INTO durable VALUES('turn', 'b', 4, ?1)", [row])?;
                 Ok(())
             })
             .expect("a row");

@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /** Glass with nothing recorded behind it (a menu in a sheet) takes the new theme's color when the theme changes under it. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = Application::class)
+@Config(sdk = [37], application = Application::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class GlassThemeTest {

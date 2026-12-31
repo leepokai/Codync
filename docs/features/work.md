@@ -1154,7 +1154,8 @@ another stays in that one's folder, and the bot's own folder never gets one.
   user and merge when asked; what its thread left running there through its shell stops when its task ends
   (`orphan_dev_servers_stopped`): only what has an agent above it, or left its tree there; the dev servers the host
   runs and what the user runs there (a terminal, an editor) stay. A task the user
-  stopped is looked over once its thread's turn has ended; it reports nothing.
+  stopped is looked over once its thread's turn has ended; it reports nothing. A question asked meanwhile is
+  answered once the look is over (`looked_over`).
 - **At host start** every kept worktree, and one whose look the last process didn't finish, is looked over again
   (`recheck`, from `pick_up`): one the user has merged since goes, with its branch. So does a worktree under
   `~/.codync/worktrees` that no task has as its own or works in any more (one inherited by a task that followed

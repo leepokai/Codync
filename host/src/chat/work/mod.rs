@@ -108,6 +108,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tasks::Task;
 
 /// An ended task stays in its box this long, then goes to the [`archive`] with its thread, kept until the user's
@@ -986,6 +987,23 @@ pub fn leaves_worktree(hub: &Hub, cfg: &BotConfig) -> bool {
     tasks::load(&hub.store, bot).iter().filter_map(|t| t.worktree.as_ref()).any(|w| w.leaves(&cfg.cwd))
 }
 
+/// Waits while the worktree that `cfg`, a thread's side session, works in is being looked over ([`Left::Settling`]),
+/// which may remove it: the thread's work just ended. What is written to the thread itself takes the worktree back
+/// instead (`thread::reopen`).
+pub async fn looked_over(hub: &Hub, cfg: &BotConfig) {
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.is_thread_side() && is_worktree(&cfg.cwd)) else { return };
+    // Subscribed before the first look, so no change between the look and the wait is missed.
+    let mut events = hub.events.subscribe();
+    let over = async {
+        while tasks::load(&hub.store, bot).iter().filter_map(|t| t.worktree.as_ref()).any(|w| w.settles(&cfg.cwd)) {
+            let _ = tokio::time::timeout(Duration::from_secs(1), events.recv()).await;
+        }
+    };
+    if tokio::time::timeout(worktree::LIMIT, over).await.is_err() {
+        tracing::warn!(thread = %cfg.id, "a side session starts in a worktree that is still being looked over");
+    }
+}
+
 /// Moves the thread that `cfg` is, or speaks for, back to the folder of the task it works on or worked on last, when that
 /// folder exists: its worktree's disappeared on disk. Returns the new working folder if moved.
 pub fn back_to_task_folder(hub: &Hub, cfg: &BotConfig) -> Option<String> {
@@ -1742,7 +1760,7 @@ mod tests {
                 if !waits(id) {
                     return true;
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
             false
         };

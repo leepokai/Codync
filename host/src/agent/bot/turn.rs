@@ -529,11 +529,12 @@ impl Actor {
 
     /// A thread whose folder went (a worktree it removed, as the project's rules asked), or is going, works where its row says now
     /// (`work::thread::back_to_folder`): its agent starts again there, resuming its session where the agent can
-    /// (`work::went_on` tells a new one what came before).
+    /// (`work::went_on` tells a new one what came before). A side session first waits until that is known.
     async fn leave_gone_folder(&mut self) {
         if !self.cfg.is_thread() {
             return;
         }
+        work::looked_over(&self.hub, &self.cfg).await;
         let there = tokio::fs::metadata(&self.cfg.cwd).await.is_ok_and(|meta| meta.is_dir());
         if there && !work::leaves_worktree(&self.hub, &self.cfg) {
             return;

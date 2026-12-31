@@ -3,7 +3,7 @@
 //! starts a thread, waits on it, reads it, writes to it and stops another; a retry with the same request id starts
 //! or sends nothing more; a narrowed call can't write; a revoked token stops at once.
 
-use common::git::git_repo;
+use common::git::{git_repo, hold_git};
 use common::host::Host;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -488,7 +488,7 @@ async fn the_end_of_a_threads_work_leaves_what_the_app_that_started_it_asked() {
 }
 
 /// The worktree a thread worked in goes with its end when nothing was done there: the thread still answers the app that
-/// started it, from the project's folder.
+/// started it, from the project's folder, also when asked before that worktree went.
 #[tokio::test]
 async fn an_apps_own_thread_answers_it_after_its_worktree_was_removed() {
     let host = Host::start().await;
@@ -506,17 +506,24 @@ async fn an_apps_own_thread_answers_it_after_its_worktree_was_removed() {
     let (thread, id) = launched(&host, &token, work).await;
     let working = task(&host, &bot, &id, |t| t["worktree"].is_object()).await;
     let worktree = PathBuf::from(working["worktree"]["path"].as_str().expect("a path"));
-    std::fs::write(worktree.join("release-look"), "").expect("released");
+    let release = |name: &str| std::fs::write(worktree.join(name), "").expect("released");
+    hold_git(&project, &worktree);
+    release("release-look");
     task(&host, &bot, &id, |t| t["status"] == "done").await;
+    // Its worktree is still being looked over.
+    let early = asked(&host, &token, &thread, "which files?").await;
+    release("release-git");
+    let answer = reply(&host, &token, &early).await;
+    assert_eq!(answer["status"], "completed", "{answer}");
     // Windows can't remove a folder a process is still in: the worktree may stay there, and it answers from that.
     if !cfg!(windows) {
         common::eventually("its worktree is removed", FLOW, async || !worktree.exists()).await;
     }
+    answered(&host, &token, &thread, "and why?").await;
+    let there = common::json_lines(&project.join("prompts.jsonl"));
     for question in ["which files?", "and why?"] {
-        answered(&host, &token, &thread, question).await;
-        let there = common::json_lines(&project.join("prompts.jsonl"));
         let there = there.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains(question)));
-        assert!(there || cfg!(windows), "its side session works in the project's folder");
+        assert!(there || cfg!(windows), "{question}: its side session works in the project's folder");
     }
     let _ = std::fs::remove_dir_all(project);
 }

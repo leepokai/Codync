@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// How long one git command may take.
-const LIMIT: Duration = Duration::from_mins(1);
+pub(super) const LIMIT: Duration = Duration::from_mins(1);
 /// Prefix for branches generated from the title.
 const BRANCH_PREFIX: &str = "codync/";
 const SLUG_MOST: usize = 40;
@@ -106,6 +106,11 @@ impl Worktree {
     /// Whether a thread that works in `cwd` works in this one, and it went or is about to.
     pub(super) fn leaves(&self, cwd: &str) -> bool {
         !self.left.there() && self.cwd == cwd
+    }
+
+    /// Whether a thread that works in `cwd` works in this one, and it is being looked over.
+    pub(super) fn settles(&self, cwd: &str) -> bool {
+        self.left == Left::Settling && self.cwd == cwd
     }
 
     /// `work[].worktree`, while there is one to go to.
@@ -840,6 +845,7 @@ pub async fn enter(hub: &Arc<Hub>, cfg: &BotConfig) -> Option<Worktree> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures::FutureExt as _;
 
     #[test]
     fn side_by_side_counts_threads_in_the_same_checkout_only() {
@@ -1438,6 +1444,27 @@ mod tests {
         assert_eq!(done.left(), Some(Left::InUse));
         let _ = crate::git::run(&repo, &["worktree", "remove", "--force", &done.claimed.path], LIMIT).await;
         let _ = std::fs::remove_dir_all(&done.claimed.path);
+        let _ = std::fs::remove_dir_all(repo);
+    }
+
+    /// Asked something right as its work ended, while its untouched worktree is being looked over: the side session that
+    /// answers starts once that is over, in its task's folder, never in one that is about to go.
+    #[tokio::test]
+    async fn a_side_session_waits_until_its_threads_worktree_was_looked_over() {
+        let Some(repo) = repo().await else { return };
+        let done = finished(&repo).await;
+        let side = BotConfig { id: crate::chat::group::chats::id("talk", &done.thread.id), ..done.thread.clone() };
+        let waits = |cfg| super::super::looked_over(&done.hub, cfg);
+        assert!(waits(&done.thread).now_or_never().is_some(), "the thread itself takes its worktree back");
+        let mut waiting = std::pin::pin!(waits(&side));
+        assert!(waiting.as_mut().now_or_never().is_none(), "its folder may go any moment");
+
+        settle_then(&done.hub, &done.owner.id, &done.task, done.claimed.clone(), None, |_| {});
+        waiting.await;
+
+        assert_eq!(done.left(), Some(Left::Removed));
+        let folder = super::super::back_to_task_folder(&done.hub, &side);
+        assert_eq!(folder.as_deref(), Some(done.owner.cwd.as_str()), "it answers from its task's folder");
         let _ = std::fs::remove_dir_all(repo);
     }
 

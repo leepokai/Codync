@@ -59,6 +59,8 @@ export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
 export type ArtifactBoxToggle = 'button' | 'draft' | 'voice_key' | 'escape' | 'sent'
 /** A row of a text field's right-click menu: a spelling suggestion, Add to dictionary, or an editing command. */
 export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
+/** A page the window's rail keeps under More while it is too short for all of them (`marketplace` is Extensions). */
+export type MorePage = 'workflows' | 'browser' | 'network' | 'marketplace'
 /** Whose terminal it is: an agent's install or sign-in, or the user's own shell. */
 export type TerminalKind = 'setup' | 'shell'
 /** How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key pressed and no
@@ -279,6 +281,10 @@ export type AnalyticsEvent =
   | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' | 'link' }
+  /** The window was too short for the whole rail, so More took the place of four pages, once per app session. */
+  | { event: 'rail_more_shown' }
+  /** A page was opened from the rail's More. */
+  | { event: 'rail_more_used'; page: MorePage }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
   /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */

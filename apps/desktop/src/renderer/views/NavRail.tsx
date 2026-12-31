@@ -1,15 +1,18 @@
 import { Action } from '../components/Primitives'
-import { createContext, useRef, useState } from 'react'
+import { createContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import type { MorePage } from '@shared/analytics'
+import { railOverflows } from '@shared/chat-layout'
 import { fill } from '@shared/fill'
 import { IconButton } from '../components/Controls'
 import { Icon } from '../components/Icon'
 import { NotificationDot } from '../components/NotificationDot'
-import type { Dot } from '@shared/dot'
+import { topDot, type Dot } from '@shared/dot'
 import { AnchoredMenu, type MenuItem } from '../components/Menu'
 import { useModel } from '../lib/observable'
 import type { BotRef } from '../lib/bot-ref'
 import { useTr } from '../lib/use-language'
 import { useAccount } from '../store/account'
+import { analytics, reportRailMore } from '../store/analytics'
 import { useApp } from '../store/context'
 import { ProfileAvatar } from './ProfileAvatar'
 import { UpdateBadge } from './UpdateButton'
@@ -29,7 +32,9 @@ export const OpenNetwork = createContext<(() => void) | null>(null)
 
 export type AppPage = 'bots' | 'threads' | 'workflows' | 'browser' | 'computers' | 'network' | 'marketplace' | 'usage' | 'settings'
 
-const ENTRIES: { id: AppPage; title: string; icon: string }[] = [
+interface Entry { id: AppPage; title: string; icon: string }
+
+const ENTRIES: Entry[] = [
   { id: 'bots', title: 'Bots', icon: 'bot' },
   { id: 'threads', title: 'Threads', icon: 'checklist' },
   { id: 'workflows', title: 'Workflows', icon: 'flowchart' },
@@ -40,44 +45,134 @@ const ENTRIES: { id: AppPage; title: string; icon: string }[] = [
   { id: 'usage', title: 'Usage', icon: 'gauge.with.dots.needle.33percent' },
 ]
 
+/** The pages a window too short for the whole rail keeps under More, all of them or none. */
+const MORE: readonly AppPage[] = ['workflows', 'browser', 'network', 'marketplace'] satisfies MorePage[]
+const goesUnderMore = (entry: Entry): entry is Entry & { id: MorePage } => MORE.includes(entry.id)
+
 /** A page's rail icon, also shown beside its list's title. */
 export const pageIcon = (page: AppPage) => ENTRIES.find((entry) => entry.id === page)?.icon ?? 'gearshape'
+
+interface Pages {
+  /** The page shown. */
+  page: AppPage
+  go: (page: AppPage) => void
+  dots: Partial<Record<AppPage, Dot | null>>
+}
 
 /**
  * The window's pages down its leading edge, icons only: Bots, Threads, Workflows (`workflows`: while a computer
  * offers them), Browser, Computers, Network, Marketplace and Usage,
  * then an available update, the account notice, Settings and the account's avatar, which opens the account's menu. `dots`
  * marks an entry with the highest notification dot of what is in it (Bots, Threads, Marketplace), no count;
- * `approvals` counts the devices waiting to be let in (on Computers).
+ * `approvals` counts the devices waiting to be let in (on Computers). In a window too short for all of it, More stands
+ * for four of the pages (`MORE`).
  */
-export function NavRail({ page, go, dots, approvals, workflows }: { page: AppPage; go: (page: AppPage) => void; dots: Partial<Record<AppPage, Dot | null>>; approvals: number; workflows: boolean }) {
-  const tr = useTr()
+export function NavRail({ page, go, dots, approvals, workflows }: Pages & { approvals: number; workflows: boolean }) {
+  const entries = ENTRIES.filter((entry) => workflows || entry.id !== 'workflows')
+  const { box, room } = useRoom()
+  const inMore = railOverflows(entries.length, room) ? entries.filter(goesUnderMore) : []
   return (
     <nav className="nav-rail drag">
-      {ENTRIES.filter((entry) => workflows || entry.id !== 'workflows').map(({ id, title, icon }) => (
-        <Action key={id} data-page={id} className={`nav-rail-entry no-drag ${id === page ? 'selected' : ''}`} title={tr(title)} aria-label={tr(title)} aria-current={id === page ? 'page' : undefined} onClick={() => go(id)}>
-          <Icon name={icon} size={16} weight="medium" />
-          {dots[id] ? <span className="nav-rail-dot"><NotificationDot dot={dots[id]} /></span> : null}
-          {id === 'computers' && approvals ? <span className="nav-rail-count" aria-hidden>{approvals}</span> : null}
-        </Action>
-      ))}
-      <span className="nav-rail-space" />
-      <AccountNotice />
-      <UpdateBadge size={32} />
-      <Action data-page="settings" className={`nav-rail-entry no-drag ${page === 'settings' ? 'selected' : ''}`} title={tr('Settings')} aria-label={tr('Settings')} aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
-        <Icon name="gearshape" size={16} weight="medium" />
-      </Action>
-      <AccountButton />
+      <div ref={box} className="nav-rail-pages">
+        {entries.map((entry) =>
+          entry === inMore[0] ? <MoreButton key="more" entries={inMore} page={page} go={go} dots={dots} />
+          : inMore.some((folded) => folded === entry) ? null
+          : (
+            <PageButton key={entry.id} {...entry} page={page} go={go} dot={dots[entry.id]}>
+              {entry.id === 'computers' && approvals ? <span className="nav-rail-count" aria-hidden>{approvals}</span> : null}
+            </PageButton>
+          ))}
+      </div>
+      <div className="nav-rail-foot">
+        <AccountNotice />
+        <UpdateBadge size={32} />
+        <PageButton id="settings" title="Settings" icon="gearshape" page={page} go={go} />
+        <AccountButton />
+      </div>
     </nav>
+  )
+}
+
+/**
+ * The height the rail has for its pages: what its foot leaves of the window. The box is that high whatever stands in it
+ * (nav-rail.css), so folding entries into More never changes what is measured, and one height always looks one way.
+ */
+function useRoom() {
+  const box = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(Infinity)
+  useLayoutEffect(() => {
+    const el = box.current!
+    const measure = () => setRoom(el.clientHeight)
+    // Before the first paint, so a low window never opens with the whole rail.
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return { box, room }
+}
+
+/** One place on the rail, named by its tooltip: a page, More, the account. */
+function RailButton({ title, selected, ...props }: Omit<ComponentProps<typeof Action>, 'className' | 'aria-label'> & { title: string; selected: boolean }) {
+  const tr = useTr()
+  return <Action {...props} className={`nav-rail-entry no-drag ${selected ? 'selected' : ''}`} title={tr(title)} aria-label={tr(title)} />
+}
+
+/** A rail icon with the notification dot of what is behind it. */
+function RailIcon({ name, dot }: { name: string; dot?: Dot | null }) {
+  return (
+    <>
+      <Icon name={name} size={16} weight="medium" />
+      {dot ? <span className="nav-rail-dot"><NotificationDot dot={dot} /></span> : null}
+    </>
+  )
+}
+
+function PageButton({ id, title, icon, page, go, dot, children }: Entry & Pick<Pages, 'page' | 'go'> & { dot?: Dot | null; children?: ReactNode }) {
+  const shown = id === page
+  return (
+    <RailButton data-page={id} title={title} selected={shown} aria-current={shown ? 'page' : undefined} onClick={() => go(id)}>
+      <RailIcon name={icon} dot={dot} />
+      {children}
+    </RailButton>
+  )
+}
+
+/** A place on the rail that opens a menu. `current`: the page shown is one of its rows. */
+function MenuButton({ title, current = false, items, children }: { title: string; current?: boolean; items: () => MenuItem[]; children: ReactNode }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <RailButton ref={button} title={title} selected={current || open} aria-current={current || undefined} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {children}
+      </RailButton>
+      <AnchoredMenu open={open} onClose={() => setOpen(false)} anchor={button} items={items} />
+    </>
+  )
+}
+
+/** The pages a low window has no room for, in a menu: the one shown is checked, and each has its dot, the highest of them on More. */
+function MoreButton({ entries, page, go, dots }: Pages & { entries: (Entry & { id: MorePage })[] }) {
+  useEffect(reportRailMore, [])
+  const items = (): MenuItem[] => entries.map(({ id, title, icon }) => ({
+    title, icon, dot: dots[id], selected: id === page,
+    action: () => {
+      if (id === page) return
+      analytics.track({ event: 'rail_more_used', page: id })
+      go(id)
+    },
+  }))
+  return (
+    <MenuButton title="More" current={entries.some(({ id }) => id === page)} items={items}>
+      <RailIcon name="circle.grid.2x2" dot={topDot(entries.map(({ id }) => dots[id]))} />
+    </MenuButton>
   )
 }
 
 /** The account's avatar: who is signed in, with signing out and deleting the account, or the ways to sign in. */
 function AccountButton() {
-  const tr = useTr()
   const account = useAccount()
-  const button = useRef<HTMLButtonElement>(null)
-  const [open, setOpen] = useState(false)
   const items = (): MenuItem[] =>
     account.isSignedIn
       ? [
@@ -91,14 +186,7 @@ function AccountButton() {
           { title: 'Continue with Google', action: () => void account.signIn('google') },
           { title: 'Continue with GitHub', action: () => void account.signIn('github') },
         ]
-  return (
-    <>
-      <Action ref={button} className={`nav-rail-entry no-drag ${open ? 'selected' : ''}`} title={tr('Account')} aria-label={tr('Account')} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <ProfileAvatar />
-      </Action>
-      <AnchoredMenu open={open} onClose={() => setOpen(false)} anchor={button} items={items} />
-    </>
-  )
+  return <MenuButton title="Account" items={items}><ProfileAvatar /></MenuButton>
 }
 
 /**

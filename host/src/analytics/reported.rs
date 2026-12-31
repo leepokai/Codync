@@ -450,6 +450,13 @@ pub enum Reported {
     PlanTabOpened {
         outcome: PlanTabOutcome,
     },
+    /// The desktop window was too short for its whole rail, so More took the place of four pages (once per app
+    /// session). Before 2.67.1 the account's avatar ran out of such a window while an update or the account notice showed.
+    RailMoreShown,
+    /// A page was opened from the rail's More: which.
+    RailMoreUsed {
+        page: MorePage,
+    },
     /// Group by computer or Group by status switched on a desktop list.
     ListLayoutChanged {
         list: ListName,
@@ -1062,6 +1069,19 @@ pub enum CopiedPart {
 pub enum SpellingDictionaryOutcome {
     Failed,
     Recovered,
+    #[serde(other)]
+    Other,
+}
+
+/// A page the desktop's rail keeps under More while its window is too short for all of them (`Reported::RailMoreUsed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MorePage {
+    Workflows,
+    Browser,
+    Network,
+    /// Extensions.
+    Marketplace,
     #[serde(other)]
     Other,
 }
@@ -2041,6 +2061,8 @@ mod tests {
                 json!({"event": "threads_heading_mark", "app": "desktop", "source": "bot", "bot_status": false}),
                 Event::ThreadsHeadingMark,
             ),
+            (json!({"event": "rail_more_shown", "app": "desktop"}), Event::RailMoreShown),
+            (json!({"event": "rail_more_used", "app": "desktop", "page": "marketplace"}), Event::RailMoreUsed),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
             (
                 json!({"event": "approval_outcome_overflow", "app": "desktop", "row": "grouped"}),

@@ -863,6 +863,9 @@ pub enum Event {
     PlanViewed,
     /// A plan thread's plan opened as a tab of the desktop's panel, or found no tab for it.
     PlanTabOpened,
+    /// The desktop window was too short for its whole rail, so More took the place of four pages; one was opened from it.
+    RailMoreShown,
+    RailMoreUsed,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
@@ -1386,6 +1389,8 @@ impl Event {
             Self::PreviewOpened => "preview_opened",
             Self::PlanViewed => "plan_viewed",
             Self::PlanTabOpened => "plan_tab_opened",
+            Self::RailMoreShown => "rail_more_shown",
+            Self::RailMoreUsed => "rail_more_used",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",

@@ -47,6 +47,15 @@ export function reportApprovalOutcomeOverflow(row: ApprovalRow) {
   analytics.track({ event: 'approval_outcome_overflow', row })
 }
 
+let railMoreReported = false
+
+/** `rail_more_shown`, once per app session: the window was too short for the whole rail, so More took four of its pages. */
+export function reportRailMore() {
+  if (railMoreReported) return
+  railMoreReported = true
+  analytics.track({ event: 'rail_more_shown' })
+}
+
 const overflowingParts = new Set<TextPart>()
 
 /** `text_overflow`, once per app session and part: a text ran past what it stands on. */

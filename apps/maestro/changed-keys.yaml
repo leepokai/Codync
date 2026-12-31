@@ -23,12 +23,11 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: ".*, key old"
           timeout: 60000
-      # Marketplace > Login profiles, which the link opens from the bot list.
-      - runFlow: subflows/bot-list.yaml
+      # Marketplace > Login profiles.
       - runFlow:
           file: subflows/open-link.yaml
           env:
-            FROM: ".*Filter conversations.*"
+            FROM: ".*, key old"
             LINK: codync-dev://plugins
             EXPECT: "Marketplace"
       - tapOn: "Login profiles"

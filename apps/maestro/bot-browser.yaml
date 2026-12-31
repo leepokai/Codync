@@ -9,7 +9,7 @@ tags:
   - bot-browser
 ---
 - evalScript: "${output.bot = { name: 'Shopper ' + maestro.platform }}"
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow:
     file: subflows/extension.yaml
     env:
@@ -35,6 +35,10 @@ tags:
 - runFlow: subflows/thread-back.yaml
 - assertVisible: ".*[0-9]+ connected.*"
 - tapOn: "Bots"
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.bot.name}.*"
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
     visible: ".*127.0.0.1 · Needs you"

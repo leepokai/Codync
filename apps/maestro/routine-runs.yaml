@@ -47,7 +47,7 @@ onFlowComplete:
     visible: "When to run"
     timeout: 10000
 - takeScreenshot: routine-runs-editor
-# Show routine runs off: the runs' line leaves the chat, "Created routine" stays. Starting again lands on the bot list.
+# Show routine runs off: the runs' line leaves the chat, "Created routine" stays.
 - runFlow: subflows/bot-list.yaml
 - runFlow: subflows/settings.yaml
 - scrollUntilVisible:

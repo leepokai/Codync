@@ -14,8 +14,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: computer-tab.js
-- runFlow:
-    file: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 - runFlow:
     file: subflows/extension.yaml
     env:
@@ -23,6 +22,10 @@ onFlowComplete:
 - assertVisible: ".*[0-9]+ connected.*"
 - takeScreenshot: ${maestro.platform}-browser-header
 - tapOn: "Bots"
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.bot.name}"
 - longPressOn: ${output.bot.name}
 - tapOn: "Edit profile"
 # Near the end of a long page.

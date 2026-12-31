@@ -21,12 +21,16 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: plan-thread.js
-- runFlow: subflows/bot-list.yaml
+- runFlow: subflows/start-app.yaml
 # No plan thread here: the chat's + → Plan stays listed, says so, and tells why instead of filling in `/plan `.
 - runFlow:
     when:
       true: ${output.bot.unavailable != null}
     commands:
+      - runFlow:
+          file: subflows/show-bots.yaml
+          env:
+            ROW: "${output.bot.name}"
       - tapOn: ${output.bot.name}
       - tapOn: "Add files"
       - assertVisible: "Plan,? Not available here"

@@ -40,7 +40,7 @@ flowchart TD
 
 - **Pushes cancelled whole CI runs.** Pull request #1352 took 54 minutes from open to merge. A fix was pushed 21 minutes into the runs, then a docs commit a minute later, and each push cancelled the runs in progress (every workflow's `concurrency`): three runs of about 21 minutes thrown away.
 - **The slow jobs set every round's pace.** On #1352: `Android e2e` about 31 minutes, `agent-upstream` about 29, the host's test suite about 24 on each OS, `Desktop e2e` about 18; everything else under 7 (`Prove`) or 3 ([today's times](#which-jobs-run-when)). Run on every push, they made each round of review fixes cost half an hour of waiting.
-- **The final gate rarely fails.** Before its pull request, a change is walked end to end, on this computer and, for Android and the host's Rust, [in the cloud](test-stack/in-the-cloud.md#in-a-change) ([after-code-change](after-code-change.md), step 1), so the slow jobs at the end seldom find something new. When they do, one more pass of the outer loop costs about as much as one round used to.
+- **Most changes pass the final gate.** Before its pull request, a change is walked end to end, on this computer and, for Android and the host's Rust, [in the cloud](test-stack/in-the-cloud.md#in-a-change) ([after-code-change](after-code-change.md), step 1). Of 222 that reached the gate from 2026-12-21 to 12-28, 34 really failed ([results](merging-many-prs/results.md#what-each-stage-catches)): each costs one more pass of the outer loop.
 - **Releases still run everything.** A release pull request into `main`, every push to a `release/*` branch, the nightly and manual runs keep every job on every run, as before: what the final gate defers on `dev`, the release checks again.
 
 ## The inner loop: review

@@ -1,5 +1,5 @@
 ---
-description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the Extensions cards), or ask why a phone screen moved.
+description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved.
 status: building
 updated: 2026-12-31
 ---
@@ -14,10 +14,11 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 ## Decided
 
-- 2026-12-31: Three tabs, Bots, Threads and Extensions, drawn as icons alone with their names for VoiceOver and TalkBack. Why: the row under the message box must stay low, and three marks are told apart without words.
+- 2026-12-31: Three tabs, Bots, Threads and More, drawn as icons alone with their names for VoiceOver and TalkBack. Why: the row under the message box must stay low, and three marks are told apart without words.
 - 2026-12-31: The bot list and the thread list move into one drawer at the left, under the header they have today. Why: a list is a way to a conversation, and the conversation is what people open the app for.
 - 2026-12-31: Bots opens the last bot's chat and Threads the last thread, each a tab's first page with the tabs under it. ＋, or a second tap on Threads, gives a new thread, and so does a phone without any. Why: both tabs then work by one rule.
-- 2026-12-31: Extensions is a page of four cards in two columns: Workflows, Browser, Network, Extensions. Why: four things used now and then don't each need a tab, and Network was three taps deep.
+- 2026-12-31: The third tab is a page of four cards in two columns: Workflows, Browser, Network, Extensions. Why: four things used now and then don't each need a tab, and Network was three taps deep.
+- 2026-12-31: That tab is called More and has four circles. Why: Extensions, with its four squares, is one of its cards, and two things can't share a name and a mark. The code's own names for its page (`ExtensionsTab`, `ExtensionsPage`) follow in the last part, so that the parts between keep to one name.
 - 2026-12-31: The page that adds agents, connectors and skills is called Extensions, with four squares, on every client. The name Marketplace and its puzzle piece (#1887) are taken back before any release had them. Why: people know the page by its own name and icon. Code and analytics keep `marketplace` for the page and `extensions` for where an event came from, as before.
 - 2026-12-31: Settings and Computers are the first two rows of the account's sheet, which the avatar opens. Why: a phone's settings are opened once a month, and the avatar is where people look for them.
 - 2026-12-31: What moves keeps its name and icon: Computers opens Computer management, with its gear, as before. Why: people find a page by them, so a new name or icon is a change of its own, asked for on its own.
@@ -33,12 +34,12 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 | Part | State | Pull request |
 |---|---|---|
-| The page that adds agents, connectors and skills keeps its name, Extensions, and its four squares, on every client and in the manual | building | |
+| The page that adds agents, connectors and skills keeps its name, Extensions, and its four squares, on every client and in the manual | built | #1930 |
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
-| Extensions' card page takes the place of the Workflows and Browser tabs, with one choice of computer for its cards; links and pinned workflows land on them | built | #1914 |
-| Three icons in a row of our own; Settings and Computers move into the account's sheet | building | |
-| A search box over that row on Extensions, for what its cards hold | building | |
-| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | building | |
+| A page of cards takes the place of the Workflows and Browser tabs, with one choice of computer for them; links and pinned workflows land on them | built | #1914 |
+| Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | building | |
+| A search box over that row on More, for what its cards hold | building | |
+| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | built | #1924 |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | building | |
 | What a thread has open (its pull request, browser, plan) sits over its message box; its bar keeps ⋯ alone, with the usage in it | built | #1915 |
@@ -53,7 +54,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 ## Open decisions
 
-- The third tab's name and icon. Its fourth card has the name Extensions and the four squares, so the tab needs its own; no part that shows the row of three icons is merged before.
+None.
 
 ## Not doing
 

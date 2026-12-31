@@ -40,9 +40,11 @@ onFlowComplete:
           timeout: 20000
       # One call at a time.
       - assertNotVisible: "Call"
-      - tapOn: "Extensions(, .*)?"
+      - tapOn:
+          id: "tab-more"
       - assertVisible: "End call"
-      - tapOn: "Workflows(, .*)?"
+      - tapOn:
+          id: "card-workflows"
       - assertVisible: "End call"
       - takeScreenshot: call-across-tabs
       - tapOn: "Threads(, .*)?"

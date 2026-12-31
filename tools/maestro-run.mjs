@@ -48,7 +48,7 @@ import { parseArgs } from 'node:util'
 import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
 import { flowsDir, flowsWith, narrow, planRuns, repeated } from './maestro-flows.mjs'
 import { maestroBin } from './maestro-install.mjs'
-import { answerSystem, bootAgain, closeAfterWalk, mustStillRun, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
+import { answerSystem, bootAgain, closeAfterWalk, mustStillRun, openPhones, phoneOf, reach, readyToClear, sandboxPhones } from './maestro-phones.mjs'
 import { endLeftover, GOODBYE, outputFolder, runMaestro } from './maestro-process.mjs'
 import { watchRefusals } from './maestro-real-agents.mjs'
 import { takeTurn } from './work-queue.mjs'
@@ -352,6 +352,7 @@ async function main() {
   // sleep-ok: the run's own time limit, cleared when it ends.
   const timer = minutes && setTimeout(() => stop.abort(new Error(`Stopped: its ${minutes} minutes are up.`)), minutes * 60_000)
   try {
+    await openPhones(phones)
     const seats = phones.map((phone, i) => ({ phone, lane: turn.lanes[i], mark: phones.length > 1 ? `[${phone.kind} ${phone.id.slice(0, 13)}] ` : '' }))
     await runFlows(runs, seats, box, { sandbox: box.name, bin, retries, results: values.results, ci: values.ci, signal: stop.signal, refusals: watchRefusals(box.home) })
   } finally {

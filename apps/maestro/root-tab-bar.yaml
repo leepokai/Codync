@@ -18,8 +18,9 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.bot.name}, view details"
     timeout: 10000
-# The Extensions tab stands for the row: nothing else on these pages reads so.
-- assertVisible: "Extensions(, .*)?"
+# The third tab stands for the row.
+- assertVisible:
+    id: "tab-more"
 - takeScreenshot: root-tab-bar
 # Threads opens on the thread shown last, or on a new one: tapped again, on a new one either way. (Where the tab still shows
 # the list itself, there is no drawer to its left yet: subflows/show-threads.yaml.)
@@ -35,7 +36,8 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "What should it work on\\?"
           timeout: 10000
-      - assertVisible: "Extensions(, .*)?"
+      - assertVisible:
+          id: "tab-more"
       - takeScreenshot: root-tab-bar-new-thread
 # Left without a word, the new thread gives way: Bots shows the chat again, as it was.
 - tapOn: "Bots(, .*)?"

@@ -68,7 +68,13 @@ fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value,
             str_arg(&b, "id")?,
             Some((str_arg(&b, "digest")?, b["baseRevision"].as_i64().context("baseRevision is required")?)),
         )?,
-        "workflows" => hub.workflows.list(hub)?,
+        "workflows" => {
+            let mut page = hub.workflows.list(hub)?;
+            if b["includeNative"] == true {
+                crate::workflows::native::include(&hub.store, &mut page)?;
+            }
+            page
+        }
         "workflow" => hub.workflows.workflow(hub, str_arg(&b, "id")?, b["reveal"].as_bool().unwrap_or(false))?,
         "createWorkflow" => hub.workflows.create(
             hub,
@@ -134,7 +140,14 @@ fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value,
                 before.and_then(|v| v["id"].as_str()),
             )?
         }
-        "workflowRun" => hub.workflows.run(hub, str_arg(&b, "runId")?)?,
+        "workflowRun" => {
+            let id = str_arg(&b, "runId")?;
+            if let Some(native) = id.strip_prefix("claude:") {
+                crate::workflows::native::view(&hub.store, native)?
+            } else {
+                hub.workflows.run(hub, id)?
+            }
+        }
         "rotateWorkflowWebhook" => hub.workflows.rotate(hub, str_arg(&b, "id")?, str_arg(&b, "nodeId")?)?,
         "runWorkflowStep" => {
             hub.workflows.run_step(hub, str_arg(&b, "id")?, str_arg(&b, "nodeId")?, str_arg(&b, "requestId")?)?

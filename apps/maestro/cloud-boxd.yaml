@@ -15,7 +15,7 @@ env:
 - runFlow: subflows/start-app.yaml
 # An account with no computer starts on first-run setup's install page, which it skips to reach the bots.
 - extendedWaitUntil:
-    visible: "(Install Codync.*|Skip|Extensions.*)"
+    visible: "(Install Codync.*|Skip|Threads.*)"
     timeout: 20000
 - runFlow:
     when:
@@ -83,8 +83,7 @@ env:
     visible: "EU · \\$5 free to start"
     timeout: 10000
 - assertNotVisible:
-    text: "More"
-    below: "Provider"
+    id: "cloudProviderKey\\..*"
 - tapOn: "Close"
 - extendedWaitUntil:
     notVisible: "Provider"

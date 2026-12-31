@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer with the bot list or the thread list (its swipe, bar and rows), what the Bots or the Threads tab opens on, when a list may move, where a call's bar stands, what the Account sheet holds, or the Extensions tab (its cards, its search, how Workflows, Browser, Network and Extensions pick their computer).
+description: Read when changing the phones' row of tabs, the drawer with the bot list or the thread list (its swipe, bar and rows), what the Bots or the Threads tab opens on, what stands at the top of a thread and over its message box, when a list may move, where a call's bar stands, what the Account sheet holds, or the More tab (its cards, its search, how each picks its computer).
 ---
 
 # Phone navigation
@@ -13,17 +13,18 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - [The bot list](#the-bot-list)
 - [Bots](#bots)
 - [Threads](#threads)
+- [A thread's page](#a-threads-page)
 - [A call](#a-call)
 - [The Account sheet](#the-account-sheet)
-- [Extensions](#extensions)
+- [More](#more)
 
 ## The row of tabs
 
-**Bots**, **Threads** and **Extensions** are three icons in a row of the app's own at the bottom, with no names and no bar behind them, so it can stand low under the thumb. Code: `TabRow.swift` on iPhone, over the system's `TabView`, whose bar stays hidden: `TabView` still keeps each tab's place. On Android `TabRow` in the `design` module.
+**Bots**, **Threads** and **More** are three icons in a row of the app's own at the bottom, with no names and no bar behind them, so it can stand low under the thumb. Code: `TabRow.swift` on iPhone, over the system's `TabView`, whose bar stays hidden: `TabView` still keeps each tab's place. On Android `TabRow` in the `design` module.
 
 - **Size.** Three places of 86 by 52, wider and higher than what is drawn so a thumb finds them. Each has a ground of 64 by 40, a capsule in `fieldStrong` that slides to the chosen tab. The ground ends 26 from the bottom of an iPhone's screen, 14 where the phone keeps nothing free there; on Android 6 above the gesture handle or the three buttons.
-- **Symbols.** `bot` at 26, `checklist` at 20, `square.grid.2x2` at 21 on iPhone, in boxes of 26, 26 and 25 on Android: drawn as large, since Material keeps more room around its own. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
-- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color. The tab in front has none: its page shows what it would say. On Extensions the Bots tab speaks only for the bot it shows, since the drawer's button there speaks for the others.
+- **Symbols.** `bot` at 26, `checklist` at 20, `circle.grid.2x2` at 21 on iPhone; on Android each in a box of 26, which draws them as large. Material has no four circles: Android's are our own drawables, in the lines of the bot mark. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
+- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color. The tab in front has none: its page shows what it would say. On More the Bots tab speaks only for the bot it shows, since the drawer's button there speaks for the others.
 - **Room.** A page scrolls clear of the row (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row, on Bots under the chat's bar, and in the open drawer under its list.
 - **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat or the thread a tab shows, which has its own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
 - **A tap on the tab in front** goes back to its first page; there already, Bots goes to the chat's newest message and Threads gives [a new thread](#threads).
@@ -31,7 +32,7 @@ How the iPhone and Android apps are moved around in, one section for each part a
 
 ## The drawer
 
-The bot list lies under the page at its left on **Bots** and **Extensions**, the thread list on **Threads**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots or threads the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws page and lists and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app); `BotListView` and `ThreadListView` are the lists. Each stays where it was scrolled to, and one takes the other's place only while the drawer is shut.
+The bot list lies under the page at its left on **Bots** and **More**, the thread list on **Threads**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots or threads the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws page and lists and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app); `BotListView` and `ThreadListView` are the lists. Each stays where it was scrolled to, and one takes the other's place only while the drawer is shut.
 
 - **The page** moves as a whole, round at its left corners (50, close to the phone's own) under a veil of `fieldStrong` that comes with it: no shadow, which would be drawn again at every step. The drawer is 354 wide, or 44 less than a narrow screen: a tap on what is left of the page closes it.
 - **The swipe** counts once it is clearly more across than down (1.15 times), and is judged by where it would come to rest (its place plus 0.42 of its speed), never by a speed it must reach. Past its end the page gives only a little. A finger takes over a page on its way, and the spring that ends a swipe (0.36 s, no bounce) starts at the finger's speed. Once some of the drawer shows, a swipe either way moves the page, also one that begins on the list.
@@ -70,6 +71,10 @@ The tab shows a thread, not a list: the one opened last (`lastThread`, kept for 
 - **The list catches up only when nobody touches it.** Threads start, ask and finish all the time, so its rows keep their places while the drawer is open too, but someone may keep it open for minutes: 10 seconds after the last touch the new threads come in and the order is right again. What the user changes in the filter menu shows at once, and older threads join at its end as the finger gets there. What a search found isn't held: it is sorted by when a thread began, which never changes.
 - **A question asked in a bot's chat** has no thread of its own: its row opens that chat.
 
+## A thread's page
+
+At the top right its bar has **⋯**, after ＋ where the thread is the Threads tab's own page. What the thread has open (its bot's browser, its pull request, its plan) stands over its message box in glass pills (`BoxPill`), and how much of its plan its account has used is a row of ⋯. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which pills come first and what ⋯ leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
+
 ## A call
 
 A [call](../../features/voice-call.md) is the account's, not the chat's it began in (`AccountStore.call` on iPhone, `LocalCall` on Android): another tab, chat or thread leaves it alone. It ends with its bot, its computer or its account.
@@ -86,9 +91,9 @@ The avatar in the drawer's bar opens it: **Settings**, **Computers** and **Scan 
 
 A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.show`, `showExtensions`): it would open under them.
 
-## Extensions
+## More
 
-The third tab (`square.grid.2x2`) holds what a computer has beside its bots: four cards in two columns, **Workflows**, **Browser**, **Network** and **Extensions** (agents, connectors and skills, by the name and the four squares they have on every client), each pushing its page over them. Its bar has the drawer's button at the leading end. Code: `ExtensionsTab.swift` on iPhone, `ExtensionsTab.kt` on Android; the pages keep their own files.
+The third tab (`circle.grid.2x2`) holds what a computer has beside its bots: four cards in two columns, **Workflows**, **Browser**, **Network** and **Extensions** (agents, connectors and skills, by the name and the four squares they have on every client), each pushing its page over them. The tab has a name and a mark of its own, since Extensions is one of the four. The ⋯ of a thread and of a few pages is called More too: a test finds the tab by its id, `tab-more`. Its bar has the drawer's button at the leading end. Code: `ExtensionsTab.swift` on iPhone, `ExtensionsTab.kt` on Android; the pages keep their own files.
 
 A card is the agent bubble's ground with corner `xl`, at least 132 high: the name (body, semibold), one line under it and its symbol at the bottom left. The symbols are the text's ink, not a color each: a color there would only decorate, and amber has to stand out. In a window wide enough for a sidebar the four stand in one row; at the accessibility text sizes they are one column, so no name is cut.
 
@@ -105,7 +110,7 @@ The line says what would make somebody open the card, never what the card is for
 
 **One computer for three cards.** Workflows, Network and Extensions are one computer's. Its badge at the top right (`ComputerPicker`, a menu of every computer with what is wrong beside one that can't be reached) picks it for all three, on the cards and on those pages, and the line under the title names it. A computer whose workflow waits for an approval says *Needs you* in that menu, and while it isn't the one shown, the badge has the amber dot: the tab's dot counts the runs of every computer, so something on the page has to say where. With one computer there is no badge, and the cards' title stands alone. It starts on the computer used last, as Usage does. Browser has no badge: it lists every computer's, each in a card of its own, because a page that needs the user can be on any of them.
 
-**Search** is a box on glass (`SearchBox`) where a chat has its message box: 48 high, its end 80 from the bottom of the screen, 8 over the keyboard. Words in it put results in place of the cards, for the picked computer: **Workflows**, **Agents**, **Skills**, then **Connectors**, last because the registry is asked only once typing pauses for 0.3 s and answers late. A row opens what its own list opens. Its × empties the box and puts the keyboard away. `extensions_searched` says what was opened from it, or that nothing was ([events](../../reference/analytics-events.md)).
+**Search** is a box on glass (`SearchBox`) where a chat has its message box: 48 high, its end 80 from the bottom of the screen, 8 over the keyboard. Words in it put results in place of the cards, for the picked computer: **Workflows**, **Agents**, **Skills**, then **Connectors**, last because the registry is asked only once typing pauses for 0.3 s and answers late. A row opens what its own list opens. Its × empties the box and puts the keyboard away. `more_searched` says what was opened from it, or that nothing was ([events](../../reference/analytics-events.md)).
 
 **Links** land on the page with the cards under it, so Back always leads to them: a pinned workflow (and on iPhone `codync://workflows`; Android has no such link) on Workflows (and that workflow, at the run or step they name), a workflow's notification on its run, `codync://plugins` on the agents, connectors and skills. The same workflow link or notification opened again leads there again, also from a page opened over it. An account that is left takes the pages and the picked computer with it.
 

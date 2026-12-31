@@ -20,7 +20,7 @@ import org.junit.Test
 class TabRowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val waits = TabDot(Color.Red, "Needs you", "dot-needsYou")
-    private fun tabs(dot: TabDot?) = listOf(TabItem("Bots", "Bots", "bot", 26.dp), TabItem("Threads", "Threads", "checklist", 26.dp, "checklist.bold", dot))
+    private fun tabs(dot: TabDot?) = listOf(TabItem("Bots", "Bots", "bot"), TabItem("Threads", "Threads", "checklist", "checklist.bold", dot))
 
     @Test fun everyTapIsHeardAlsoOnTheTabInFront() {
         val front = mutableStateOf("Bots")

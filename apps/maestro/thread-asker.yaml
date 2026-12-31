@@ -28,8 +28,9 @@ onFlowComplete:
 # A page over the chat takes the row of tabs away, and an iPhone's swipe-back let go early leaves both as they are. There
 # the row goes by which page is open, so it comes in with Back's transition instead of after it (#789). The flow guards
 # only away/there, not that timing: Maestro's assertions wait, so a row arriving 0.4 s late passes too; the timing shows
-# only in a screen recording. (The Extensions tab stands for the row: nothing else on these pages reads so.)
-- assertNotVisible: "Extensions(, .*)?"
+# only in a screen recording. (The third tab stands for the row.)
+- assertNotVisible:
+    id: "tab-more"
 - runFlow:
     when:
       platform: iOS
@@ -40,7 +41,8 @@ onFlowComplete:
           duration: 800
       - waitForAnimationToEnd
       - assertVisible: "${output.title}, ${output.asker}"
-      - assertNotVisible: "Extensions(, .*)?"
+      - assertNotVisible:
+          id: "tab-more"
 - tapOn: "${output.title}, ${output.asker}"
 - extendedWaitUntil:
     visible: ".*${output.bot.name}.*Answered.*"
@@ -69,7 +71,8 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.title}, ${output.asker}"
     timeout: 20000
-- assertNotVisible: "Extensions(, .*)?"
+- assertNotVisible:
+    id: "tab-more"
 - tapOn: "Back"
 - extendedWaitUntil:
     visible: ".*${output.bot.name}.*Answered.*"
@@ -79,5 +82,6 @@ onFlowComplete:
       true: ${output.threadsInDrawer}
     commands:
       - extendedWaitUntil:
-          visible: "Extensions(, .*)?"
+          visible:
+            id: "tab-more"
           timeout: 30000

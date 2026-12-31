@@ -99,12 +99,13 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   const chatting = chatOpen && !!selected && store.buildsWorkflowsInThreads
 
   const summary = store.workflows.find((item) => item.id === selected) ?? null
+  const native = selected?.startsWith('claude:')
   const historical = viewed !== null && versionGraph === null
   const shown = versionGraph ?? (viewed && historical ? viewed.graph : graph)
   const paths = !historical && !versionGraph && pathDetail?.id === selected && pathDetail?.revision === summary?.revision ? pathDetail?.preview : undefined
   const steps = [...(historical ? viewed.steps : liveRun?.steps ?? []), ...solo]
   const live = !!liveRun && (liveRun.status === 'running' || liveRun.status === 'approval' || liveRun.status === 'stopping')
-  const screen: Screen = !selected ? 'workflows' : versionGraph || historical ? 'workflowRun' : 'workflowEditor'
+  const screen: Screen = !selected ? 'workflows' : native || versionGraph || historical ? 'workflowRun' : 'workflowEditor'
   useScreenViewed(screen, selected)
 
   useEffect(() => {
@@ -174,6 +175,14 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     void (async () => {
       try {
         const client = await store.ready()
+        if (selected.startsWith('claude:')) {
+          const { run } = await fetchWorkflowRun(client, selected)
+          if (cancel) return
+          runIdRef.current = selected
+          setLiveRun(run)
+          sync(selected, false)
+          return
+        }
         const { workflow } = await fetchWorkflow(client, selected, false)
         if (cancel) return
         adopt(workflow)
@@ -346,6 +355,27 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   }
   const pinned = selected ? isWorkflowPinned(store.computer.id, selected) : false
   const stepMap = latestStepByNode(steps)
+  if (native) {
+    const observed = liveRun?.id === selected ? liveRun : null
+    return (
+      <div className="workflow-observation" ref={page}>
+        <VStack gap={12}>
+          <Text weight="semibold">{summary?.title}</Text>
+          <Text tone="secondary">{tr('Read only')}</Text>
+          {notice ? <Text>{tr(notice)}</Text> : null}
+          {observed ? <Text>{tr(runStatusLabel(observed.status))}</Text> : null}
+          {observed?.steps.map((step, index) => (
+            <VStack key={step.id} gap={4}>
+              {/* eslint-disable-next-line interface/text -- phase title from the workflow author */}
+              {step.phase && step.phase !== observed.steps[index - 1]?.phase ? <Text weight="semibold">{step.phase}</Text> : null}
+              <Text>{stepTitle(step, tr)}</Text>
+              <Text tone="secondary">{step.agents?.join(' → ')} · {tr(runStatusLabel(step.status))}</Text>
+            </VStack>
+          ))}
+        </VStack>
+      </div>
+    )
+  }
   const calls = steps.filter((step) => step.nodeId.startsWith('call-') && !shown.nodes.some((node) => node.id === step.nodeId))
 
   return (

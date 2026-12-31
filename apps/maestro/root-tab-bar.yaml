@@ -33,6 +33,18 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar-new-thread
+# The keyboard has the row's place until a tap on the page puts it away, as one on a chat does.
+- tapOn: "What should it work on\\?"
+- extendedWaitUntil:
+    notVisible:
+      id: "tab-more"
+    timeout: 10000
+- tapOn:
+    point: "50%,30%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+    timeout: 20000
 # Left without a word, the new thread gives way: Bots shows the chat again, as it was.
 - tapOn: "Bots(, .*)?"
 - extendedWaitUntil:

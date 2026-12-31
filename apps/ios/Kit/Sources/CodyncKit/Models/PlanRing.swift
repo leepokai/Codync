@@ -1,11 +1,11 @@
 import Foundation
 
-/// How much of its plan the account a thread runs on has used, in the window its header ring shows (`work[].plan`).
-/// The host picks the window (`usage::ring`): the week, unless another window that holds the thread back is past the
-/// host's fixed 75% (`HEADROOM_PERCENT`) and fuller, which is what stops the thread first.
+/// How much of its plan the account a thread runs on has used, in the one window its ⋯ names (`work[].plan`, the ring in
+/// the desktop's header). The host picks the window (`usage::ring`): the week, unless another window that holds the
+/// thread back is past the host's fixed 75% (`HEADROOM_PERCENT`) and fuller, which is what stops the thread first.
 public struct PlanRing: Codable, Hashable, Sendable {
-    /// How close the window is to its limit, which the ring's color follows.
-    public enum Level: String, Codable, Hashable, Sendable {
+    /// How close a plan's window is to its limit, which its color follows.
+    public enum Level: Hashable, Sendable {
         /// Room left: ink.
         case low
         /// Past `headroom`: amber.
@@ -16,46 +16,38 @@ public struct PlanRing: Codable, Hashable, Sendable {
         /// The host's fixed `HEADROOM_PERCENT`, where background work waits.
         public static let headroom = 75.0
 
-        /// A plan window's level by how much of it is used, as the host says the ring's.
+        /// A plan window's level by how much of it is used.
         public init(percent: Double) {
             self = percent >= 100 ? .exhausted : percent > Self.headroom ? .near : .low
         }
     }
 
-    /// The window's id (`seven_day`, `five_hour`…) and its name as the Usage tab shows it ("Weekly").
-    public var id: String
+    /// The window's name as the host has it ("Weekly", "5-hour").
     public var label: String
     /// Whole percent used, 0 to 100.
     public var percent: Int
-    public var level: Level
-    public var resetsAt: Int64?
     /// The agent's checks fail since this reading: the Usage tab's "Out of date".
     public var outOfDate: Bool
 
-    public init(id: String, label: String, percent: Int, level: Level, resetsAt: Int64? = nil, outOfDate: Bool = false) {
-        self.id = id
+    public init(label: String, percent: Int, outOfDate: Bool = false) {
         self.label = label
         self.percent = percent
-        self.level = level
-        self.resetsAt = resetsAt
         self.outOfDate = outOfDate
     }
 
-    private enum CodingKeys: String, CodingKey { case id, label, percent, level, resetsAt, outOfDate }
+    private enum CodingKeys: String, CodingKey { case label, percent, outOfDate }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
         label = try c.decode(String.self, forKey: .label)
         percent = min(100, max(0, try c.decode(Int.self, forKey: .percent)))
-        level = try c.decode(Level.self, forKey: .level)
-        resetsAt = try c.decodeIfPresent(Int64.self, forKey: .resetsAt)
         outOfDate = (try c.decodeIfPresent(Bool.self, forKey: .outOfDate)) ?? false
     }
 
-    /// What it says out loud: "Weekly · 42% used", the window named as the Usage tab names it ("Session" for the
-    /// 5-hour one).
+    /// "Weekly · 42% used", the window named as the Usage tab names it ("Session" for the 5-hour one), then "Out of date"
+    /// where it is.
     public func line(_ tr: (String) -> String = { L10n.tr($0) }) -> String {
-        "\(tr(UsageWindow.title(ofLabel: label))) · \(L10n.fill(tr("{percent}% used"), ["percent": String(percent)]))"
+        [tr(UsageWindow.title(ofLabel: label)), L10n.fill(tr("{percent}% used"), ["percent": String(percent)]),
+         outOfDate ? tr("Out of date") : nil].compactMap(\.self).joined(separator: " · ")
     }
 }

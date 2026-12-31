@@ -972,25 +972,17 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect(WorkTask.Context(used: 300_000, size: 200_000).percent == 100)
 }
 
-@Test func aThreadsRingReadsThePlanTheHostPickedAndOneItCantReadIsNone() throws {
-    let work = try bot(#","work":[{"id":"a","title":"A","status":"working","plan":{"id":"seven_day","label":"Weekly","percent":42,"level":"low","resetsAt":5}},{"id":"b","title":"B","status":"working","plan":{"id":"five_hour","label":"5-hour","percent":100,"level":"exhausted","outOfDate":true}},{"id":"c","title":"C","status":"working","plan":{"id":"x","label":"X","percent":1,"level":"newer"}},{"id":"d","title":"D","status":"working"}]"#).work
-    #expect(work[0].plan == PlanRing(id: "seven_day", label: "Weekly", percent: 42, level: .low, resetsAt: 5))
+@Test func aThreadsUsageReadsThePlanTheHostPickedAndOneItCantReadIsNone() throws {
+    let work = try bot(#","work":[{"id":"a","title":"A","status":"working","plan":{"id":"seven_day","label":"Weekly","percent":42,"level":"low","resetsAt":5}},{"id":"b","title":"B","status":"working","plan":{"id":"five_hour","label":"5-hour","percent":100,"level":"exhausted","outOfDate":true}},{"id":"c","title":"C","status":"working","plan":{"id":"x","label":"X","percent":"most"}},{"id":"d","title":"D","status":"working"}]"#).work
+    #expect(work[0].plan == PlanRing(label: "Weekly", percent: 42))
     #expect(work[0].plan?.line(english) == "Weekly · 42% used")
-    #expect(work[1].plan?.level == .exhausted && work[1].plan?.outOfDate == true)
-    #expect(work[1].plan?.line(english) == "Session · 100% used", "named as the Usage tab names it")
-    #expect(work[2].plan == nil && work[3].plan == nil, "a level from a newer host, or none: no ring")
+    #expect(work[1].plan?.line(english) == "Session · 100% used · Out of date", "named as the Usage tab names it")
+    #expect(work[2].plan == nil && work[3].plan == nil, "unreadable, or none")
     #expect(work.count == 4)
 }
 
 @Test func aPlanWindowsColorFollowsTheUsageGuard() {
     #expect([75.0, 75.5, 99.9, 100].map(PlanRing.Level.init(percent:)) == [.low, .near, .near, .exhausted])
-}
-
-@Test func aThreadsHeaderOffersTryAgainAfterAFailure() {
-    let failed = task("a", .failed)
-    #expect(WorkSections([failed]).quickAction(for: failed, maxThreads: nil) == .retry)
-    let working = task("b", .working)
-    #expect(WorkSections([working]).quickAction(for: working, maxThreads: nil) == nil, "Stop is the composer's")
 }
 
 @Test func aRoutinesRunIsRenamedOnlyWhereItsHostRenamesItAndAnotherBotsRequestNever() {

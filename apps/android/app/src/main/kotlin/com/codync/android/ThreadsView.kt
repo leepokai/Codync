@@ -135,7 +135,7 @@ private data object ThreadsPage
     LaunchedEffect(onScreen) { if (!onScreen) viewing = null }
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
-        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back)
+        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back, openChat = { store.openChat(of.bot, it) })
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }
@@ -180,8 +180,6 @@ private class ThreadRowActions(val accounts: AccountStore, private val openThrea
         task.status == WorkStatus.NeedsYou -> store.openCard(of.bot.id, task)
         else -> store.openDetails(of.bot.id)
     }
-
-    fun openChat(of: WorkingBot, task: WorkTask, store: AppStore) = if (task.asksInChat) store.openCard(of.bot.id, task) else store.openBot(of.bot.id)
 }
 
 /**
@@ -381,7 +379,7 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
     return {
         threadMenuItems(task, bot, ThreadMenuActions(enabled = state.actualConnection is LinkState.Ready && workKey(bot.id) !in state.busy,
             openThread = { actions.show(of, task) }.takeIf { task.thread != null },
-            openChat = { actions.openChat(of, task, store) },
+            openChat = { store.openChat(bot, task) },
             rename = { actions.name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { state.renamesThreads },
             routineRunsTalk = state.routineRunsTalk, openLink = { uri.open(it, OutboundLink.PullRequest) },
             run = { store.runWork(it, task, bot, actions.ask) { store.openDetails(bot.id, DetailsTab.Settings) } },

@@ -38,9 +38,28 @@ import Testing
         await remotes[0].emit(bot("old", rev: 1))
         #expect(await until { accounts.roster.count == 2 })
         #expect(accounts.awaitsBots, "the first computer has another")
+        #expect(accounts.store(for: second.id)?.awaitsBots == false, "each computer's heading goes by its own bots")
 
         await remotes[0].emit(bot("new", rev: 2))
         #expect(await until { !accounts.awaitsBots })
+    }
+
+    /// A write no event carries (a memory file, a prune) leaves a computer's rev ahead of all it sends.
+    @Test func aComputerWithoutBotsIsWaitedForOnlyUntilItSentAllItHas() async {
+        let (storage, suite) = context()
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let accounts = phone(storage)
+        defer { accounts.retire() }
+        for remote in remotes {
+            #expect(await until { await remote.subscribed })
+            await remote.emit(#"{"type":"hello","hostId":"h1","rev":9,"catchUp":1}"#)
+        }
+        #expect(await until { accounts.computers.allSatisfy { accounts.store(for: $0.id)?.connection == .online } })
+        #expect(accounts.awaitsBots, "one more event is on its way")
+
+        for remote in remotes { await remote.emit(#"{"type":"icons","icons":{},"iconsRevision":0}"#) }
+        #expect(await until { !accounts.awaitsBots })
+        #expect(accounts.roster.isEmpty)
     }
 
     @Test func aComputerThatDoesntAnswerIsntWaitedFor() async {

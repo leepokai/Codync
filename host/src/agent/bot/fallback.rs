@@ -1213,7 +1213,7 @@ mod tests {
         crate::agent::init_runtime();
         for (started_after, reported) in [(-1, 1), (1, 0)] {
             let hub = crate::chat::calls::context::tests::hub();
-            let cfg = crate::chat::calls::context::tests::bot("b", "B", "/tmp");
+            let cfg = crate::chat::calls::context::tests::bot("b", "B", "/nowhere");
             hub.store.save_bot(&cfg).expect("saved");
             let notice = hub.add_entry(&Lane::main("b"), EntryKind::Notice, 1, &json!({"text": "out of usage"}));
             let notice = notice.expect("a notice");

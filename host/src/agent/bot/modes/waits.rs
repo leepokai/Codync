@@ -176,7 +176,7 @@ mod tests {
     use serde_json::{Value, json};
 
     fn bot(backend: &str, mode: &str) -> BotConfig {
-        serde_json::from_value(json!({"id": "a", "name": "A", "backend": backend, "cwd": "/tmp", "mode": mode}))
+        serde_json::from_value(json!({"id": "a", "name": "A", "backend": backend, "cwd": "/nowhere", "mode": mode}))
             .expect("a bot")
     }
 

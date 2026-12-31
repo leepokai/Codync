@@ -143,12 +143,15 @@ pub fn clear(store: &Store, id: &str) {
     }
 }
 
-/// `c`'s listing with its health and whether it needs Reconnect: its sign-in ended, or its server refused the key.
+/// Whether `c` needs Reconnect before a bot can use it: its sign-in ended, or its server refused the key.
+pub fn needs_reconnect(store: &Store, c: &Connector) -> bool {
+    c.oauth.as_ref().is_some_and(|o| !o.signed_in()) || of(store, c).is_some_and(|h| h.state == State::Rejected)
+}
+
+/// `c`'s listing with its health and whether it [needs Reconnect](needs_reconnect).
 pub fn annotate(store: &Store, c: &Connector, public: &mut Value) {
-    let health = of(store, c);
-    let rejected = health.as_ref().is_some_and(|h| h.state == State::Rejected);
-    public["needsReconnect"] = (public["needsReconnect"] == true || rejected).into();
-    public["health"] = health.map_or(Value::Null, |h| h.public());
+    public["needsReconnect"] = needs_reconnect(store, c).into();
+    public["health"] = of(store, c).map_or(Value::Null, |h| h.public());
 }
 
 #[cfg(test)]

@@ -8,21 +8,10 @@ Under the open section, one line says where that section comes from: agents from
 | --- | --- | --- |
 | Agents | `host/crates/agent/src/backends.rs`, `host/crates/agent/src/registry.rs`, `host/crates/agent/src/node.rs` | Detect installed harnesses, resolve ACP registry adapters, provide Node.js for npm agents |
 | Connectors | `host/src/market/mod.rs`, `registry.rs`, `install.rs`, `custom.rs` | Discover MCP servers or add one manually; install per computer; on for every bot unless a bot turns it off |
-| Connected apps | `host/src/market/composio.rs` | Expose connected Composio apps as connectors |
+| Apps such as Gmail or Slack | `host/src/market/composio.rs`, `requests/app.rs` | Connected through Composio's connector: [apps through Composio](marketplace/apps.md) |
 | Skills | `host/src/market/skills.rs` | Instruction folders containing `SKILL.md`, stored under `~/.codync/skills/<id>`; on for every bot unless a bot turns it off |
 
-Composio Connect is featured in Connectors through the official MCP Registry
-(`io.github.ComposioHQ/composio`, `https://connect.composio.dev/mcp`). Install it
-and sign in with the shared MCP OAuth flow; no Platform API key is needed.
-The agent discovers and connects apps through Composio's hosted tools. For
-manual header authentication, add the endpoint as a custom connector with
-`x-consumer-api-key: ck_…`. Consumer keys are not interchangeable with Platform
-project keys (`ak_…`, sent as `x-api-key`), which the legacy Platform integration uses. The Apps shelf and Platform-key
-setup have been removed from Extensions; existing connections and pending
-connection requests remain supported.
-All clients render the host's connector catalog and use its existing sign-in
-flow; Composio is installed from Connectors on every client. The terminal already
-has only Agents, Connectors and Skills tabs.
+Composio is installed from Connectors like any other, on every client ([apps through Composio](marketplace/apps.md)).
 
 Install runs the CLI's own native installer where it has one, on Windows too (Claude Code, Codex, Grok, Qwen, Droid, Qoder, Cursor…, `Install` in `backends.rs`); CLIs published only on npm (Gemini, Cline, Auggie, Kilo…) install with `codync-host npm install -g <package>`, npm on the computer's own Node or else on Codync's. A CLI with its own ACP mode then runs as installed, without Node.js (except an OpenCode older than 2: the registry build runs in its place, [OpenCode](../upstream-agents/opencode.md)). Refreshing the agents re-reads the PATH a fresh login would get (the login shell's; on Windows the user's and machine's PATH from the registry), so a CLI found by an installer that just ran shows up without restarting the host. On Unix the same `$SHELL -ilc` run reads the login shell's whole environment (`env -0`, into a file the shell creates in a folder only the user can open, so an rc file's `noclobber` doesn't block it), but only `PATH` is used from it. Its other variables reach an agent only when the user imports them into an API key [login profile](login-profiles.md) (a key exported in `~/.zshrc` for OpenCode's `{env:KEY}`): the host reads the ticked names then and keeps the values in its vault, so nothing from the shell reaches an agent unasked, and a proxy or TLS variable can't change how an agent or the host connects. Many agents' ACP adapters are npm packages (Pi's, Gemini's, Qwen's…), installed once and run on Node. On a computer without Node.js, the agent list marks each of them `node: "missing"` (only then is the field there; `added` once Codync's copy is in place) and they aren't available; Extensions shows one *Add Node.js* notice above the agents, each such agent reads *Needs Node.js*, and its setup sheet gets a Node.js step between Install and Sign in. Adding it (`agentSetup {step: "node"}`, a setup terminal running `codync-host node`) downloads the official Node.js of a pinned version (`VERSION` and SHA-256s in `node.rs`) once into `~/.codync/node/<version>`; npm installs with it go to `~/.codync/node/global`. Both folders come last on the agent search path, so the computer's own Node and CLIs always win, and nothing outside `~/.codync` changes. Linux builds of Node need glibc: on musl distros (Alpine) install Node.js yourself.
 

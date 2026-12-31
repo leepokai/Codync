@@ -186,7 +186,7 @@ A change is reported as `connector_health_changed` (`from` `rejected` to `ok` is
 ## Conversation requests
 
 The built-in `connectors` MCP offers search_connectors, list_connectors,
-request_connection, request_app (Composio), and request_secret. Requests become
+request_connection, request_app ([apps through Composio](marketplace/apps.md)), and request_secret. Requests become
 notice entries with structured connectionRequest data. They identify the requesting
 bot, service, destination field, purpose and status; they contain no credentials.
 

@@ -17,7 +17,7 @@ mkdir -p "$home"
 # a run never registers a computer there: its address is this machine's own, where nothing listens but the stand-in of
 # cloud-assistants.yaml (apps/maestro/cloud-assistants-setup.mjs), which turns the cloud on for that flow alone.
 # What a Mac a person uses has and a runner lacks: a skill the agents bring from the home folder
-# (extensions-login-profiles.yaml).
+# (marketplace-login-profiles.yaml).
 mkdir -p "$HOME/.agents/skills/ci-brought"
 printf -- '---\nname: ci-brought\ndescription: A skill the agents bring by default\n---\n' > "$HOME/.agents/skills/ci-brought/SKILL.md"
 # An agent's install (`npm install -g`) fails at once, with no global folder to write to, so agent-install.yaml sees it

@@ -134,7 +134,7 @@ Codync/
 | Swift transport and cloud API | `apps/ios/Kit/Sources/CodyncKit/Client/` |
 | Account aggregation / one host mirror | `apps/ios/Kit/Sources/CodyncUI/Store/AccountStore.swift` / `BotStore.swift` (+ `BotStore+Connection`, `+Sync`, `+Sending`, `+Actions`, `+Plugins`, `+Cache`, `+Shortcuts`); `BackgroundWrite.swift` (the mirror cache and Live Activity icons written off the main thread, in order, with background time) |
 | iPhone chat, replies, composer and working steps | `apps/ios/Kit/Sources/CodyncUI/Chat/` |
-| Reusable iPhone UI chrome | `apps/ios/Kit/Sources/CodyncUI/Chrome.swift`, `Controls.swift`, `MenuItem.swift` (system menus: `MenuItem`, `.contextActions`, `DropdownMenu`), `SystemDialogs.swift` (system dialogs: `.confirmation`, `.notice`), `Dialog.swift` (`.textPrompt`), `Platform.swift` |
+| Reusable iPhone UI chrome | `apps/ios/Kit/Sources/CodyncUI/Chrome.swift`, `Controls.swift`, `MenuItem.swift` (system menus: `MenuItem`, `.contextActions`, `DropdownMenu`), `SystemDialogs.swift` (system dialogs: `.confirmation`, `.notice`), `Dialog.swift` (`.textPrompt`), `EmptyState.swift`, `Platform.swift` |
 | iOS navigation, pairing, account, settings, computer management | `apps/ios/Views/RootView.swift`, `BotListView.swift`, `ThreadsTab.swift`, `ChooseComputerView.swift`, `PairingView.swift`, `AccountSwitcherView.swift`, `SettingsView.swift`, `ComputersView.swift`, `ComputerConnectionRows.swift` |
 | Apple account sessions / public environment config | `apps/ios/App/AccountSession.swift`, `apps/shared/Config/` |
 | Desktop local host / SSH lifecycle | `apps/desktop/src/main/host-controller.ts`, `ssh.ts` |
@@ -225,7 +225,8 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | cloud computer | A computer started through Codync Cloud | |
 | call | Talking to a bot by voice | |
 | remote screen / computer use | A person looks at and controls a computer / a bot uses its apps. Computer access is the settings page for both | |
-| connector | An MCP server added to Codync; skills and connectors come from Extensions | MCP server (outside the paste-a-config screen), plugin |
+| connector | An MCP server added to Codync; skills and connectors come from Marketplace | MCP server (outside the paste-a-config screen), plugin |
+| Marketplace | The page of one computer that adds agents, connectors and skills to it, on every client | Extensions, plugins |
 | routine / run | Work a bot does on a schedule or a webhook / one time it does it. A run is a task in the event box | scheduled task |
 | follow-up | A later turn a bot sets for itself, once | reminder |
 | warm patch | While a session's prompt cache is warm, a change to what Codync put in its context (instructions, memory, profile, computers, connectors, settings) goes with the next message as a `<warm_patch>` (memory, memory switches, computers and connectors before the message, the profile and the instructions after it), never by rewriting the system prompt or tool list ([warm patch](agent-prompt-and-cache.md#5-warm-patch)) | update note, reminder |

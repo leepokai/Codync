@@ -126,6 +126,12 @@ uses a temporary copy rather than exposing the private cache.
   component looks as much like its iOS counterpart as it can, iOS's system ones
   included ([Android looks like iOS](../../docs/design/ui-conventions.md#android-looks-like-ios)).
 
+Every tab stays composed (`TabLayer` in `MainTabs.kt`), so what takes Back asks whether its tab shows
+(`LocalTabShown`): a hidden tab's pages leave Back to the tab on the screen (`NavStack`), and its sheets,
+dialogs and menus close as it hides (`OverlayCloses`). Known gap, read in the code and not tried: the message
+box's camera card doesn't ask (`BoxOrCamera` in `MessageComposer.kt`), so one left open in a thread takes the
+first Back after a notification opened a bot's chat, and closes out of sight.
+
 The device's Ed25519 and X-Wing push seeds (`IdentityRecord`) use Android Keystore
 AES-GCM wrapping; no global crypto provider is replaced. Local data is excluded from backup and device transfer.
 The mirror commits updates, send reconciliation and the event cursor together.

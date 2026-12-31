@@ -1,6 +1,5 @@
 package com.codync.android.design
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -209,7 +208,7 @@ class ContextDrag(val start: () -> Unit, val move: (Float) -> Unit, val end: () 
         else { shown.animateTo(0f, Motion.fade()); mounted = false }
     }
     if (!mounted) return
-    BackHandler(open, close)
+    OverlayCloses(open, close)
     Overlay {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = close))
@@ -346,7 +345,7 @@ private const val MENU_WIDTH = 250f / 17
         else { shown.animateTo(0f, Motion.fade()); mounted = false }
     }
     if (!mounted) return
-    BackHandler(open, close)
+    OverlayCloses(open, close)
     Overlay {
         val density = LocalDensity.current
         BoxWithConstraints(Modifier.fillMaxSize()) {

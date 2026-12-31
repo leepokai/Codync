@@ -124,6 +124,7 @@ struct ModelPanel: View {
             }
             .searchable(text: $query, isPresented: $searching, prompt: L10n.tr("Search or enter a model ID"))
             .searchToolbarBehavior(.minimize)
+            .plainTextInput()
             .showsSystemBar()
         .task(id: models.key(store, backend: current.backend, loginProfile: current.loginProfile, botId: scopedBotId)) { await load(refresh: false) }
         // The one in use is never folded away.

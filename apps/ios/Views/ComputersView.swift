@@ -119,7 +119,7 @@ struct ComputersView: View {
 }
 
 /// A computer this iPhone can use, as the rows of its card: its connection and whether it's in the account,
-/// then Extensions, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke),
+/// then Marketplace, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke),
 /// how long it keeps threads, whether a message out of usage resends when a limit resets, whether it sends push alerts here,
 /// how it's reached, the Codync it runs (and its update) and, for a stale pairing, Remove.
 private struct ComputerRows: View {
@@ -143,7 +143,7 @@ private struct ComputerRows: View {
     var body: some View {
         summary
         if store.connection == .online {
-            Button(action: openMarketplace) { RowLabel("Extensions", systemImage: "square.grid.2x2", chevron: true) }
+            Button(action: openMarketplace) { RowLabel("Marketplace", systemImage: "puzzlepiece.extension", chevron: true) }
                 .buttonStyle(.plain)
             Button { voiceSettings = true } label: { RowLabel("Voice chat", systemImage: "waveform", chevron: true) }
                 .buttonStyle(.plain)
@@ -216,7 +216,7 @@ private struct ComputerRows: View {
                 })
             }
             if store.connection == .online {
-                items.append(MenuItem("Extensions", icon: "square.grid.2x2", action: openMarketplace))
+                items.append(MenuItem("Marketplace", icon: "puzzlepiece.extension", action: openMarketplace))
                 items.append(MenuItem("Voice chat", icon: "waveform") { voiceSettings = true })
             }
             if store.screen != nil, store.connection == .online {

@@ -33,6 +33,8 @@ import com.codync.android.core.fill
 import com.codync.android.design.*
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -74,6 +76,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
     var values by remember(item.name) { mutableStateOf(emptyMap<String, String>()) }
     var settingUp by remember(item.name) { mutableStateOf(false) }
     var busy by remember { mutableStateOf<Busy?>(null) }
+    var running by remember { mutableStateOf<Job?>(null) }
     var disconnecting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     // A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
@@ -114,8 +117,10 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
     }
 
     fun attempt(work: suspend () -> Boolean) {
-        busy = Busy.Connect; error = null
-        scope.launch {
+        val earlier = running
+        running = scope.launch {
+            earlier?.cancelAndJoin()
+            busy = Busy.Connect; error = null
             try {
                 if (work()) {
                     finish(ConnectOutcome.Connected)
@@ -181,7 +186,8 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
         }
         Box(Modifier.fillMaxWidth().padding(start = Space.s20, end = Space.s20, top = Space.s12, bottom = Space.s20), contentAlignment = Alignment.Center) {
             if (disconnects) SecondaryButton("Disconnect", Modifier.widthIn(min = 160.dp), enabled = busy == null) { disconnecting = true }
-            else PrimaryButton("Connect", Modifier.widthIn(min = 160.dp), enabled = busy == null && !blocked, action = ::connect)
+            // While its sign-in waits for the browser, Connect opens the page again, for whoever came back without finishing.
+            else PrimaryButton("Connect", Modifier.widthIn(min = 160.dp), enabled = (busy == null || busy == Busy.SignIn) && !blocked, action = ::connect)
         }
     }
     ConfirmationDialog(fill(tr("Disconnect {name}?"), "name" to item.title), disconnecting, { disconnecting = false },

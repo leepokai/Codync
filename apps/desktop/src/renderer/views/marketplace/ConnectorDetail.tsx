@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, CardForm, CardSection, ChoiceList, Reveal, Spinner } from '../../components/Controls'
 import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
@@ -45,6 +45,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   const [values, setValues] = useState<Record<string, string>>({})
   const [settingUp, setSettingUp] = useState(false)
   const [busy, setBusy] = useState<Busy>(null)
+  const attempts = useRef(0)
   const [disconnecting, setDisconnecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
@@ -82,10 +83,14 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   }
 
   const run = async (work: () => Promise<boolean>) => {
+    const attempt = ++attempts.current
     setBusy('connect')
     setError(null)
     try {
-      if (await work()) {
+      const connected = await work()
+      // The next Connect took its place, and says how it ends.
+      if (attempt !== attempts.current) return
+      if (connected) {
         finish('connected')
         setFailed(false)
         setSettingUp(false)
@@ -96,6 +101,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
         finish('cancelled')
       }
     } catch (e) {
+      if (attempt !== attempts.current) return
       finish('failed', e instanceof StepFailed ? e.step : 'other')
       setFailed(true)
       setError(errorText(e))
@@ -172,7 +178,8 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
         {disconnects ? (
           <Button kind="secondary" disabled={busy !== null} onClick={() => setDisconnecting(true)}>Disconnect</Button>
         ) : (
-          <Button disabled={busy !== null || blocked} onClick={connect}>Connect</Button>
+          // While its sign-in waits for the browser, Connect opens the page again, for whoever came back without finishing.
+          <Button disabled={(busy !== null && busy !== 'signIn') || blocked} onClick={connect}>Connect</Button>
         )}
       </HStack>
       <Dialog

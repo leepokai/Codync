@@ -4,7 +4,7 @@
 
 use super::{OAuth, post_form, store_tokens, text, token_post, update};
 use crate::hub::Hub;
-use crate::market::Connector;
+use crate::market::{Connector, requests};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -135,6 +135,7 @@ async fn poll(hub: Arc<Hub>, target: Target, oauth: OAuth, device_code: String, 
                     return;
                 }
                 crate::market::health::clear(&hub.store, id);
+                requests::connected(&hub, id, requests::Check::Due);
                 return;
             }
             Step::Wait(next) => interval = next,

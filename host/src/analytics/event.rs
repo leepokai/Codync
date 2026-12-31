@@ -578,7 +578,8 @@ pub enum Event {
     FolderTrustGranted,
     /// The user said Not now on that card (`agent`, `place`).
     FolderTrustDeclined,
-    /// A request card closed with no answer (`kind`, `reason`: `age`, `connector_removed`).
+    /// A request card closed with no answer (`kind`; `reason`: `market::requests::over::Why`; for `age`, `connected`:
+    /// whether its connector worked for the bot all the same).
     ConnectionRequestExpired,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).

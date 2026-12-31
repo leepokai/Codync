@@ -5,7 +5,7 @@ import UIKit
 @testable import CodyncUI
 
 /// What stands at the right of a thread's bar, the fewest buttons first.
-private enum BarButtons: String, CaseIterable, Sendable {
+private enum BarButtons {
     /// Its pull request, the usage ring and ⋯.
     case pull
     /// Its plan, the ring and ⋯.
@@ -21,9 +21,8 @@ private enum BarButtons: String, CaseIterable, Sendable {
         let ring = #""plan":{"id":"seven_day","label":"Weekly","percent":47,"level":"low","resetsAt":1782031260000}"#
         let plan = #","kind":"plan","planOpen":true,"planDoc":{"version":3,"title":"A plan","savedAt":1781688240000}"#
         let extra = switch self {
-        case .pull: pull
+        case .pull, .failed: pull
         case .plan: plan
-        case .failed: pull
         case .planWithPull: pull + plan
         }
         let status = self == .failed ? "failed" : "done"
@@ -118,16 +117,16 @@ private struct Pages: View {
         await remote.setAnswer("refreshThreadPr", buttons == .plan ? "{}" : #"{"pr":\#(BarButtons.pullRequest)}"#)
         rev += 1
         await remote.emit(#"{"type":"bot","bot":{"id":"b1","name":"Scout","rev":\#(rev),"work":[\#(buttons.thread(name))]}}"#)
-        let sent = rev
-        let arrived = await until { self.store.bot("b1")?.rev == sent }
-        #expect(arrived)
+        #expect(await until { self.store.bot("b1")?.rev == self.rev })
     }
 
     /// The system bar with Back and the buttons.
     var bar: CGRect {
-        guard let bar = window.first(UINavigationBar.self) else { return .null }
+        guard let bar = stack?.navigationBar else { return .null }
         return bar.convert(bar.bounds, to: nil)
     }
+
+    private var stack: UINavigationController? { window.rootViewController?.stack }
 
     /// Opens the thread from the list, or shows it again.
     func open() async { await turn { ($0.thread, $0.another) = (true, false) } }
@@ -168,11 +167,7 @@ private struct Pages: View {
 
     /// The page in front has come, or the one over it has gone.
     private func arrive() async {
-        let arrived = await until {
-            guard let pages = self.window.rootViewController?.first(UINavigationController.self) else { return false }
-            return pages.viewControllers.count == self.way.count + 1 && pages.transitionCoordinator == nil
-        }
-        #expect(arrived)
+        #expect(await until { self.stack?.viewControllers.count == self.way.count + 1 && self.stack?.transitionCoordinator == nil })
     }
 
     /// The page once it stopped changing.
@@ -190,15 +185,8 @@ private struct Pages: View {
 }
 
 private extension UIViewController {
-    func first<Found: UIViewController>(_ kind: Found.Type) -> Found? {
-        self as? Found ?? children.lazy.compactMap { $0.first(kind) }.first
-    }
-}
-
-private extension UIView {
-    func first<Found: UIView>(_ kind: Found.Type) -> Found? {
-        self as? Found ?? subviews.lazy.compactMap { $0.first(kind) }.first
-    }
+    /// The navigation stack in it: the list and the pages open over it.
+    var stack: UINavigationController? { self as? UINavigationController ?? children.lazy.compactMap { $0.stack }.first }
 }
 
 /// A window's pixels in greys, one a point. The words are in its layers; the glass is not, and has no part in this.
@@ -207,17 +195,16 @@ private extension UIView {
     let pixels: [UInt8]
 
     init(of window: UIWindow) {
-        let size = window.bounds.size
-        var pixels = [UInt8](repeating: 255, count: Int(size.width) * Int(size.height))
+        let (width, height) = (Int(window.bounds.width), Int(window.bounds.height))
+        var pixels = [UInt8](repeating: 255, count: width * height)
         pixels.withUnsafeMutableBytes { bytes in
-            guard let context = CGContext(data: bytes.baseAddress, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
-                                          bytesPerRow: Int(size.width), space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
-            else { return }
-            context.translateBy(x: 0, y: size.height)
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+                                          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
+            context.translateBy(x: 0, y: CGFloat(height))
             context.scaleBy(x: 1, y: -1)
             window.layer.render(in: context)
         }
-        width = Int(size.width)
+        self.width = width
         self.pixels = pixels
     }
 

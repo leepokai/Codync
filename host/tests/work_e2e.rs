@@ -2244,6 +2244,10 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
         assert!(report.contains(removed), "{report}");
         assert!(done["worktree"].is_null() && !folder(&second).exists(), "{done}");
         assert!(!branches().contains("codync/second-thread"), "{}", branches());
+        // Asked something since, its copy answers from the folder a thread without a worktree works in.
+        host.reply(&bot, "TELL Second thread|status please").await;
+        reply(&host, &bot, "Fork answered once").await;
+        assert!(json!(logged(&dir, "prompts.jsonl")).to_string().contains("status please"));
     }
 
     // A file it made: both stay, and the report names the branch and the folder for the bot to tell the user.

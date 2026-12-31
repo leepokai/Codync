@@ -336,6 +336,7 @@ struct BotListView: View {
         if let workflow = store.workflows.first(where: { $0.id == id }) {
             Button { app.showWorkflows(on: store.computer.id, workflowId: id) } label: { PinnedWorkflowRow(workflow) }
                 .buttonStyle(.plain)
+                .faint(store.isUnreachable)
                 .contextActions {
                     [MenuItem("Unpin", icon: "pin.slash") {
                         PinnedWorkflows.remove(id, computer: store.computer.id)

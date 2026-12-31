@@ -52,8 +52,7 @@ public struct BotRow: View {
         } now: {
             now
         }
-        // What it does was last known before the computer went out of reach.
-        .opacity(model.isUnreachable ? 0.45 : 1)
+        .faint(model.isUnreachable)
     }
 
     /// The most pressing thing (`Bot.rosterLine`): what needs the user, the chat's own activity, its work in the

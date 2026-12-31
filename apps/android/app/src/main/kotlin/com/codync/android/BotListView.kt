@@ -220,8 +220,8 @@ private class RosterBlock(private val context: Context, val key: String, private
         RosterScope(roster.shown(id, hiddenItems(listOf(state))) { MergedBot(id, it) }, roster, menuSections(state.bots), state.supportsSections,
             rosterActions(roster) { listOfNotNull(accounts.store(id)) })
     }).associateBy { it.block.scope }
-    val workflows by remember(ordered) { derivedStateOf {
-        ordered.flatMap { state -> pinnedWorkflows(context, state).map { ListLine.Workflow(state.computer.id, it) } }
+    val workflows by remember(owned) { derivedStateOf {
+        owned.flatMap { state -> pinnedWorkflows(context, state).map { ListLine.Workflow(state.computer.id, it) } }
     } }
     val search = query.trim()
     val blocks = scopes.values.map { it.block }
@@ -262,7 +262,7 @@ private class RosterBlock(private val context: Context, val key: String, private
                     ListLine.Pinned -> RosterLabel("Pinned", Modifier.animateItem())
                     is ListLine.Workflow -> Box(Modifier.animateItem().contextActions(onClick = { accounts.focusWorkflows(line.computer, line.workflow.id) }) {
                         listOf(MenuItem("Unpin", icon = "pin.slash") { WorkflowPins.toggle(context, line.computer, line.workflow.id) })
-                    }) { PinnedWorkflowRow(line.workflow) }
+                    }) { PinnedWorkflowRow(line.workflow, owners.getValue(line.computer).state) }
                     is ListLine.Heading -> ComputerHeading(owners.getValue(line.computer), computerReorder, line.dot,
                         folded = movingComputer || line.computer in collapsed, stale = app.isStale(owners.getValue(line.computer).state, states)) {
                         collapsed = if (line.computer in collapsed) collapsed - line.computer else collapsed + line.computer

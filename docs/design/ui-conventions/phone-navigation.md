@@ -12,7 +12,7 @@ What the Bots tab opens on. A row says who is there, and more only while somethi
 
 - **A row** is a mark of 34, the name, and a second line while the bot needs the user (amber), works or has threads at work, and once a turn failed (*Something went wrong*, in danger ink). The name is semibold where there is a [dot](../notification-dots.md). No time, no last message and no *Online*. A finger's ground stands 8 from the edge with corner `m`; at the accessibility text sizes the words wrap.
 - **Pinned** comes first: the workflows of every shown computer, then their bots, each computer's in its own order. The bots right under it have the **Bots** label when they have no heading of their own, or they would read as pinned too.
-- **A computer's heading** says something only when that computer can't be reached or used. Its bots are faint then: what they do was last known before.
+- **A computer's heading** says something only when that computer can't be reached or used. Its bots and pinned workflows are faint then: what they say was last known before.
 - **Before there is a bot** it offers to make the first one, or leads to Computers. While a computer still sends its bots it only shows that it loads (`awaitsBots`): nobody knows yet that there is none. One that can't be reached isn't waited for, also while it is tried again, or the list would come and go with every attempt.
 - **A question about a bot** (Delete, New session) is asked at its row (`RowQuestions`): iOS points the card at the view that asks, and for the whole list that arrow pointed at nothing.
 

@@ -34,6 +34,11 @@ struct DrawerRow<Mark: View, Beside: View, Now: View>: View {
     }
 }
 
+public extension View {
+    /// A row whose computer is out of reach is faint: what it says was last known before.
+    func faint(_ away: Bool) -> some View { opacity(away ? 0.45 : 1) }
+}
+
 /// A pinned workflow in the bot list.
 public struct PinnedWorkflowRow: View {
     private let workflow: WorkflowSummary

@@ -59,21 +59,23 @@ private val BotLineKind.color: Color @Composable get() = when (this) {
     }
 }
 
+/** A row whose computer is out of reach is faint: what it says was last known before (iOS `faint`). */
+private fun Modifier.faint(state: AppState) = if (state.unreachable) graphicsLayer { alpha = 0.45f } else this
+
 /** One bot, its avatar with [face]. Under its name stands only what goes on now: the chat behind it has the rest (iOS `BotRow`). */
 @Composable internal fun BotRow(bot: Bot, state: AppState, face: RosterFace = RosterFace.Character) {
     val away = bot.ownedBy?.takeIf { it.reach == "away" }
     val now = if (away == null) botLine(bot, translator()) else BotLine(BotLineKind.Waiting, fill(tr("{computer} is away"), "computer" to away.computer))
-    // What it does was last known before the computer went out of reach.
-    DrawerRow(bot.name, bot.dot, now, if (state.unreachable) Modifier.graphicsLayer { alpha = 0.45f } else Modifier, beside = {
+    DrawerRow(bot.name, bot.dot, now, Modifier.faint(state), beside = {
         bot.ownedBy?.let { OnComputer(it) }
         if (state.screen?.agentBot == bot.id) Symbol("cursorarrow.motionlines", size = 14.dp, tint = Palette.accent, contentDescription = tr("Using the computer"))
     }) { AvatarWithStatus(bot, state.bots, MARK, face) }
 }
 
 /** A pinned workflow in the bot list, and how its run stands while there is one (iOS `PinnedWorkflowRow`). */
-@Composable internal fun PinnedWorkflowRow(workflow: WorkflowSummary) {
+@Composable internal fun PinnedWorkflowRow(workflow: WorkflowSummary, state: AppState) {
     val now = workflow.running?.let { BotLine(if (workflow.needsYou) BotLineKind.NeedsYou else BotLineKind.Waiting, tr(runStatusLabel(it))) }
-    DrawerRow(workflow.title.ifBlank { tr("Workflow") }, NotificationDot.NeedsYou.takeIf { workflow.needsYou }, now) {
+    DrawerRow(workflow.title.ifBlank { tr("Workflow") }, NotificationDot.NeedsYou.takeIf { workflow.needsYou }, now, Modifier.faint(state)) {
         Box(Modifier.size(MARK).background(Palette.field, RoundedRectangle(Radius.tile(MARK))), contentAlignment = Alignment.Center) {
             Symbol("workflow", size = 19.dp, tint = Palette.text)
         }

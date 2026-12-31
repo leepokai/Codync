@@ -603,9 +603,9 @@ answer**, **Waiting for another bot**, **Waiting to resend**, **Writing its repo
   checked by the [watchdog](#watchdog) for every working task) fails it the same way. A turn that should give the report
   and hangs instead (no entry created or changed for 60 minutes, whatever tool call shows as running) is stopped by the
   host and fails its task the same way (`Cmd::StopHung`, `thread_settled` `hung`), unless something came since it was looked
-  at; what the user wrote meanwhile stays. Only a running turn is timed
-  (`phase::reporting`), from look to look (`Memory::hung`): a usage limit, the network, a card, an open question, a user's
-  message that waits for its turn, the computer's sleep and a host restart all start the hour over. A host restart that adopts the
+  at; a message that waits behind it goes next and holds up nothing. Only a running turn is timed
+  (`phase::reporting`), from look to look (`Memory::hung`): a usage limit, the network, a card, an open question,
+  the computer's sleep and a host restart all start the hour over. A host restart that adopts the
   thread idle asks again with a fresh deadline (`work::ask_again`); the hourly sweep leaves settling tasks to that
   deadline.
 - **A report that only points back.** A report the host asked for (settling) under 200 characters after a longer
@@ -1557,9 +1557,11 @@ isn't watched: its result has an owner other than the bot's chat. What it flags:
   locations (a title can leave the arguments out: an MCP tool's is its name). Calls with no title of their own
   (`Tool`) never loop, nor does a call run again whose output changes each time (a timing, a temporary path).
 - **failing**: its last 5 tool calls ended `failed`.
-- **quiet**: no entry of the turn was created or changed for 60 minutes, while no tool call is `pending` or
-  `in_progress` (a long build isn't stuck). The hour counts from when the computer last woke, if that is later: a
-  look that comes long after the one before means the computer slept.
+- **quiet**: no entry of the turn was created or changed for 30 minutes ([what turns take](chat-messages/silent-turns.md)),
+  counted from when the computer last woke, if later (a look long after the one before: it slept). What is written to
+  the thread doesn't count.
+- **long_call**: the same for 60 minutes while a tool call is `pending` or `in_progress`. A long build shows nothing
+  either: the look, told the newest open call, tells the two apart.
 - **card**: an approval or choice card of the thread has waited on the user for 2 hours. The user gets one reminder
   per card: the needs-you alert (`AlertKind::NeedsInput`, opening the bot's chat; none when the bot's alerts are off).
 
@@ -1573,11 +1575,10 @@ the host asked for to its 15-minute deadline (`hold_to_phase`, `work::overdue`),
 (`Cmd::StopHung`) and reports one in no phase found twice
 in a row (`thread_phase_invalid`, `found_by: watchdog`).
 
-This is what makes a follow-up on a task needless: the bot hears of a stuck one without asking. A tool call that
-hangs (`pending` or `in_progress` for good) isn't flagged: the turn has a call running, so it is never quiet. Only in
-a turn the host asked for the report does it end the turn, after an hour: that turn has no long work of its own to do.
+So a follow-up on a task is needless: the bot hears of a stuck one without asking. The host itself ends only a turn it
+asked for the report, after an hour: that turn has no long work of its own to do.
 
-**The look.** On `looping`, `failing` or `quiet` the page the work was handed out from says so in one line (`<name> looks
+**The look.** On all of these but `card` the page the work was handed out from says so in one line (`<name> looks
 stuck: …`), in the open round or a new one, and the bot's fork there gets a turn (`rounds::watchdog`): what was seen, and
 to do one thing: change the task (`update_task`), stop it (`steer_task`), or answer `(pass)` if it is fine. A fork's own
 turn is looked at by the fork of whoever asked it, once; on a talk the user opened the page has the line alone. A turn
@@ -1591,7 +1592,8 @@ couldn't look (its turn never ran, failed, or ended without a word). A talk the 
 next look finds what is still stuck. A look a host didn't get to is had by the next one,
 and one it had but never told is told as the next one starts.
 
-**Limits.** A turn is looked at at most once a look, every 5 minutes; with the bot's **Space out watchdog
+**Limits.** A turn is looked at at most once a look, every 5 minutes, and a silent one again only once its silence has
+lasted twice as long (`Memory::looks_again`); with the bot's **Space out watchdog
 wake-ups** on (`limits.watchdogWakes`, off by default, 60 minutes unless moved, 15 to 240:
 [usage brakes](usage-limits.md#usage-brakes)), at most once in that many minutes (`watch::held`, `Skip::Cooldown`;
 kept in memory, so a host restart forgets it). No look while the bot's agent rests (`agent::fallback::rest`,
@@ -1614,11 +1616,11 @@ A nap of the thread that runs long by the wall clock means the computer slept: t
 `CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`), and on a Mac is killed instead of aborted: an abort leaves
 a crash report, and macOS shows its "quit unexpectedly" window, at every run.
 
-**Analytics.** `watchdog_flagged`: `signal` (`looping`, `failing`, `quiet`, `card`), `action` (`woke`, `shown`,
+**Analytics.** `watchdog_flagged`: `signal` (as above), `action` (`woke`, `shown`,
 `reminded`, `skipped`) and, when skipped, `reason` (`cooldown`: the watchdog limit, `rests`, `near_limit`: the background brake); a skip is counted once
 per thread and reason in a row. `watchdog_looked`: what a look came to. Never a title or text. The fork's turn is `turn_finished` `source: watchdog`.
-`CODYNC_WORK_WATCH_SECS` sets the period for the end-to-end test (`work_e2e`), `CODYNC_WORK_HUNG_SECS` how long a
-report turn may hang.
+For the end-to-end test (`work_e2e`), `CODYNC_WORK_WATCH_SECS` sets the period, `CODYNC_WORK_QUIET_SECS` when a turn is
+quiet and `CODYNC_WORK_HUNG_SECS` how long a report turn may hang.
 
 ## Limits of this version
 
@@ -1695,7 +1697,7 @@ routine's run in a thread takes out with a shell command is put back); unit test
 removed once merged and never touched when it isn't Codync's, the kept ones looked over again at a restart
 (`recheck`), the walk that removes only merged worktrees no task knows (`tidy_orphans`), and an inherited worktree
 known after its earlier task is gone (`known`) (`worktree.rs`), how a bot stands outside its chat (`tasks.rs`), a box stored before the rename read and saved under the new names (`tasks.rs`, `store/model.rs`) and schema 9's rewrite of stored entries (`store/schema.rs`), unit tests of the dispatch order and the `wait` reasons
-(`dispatch.rs`), the watchdog's signals (looping, failing, quiet, a card overdue), its hourly hold and its reasons,
+(`dispatch.rs`), the watchdog's signals, its holds and their reasons,
 only the bot's own tasks and forks watched, a look dropped once its turn moved on and its analytics (`watch.rs`), what each look tells the chat (`rounds/tests/`), the host
 watchdog's verdict, a computer that slept and the mark reported once (`watchdog.rs`), `recall_task` by id, query and
 latest, its pages of steps and 30 days (`recall.rs`), whom a thread may ask and at which level (`asks.rs`), a task ended over a week ago leaving the box for the archive

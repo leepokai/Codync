@@ -3386,6 +3386,7 @@
   "Pick the variables this login profile should use. Their values are copied now and kept on {name}.": "Wähle die Variablen, die dieses Anmeldeprofil nutzen soll. Ihre Werte werden jetzt kopiert und auf {name} gespeichert.",
   "Values are kept on {name} only and never shown again.": "Werte bleiben nur auf {name} und werden nie wieder angezeigt.",
   "Follow-up in {when}: {note}": "Nachfassen in {when}: {note}",
+  "{name} looks stuck: a step has shown nothing new for {count} minutes": "{name} scheint festzustecken: Ein Schritt zeigt seit {count} Minuten nichts Neues",
   "{name} looks stuck: the same step {count} times in a row": "{name} scheint festzustecken: {count}-mal hintereinander derselbe Schritt",
   "{name} looks stuck: its last {count} steps failed": "{name} scheint festzustecken: Die letzten {count} Schritte sind fehlgeschlagen",
   "{name} looks stuck: nothing new for {count} minutes": "{name} scheint festzustecken: seit {count} Minuten nichts Neues",

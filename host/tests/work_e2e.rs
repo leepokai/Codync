@@ -189,6 +189,21 @@ async fn a_thread_that_makes_one_call_again_and_again_gets_its_bot_one_watchdog_
     reply(&host, &bot, "Relayed: Report Tail the log").await;
 }
 
+/// A tool call that never ends doesn't hide its thread from the watchdog: the bot's copy that looks is told which one.
+#[tokio::test]
+async fn a_thread_whose_tool_call_never_ends_gets_its_bot_a_watchdog_turn() {
+    let env = [("CODYNC_WORK_WATCH_SECS", OsStr::new("1")), ("CODYNC_WORK_QUIET_SECS", OsStr::new("1"))];
+    let host = Host::start_with(&env).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Wait for it|COMMAND HOLD:build").await;
+    let looked = reply(&host, &bot, "Watchdog:").await;
+    assert!(looked.starts_with("Watchdog: its tool call \"agentctl wait"), "{looked}");
+    let task = task(&host, &bot, "Wait for it", "working").await;
+    assert!(task["result"].is_null(), "it goes on: {task}");
+    release(&host, &bot, "build");
+    reply(&host, &bot, "Relayed: Report Wait for it").await;
+}
+
 #[tokio::test]
 async fn a_watchdog_turn_that_passes_leaves_nothing_in_the_chat() {
     let host = Host::start_with(&[("CODYNC_WORK_WATCH_SECS", OsStr::new("1"))]).await;
@@ -664,6 +679,32 @@ async fn a_report_turn_that_hangs_is_stopped_and_fails_its_task() {
     let failed = task(&host, &bot, "Review", "failed").await;
     assert_eq!(failed["result"], "it ended without a report", "{failed}");
     reply(&host, &bot, "Relayed:").await;
+}
+
+/// What the user writes to a thread whose report turn hangs waits behind that turn. The host stops the turn all the same:
+/// the bot hears that no report came, and the message is answered.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_behind_a_report_turn_that_hangs_is_answered_once_the_host_stopped_it() {
+    let env = [("CODYNC_WORK_WATCH_SECS", OsStr::new("1")), ("CODYNC_WORK_HUNG_SECS", OsStr::new("8"))];
+    let host = Host::start_with(&env).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Review|SILENT HANG").await;
+    let working = task(&host, &bot, "Review", "working").await;
+    wait("its report turn to hang", async || {
+        let steps = transcript(&host, &bot, &working).await;
+        steps.iter().any(|e| e["data"]["title"] == "Wait for ever").then_some(())
+    })
+    .await;
+    let sent = tell(&host, &bot, &working, "still there?").await;
+    assert_eq!(sent["queued"], true, "{sent}");
+    wait("the thread's answer to the user", async || {
+        let said = finals(&host, &bot, &working["thread"]).await;
+        said.iter().any(|text| text.starts_with("Thread still there?:")).then_some(())
+    })
+    .await;
+    let heard = reply(&host, &bot, "Relayed:").await;
+    assert!(heard.contains("it ended without a report"), "{heard}");
 }
 
 /// #634: a message the user wrote to the thread while its turn ran takes the next turn first, with the work it left

@@ -3386,6 +3386,7 @@
   "Pick the variables this login profile should use. Their values are copied now and kept on {name}.": "Выберите переменные для этого профиля входа. Их значения копируются сейчас и хранятся на {name}.",
   "Values are kept on {name} only and never shown again.": "Значения хранятся только на {name} и больше не показываются.",
   "Follow-up in {when}: {note}": "Проверка через {when}: {note}",
+  "{name} looks stuck: a step has shown nothing new for {count} minutes": "{name}: похоже, зависание — один из шагов не показывает ничего нового уже {count} мин.",
   "{name} looks stuck: the same step {count} times in a row": "{name}: похоже, зависание — один и тот же шаг {count} раз подряд",
   "{name} looks stuck: its last {count} steps failed": "{name}: похоже, зависание — не удались последние шаги ({count})",
   "{name} looks stuck: nothing new for {count} minutes": "{name}: похоже, зависание — ничего нового уже {count} мин.",

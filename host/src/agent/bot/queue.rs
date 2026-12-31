@@ -123,7 +123,7 @@ impl Actor {
                 self.stop_on_the_way(seen);
             }
             Cmd::StopHung { step } => {
-                if self.turn.is_some() && self.queue.is_empty() && work::hung_at(&self.hub, &self.cfg.id, step) {
+                if self.turn.is_some() && work::hung_at(&self.hub, &self.cfg.id, step) {
                     self.hub.end_turn(&self.cfg.id);
                     self.cancel_turn().await;
                 }

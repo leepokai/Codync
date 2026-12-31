@@ -841,10 +841,12 @@ fn finish(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, again: &'static [Du
     let mut goes_on = false;
     let mut settled = None;
     let mut asked = None;
+    let mut hung_on = None;
     let mut prior = None;
     let ended = tasks::change(hub, bot, |tasks| {
         if let Some(first) = thread::waiting(&hub.store, &cfg.id).first() {
             goes_on = true;
+            hung_on = tasks::of_thread(tasks, &cfg.id).and_then(|task| task.settling).filter(|_| hung);
             // An explicit steer joins the delegation. A separate typed turn has its own
             // destination. Save the preceding report before it can see any of those words.
             if direct_input(&first.data) && !matches!(outcome, Outcome::Stopped | Outcome::Waiting { .. }) {
@@ -893,6 +895,9 @@ fn finish(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, again: &'static [Du
     }
     if let Some(why) = settled {
         settled_event(hub, cfg, why, "asked");
+    }
+    if let Some(settling) = hung_on {
+        settled_event(hub, cfg, settling.why, "hung");
     }
     if let (Some(why), Ok(Some((task, _)))) = (asked, &ended) {
         let action = match (task.status, task.failure) {
@@ -1009,8 +1014,7 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
 
 /// Whether `thread`'s turn still hangs where the watch found it, its transcript last changed at `step`: then its end
 /// fails the task (`NoReport`, [`finished`]), with what it said along the way. Asked by its actor as it stops the turn
-/// (`Cmd::StopHung`), so a step, a message or a card that came
-/// meanwhile keeps it going.
+/// (`Cmd::StopHung`), so a step or a card that came meanwhile keeps it going.
 pub(crate) fn hung_at(hub: &Hub, thread: &str, step: i64) -> bool {
     let hung = phase::reporting(hub, thread) && watch::last_step(hub, thread) == Some(step);
     if hung {

@@ -31,6 +31,12 @@ A change that touched `cloud/` is then deployed to dev by CI, on the merge's pus
 
 Agents touch only the change's own hunks, never another agent's uncommitted work. Keep refactors in `refactor` commits apart from the behavior change. The final report lists what the reviews found and what was done with it, each e2e check that ran or couldn't and why, and the docs commit (or why no doc changed).
 
+## The description once the checks are in
+
+After a push the title and the description may still change: the checks have only begun. Once they are in, and up to the merge, nobody edits either, but for a line a red check asks for. An edit starts the checks that read them again, and the gate waits for those: `PR validation` and `Repository lint` (about 15 seconds and 2 minutes), and [`Prove`](../test-stack/ci-jobs.md#the-prove-check) when the title, the base or a `Prove: N/A` line changed. What there is to add goes in a comment.
+
+So the *Evidence* table's row for CI is written when the pull request opens, and holds until the merge: the link of the branch's runs, `https://github.com/leepokai/Codync/actions?query=branch:<branch>`, and that the merge waits for all of them, never that they passed. On #1888 it was filled in after the final run had passed, when every edit still ran `Prove`: that took 22 minutes more, longer than the merge step may last, and the merge had to be made by hand.
+
 ## When Greptile is out of credits
 
 Greptile reviews on monthly open-source credits; once they run out it reviews nothing, and it has no API that tells the balance. `tools/pr-gate.py` works out that state itself, so no agent decides it. With every check finished and no score for the head, Greptile counts as out of credits (`greptile.out_of_credits`: `reason`, `url` of the evidence, `since`) when either holds:

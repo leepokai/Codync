@@ -847,7 +847,7 @@ def failing_field(names, logs):
 def waiting_on(s):
     """What an unsettled gate still waits for."""
     out = ["ci"] if s["ci"] == "pending" or s["running"] or s["approved"] else []
-    out += ["release-checks"] if s["missing"] else []
+    out += ["missing"] if s["missing"] else []
     out += ["rerun"] if s.get("reran") else []
     out += ["final-run"] if s["deferred"] and s["labeled"] else []
     out += ["greptile"] if not s["greptile"]["current"] and not s["greptile"]["out_of_credits"] else []
@@ -885,6 +885,8 @@ def gate_line(s, code, details, rerun):
             parts.append(f"failing={failing_field(s['failing'], s.get('logs', []))}")
         if code == 2:
             parts.append(f"waiting={waiting_on(s)}")
+            if s["missing"]:
+                parts.append(f"missing={quoted(','.join(s['missing']))}")
         if s["deferred"]:
             parts.append(f"deferred={quoted(','.join(s['deferred']))}")
         if s["mac"]:

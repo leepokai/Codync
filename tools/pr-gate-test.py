@@ -866,6 +866,9 @@ assert gate.tail("a\n" + "b" * 5000 + "\nlast" ) == "last"
 code, out, *_ = watched([waiting], budget=0)
 assert code == 2 and out == ('GATE waiting pr=934 head=e751abc ci=pending score=-/4 unhandled=2 waiting=ci,greptile '
                              'details=<dir>/gate-934.json rerun="python3 tools/pr-gate.py 934 --watch"\n'), out
+# A check this pull request needs and hasn't passed is named.
+code, out, *_ = watched([{**waiting, "missing": ["iOS lint / swiftlint"]}], budget=0)
+assert code == 2 and ' waiting=ci,missing,greptile missing="iOS lint / swiftlint" details=' in out, out
 code, out, *_ = watched([failed], budget=0)
 assert code == 3 and out.startswith('GATE error pr=934 error="HTTP 502" ') and "rerun=" in out, out
 # A moved head and fork runs awaiting approval end the watch at once.

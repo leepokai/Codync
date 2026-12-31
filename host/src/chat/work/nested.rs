@@ -113,15 +113,16 @@ fn registered(common: &Path, dir: &Path) -> io::Result<Vec<PathBuf>> {
         // without one is what git prunes.
         let Some(link) = there(std::fs::read(record.join("gitdir")))? else { continue };
         let link = record.join(String::from_utf8_lossy(&link).trim_end());
-        let checkout = match there(dunce::canonicalize(&link)) {
-            Ok(Some(link)) => link.parent().map(Path::to_path_buf),
-            // It went, or its own `.git` did: no checkout is left there.
-            Ok(None) => None,
+        match there(dunce::canonicalize(&link)) {
+            Ok(Some(link)) => {
+                let checkout = link.parent().filter(|checkout| *checkout != real && checkout.starts_with(&real));
+                inside.extend(checkout.map(Path::to_path_buf));
+            }
             Err(error) if link.starts_with(dir) || link.starts_with(&real) => return Err(error),
-            // One elsewhere that can't be looked at (a volume that isn't there) is none of this folder's.
-            Err(_) => None,
-        };
-        inside.extend(checkout.filter(|checkout| *checkout != real && checkout.starts_with(&real)));
+            // It went, or its own `.git` did: no checkout is left there. Or it is elsewhere and can't be looked at (on a
+            // volume that isn't there): none of this folder's.
+            Ok(None) | Err(_) => {}
+        }
     }
     Ok(inside)
 }

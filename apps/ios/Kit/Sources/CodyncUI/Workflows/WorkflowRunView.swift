@@ -149,9 +149,7 @@ struct WorkflowRunView: View {
                 }
                 .disabled(busy || model.isOffline)
             }
-            if let run, run.source != "claude", ["failed", "stopped"].contains(run.status),
-               step.status == "failed", !step.nodeId.contains("#"),
-               run.steps.last(where: { $0.nodeId == step.nodeId })?.id == step.id {
+            if let run, run.canRetry(step) {
                 Button(L10n.tr("Retry")) { Task { await control(run, retry: step.id) } }
                     .buttonStyle(.primary)
                     .disabled(busy || model.isOffline)

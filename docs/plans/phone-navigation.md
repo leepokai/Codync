@@ -1,7 +1,7 @@
 ---
 description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved.
 status: building
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Phone navigation: three tabs, a drawer and a card page
@@ -44,7 +44,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | open | |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | open | |
-| A thread's top right as it was before #1915 | building | |
+| A thread's top right as it was before #1915 | built | #1945 |
 | Threads the same way: the last thread, its list in the drawer with ＋ over it | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |
 | The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |

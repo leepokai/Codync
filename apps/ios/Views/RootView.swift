@@ -31,6 +31,10 @@ struct RootView: View {
     /// Cloud computers the wait was left with Back: setup doesn't wait for them again.
     @State private var passedCloud: Set<String> = []
 
+    /// The Bots tab's stack, a new one each time its chat closes behind another tab: the system leaves that pop unfinished,
+    /// and the next chat opened on it stayed empty.
+    @State private var botsStack = 0
+
     /// The open bot, as a NavigationStack path.
     private var path: Binding<[BotReference]> {
         Binding(get: { accounts.selection.map { [$0] } ?? [] }, set: { accounts.selection = $0.last })
@@ -142,8 +146,8 @@ struct RootView: View {
         }
     }
 
-    /// The system's tabs, each kept alive (scroll position, open chat), under the app's own row of them. In a window as
-    /// wide as an iPad's the system's bar along the top stands in the row's place.
+    /// The system's tabs, each kept alive (scroll position, open chat; the bot list starts over after `botsStack`), under
+    /// the app's own row of them. In a window as wide as an iPad's the system's bar along the top stands in the row's place.
     private var tabs: some View {
         let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData),
                                             merged: botsByComputer ? nil : mergedOrder)
@@ -164,6 +168,7 @@ struct RootView: View {
                             ChatScreen(ref: ref)
                         }
                 }
+                .id(botsStack)
                 .toolbar(bar, for: .tabBar)
             }
             .tabDot(botsDot)
@@ -182,7 +187,11 @@ struct RootView: View {
         .tracked(.screenViewed(screen))
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in
-            if ref != nil { app.tab = .bots }
+            if ref != nil {
+                app.tab = .bots
+            } else if app.tab != .bots {
+                botsStack += 1
+            }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.
         .codyncSheet(isPresented: Binding(get: { app.whatsNew.isPresented && !app.launching },

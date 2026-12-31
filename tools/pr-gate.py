@@ -26,7 +26,8 @@ and isn't ready before both are in. That line's `walk=` is the command that says
 It settles only once everything is in, so one round of fixes takes all of it: every check and workflow run on the head
 finished, also when one already failed, Greptile's review of the head and Codex's review. The Claude review's model
 run (ADVISORY) is waited for while it runs, but its failing or never running holds nothing: a missing or refused
-token, or a model that answered nothing, isn't the change's problem; the findings it did post still need handling.
+token, or a model that answered nothing, isn't the change's problem; the findings it did post still need handling. Nor
+does a look at Android's screens that someone asked for by hand.
 REVIEW_WAIT after the head's first pull request run a silent reviewer is no longer waited for, but the head is never ready
 without Greptile's score, unless Greptile is out of credits (out_of_credits(); the rule is in
 docs/guides/clean-code.md#when-greptile-is-out-of-credits): then no pull request needs it, `greptile.out_of_credits` says
@@ -57,8 +58,6 @@ and the upstream agent check on every agent (RELEASE_CHECKS): until each has pas
 likewise needs its Prove check (.github/workflows/prove.yml), and one that changes a file PATH_CHECKS names needs that
 check. `proven` says Prove saw the PR's tests fail without its fix (never for a PR that edits the check itself,
 PROVE_PATHS); --require-proven isn't ready without it.
-`pictures` lists the platforms whose screens a pull request into dev changes with nobody having said why yet
-(docs/guides/after-code-change.md#ui-screenshots). It never holds the merge: most changes are meant, and someone looks.
 `infra_failing` names the failing checks (and their job ids) whose job stopped downloading or installing, before its tests ran (kind()):
 the only failures a rerun may clear. `earlier_failures` lists the red jobs of the head's earlier run attempts, each
 with its kind, which a rerun turned green: `statusCheckRollup` shows only the latest attempt. Neither changes the
@@ -99,9 +98,6 @@ VERDICT = re.compile(r"(?i)^\s*(fixed in `?[0-9a-f]{7,40}\b|false positive\s*:\s
 OUTSIDE = "<!-- greptile_outside_diff -->"
 # One finding of the outside-diff comment: its severity badge, then "**title** `path:line` <a href=permalink>".
 OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
-# The first line of the comment CI lists changed screens in, and of the one that says why they changed
-# (tools/ui-screenshots/report.mjs, marker()): each platform with the digest of its changes.
-PICTURES = re.compile(r"\A<!-- ui-screenshots(-explained)?((?: [a-z]+:[0-9a-f]{12})*) -->")
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
 # How long after our `@greptileai review` for the head no answer at all counts as out of credits.
@@ -149,8 +145,9 @@ SENSITIVE = (
 )
 # (workflow, job) of the checks waited for but whose failure holds no merge: the Claude review's model run, whose
 # accounts may have no usable token (docs/guides/after-code-change.md#the-reviewers). The review's `post` job isn't one: a review that
-# answered but whose findings weren't posted still fails.
-ADVISORY = {("Claude review", "review")}
+# answered but whose findings weren't posted still fails. And Android's screens, which only a run started by hand draws
+# (docs/guides/ui-screenshots.md): a text that doesn't fit there may be dev's own.
+ADVISORY = {("Claude review", "review"), ("Android e2e", "screens")}
 # Workflows that check a pull request's title and description, which change with no push: each run answers for the text
 # its event carried (a rerun too), so on one head the newest run's answer is the one that counts (superseded()). The
 # repository lint reads a line of the description (its `manual-behind`), and checks the files in full on every run.
@@ -436,20 +433,6 @@ def unhandled(threads, comments):
     return sorted(thread_findings(threads) + outside_findings(comments), key=lambda f: f["severity"] or "P1")
 
 
-def unexplained(comments):
-    """The platforms whose screens changed with no comment saying why these very changes were made."""
-    changed, explained = set(), set()
-    for c in comments:
-        if not (found := PICTURES.match(c["body"])):
-            continue
-        ci_wrote = bot(c["user"]["login"]) == "github-actions"
-        if found[1] and not ci_wrote:
-            explained |= set(found[2].split())
-        elif not found[1] and ci_wrote:
-            changed = set(found[2].split())
-    return sorted(platform.split(":")[0] for platform in changed - explained)
-
-
 def matching(paths, globs):
     """The paths one of the fnmatch `globs` names."""
     return [p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in globs)]
@@ -705,9 +688,6 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
     # A rename counts by its old path too: moving a sensitive file away is a change to it.
     paths = [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
     touched = sensitive(paths)
-    # Without a run on the head, nothing a picture can show is left in the diff: the list of changed screens is an older
-    # head's. A release only gathers changes whose own pull requests said why.
-    pictured = view["baseRefName"] != "main" and any(r["name"] == "UI screenshots" for r in runs)
     now = datetime.datetime.now(datetime.timezone.utc)
     pushes, rebased = ([e["createdAt"] for p in pulls for e in p[field]["nodes"]] for field in ("timelineItems", "rebased"))
     since = head_since(runs, view["headRefName"], pushes)
@@ -727,7 +707,7 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
          "greptile": {**greptile(comments, head), "out_of_credits": None, "note": None}, "codex_pending": codex_pending(comments),
          "waited_out": waited_out(since, now),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
-         "unhandled": unhandled(threads, comments), "pictures": unexplained(comments) if pictured else []}
+         "unhandled": unhandled(threads, comments)}
     # Only when it can decide something: the notice may lie pages back in the repository's comments.
     if finished(s) and not approved and not s["greptile"]["current"]:
         out = out_of_credits(comments, threads, since, now, greptile_checks(view["statusCheckRollup"]))
@@ -901,8 +881,6 @@ def gate_line(s, code, details, rerun):
             parts.append(f"deferred={quoted(','.join(s['deferred']))}")
         if s["mac"]:
             parts.append(f"mac={quoted(mac_walk.shown(s['mac']))}")
-        if s.get("pictures"):
-            parts.append(f"pictures=unexplained:{','.join(s['pictures'])}")
     parts.append(f"details={details}")
     if code in (2, 3):
         parts.append(f"rerun={quoted(rerun)}")

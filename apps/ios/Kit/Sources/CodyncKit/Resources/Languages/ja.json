@@ -2829,6 +2829,8 @@
   "Allow the microphone for Codync in Settings to talk to your bots.": "ボットと話すには、設定で Codync のマイクを許可してください。",
   "Siri and Dictation are off on this Mac. Turn on Dictation in System Settings → Keyboard, or pick OpenAI or Gemini for voice.": "この Mac では Siri と音声入力がオフになっています。「システム設定」→「キーボード」で音声入力をオンにするか、音声に OpenAI または Gemini を選んでください。",
   "Allowed once": "1回許可済み",
+  "Steps at once": "同時実行ステップ数",
+  "Always allow this version": "このバージョンを常に許可",
   "Always allow": "常に許可",
   "Always allowed": "常に許可済み",
   "Answered": "回答済み",

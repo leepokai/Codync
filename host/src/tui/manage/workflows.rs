@@ -64,6 +64,8 @@ pub struct WorkflowRun {
     pub cursor: usize,
     pub output: bool,
     pub activity: Option<(String, String)>,
+    pub unfolded: std::collections::HashSet<String>,
+    pub full: Option<Value>,
     pub requested: Option<(String, String, Instant)>,
     pub reading_activity: bool,
     pub scroll: Scroll,
@@ -81,6 +83,7 @@ pub enum WorkflowPage {
 
 #[derive(Default)]
 pub struct WorkflowSheet {
+    pub review: Option<super::workflow_review::Review>,
     pub list: WorkflowList,
     pub page: WorkflowPage,
     pub notice: Option<String>,
@@ -93,6 +96,12 @@ pub struct WorkflowSheet {
 
 impl WorkflowSheet {
     pub(in crate::tui) fn text_editor(&mut self) -> Option<&mut Editor> {
+        if let Some(r) = &mut self.review {
+            if let Some((_, editor)) = &mut r.setting {
+                return Some(editor);
+            }
+            return r.editing.then_some(&mut r.args);
+        }
         let edit = match &mut self.page {
             WorkflowPage::Edit(edit) => edit.as_mut(),
             WorkflowPage::Add(add) => &mut add.edit,
@@ -200,7 +209,11 @@ impl App {
         }
     }
 
-    pub(in crate::tui) fn workflows_key(&mut self, sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+    pub(in crate::tui) fn workflows_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+        if sheet.review.is_some() {
+            self.review_key(&mut sheet, k);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         if sheet.versions.is_some() {
             return self.workflow_versions_key(sheet, k);
         }
@@ -220,6 +233,42 @@ impl App {
             WorkflowReply::Refresh(id) => self.workflow_refreshed(&id, v),
             WorkflowReply::Runs(id) => self.workflow_runs_loaded(&id, v),
             WorkflowReply::Saved(id) => self.workflow_saved(&id, v),
+            WorkflowReply::ReviewSettings(token) => {
+                let mut refresh = None;
+                for overlay in &mut self.overlays {
+                    if let Overlay::Workflows(sheet) = overlay
+                        && let Some(r) = &mut sheet.review
+                        && r.token == token
+                    {
+                        r.sending = false;
+                        sheet.error = None;
+                        if r.setting.take().is_some() {
+                            r.reply = None;
+                            r.token = uuid::Uuid::new_v4().to_string();
+                            refresh = Some((r.body.clone(), r.token.clone()));
+                        } else {
+                            let field = if v.get("modelNames").is_some() { "modelNames" } else { "stepsAtOnce" };
+                            r.setting = Some((field, Editor::with(&v[field].to_string())));
+                        }
+                        break;
+                    }
+                }
+                if let Some((body, token)) = refresh {
+                    self.sheet("previewWorkflowRun", body, Reply::Workflow(WorkflowReply::Review(token)));
+                }
+            }
+            WorkflowReply::Review(token) => {
+                for overlay in &mut self.overlays {
+                    if let Overlay::Workflows(sheet) = overlay
+                        && let Some(r) = &mut sheet.review
+                        && r.token == token
+                    {
+                        r.reply = Some(v.clone());
+                        sheet.error = None;
+                        break;
+                    }
+                }
+            }
             WorkflowReply::Started => self.workflow_started(v),
             WorkflowReply::Run(id) => self.workflow_run_loaded(&id, v),
             WorkflowReply::Activity(step, sent) => {
@@ -291,6 +340,16 @@ impl App {
                 if let Some(edit) = sheet.edit_mut() {
                     edit.saving = false;
                 }
+                if let WorkflowReply::Review(token) | WorkflowReply::ReviewSettings(token) = reply
+                    && sheet.review.as_ref().is_none_or(|r| r.token != *token)
+                {
+                    continue;
+                }
+                if let Some(r) = &mut sheet.review
+                    && matches!(reply, WorkflowReply::Started | WorkflowReply::ReviewSettings(_))
+                {
+                    r.sending = false;
+                }
                 if let WorkflowReply::Activity(_, sent) = reply {
                     let WorkflowPage::Run(page) = &mut sheet.page else { continue };
                     if page.requested.as_ref().is_none_or(|(_, _, when)| when != sent) {
@@ -343,7 +402,7 @@ impl App {
             }
             KeyCode::Char('r') => {
                 if let Some(id) = selected_id(&sheet) {
-                    self.run_workflow(&sheet, &id);
+                    self.run_workflow(&mut sheet, &id);
                 }
             }
             KeyCode::Char('p') => {
@@ -385,7 +444,7 @@ impl App {
                     sheet.page = WorkflowPage::Edit(Box::new(edit));
                 }
             }
-            KeyCode::Char('r') => self.run_workflow(&sheet, &snapshot.id),
+            KeyCode::Char('r') => self.run_workflow(&mut sheet, &snapshot.id),
             KeyCode::Char('s') if snapshot.running => self.stop_open(&sheet),
             KeyCode::Char('p') => {
                 let id = snapshot.id.clone();
@@ -419,6 +478,18 @@ impl App {
 
     fn workflow_run_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
         let Some(snap) = run_snapshot(&sheet) else { return Some(Overlay::Workflows(Box::new(sheet))) };
+        if k.code == KeyCode::Char(' ')
+            && let WorkflowPage::Run(page) = &mut sheet.page
+            && let Some(step) = page.run.as_ref().map(|r| &r["steps"][page.cursor])
+            && step["moreStates"].is_object()
+            && let Some(key) = step["id"].as_str()
+        {
+            if !page.unfolded.remove(key) {
+                page.unfolded.insert(key.to_owned());
+            }
+            page.refresh_folds();
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         if snap.workflow.starts_with("claude:") {
             match k.code {
                 KeyCode::Esc | KeyCode::Char('q') => sheet.page = WorkflowPage::List,
@@ -477,7 +548,7 @@ impl App {
                 }
             }
             KeyCode::Char('r') => {
-                if snap.failed
+                if snap.can_retry
                     && let Some(id) = snap.step_id
                 {
                     let run_id = snap.run_id.clone().unwrap_or_default();
@@ -523,7 +594,16 @@ impl App {
         }
     }
 
-    fn run_workflow(&mut self, sheet: &WorkflowSheet, id: &str) {
+    fn run_workflow(&mut self, sheet: &mut WorkflowSheet, id: &str) {
+        let item = match &sheet.page {
+            WorkflowPage::Detail(d) => d.body.as_ref(),
+            WorkflowPage::List => selected(sheet),
+            _ => None,
+        };
+        if let Some(item) = item.filter(|v| v["source"] == "script").cloned() {
+            self.review_script(sheet, &item);
+            return;
+        }
         let running = match &sheet.page {
             WorkflowPage::Detail(d) => d.body.as_ref().is_some_and(|b| open_status(b["running"].as_str())),
             WorkflowPage::List => selected(sheet).is_some_and(|item| open_status(item["running"].as_str())),

@@ -10,7 +10,7 @@ There is one chain and two ways down it; nothing else starts an agent (`tools/re
 |---|---|---|
 | The bot's own chat: the user's messages, what came home of its talks and work, a follow-up set there, a call's opening | the bot's | a recap or a catch-up of the chat, and what the failed agents did in this turn ([carrying the turn over](../agent-fallback.md#carrying-the-turn-over)) |
 | A turn the agent began by itself, in the chat or a thread | the same | the same, asked to check what was left and report |
-| A turn cut off by a host restart | the same | the same turn, past the agents it already failed on |
+| A turn cut off by a host restart | the same | the same turn, past the agents it already failed on, but for [one that came back](agent-that-came-back.md) |
 | A thread, a plan thread, an outside app's thread, a routine's run | the bot's, or Thread settings' ([threads](../agent-fallback.md#threads)) | the task, the thread's own work and what the failed agents did |
 | A side session: a conversation with another bot or thread, a member in a group chat; also its turn on a report, an answer or the watchdog's look | the bot's | a fork on the same agent, else [the handover](session-that-cant-fork.md) |
 | A one-off workflow agent | the chosen harness followed by the starter's chain | the same folder, the step and the work already attempted, in a private session |
@@ -31,6 +31,8 @@ is offline. What is a job's own:
 - **Naming and dreaming wait** while every agent rests, and the next turn or run asks again; dreaming also while the
   others are near their limits, with the bot's brake for background work on, read for the agent about to run, not the
   first in the list.
+- **It asks each agent once.** One that comes back while the next one works isn't asked again, unlike in
+  [a turn](agent-that-came-back.md).
 - **A side question and a call's title never wait**, since nothing asks for them again: with every agent resting they go
   to the one that recovers first, as a message does.
 - **Limits and rests are those of the model it runs on**: Haiku on Claude Code, but behind a gateway, which may serve

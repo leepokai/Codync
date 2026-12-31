@@ -2332,6 +2332,44 @@ async fn a_thread_beside_another_in_one_repository_works_in_a_worktree_of_its_ow
     assert_eq!(row(&host, &plain).await["gitRepo"], false);
 }
 
+/// A thread's agent makes a git worktree of its own inside the thread's, in a folder git ignores, as a project's rules
+/// may ask and Claude Code does. The thread's is untouched, but its folder stays while the one inside has work that isn't
+/// committed (2026-12-31: that went with it), and the report names it. Saved, the next look takes both.
+#[tokio::test]
+async fn a_threads_worktree_stays_for_work_in_one_inside_it_and_goes_once_that_is_committed() {
+    let mut host = Host::start().await;
+    let (bot, dir) = project_bot(&host, 1).await;
+    if !git_repo(&dir) {
+        return;
+    }
+    std::fs::write(dir.join(".git/info/exclude"), ".claude/worktrees/\n").unwrap();
+    host.reply(&bot, "ADD Fix it|HOLD:fix|place=worktree").await;
+    let fix = in_worktree(&host, &bot, "Fix it").await;
+    let outer = PathBuf::from(fix["worktree"]["path"].as_str().unwrap());
+    let inner = outer.join(".claude").join("worktrees").join("inner");
+    let git = |dir: &Path, args: &[&str]| {
+        let out = git_in(dir).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    git(&outer, &["worktree", "add", "-q", "-b", "inner", ".claude/worktrees/inner"]);
+    std::fs::write(inner.join("new_test.rs"), "not committed").unwrap();
+
+    std::fs::write(outer.join("release-fix"), "").unwrap();
+    let report = relayed_for(&host, &bot, "Fix it").await;
+    assert!(report.contains("the folder stays for another git worktree inside it"), "{report}");
+    assert!(report.contains("has changes that aren't committed"), "{report}");
+    assert_eq!(task(&host, &bot, "Fix it", "done").await["worktree"], fix["worktree"]);
+    assert_eq!(std::fs::read_to_string(inner.join("new_test.rs")).unwrap(), "not committed");
+
+    // The next look here is that of a host that starts.
+    git(&inner, &["add", "."]);
+    git(&inner, &["commit", "-q", "-m", "test: keep it"]);
+    host.restart(|_| {}).await;
+    wait_for_row(&host, &bot, "Fix it", |row| row["worktree"].is_null() && !outer.exists()).await;
+    assert_eq!(git(&dir, &["show", "inner:new_test.rs"]), "not committed", "its branch keeps its commit");
+}
+
 #[tokio::test]
 async fn a_bot_lives_at_home_and_sends_work_to_its_projects_by_its_worktree_mode() {
     let host = Host::start().await;

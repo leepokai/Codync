@@ -34,6 +34,8 @@ An approval step waits until someone accepts or rejects it. Rejecting stops the 
 
 For a dynamic script, workflow detail may include a read-only `preview` alongside the saved `graph`. It contains copies of triggers, inferred calls and branches. Node fields `previewKind`, `label` and `sourceLine` describe the call site (one-based, when known). A runtime marker means the host cannot determine the steps statically, for example in a loop. The parser uses bounded traversal without evaluating JavaScript. Invalid source has no preview. Desktop uses the existing canvas in read-only mode and links to the matching script revision. Phones and the terminal use the preview for detail rows only. Never save the preview or pass it to the runner.
 
+The desktop Script dialog keeps the opened revision and its own draft until a successful save or cancellation. Errors and conflicts leave the editor open. CodeMirror shows logical lines and indents continuations visually. Cancel discards the draft. A newer revision cannot be overwritten by a draft opened against an older one.
+
 The local user can inspect a script without saving or evaluating it. `previewWorkflowExecution` takes `script` and an optional starter bot id (`starter`). It lists literal agent requests in source order, including branches that may never run. A named bot uses its own chain. A one-off request specifies a harness, a Claude model name, or neither (the starter's chain). A missing bot or unlisted model gives the step a problem. Catalog checks use the last local model list without starting an agent. Preview does not grant permission to run.
 
 `workflowModelNames` reads this computer's mapping of opus, sonnet, haiku and fable. `setWorkflowModelNames` replaces local overrides with `modelNames`, keyed by those names, each with a harness id and optional model and effort. Omitted keys return to Claude Code. The file never receives a login or command.
@@ -48,7 +50,7 @@ With a JSON Schema, the first prompt and every retry describe the required JSON.
 
 Each script run keeps one `codync-host workflow-script` child. The parent allows two seconds per slice of JavaScript. Time waiting for people and agents is separate. After ten idle minutes the host releases the child. On the next answer, or on restart, it reconstructs the script from recorded calls and results in settlement order. A mismatch stops the run. The child caps its address space, and Boa limits recursion and stack depth. Each pipeline item advances independently. Results retain input order. An agent failure gives `null` unless the call specifies `required: true`. The slice deadline applies to loops and regular expressions too. The host's `match()` is the linear matcher. The replay does not hold the workflow gate.
 
-See [workflow execution](workflows/execution.md) for nested workflows, project sources, agent restrictions, isolation and budgets.
+See [workflow execution](workflows/execution.md) for Claude Code native runs, nested workflows, project sources, agent restrictions, isolation and budgets.
 
 ## Where a definition lives
 

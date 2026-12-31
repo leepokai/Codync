@@ -113,6 +113,9 @@ impl OwnTurn {
 impl Actor {
     /// A report about the agent's background work, from session `session`.
     pub(super) async fn on_task(&mut self, task: Task, session: Option<&str>) {
+        if self.conn.as_ref().is_some_and(|c| c.adapter() == codync_agent::acp::Adapter::Claude) {
+            crate::workflows::native::record(&self.hub, &self.cfg.id, &task.id, &task.change);
+        }
         let failure = task.failure();
         let Task { id, change, .. } = task;
         match change {
@@ -127,7 +130,8 @@ impl Actor {
                 self.capture(kind, "started");
                 self.hub.set_runtime(&self.cfg.id, |r| r.background.push(task));
             }
-            TaskChange::Progress { activity: Some(activity) } => self.hub.set_runtime(&self.cfg.id, |r| {
+            TaskChange::Workflow { activity: Some(activity), .. }
+            | TaskChange::Progress { activity: Some(activity) } => self.hub.set_runtime(&self.cfg.id, |r| {
                 if let Some(task) = r.background.iter_mut().find(|t| t.id == id) {
                     task.activity = Some(activity);
                 }
@@ -441,6 +445,7 @@ impl Actor {
         self.end_rested_turn();
         self.end_agent_turn(Err(anyhow::anyhow!("its agent stopped")));
         let lost = self.hub.runtime(&self.cfg.id).background;
+        crate::workflows::native::finish(&self.hub, &self.cfg.id, &lost, TaskEnd::Lost);
         for task in &lost {
             self.capture(task.kind, TaskEnd::Lost.as_str());
         }
@@ -534,6 +539,39 @@ mod tests {
         assert!(!awaited(&[], 0));
         let workflow = BackgroundTask { kind: BackgroundKind::Workflow, ..shell("review") };
         assert!(awaited(&[shell("npm run dev"), workflow], 1));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stopping_a_thread_between_turns_closes_its_native_workflow() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::workflows::native;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-native-stop-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("thread-native", &dir, Some("owner"), false);
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.store.save_bot(&cfg).unwrap();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = None;
+        let id = actor.cfg.id.clone();
+        native::record(
+            &hub,
+            &id,
+            "review",
+            &TaskChange::Started {
+                kind: TaskKind::Workflow,
+                name: "Review".into(),
+                description: None,
+                tool_call: None,
+            },
+        );
+        hub.set_runtime(&id, |r| {
+            r.background = vec![BackgroundTask { kind: BackgroundKind::Workflow, ..shell("review") }];
+        });
+        actor.stop().await;
+        assert_eq!(hub.runtime(&id).background.len(), 0);
+        assert_eq!(native::list(&hub.store, None).unwrap()["runs"][0]["status"], "stopped");
     }
 
     /// A held turn leaves work running; a free turn comes and goes before the agent begins one of its own about that

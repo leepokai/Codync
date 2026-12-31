@@ -59,7 +59,7 @@ Every push to a pull request cancels its CI runs still in progress and starts Gr
 
 ### macOS' own Rust tests before a push
 
-No pull request into `dev` gets a macOS machine in CI, so nothing tests the Rust that only macOS runs, but a Mac. There the `pre-push` hook (`tools/push-guard.py`) refuses a push while the branch changes such code and its tests haven't passed on that Mac. It names the files and the command, run with everything committed: `python3 tools/run-long.py --limit 3000 -- 'python3 tools/host-tests.py'`.
+No pull request into `dev` gets a macOS machine in CI, so nothing tests the Rust that only macOS runs, but a Mac. There the `pre-push` hook (`tools/push-guard.py`) refuses a push while the branch changes such code and its tests haven't passed on that Mac. It names the files, three at most, and the command, run with everything committed: `python3 tools/run-long.py --limit 3000 -- 'python3 tools/host-tests.py'`.
 
 - **What counts** is a function, test module or other top-level item that names macOS (`target_os = "macos"`, or code neither Linux nor Windows builds), a file named or marked for it, a profile of its sandbox (`.sbpl`), and a manifest's table for it. `tools/host-tests.py` finds it in the diff (`macos()`), and runs the tests of the crates and modules it is in.
 - **A module only macOS builds has `macos` in its name**: the line that marks it (`#[cfg(target_os = "macos")] mod keys;`) is in another file, where a change of the module doesn't show. `tools/host-tests-test.py` fails on one without.
@@ -102,7 +102,7 @@ On a pull request into `dev`, each only when the pull request touches its paths.
 | `Android e2e` (the instrumented suite and every Maestro flow) | deferred | yes | 26 min |
 | `agent-upstream` (every agent) | deferred | yes | 55 min |
 
-A deferred workflow runs one short job, `final / decide` (`.github/workflows/final-run.yml`), which leaves a pending commit status `final run: <workflow>` on the head; the gate lists it as `deferred` and never passes while one is pending. A pull request that starts no slow job has no final run. A [part of a chain](after-code-change/splitting.md#a-chain-of-pull-requests) that still opens into the part before it defers its slow jobs the same way, and gets its final run once it points at `dev`. A fork's pull request (its token can't post the status) and a Dependabot one (read-only token) run every job on every push, as before.
+A deferred workflow runs one short job, `final / decide` (`.github/workflows/final-run.yml`), which leaves a pending commit status `final run: <workflow>` on the head; the gate lists it as `deferred` and never passes while one is pending. A pull request that starts no slow job has no final run. A [part of a chain](after-code-change/splitting.md#a-chain-of-pull-requests) that still opens into the part before it defers its slow jobs the same way, and gets its final run once it points at `dev`. A fork's pull request (its token can't post the status) runs the slow jobs on every push, the host's whole suite in place of `changed`. A Dependabot one defers them as ours do: [its token can](dependency-updates.md#security).
 
 ### Claude reviews once, when the pull request opens
 
@@ -131,7 +131,7 @@ Each step is decided by a script or a CI job reading the head's state, never by 
 | A push waits until every check and reviewer is in | `tools/push-guard.py` (the `pre-push` hook), from `pr-gate.py`'s `busy()` on the pull request's head |
 | A Mac's push that changes Rust only macOS runs had that code's tests pass there | `tools/host-tests.py` (finds the code in the diff, records the commit that passed), checked by `tools/push-guard.py`; `CODYNC_PUSH_UNTESTED` lets one through that can't run them |
 | The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code/pull-requests.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, it opens into `dev` and did when its checks started (`base_problem`), every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request, no conflict, a valid title |
-| Which host tests a push runs, and on how many machines | `tools/host-tests.py --since`, in `host.yml`'s `pick` job: none, one, or four when the change reaches the whole suite |
+| Which host tests a push runs, and on how many machines | `tools/host-tests.py --since`, asked by each of `host.yml`'s four `changed` jobs: the first runs all of what the change picks, or the four share the whole suite, and one with nothing to run ends within seconds |
 | A Mac still has to walk the change | `tools/pr-gate.py` with `tools/mac-walk.py`: on any computer but a Mac, from the diff and the commit status `walk on a Mac`; on a Mac, only once that status is there |
 | The label `ready-to-merge` goes on | `tools/pr-gate.py --final`, only on that `final_due` verdict. The after-code-change workflow passes `--final` once its loop has walked again and written the docs; the Codex skill runs it on exit 6 |
 | The slow jobs run now or wait | `.github/workflows/final-run.yml`: the label's `labeled` event runs them; any other event of a pull request from this repository's branches that doesn't open into `main` defers them |

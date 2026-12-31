@@ -1785,8 +1785,10 @@ mod tests {
         let hub = hub();
         // Nothing takes up what is put on a page.
         hub.rounds.hold();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        // A folder that exists on every OS.
+        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        hub.store.save_bot(&bot("b1", "Mika", &folder)).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", &folder) };
         hub.store.save_bot(&thread).expect("saved");
         let task = json!([{"id": "a", "title": "a", "brief": "x", "status": status, "order": 1, "createdAt": 0,
             "startedAt": 1, "endedAt": 100, "thread": "thread-1", "source": {"kind": "user"}}]);
@@ -1846,11 +1848,12 @@ mod tests {
             let (hub, page) = ended_with_apps(status);
             let gone = "/gone/worktree".to_owned();
             let thread = hub.store.bot("thread-1").expect("read").expect("saved").config;
+            let folder = thread.cwd.clone();
             hub.store.save_bot(&BotConfig { cwd: gone.clone(), ..thread.clone() }).expect("saved");
             let side = BotConfig { id: chats::id(&page("own"), "thread-1"), cwd: gone, ..thread };
-            assert_eq!(back_to_task_folder(&hub, &side).as_deref(), Some("/tmp"), "{status}");
+            assert_eq!(back_to_task_folder(&hub, &side).as_ref(), Some(&folder), "{status}");
             let thread = hub.store.bot("thread-1").expect("read").expect("saved").config;
-            assert_eq!(thread.cwd, "/tmp", "{status}");
+            assert_eq!(thread.cwd, folder, "{status}");
             assert_eq!(back_to_task_folder(&hub, &BotConfig { cwd: thread.cwd, ..side }), None, "it is there");
         }
     }

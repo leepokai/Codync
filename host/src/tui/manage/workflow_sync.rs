@@ -220,7 +220,7 @@ impl App {
                 }
             }
         }
-        self.sheet("workflows", json!({}), Reply::Workflow(WorkflowReply::List));
+        self.request_workflow_list();
     }
 }
 
@@ -397,8 +397,24 @@ pub(super) fn delete_confirm(id: &str, title: &str) -> Confirm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tui::app::test_app;
+    use crate::tui::app::{next_request, recording_host, test_app};
+    use crate::tui::net::Client;
     use crossterm::event::KeyCode;
+
+    #[tokio::test]
+    async fn deleting_a_workflow_keeps_claude_runs_in_the_list() {
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+        app.host_version = "1".into();
+        app.workflows = true;
+        app.open_workflows();
+        let opened = next_request(&mut requests).await;
+        assert!(opened.contains(r#""includeNative":true"#));
+        app.on_workflow_event(&json!({"change":"deleted","workflowId":"w"}));
+        let reloaded = next_request(&mut requests).await;
+        assert!(reloaded.starts_with("POST /api/workflows ") && reloaded.contains(r#""includeNative":true"#));
+    }
 
     #[tokio::test]
     async fn rejecting_a_step_names_the_one_that_waits_not_the_picked_one() {

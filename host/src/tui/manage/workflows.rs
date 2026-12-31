@@ -107,6 +107,10 @@ impl WorkflowSheet {
 }
 
 impl App {
+    pub(super) fn request_workflow_list(&self) {
+        self.sheet("workflows", json!({"includeNative":true}), Reply::Workflow(WorkflowReply::List));
+    }
+
     pub(in crate::tui) fn open_workflows(&mut self) {
         if self.host_version.is_empty() {
             self.flash("Connecting…");
@@ -116,7 +120,7 @@ impl App {
             self.flash("Update Codync on this computer to edit this workflow.");
             return;
         }
-        self.sheet("workflows", json!({"includeNative":true}), Reply::Workflow(WorkflowReply::List));
+        self.request_workflow_list();
         self.overlays.push(Overlay::Workflows(Box::default()));
     }
 
@@ -137,7 +141,7 @@ impl App {
         if !self.overlays.iter().any(|o| matches!(o, Overlay::Workflows(_))) {
             return;
         }
-        self.sheet("workflows", json!({"includeNative":true}), Reply::Workflow(WorkflowReply::List));
+        self.request_workflow_list();
         let open = self.overlays.iter().find_map(|o| match o {
             Overlay::Workflows(s) => s.open_id(),
             _ => None,

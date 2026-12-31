@@ -56,7 +56,7 @@ public final class BotStore {
     /// What it has to say is waited for; not of a computer that can't be reached, turned this phone away or needs an update.
     var answers: Bool { mismatch == nil && (connection == .online || connection == .connecting && !unanswered) }
     /// Its bots are on their way for the first time.
-    var awaitsBots: Bool { !caughtUp && !keepsBots && answers }
+    public var awaitsBots: Bool { !caughtUp && !keepsBots && answers }
     /// This events stream has delivered its whole catch-up; false again as soon as the stream stops or is replaced.
     var streamCaughtUp = false
     /// Online and caught up on this stream: the roster matches the host, so the icon badge stops using

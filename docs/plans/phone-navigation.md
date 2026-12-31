@@ -40,6 +40,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | building | |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | open | |
+| The thread list's rows as the bot list has them | building | |
 | Threads the same way: the last thread, its list in the drawer, a thread's bar with ＋ and ⋯ | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |
 | The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |

@@ -1583,7 +1583,6 @@ async fn a_thread_whose_agent_never_takes_up_its_ended_work_is_asked_for_its_rep
 }
 
 /// Waits for `thread`'s turn to end.
-#[cfg(unix)]
 async fn thread_turn_ended(host: &Host, bot: &str, thread: &Value) {
     wait("the thread's turn to end", async || (!finals(host, bot, thread).await.is_empty()).then_some(())).await;
 }

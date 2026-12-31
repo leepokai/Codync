@@ -89,10 +89,6 @@ async fn halfway_in_its_own_turn(host: &Host, tells: &str) -> String {
     bot
 }
 
-fn release(host: &Host, bot: &str) {
-    std::fs::write(host.workspace(bot).join("release"), "").expect("let the agent say the rest");
-}
-
 /// The host stops, or crashes, in the middle of it: the agent works on, and what it says next goes on in the same message
 /// on the next host.
 #[cfg(unix)]
@@ -106,7 +102,7 @@ async fn a_turn_the_agent_began_by_itself_goes_on_across_a_host_restart_or_crash
         }
         host.restart(|_| {}).await;
         assert_eq!(common::bot(&host.snapshot().await, &bot)["status"], "working", "{tells} {crash}");
-        release(&host, &bot);
+        std::fs::write(host.workspace(&bot).join("release"), "").expect("let the agent say the rest");
         common::eventually("its own turn ends", WITHIN, async || idle(&host, &bot).await).await;
         assert_eq!(shown(&host, &bot).await, ["Started.", "The tests passed."], "{tells} {crash}");
         assert_eq!(host.prompts(&bot).len(), 1, "{tells} {crash}: the agent was asked nothing again");

@@ -73,7 +73,7 @@ pub enum Action {
 pub const ACTIONS: [(&str, &str, Action); 34] = [
     ("New bot…", "n", Action::NewBot),
     ("New group chat…", "m", Action::NewGroup),
-    ("Marketplace: agents, connectors, skills…", "A", Action::Market),
+    ("Extensions: agents, connectors, skills…", "A", Action::Market),
     ("Memory of this bot…", "M", Action::Memory),
     ("Details of this bot…", "R", Action::Details),
     ("Library of this bot…", "L", Action::Library),
@@ -633,7 +633,7 @@ pub enum Overlay {
     /// The login shell's variables an API key login profile can import, over its key form.
     KeyImport(KeyImport),
     Skill(SkillSheet),
-    /// An installed connector's page, over the Marketplace sheet.
+    /// An installed connector's page, over the Extensions sheet.
     Connector(super::super::manage::ConnectorPage),
     Analytics(AnalyticsSheet),
     Network(Box<NetworkSheet>),

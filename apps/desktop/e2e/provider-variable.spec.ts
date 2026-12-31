@@ -50,7 +50,7 @@ test('a provider whose key the login lacks is named with its variable, and answe
     await expect(chat.getByText(`The request to the provider gateway failed. Its settings in OpenCode read ${KEY}, which agents Codync starts don't have`)).toBeVisible({ timeout: 30_000 })
     await page.screenshot({ path: 'test-results/provider-variable-unset.png' })
 
-    // What the message says to do: Add API key on OpenCode's card in Marketplace, with the variable.
+    // What the message says to do: Add API key on OpenCode's card in Extensions, with the variable.
     const before = new Set((await loginProfilesOf(page, 'opencode')).map((p) => p.id))
     const added = async () => (await loginProfilesOf(page, 'opencode')).find((p) => !before.has(p.id))
     await (await openLoginProfiles(page, { id: 'opencode' })).getByRole('button', { name: /Add API key/ }).click()
@@ -99,7 +99,7 @@ test('a provider whose key the login lacks is named with its variable, and answe
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     for (const id of logins) await dropLoginProfile(page, id).catch(() => {})
     rmSync(standIn, { force: true })
-    await page.reload() // Leaves Marketplace, which would cover what the next spec clicks.
+    await page.reload() // Leaves Extensions, which would cover what the next spec clicks.
     await browser.close()
   }
 })

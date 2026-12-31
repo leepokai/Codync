@@ -7,7 +7,7 @@ import com.codync.android.core.CatalogPage
 import kotlinx.coroutines.CancellationException
 
 /**
- * The connector list Marketplace scrolls through (iOS `ConnectorCatalog`): the rows loaded so far and
+ * The connector list Extensions scrolls through (iOS `ConnectorCatalog`): the rows loaded so far and
  * the registry cursor. The end of the list coming into view asks for more (`loadMore`).
  */
 internal class ConnectorCatalog<T>(

@@ -69,7 +69,7 @@ export type TerminalPasteOutcome = 'done' | 'empty' | 'failed' | 'ignored'
 export type SSHProblem = 'unreachable' | 'tunnel_silent' | 'host_missing' | 'not_installed'
 /** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
 export type SSHKexGap = 'unsupported' | 'unanswered'
-/** Where a connector's detail sheet opened: Marketplace's catalog, or a chat's connection request. */
+/** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
 export type ConnectStep = 'setup' | 'install' | 'sign_in'

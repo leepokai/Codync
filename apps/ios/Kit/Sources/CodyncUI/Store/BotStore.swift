@@ -145,7 +145,7 @@ public final class BotStore {
     /// The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one
     /// ends it when its terminal closes.
     var runsSetups = false
-    /// Installs that ended or ask something since the user last looked: Marketplace shows each until it is opened or
+    /// Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or
     /// put away.
     public internal(set) var setupNotices: [AgentSetup] = []
     /// Installed on the computer, for the Plugins screen and bot settings.

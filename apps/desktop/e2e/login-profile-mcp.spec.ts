@@ -25,7 +25,7 @@ test('an agent that has MCP servers per login shows its MCP card, and its picker
     await card.getByRole('button', { name: 'Refresh' }).click()
     await expect(card).toBeVisible()
   } finally {
-    await page.reload() // Leaves Marketplace, which would cover what the next spec clicks.
+    await page.reload() // Leaves Extensions, which would cover what the next spec clicks.
     await browser.close()
   }
 })

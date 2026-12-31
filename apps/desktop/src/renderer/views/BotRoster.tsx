@@ -61,7 +61,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openMarketplace
   roster: ReturnType<typeof useComputerRoster>
   onContext: (bot: Bot, store: BotStore, x: number, y: number) => void
   onSectionContext: (section: string, store: BotStore, x: number, y: number) => void
-  /** A computer's own Marketplace, from its heading. */
+  /** A computer's own Extensions, from its heading. */
   openMarketplace: (computerId: string) => void
   /** Opens that computer's workflows, optionally on one pinned workflow. */
   openWorkflows: (computerId: string, workflowId?: string) => void

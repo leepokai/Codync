@@ -380,7 +380,7 @@ export function useWindowHeight() {
 export function MarketplaceTabs({ selection, onChange }: { selection: MarketplaceSection; onChange: (id: MarketplaceSection) => void }) {
   const tr = useTr()
   return (
-    <TabStrip value={selection} onChange={onChange} className="market-tabs" label={tr('Marketplace sections')}>
+    <TabStrip value={selection} onChange={onChange} className="market-tabs" label={tr('Extensions sections')}>
       {MARKETPLACE_SECTIONS.map((section) => {
         const on = section.id === selection
         return (

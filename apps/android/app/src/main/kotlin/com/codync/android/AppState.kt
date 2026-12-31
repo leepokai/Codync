@@ -174,7 +174,7 @@ data class AppState(
     val agentSetups: List<AgentSetup> = emptyList(),
     /** The computer keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends it when its terminal closes. */
     val runsSetups: Boolean = false,
-    /** Installs that ended or ask something since the user last looked: Marketplace shows each until it is opened or put away. */
+    /** Installs that ended or ask something since the user last looked: Extensions shows each until it is opened or put away. */
     val setupNotices: List<AgentSetup> = emptyList(),
     /** The remote screen viewer is open (`codync://screen`, the chat header, Computers). */
     val screenRequest: ScreenRequest? = null,

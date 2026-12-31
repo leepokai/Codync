@@ -1,6 +1,6 @@
 #!/bin/sh
-# Only what takes seconds: the repository rules, the host's formatting and the security checks of the staged changes.
-# Everything else (clippy, tests, builds) runs in CI on the pull request. Skip with `git commit --no-verify`.
+# Only what takes seconds: the repository rules, the host's formatting, the iPhone's UI rules and the security checks of
+# the staged changes. Everything else (clippy, tests, builds) runs in CI on the pull request. Skip with `git commit --no-verify`.
 set -eu
 
 repo=$(git rev-parse --show-toplevel)
@@ -20,6 +20,11 @@ fi
 if git diff --cached --name-only | grep -q '^host/.*\.rs$'; then
     # From host/, so rustup picks the toolchain it pins.
     (cd "$repo/host" && cargo fmt --all --check)
+fi
+
+# The iPhone app's UI rules, on the staged copies (a second or two on a Mac; CI's iOS lint checks every pull request).
+if git diff --cached --name-only --diff-filter=d | grep -qE '^apps/ios/(.+\.swift|\.swiftlint\.yml)$|^tools/swiftlint/'; then
+    node "$repo/tools/swiftlint/run.mjs" --staged
 fi
 
 # Security scanners (docs/guides/security-check.md#tools). A missing one is skipped with a warning, not a failure:

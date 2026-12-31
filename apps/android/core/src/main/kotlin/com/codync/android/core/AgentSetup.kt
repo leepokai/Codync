@@ -42,7 +42,7 @@ import kotlin.time.TimeSource
     val hasDefaultLogin: Boolean get() = defaultLogin ?: (signedIn != false)
     /** Runs on Node.js and the computer has none yet. */
     val needsNode: Boolean get() = node == "missing"
-    /** The agent as the Agent pickers name it: one that can't run here says why, as its card under Marketplace does. */
+    /** The agent as the Agent pickers name it: one that can't run here says why, as its card under Extensions does. */
     val pickerName: String get() = when {
         available -> name
         !installed && curated -> "$name (not installed)"

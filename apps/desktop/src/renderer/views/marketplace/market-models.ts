@@ -298,7 +298,7 @@ export const market = {
   termClose: (c: HostClient, term: string) => c.call('termClose', { term }),
 }
 
-/** Keep fetched catalog metadata in memory. The Marketplace tabs scroll through it. */
+/** Keep fetched catalog metadata in memory. The Extensions tabs scroll through it. */
 export interface MarketplacePage<T> {
   items: T[]
 }
@@ -314,7 +314,7 @@ export const replacePage = <T>(items: T[], id: (t: T) => string) => appendPage(e
 
 export type MarketplaceSection = 'agents' | 'logins' | 'connectors' | 'skills'
 
-/** Where Marketplace opens: a tab, and on Login profiles the agent (and optionally its bot's login profile) to focus. */
+/** Where Extensions opens: a tab, and on Login profiles the agent (and optionally its bot's login profile) to focus. */
 export interface MarketplaceFocus {
   section: MarketplaceSection
   agent?: string

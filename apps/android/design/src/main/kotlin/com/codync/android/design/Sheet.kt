@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.node.Ref
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
@@ -81,9 +82,10 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
 
 /** [item] while it's set, else the last one: what a sheet, dialog or page shows keeps its words while it goes away. */
 @Composable fun <T : Any> lastOf(item: T?): T? {
-    var last by remember { mutableStateOf(item) }
-    if (item != null) last = item
-    return last
+    // Not a state: an object made anew each time, which equals no other, would have the page composed again forever.
+    val last = remember { Ref<T>() }
+    if (item != null) last.value = item
+    return last.value
 }
 
 @Composable private fun SheetFrame(shown: Float, fitted: Boolean, dismiss: () -> Unit, content: @Composable () -> Unit) {

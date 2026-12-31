@@ -19,7 +19,10 @@ function replaceFile(file, text) {
   renameSync(next, file)
 }
 
-/** What both stand-ins share: `devices` is the file's list ({ name, serial, on }), `log` notes a change made to one. */
+/**
+ * What both stand-ins share: `devices` is the file's list ({ name, serial, on }, and `hung` for a simulator that answers
+ * nothing until it is shut down), `log` notes a change made to one.
+ */
 const STAND_IN = `#!${process.execPath}
 const { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } = require('node:fs')
 const { spawn, spawnSync } = require('node:child_process')
@@ -41,7 +44,7 @@ const change = (to) => {
   replaceFile(file, JSON.stringify(to(JSON.parse(readFileSync(file, 'utf8')))))
   rmdirSync(file + '.lock')
 }
-const turn = (serial, on) => change((all) => all.map((d) => (d.serial === serial ? { ...d, on } : d)))
+const turn = (serial, on) => change((all) => all.map((d) => (d.serial === serial ? { ...d, on, hung: undefined } : d)))
 const log = (what) => appendFileSync(process.env.HOME + '/' + KIND + '.log', what + '\\n')
 const fail = (why) => { console.error(why); process.exit(2) }
 // The app, opened with this token: it leaves what came of its sign-in in its data.
@@ -57,6 +60,7 @@ const [, command] = args
 const device = devices.find((d) => d.serial === args[2])
 if (args.join(' ') === '--find simctl') console.log('/simctl')
 else if (command === process.env.FAIL) fail('simctl ' + command + ' broke')
+else if (device?.hung && command !== 'shutdown') fail('simctl ' + command + ' got no answer')
 else if (command === 'list') console.log(JSON.stringify({ devices: { 'iOS-27-0': devices.map(({ name, serial, on }) => ({ name, udid: serial, state: on ? 'Booted' : 'Shutdown' })) } }))
 else if (command === 'create') { log('made ' + args[2]); change((all) => [...all, { name: args[2], serial: 'UDID-NEW', on: false }]); console.error('No runtime specified'); console.log('UDID-NEW') }
 else if (command === 'bootstatus') { console.log('Monitoring boot status'); turn(device.serial, true) }

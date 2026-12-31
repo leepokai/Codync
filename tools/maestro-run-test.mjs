@@ -218,6 +218,10 @@ const systemAnswered = (id) => [
   `write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true on ${id}`,
 ]
 
+/** What it says once the simulator is readied for flows that clear the app's state, and once that is undone. */
+const readied = (id) => [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`]
+const putBack = (id) => [`delete com.apple.Accessibility ReduceMotionEnabled on ${id}`]
+
 // Each on a computer of its own, so a few at a time.
 describe('whole runs', { skip, concurrency: 4 }, () => {
   test("one run's two phones go side by side, each with a Maestro that shares nothing with the other", async () => {
@@ -354,7 +358,7 @@ else console.log('up')
     await failsWith(ended, 'Stopped by SIGTERM.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'stopped'])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, ...systemAnswered(id), `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
+    assert.deepEqual(mac.log('ios'), [...readied(id), ...systemAnswered(id), ...putBack(id)])
     // Its time limit ends it the same way.
     await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.01'], HELD).ended, 'Stopped: its 0.01 minutes are up.')
     assert.equal(mac.notes().at(-1).event, 'stopped')
@@ -419,6 +423,32 @@ else console.log('up')
     assert.deepEqual(mac.log('ios'), [...systemAnswered(id), `stopped ${id}`, ...systemAnswered(id)])
     assert.deepEqual(jsonLines(results),
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
+  })
+
+  /** A run of a flow that clears the app's state, whose simulator stops answering under it. */
+  const hangs = async (retries, fails) => {
+    const mac = lab(['a'])
+    if (fails) writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ welcome: fails }))
+    const { ended } = mac.run(['--flows', 'welcome.yaml', '--name', 'a', '--phones', 'ios', '--retries', retries], HELD)
+    await mac.started(1)
+    mac.setDevices('ios', [{ ...mac.ios[0], hung: true }])
+    mac.letGo()
+    return { mac, ended, id: mac.ios[0].serial }
+  }
+
+  test('a simulator that stopped answering boots again before it is put back, for the retry or whatever runs next', async () => {
+    const gone = 'Device became unreachable during tap'
+    const [again, last] = await Promise.all([hangs('1', gone), hangs('0', gone)])
+    await passes(again)
+    assert.deepEqual(again.mac.log('ios'), [...readied(again.id), ...systemAnswered(again.id), `stopped ${again.id}`, ...systemAnswered(again.id), ...putBack(again.id)])
+    await failsWith(last.ended, '1 Maestro run(s) failed.')
+    assert.deepEqual(last.mac.log('ios'), [...readied(last.id), ...systemAnswered(last.id), `stopped ${last.id}`, ...putBack(last.id)])
+  })
+
+  test("a simulator that can't be put back fails its run, though the flow passed", async () => {
+    const { ended } = await hangs('1')
+    await failsWith(ended, '1 Maestro run(s) failed.')
+    assert.match((await ended).stderr, /simctl spawn got no answer/)
   })
 
   /** The sandbox's host, for the setup scripts: `answer` replies to each call of its API, by name. */

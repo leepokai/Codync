@@ -252,12 +252,9 @@ function heading(run, i, count) {
  */
 async function attemptOnPhones(run, jobs, args, options) {
   const one = async ({ seat, files }) => {
-    const undo = run.clearsState ? await readyToClear(seat.phone) : () => {}
-    try {
-      return { seat, ...await drive(seat, files, args, options) }
-    } finally {
-      await undo()
-    }
+    // Once for all its attempts: `runOnPhones` undoes it after the last.
+    if (run.clearsState && options.attempt === 1) options.undos.push(await readyToClear(seat.phone))
+    return { seat, ...await drive(seat, files, args, options) }
   }
   const results = []
   // Every phone ends before the attempt does, also when one can't go on.
@@ -288,6 +285,26 @@ async function runWithRetries(run, seats, title, box, options) {
   }
 }
 
+/**
+ * One run with its retries, and then each phone it readied put back. Not between two attempts: a simulator that stopped
+ * answering takes no setting until it has booted again. Resolves to how many phones failed it, at least one when a phone
+ * can't be put back.
+ */
+async function runOnPhones(run, seats, title, box, options) {
+  const undos = []
+  let failed = 0
+  try {
+    failed = await runWithRetries(run, seats, title, box, { ...options, undos })
+  } finally {
+    for (const { reason } of await Promise.allSettled(undos.map((undo) => undo()))) {
+      if (!reason) continue
+      console.error(reason.message)
+      failed ||= 1
+    }
+  }
+  return failed
+}
+
 async function runFlows(runs, seats, box, options) {
   let failed = 0
   let leftOut = 0
@@ -295,7 +312,7 @@ async function runFlows(runs, seats, box, options) {
     options.signal.throwIfAborted()
     const title = heading(run, i, runs.length)
     try {
-      const phonesFailed = await runWithRetries(run, seats, title, box, options)
+      const phonesFailed = await runOnPhones(run, seats, title, box, options)
       // It fails its run only, as a flow does, and once however many phones failed it too.
       const refused = options.refusals.ofRun(run.flows.map((f) => f.file))
       if (refused) console.error(refused)

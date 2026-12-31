@@ -14,5 +14,5 @@ Offline computers remain listed without cached site names. Reconnect requires fr
 
 ## What the checks leave out
 
-- **Unverified on Android**: **Close tab** and **Close the browser** on a browser's own page, and that page going back by itself. `bot-browser.yaml` opens and watches it from the list, but [CI has no real browser for it](../bot-browser.md#walking-it); `ComputerRosterTest` opens it on made-up data. On the iPhone all of these were walked on 2026-12-31.
+- **Unverified on Android**: **Close tab** and **Close the browser** on a browser's own page, and that page going back by itself. `bot-browser.yaml` opens and watches it from the list, but [CI has no real browser for it](../bot-browser.md#walking-it); `ComputerRosterTest` opens it on made-up data. On the iPhone all of these were walked on 2026-12-31. A thread's browser [pill](../work.md#a-threads-header) isn't walked on Android either: `WorkScreensTest` opens the browser from it on made-up data.
 - **No picture of a browser's own page** on either phone, and none of the list on the iPhone (Android's is `browsers`): the [screenshots' story](../../guides/ui-screenshots.md#adding-a-screen) has no answer to `browserSession`. An iPhone debug build opened on the story stops when a browser is tapped (`UIStory.report`).

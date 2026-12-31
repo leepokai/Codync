@@ -164,7 +164,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 
 @Composable private fun ExtensionCard(page: ExtensionsPage, line: ExtensionLine, modifier: Modifier, open: () -> Unit) {
     val (source, pressed) = rememberPress()
-    // The tab and a page say Extensions too, so flows find a card by its id.
+    // A card's page has the card's name, so flows find a card by its id.
     Column(modifier.semantics { testTagsAsResourceId = true }.testTag("card-${page.title.lowercase()}").heightIn(min = 132.dp)
         .pressScale(pressed).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent)
         .clickable(source, null, role = Role.Button, onClick = open).padding(Space.s16), verticalArrangement = Arrangement.SpaceBetween) {

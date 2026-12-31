@@ -42,6 +42,7 @@ import androidx.annotation.DrawableRes
     "book.pages" -> R.drawable.sf_book_pages
     "books.vertical" -> R.drawable.sf_books_vertical
     "brain" -> R.drawable.sf_brain
+    "bubble.left" -> R.drawable.sf_bubble_left
     "bubble.left.and.bubble.right" -> R.drawable.sf_bubble_left_and_bubble_right
     "bubble.left.and.bubble.right.fill" -> R.drawable.sf_bubble_left_and_bubble_right_fill
     "calendar" -> R.drawable.sf_calendar

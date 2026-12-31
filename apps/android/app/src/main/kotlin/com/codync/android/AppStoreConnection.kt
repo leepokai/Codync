@@ -204,6 +204,12 @@ private fun rosterVersions(hello: JsonObject): String = BuildConfig.VERSION_NAME
  */
 internal fun showsNoBots(bots: List<Bot>): Boolean = roster(bots).isEmpty() && hiddenBots(bots).isEmpty()
 
+/** What it has to say is waited for; not of a computer that is offline, turned this phone away, sleeps or needs an update (iOS `BotStore.answers`). */
+internal val AppState.answers: Boolean get() = mismatch == null && (connection is LinkState.Ready || connection == LinkState.Connecting && !unanswered)
+
+/** Its bots are on their way for the first time (iOS `BotStore.awaitsBots`). */
+internal val AppState.awaitsBots: Boolean get() = answers && !rosterLoaded && showsNoBots(bots)
+
 /** The computer's whole roster, read without moving the event cursor (bot writes keep the newer rev), under [versions]. */
 private suspend fun AppStore.readRoster(active: EncryptedChannel, versions: String) {
     val roster = readReportedRoster(active)

@@ -1,7 +1,6 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
-import com.codync.android.core.LinkState
 
 // Which chats the Bots tab shows, and what it goes on with once the bot of its own is gone.
 
@@ -23,12 +22,6 @@ internal fun List<ShownChat>.frontOn(computerId: String): String? = lastOrNull()
 /** [chat]'s bot, while its computer has it. */
 internal fun List<AppState>.bot(chat: ShownChat): Bot? =
     firstOrNull { it.computer.id == chat.computerId }?.bots?.firstOrNull { it.id == chat.botId && !it.deleted }
-
-/** What it has to say is waited for; not of a computer that is offline, turned this phone away, sleeps or needs an update (iOS `BotStore.answers`). */
-private val AppState.answers: Boolean get() = mismatch == null && (connection is LinkState.Ready || connection == LinkState.Connecting && !unanswered)
-
-/** Its bots are on their way for the first time (iOS `BotStore.awaitsBots`). */
-internal val AppState.awaitsBots: Boolean get() = answers && !rosterLoaded && showsNoBots(bots)
 
 /** [chat]'s bot is gone as far as its computer has said (iOS `AccountStore.selectionIsGone`): one still catching up may yet send it. */
 internal fun List<AppState>.isGone(chat: ShownChat): Boolean =

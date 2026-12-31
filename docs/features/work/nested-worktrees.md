@@ -23,7 +23,9 @@ Before Codync removes a worktree that is over, it looks at every other worktree 
 
 - **Commits on a branch don't hold it.** The branch is the repository's and stays: Codync deletes only the branch it
   made for the thread.
-- Other programs in one (a dev server, a build) stop when the folder goes, as those in the outer one do.
+- Other programs in one (a dev server, a build) stop when the folder goes, as those in the outer one do. When it stays,
+  the task's end still stops what its thread [could have left running there](../work.md#worktrees), and a build another
+  agent runs through its shell looks the same: that agent goes on, its build doesn't.
 - The one check covers every way a worktree goes: the end of its task, the hourly look, host start, a thread or a
   bot that was deleted, a workflow's step, a thread from another computer.
 - A folder whose own `.git` is gone (what a removal cut short left) is asked the same, with its worktrees looked for

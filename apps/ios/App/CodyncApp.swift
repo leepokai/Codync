@@ -144,6 +144,8 @@ final class AppStore {
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
     var tab = AppTab.bots
+    /// The bot or group being made, from the bot list.
+    var creating: NewTarget?
     var showComputers = false
     /// State (widgets, Live Activity, Dynamic Island), opened from Settings.
     var showStatus = false
@@ -223,6 +225,7 @@ final class AppStore {
         storage.bots = []
         contextID = storage.id
         tab = .bots
+        creating = nil
         showComputers = false
         extensions = []
         extensionsComputer = nil
@@ -250,6 +253,7 @@ final class AppStore {
         SharedStore.activeAccountID = nil
         UserDefaults.standard.set(false, forKey: "onboardingCompleted")
         UserDefaults.standard.set(false, forKey: "withoutAccount")
+        creating = nil
         showComputers = false
         showStatus = false
         account.showSwitcher = false
@@ -396,6 +400,7 @@ final class AppStore {
     func reopen() -> AccountStore {
         accounts.retire()
         tab = .bots
+        creating = nil
         showComputers = false
         showStatus = false
         showUsage = false

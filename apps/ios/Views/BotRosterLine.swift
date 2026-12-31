@@ -70,13 +70,6 @@ enum RosterLine: Identifiable {
     }
 }
 
-struct NewTarget: Identifiable {
-    enum Kind { case bot, group }
-    let id = UUID()
-    let kind: Kind
-    let computerId: ComputerID
-}
-
 struct GroupTarget: Identifiable {
     let id = UUID()
     let computerId: ComputerID

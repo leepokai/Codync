@@ -306,7 +306,7 @@ async fn a_sign_in_after_a_restart_sends_the_turn_that_needed_it() {
 /// on it.
 async fn on_a_held_fallback(host: &Host, bot: &str, name: &str) {
     std::fs::write(host.workspace(bot).join(format!("{name}.held")), "").expect("write the flag file");
-    host.call("send", json!({"botId": bot, "text": "Fix the build", "clientNonce": bot})).await;
+    host.call("send", json!({"botId": bot, "text": "Fix the build"})).await;
     let works = async || !prompts(host, bot, name).is_empty();
     common::eventually("the fallback works", Duration::from_secs(30), works).await;
 }
@@ -316,15 +316,36 @@ fn let_go(host: &Host, bot: &str, name: &str) {
     std::fs::remove_file(host.workspace(bot).join(format!("{name}.held"))).expect("the fallback holds its prompt");
 }
 
-/// The turn went back to the bot's own agent, told what `fallback` did, and nothing waits any more.
-async fn went_back(host: &Host, bot: &str, fallback: &str) {
+/// A bot whose own agent, Kimi Code, is signed out (one Codync signs in to, so it gets a card), with a message its
+/// fallback `name` works on ([`on_a_held_fallback`]). Once let go, the fallback fails as its flag file `fails` says.
+async fn signed_out_bot(host: &Host, name: &str, fails: &str) -> String {
+    let bot = json!({"name": name, "backend": "kimi", "command": agent("primary"), "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent(name)}]});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned();
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.signedout"), "").expect("write the flag file");
+    std::fs::write(folder.join(format!("{name}.{fails}")), "").expect("write the flag file");
+    on_a_held_fallback(host, &bot, name).await;
+    bot
+}
+
+/// Kimi Code's sign-in card, once it is `status`.
+fn kimis_card(status: &str) -> impl Fn(&Value) -> bool + '_ {
+    move |e: &Value| {
+        let request = &e["data"]["connectionRequest"];
+        request["backend"] == "kimi" && request["status"] == status
+    }
+}
+
+/// The turn went back to the bot's own agent, told what Codex did, and nothing waits any more.
+async fn went_back(host: &Host, bot: &str) {
     wait_for(host, bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
     let all = entries(host, bot).await;
     assert!(!all.iter().any(|e| e["data"]["resend"].is_object()), "nothing waits for a limit: {all:?}");
     let asks = |e: &&Value| e["data"]["connectionRequest"]["entryIds"].as_array().is_some_and(|ids| !ids.is_empty());
     assert_eq!(all.iter().find(asks), None, "nothing waits for a sign-in");
     let told = prompts(host, bot, "primary");
-    assert!(told.last().is_some_and(|p| p.contains(fallback) && p.contains("Fix the build")), "{told:?}");
+    assert!(told.last().is_some_and(|p| p.contains("Codex") && p.contains("Fix the build")), "{told:?}");
 }
 
 /// The turn failed on the bot's own agent, signed out, and its fallback works. The sign-in comes then, when the card
@@ -334,24 +355,16 @@ async fn went_back(host: &Host, bot: &str, fallback: &str) {
 async fn an_agent_signed_in_while_its_fallback_worked_takes_the_turn_when_that_fails() {
     let host = Host::start().await;
     for (fallback, fails) in [("unsigned", "signedout"), ("limited", "limit")] {
-        let bot = json!({"name": fallback, "backend": "kimi", "command": agent("primary"), "connectors": [],
-            "notify": false, "fallbacks": [{"backend": "codex", "command": agent(fallback)}]});
-        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned();
-        let folder = host.workspace(&bot);
-        std::fs::write(folder.join("primary.signedout"), "").expect("write the flag file");
-        std::fs::write(folder.join(format!("{fallback}.{fails}")), "").expect("write the flag file");
-        on_a_held_fallback(&host, &bot, fallback).await;
-        let of_kimi = |e: &Value| e["data"]["connectionRequest"]["backend"] == "kimi";
-        let card = wait_for(&host, &bot, "the sign-in card", of_kimi).await;
+        let bot = signed_out_bot(&host, fallback, fails).await;
 
-        std::fs::remove_file(folder.join("primary.signedout")).expect("it was signed out");
+        std::fs::remove_file(host.workspace(&bot).join("primary.signedout")).expect("it was signed out");
         turn_elsewhere(&host, "kimi", &format!("before-{fallback}")).await;
-        let done = |e: &Value| e["id"] == card["id"] && e["data"]["connectionRequest"]["status"] == "ready";
-        wait_for(&host, &bot, "the card done", done).await;
+        wait_for(&host, &bot, "the card done", kimis_card("ready")).await;
         let_go(&host, &bot, fallback);
 
-        went_back(&host, &bot, "Codex").await;
-        let cards = entries(&host, &bot).await.iter().filter(|e| of_kimi(e)).count();
+        went_back(&host, &bot).await;
+        let of_kimi = |e: &&Value| e["data"]["connectionRequest"]["backend"] == "kimi";
+        let cards = entries(&host, &bot).await.iter().filter(of_kimi).count();
         assert_eq!(cards, 1, "{fallback}: it isn't asked to sign in again");
     }
 }
@@ -361,30 +374,18 @@ async fn an_agent_signed_in_while_its_fallback_worked_takes_the_turn_when_that_f
 #[tokio::test]
 async fn an_agent_that_refuses_a_turn_again_after_the_sign_in_asks_again() {
     let host = Host::start().await;
-    let bot = json!({"name": "Relay", "backend": "kimi", "command": agent("primary"), "connectors": [],
-        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
-    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("createBot returns an id").to_owned();
-    let folder = host.workspace(&bot);
-    std::fs::write(folder.join("primary.signedout"), "").expect("write the flag file");
-    std::fs::write(folder.join("standin.signedout"), "").expect("write the flag file");
-    on_a_held_fallback(&host, &bot, "standin").await;
+    let bot = signed_out_bot(&host, "standin", "signedout").await;
     turn_elsewhere(&host, "kimi", "first").await;
-    let kimis = |status: &'static str| {
-        move |e: &Value| {
-            let request = &e["data"]["connectionRequest"];
-            request["backend"] == "kimi" && request["status"] == status
-        }
-    };
-    wait_for(&host, &bot, "the first card done", kimis("ready")).await;
+    wait_for(&host, &bot, "the first card done", kimis_card("ready")).await;
     let_go(&host, &bot, "standin");
 
-    let asks = wait_for(&host, &bot, "the second card", kimis("pending")).await;
+    let asks = wait_for(&host, &bot, "the second card", kimis_card("pending")).await;
     let over = async || bot_of(&host, &bot).await["status"] != "working";
     common::eventually("the turn is over", Duration::from_secs(30), over).await;
     let holds = asks["data"]["connectionRequest"]["entryIds"].as_array().map(Vec::len);
     assert_eq!((holds, prompts(&host, &bot, "primary").len()), (Some(1), 2), "it has the turn twice, no more: {asks}");
 
-    std::fs::remove_file(folder.join("primary.signedout")).expect("it was signed out");
+    std::fs::remove_file(host.workspace(&bot).join("primary.signedout")).expect("it was signed out");
     turn_elsewhere(&host, "kimi", "second").await;
     wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
 }
@@ -401,7 +402,7 @@ async fn an_agent_whose_limit_reset_while_its_fallback_worked_takes_the_turn_whe
     std::fs::remove_file(folder.join("primary.limit")).expect("it was out of usage");
     rests_end(&host.home, "rest.custom%");
     let_go(&host, &bot, "standin");
-    went_back(&host, &bot, "Codex").await;
+    went_back(&host, &bot).await;
 }
 
 #[tokio::test]

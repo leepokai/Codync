@@ -226,8 +226,7 @@ impl Actor {
     /// turn again, but only once, so the turn ends however often agents come back.
     fn passed(&self, key: &str, now: i64) -> bool {
         let failed = self.relay.tried.iter().filter(|tried| *tried == key).count();
-        let came_back = failed == 1 && !fallback::rests(&self.hub.store, key, now);
-        self.cant_run(key) || (failed > 0 && !came_back)
+        self.cant_run(key) || failed > 1 || (failed == 1 && fallback::rests(&self.hub.store, key, now))
     }
 
     /// Whether `key`'s agent can't run its step as set up (`Relay::skipped`).
@@ -1128,13 +1127,12 @@ mod tests {
             actor.relay.attempt = Some(Attempt::new(actor.lane.clone(), Vec::new(), "go".into()));
             actor.relay.tried = vec![fallback::login(&actor.base, 1); failed];
 
-            let kind = Some("rate_limit".into());
-            let limit = acp::RpcError { code: -32603, message: "out of usage".into(), kind };
+            let limit = acp::RpcError { code: -32603, message: "out of usage".into(), kind: Some("rate_limit".into()) };
             let (done_tx, _done_rx) = mpsc::unbounded_channel();
             assert_eq!(actor.fall_back(&limit.into(), &done_tx).await, takes_it, "it failed {failed} times before");
             let events = hub.analytics.take_events();
-            let missed = |e: &&Value| e["event"] == "fallback_missed" && e["properties"]["cause"] == "cameBack";
-            assert_eq!(events.iter().any(|e| missed(&e)), !takes_it, "{events:?}");
+            let missed = |e: &Value| e["event"] == "fallback_missed" && e["properties"]["cause"] == "cameBack";
+            assert_eq!(events.iter().any(missed), !takes_it, "{events:?}");
         }
     }
 

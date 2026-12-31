@@ -214,7 +214,10 @@ timers; they never stop a real host or replace an installed app. Coverage includ
 manual and idle installation, renderer state broadcasts, download errors, repeated
 clicks, errors during shutdown, staged Quit, host restart markers, binary health
 checks and development-build exclusion. The native quit event ordering has a
-separate regression test and an updater integration test.
+separate regression test and an updater integration test. The `latest.yml` merged for
+both Windows architectures is read back with electron-updater's own parser
+(`windows-update-feed.test.ts`), so an upgrade of electron-updater or of its js-yaml that
+can't read it fails there.
 
 The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed

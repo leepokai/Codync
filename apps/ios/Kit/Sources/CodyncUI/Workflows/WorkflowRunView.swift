@@ -415,6 +415,7 @@ struct WorkflowRunsList: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $opened) { route in
             WorkflowRunView(target: route.target)
+                .overTabRow()
                 .environment(model)
         }
         .task { await reload(before: nil) }

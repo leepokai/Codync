@@ -42,7 +42,7 @@ public struct MarketplaceView: View {
 
     public var body: some View {
         page
-            .navigationDestination(isPresented: $showInstalled) { InstalledView().environment(model) }
+            .navigationDestination(isPresented: $showInstalled) { InstalledView().overTabRow().environment(model) }
             .tracked(.screenViewed(.marketplace))
             .task {
                 // Waits for the computer, so a catalog row's Added doesn't read an empty list.

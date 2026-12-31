@@ -75,8 +75,9 @@ the client.
 - After a send the iPhone's box keeps the keyboard, while a chat's box on Android usually closes it (10 of 12 sends of
   one flow in the cloud, 2026-12-31): its field is off while the phone saves the message (`enabled = !queuing` in
   `MessageComposer.kt`), and Compose takes the keyboard and the focus from a field that goes off. A save that is over
-  before the box is drawn again never turns it off, and the keyboard stays. A tap on the box brings it back: a Maestro
-  flow that needs it up on Android taps first and checks for one of its keys (`project-provider.yaml`).
+  before the box is drawn again never turns it off, and the keyboard stays. A thread's box there (`ThreadComposer`)
+  never turns its field off, so it keeps the keyboard. A tap on a chat's box brings it back: a Maestro flow that needs
+  it up on Android taps first and checks for one of its keys (`project-provider.yaml`).
 
 ## Attachments
 

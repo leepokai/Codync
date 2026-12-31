@@ -385,6 +385,14 @@ try {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-centered-row') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
+  // Android's keyboard corrects random letters a flow types, so a tag that is typed is made of digits.
+  for (const [flow, tag, flagged] of [['- inputText: ${output.bot.name}\n', 'Math.random().toString(36)', true], ['- inputText: "@${output.name} Hi"\n', 'Math.random().toString(36)', true],
+    ['- inputText: ${output.bot.name}\n', 'String(Math.random())', false], ['- tapOn: ${output.bot.name}\n- inputText: "Hi"\n', 'Math.random().toString(36)', false]]) {
+    write('apps/maestro/a.yaml', flow)
+    write('apps/maestro/a.js', `const tag = ${tag}.slice(2, 6)\n`)
+    check(names().includes('maestro-typed-letters') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)} with ${tag}: ${names()}`)
+  }
+  rmSync(join(repo, 'apps/maestro/a.js'))
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',

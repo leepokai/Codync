@@ -140,6 +140,11 @@ export const CHECKS = [
     message: 'A Maestro flow scrolls down to a row of a bot\'s details with `runFlow: subflows/show-rows.yaml` (FIRST and LAST), not with `centerElement: true`: on the iPhone centering swipes on by 60% of the screen and can leave the row behind the page\'s pinned tabs, where the tap hits the tabs. Which rows it hits changes with the page\'s length (docs/guides/test-stack/maestro.md#writing-maestro-flows).',
   },
   {
+    name: 'maestro-typed-letters',
+    run: (src) => maestroTypedLetters(src),
+    message: 'Make the tag of digits, `String(Math.random()).slice(2, 6)`: Android\'s keyboard takes random letters a flow types for a misspelled word (`f6qy` became `F6qy`, `io` became `so`), and the flow then looks for a name nothing has.',
+  },
+  {
     name: 'package-checks-off',
     pattern: PACKAGE_CHECKS_OFF,
     // Where the names are listed and tried.
@@ -602,6 +607,11 @@ const maestroCenteredRows = (src) => src.list(['apps/maestro/**/*.yaml']).flatMa
     return centered ? [`${file}:${i + 1}:${(block.find((b) => /^\s*element:/.test(b)) ?? line).trim()}`] : []
   })
 })
+
+/** A tag of random letters in the script of a flow that types what the script makes. */
+const maestroTypedLetters = (src) => [...new Set(src.list(['apps/maestro/**/*.yaml', 'apps/maestro/**/*.js']).map((file) => file.replace(/\.\w+$/, '')))]
+  .filter((flow) => ['yaml', 'js'].every((end) => src.exists(`${flow}.${end}`)) && /^\s*-\s+inputText:.*\$\{output\./m.test(src.read(`${flow}.yaml`)))
+  .flatMap((flow) => src.read(`${flow}.js`).split('\n').flatMap((line, i) => (line.includes('.toString(36)') ? [`${flow}.js:${i + 1}:${line.trim()}`] : [])))
 
 /** The tool tests and fixtures: the ones that build scratch repositories. */
 const TOOL_TESTS = ['tools/**/*-test.mjs', 'tools/**/*-test.py', 'tools/**/*-fixture.mjs']

@@ -21,7 +21,7 @@ public extension HostClient {
 
     func workflows() async throws -> [WorkflowSummary] {
         struct Response: Decodable { var workflows: [WorkflowSummary] }
-        let response: Response = try await call("workflows")
+        let response: Response = try await call("workflows", ["includeNative": true])
         return response.workflows
     }
 

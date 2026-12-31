@@ -2,7 +2,7 @@
 // `npm run dev` (its hints and `--prune`), `npm run phone-account`, stop-port.mjs and maestro-run.mjs.
 import { androidEmulator } from './android-emulator.mjs'
 import { iosSimulator } from './ios-simulator.mjs'
-import { isOurs } from './test-phone.mjs'
+import { boot, isOurs } from './test-phone.mjs'
 
 /** By the platform's name, as a flow's `when: platform` and `phone-account --ios` say it. */
 export const phones = { ios: iosSimulator, android: androidEmulator }
@@ -21,6 +21,18 @@ export function runningSerial(phone, sandbox) {
   const serial = phone.serialOf(device)
   if (!serial) throw new Error(phone.refusal() ?? `No running ${phone.kind} "${device}": \`node ${phone.script} start ${sandbox}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
   return serial
+}
+
+/** The serial of the sandbox's phone, running or shut down until whoever needs it opens it again (the iPhone's); else throws as `runningSerial`. */
+export function serialToOpen(phone, sandbox) {
+  const serial = phone.problem() ? null : phone.reopens?.(phone.prefix + sandbox)
+  return serial ?? runningSerial(phone, sandbox)
+}
+
+/** The serial of the sandbox's phone, opened again first when it was shut down. */
+export async function openSerial(phone, sandbox) {
+  const serial = serialToOpen(phone, sandbox)
+  return phone.reopens ? boot(phone, phone.prefix + sandbox) : serial
 }
 
 /** The sandbox's phone once it runs (its name and serial), else the command that boots it, which makes it first when missing. */

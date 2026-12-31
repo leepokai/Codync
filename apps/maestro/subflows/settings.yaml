@@ -3,7 +3,8 @@
 appId: com.pokai.Codync.ios.dev
 ---
 - extendedWaitUntil:
-    visible: "Extensions"
+    visible:
+      id: "tab-extensions"
     timeout: 60000
 - tapOn: "Account"
 - tapOn: "Settings"

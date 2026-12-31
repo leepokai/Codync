@@ -48,7 +48,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 
 ## Open decisions
 
-- The third tab's name and icon. Its fourth card has the name Extensions and the four squares, so the tab needs its own; no part that shows the row of three icons is merged before.
+- Whether the third tab gets a name and an icon of its own: its fourth card is called Extensions and has the four squares too. Until then it stays as it was, and the parts go on: changing it later touches no other part.
 
 ## Not doing
 

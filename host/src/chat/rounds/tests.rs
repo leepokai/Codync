@@ -101,7 +101,7 @@ impl Talk {
         let hub = hub();
         hub.rounds.hold();
         for (id, name) in [("a", "Ada"), ("b", "Bo"), ("c", "Cy"), ("d", "Dee")] {
-            hub.store.save_bot(&bot(id, name, "/tmp")).unwrap();
+            hub.store.save_bot(&bot(id, name, "/nowhere")).unwrap();
         }
         let page = page_of(&hub, "a", "b");
         Self { hub, page, beside: Mutex::default() }

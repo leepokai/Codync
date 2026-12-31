@@ -1273,7 +1273,7 @@ mod tests {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let own = bot("b1", "Ada", "/tmp");
+        let own = bot("b1", "Ada", "/nowhere");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..own.clone() };
         // Its box holds no task at work any more: a run the user stopped has ended by the time its turn does.
         let turn = TurnEnd {
@@ -1348,7 +1348,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
-        let cfg = bot("b-turbo", "Turbo", "/tmp");
+        let cfg = bot("b-turbo", "Turbo", "/nowhere");
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",
@@ -1403,7 +1403,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
-        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/tmp") };
+        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/nowhere") };
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",

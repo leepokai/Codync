@@ -16,7 +16,7 @@ fn room_line(from: &str, text: &str) -> String {
 }
 
 fn bot(id: &str, name: &str) -> BotConfig {
-    serde_json::from_value(json!({"id": id, "name": name, "backend": "claude", "cwd": "/tmp"})).expect("valid bot")
+    serde_json::from_value(json!({"id": id, "name": name, "backend": "claude", "cwd": "/nowhere"})).expect("valid bot")
 }
 
 fn said(text: &str) -> Entry {
@@ -485,9 +485,10 @@ async fn a_member_starts_its_own_task_from_its_group_chat_and_the_room_hears_it_
     // No seat free: its tasks wait, so nothing starts a thread here.
     let member = BotConfig { cwd: dir.to_string_lossy().into_owned(), max_threads: Some(0), ..bot("a", "Alice") };
     hub.store.save_bot(&member).unwrap();
-    let group: BotConfig =
-        serde_json::from_value(json!({"id": "g", "kind": "group", "name": "Crew", "members": ["a"], "cwd": "/tmp"}))
-            .unwrap();
+    let group: BotConfig = serde_json::from_value(
+        json!({"id": "g", "kind": "group", "name": "Crew", "members": ["a"], "cwd": "/nowhere"}),
+    )
+    .unwrap();
     hub.store.save_bot(&group).unwrap();
     let id = chats::id("g", "a");
     hub.store.save_bot(&crate::chat::work::as_side(&member, member.clone(), id.clone(), 0)).unwrap();

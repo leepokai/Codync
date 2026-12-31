@@ -451,7 +451,7 @@ mod tests {
             backend: "claude".into(),
             max_threads: Some(max_threads),
             slow_near_limit: true,
-            ..crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp")
+            ..crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere")
         };
         hub.store.save_bot(&cfg).expect("saved");
         hub.store.kv_set(&tasks::key("b1"), &serde_json::to_string(box_).expect("json")).expect("saved");

@@ -299,7 +299,7 @@ mod tests {
 
     /// Labeled (by a Codex bot, so dotted titles count) and marked, as `on_update` does.
     fn marked_with(mut data: Value, renamed: &Renamed) -> Value {
-        let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "codex", "cwd": "/tmp"}))
+        let cfg = serde_json::from_value(json!({"id": "b", "name": "Bot", "backend": "codex", "cwd": "/nowhere"}))
             .expect("a bot config");
         merge_label(&mut data, None, CODEX, renamed, &NoNames);
         mark_bookkeeping(&cfg, &mut data);

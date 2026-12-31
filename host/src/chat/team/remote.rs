@@ -1002,7 +1002,7 @@ mod tests {
 
     /// `ada` asks an agent elsewhere, or the session of this key here.
     fn asks(hub: &Arc<Hub>, id: &str, session: Option<&str>) -> Question {
-        let ada = bot("ada", "Ada", "/tmp");
+        let ada = bot("ada", "Ada", "/nowhere");
         hub.store.save_bot(&ada).expect("saved");
         let rule = computer_rule("n", &"rev@laptop".parse().expect("an address"), None);
         let to = Side::Peer { id: "rev@laptop", name: "Rev", rule: &rule };

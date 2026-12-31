@@ -31,7 +31,8 @@ fn a_failed_upgrade_retries_without_losing_the_original_or_rotating_the_hook() {
     let home = Home::new();
     let db = home.open();
     db.save_bot(
-        &serde_json::from_value(serde_json::json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/tmp"})).unwrap(),
+        &serde_json::from_value(serde_json::json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/nowhere"}))
+            .unwrap(),
     )
     .unwrap();
     let personal = store::create(&db, "Private", None, None, None).unwrap();

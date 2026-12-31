@@ -759,7 +759,7 @@ mod tests {
     #[test]
     fn a_canvas_stored_with_a_script_that_said_less_keeps_everything_through_a_script_save() {
         crate::analytics::tests::queued(|hub| {
-            let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/tmp"});
+            let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/nowhere"});
             hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
             // Each canvas with the statements 2.64 wrote for it.
             for (written, stored) in [

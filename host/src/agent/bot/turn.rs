@@ -1234,7 +1234,7 @@ mod tests {
     #[test]
     fn a_session_from_before_a_paragraph_hears_it_once() {
         let hub = crate::chat::calls::context::tests::hub();
-        let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/nowhere");
         let current = context::render(&hub.store, &bot);
         let precedence = Missing::patch(&[Missing::Precedence]).expect("owed");
         let each_turn = note(NoteKind::EachTurn, work::EACH_TURN);

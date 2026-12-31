@@ -550,7 +550,7 @@ mod tests {
     fn an_older_threads_pull_request_is_saved_in_the_archive_and_a_boxed_ones_in_its_box() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let task = |id: &str| -> Task {
             serde_json::from_value(json!({"id": id, "title": id, "brief": "b", "status": "done", "order": 1,
                 "createdAt": 0, "endedAt": 5, "thread": format!("thread-{id}")}))

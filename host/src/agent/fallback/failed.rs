@@ -1,16 +1,14 @@
 //! What rests once an agent of a chain couldn't answer: its login, or one model on it. One rule for a bot's turn
 //! (`agent::bot::fallback`) and a one-shot job (`agent::fallback::jobs`).
 
-use super::{Reason, login, reason, rest};
+use super::rest::{self, USED_UP};
+use super::{Reason, login, reason};
 use crate::LockExt;
 use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_agent::acp::provider_auth::on_a_providers_account;
 use codync_agent::models_chain::{self, Family};
-
-/// A usage window this full is used up (`models_chain::model_limited`'s).
-const USED_UP: f64 = 99.5;
 
 /// An agent that just failed: `on`, the bot as it ran, a step of `chain`.
 pub struct Failing<'a> {

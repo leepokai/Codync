@@ -74,9 +74,9 @@ pub use turns::{
     agent_tools_missing, approval_cut, approval_in_script, approval_unmatched, cache_warming_applied,
     chat_model_picked, compact_size_raised, context_compacted, context_compaction_failed, context_rolled_over,
     decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back,
-    memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut,
-    plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend, saved_login_settled,
-    session_started, skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed,
+    limit_reset_early, memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported,
+    parting_pass_cut, plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend,
+    saved_login_settled, session_started, skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed,
     thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 

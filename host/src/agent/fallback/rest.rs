@@ -6,11 +6,13 @@
 //! What stops one model alone (Claude Code's weekly Opus limit, a limit of a model the chain has another step on the
 //! login for, or anything of another provider's in OpenCode) rests only that model on the login (`model`): its other
 //! models still answer. A login that fails again right after its rest ended rests at least twice as long as before, so
-//! it doesn't flap (`flap`).
+//! it doesn't flap (`flap`). A limit the provider resets early ends its rest then (`early`).
 
+mod early;
 mod flap;
 mod model;
 
+pub use early::{Check, has_room};
 pub use flap::{note_return, returning};
 pub use model::{clear_model, clear_refused, model_key, model_resting, model_rests, record_model};
 
@@ -35,6 +37,8 @@ const SIGNED_OUT: i64 = 60 * MINUTE;
 /// only the user outside Codync helps, so look again soon.
 const SIGNED_OUT_ELSEWHERE: i64 = 10 * MINUTE;
 const NOT_STARTING: i64 = 5 * MINUTE;
+/// A usage window this full is used up (`models_chain::model_limited`'s).
+pub const USED_UP: f64 = 99.5;
 /// How long before an outage was found its failures count as its own: the agents retry for minutes first.
 const OUTAGE_LEAD: i64 = 30 * MINUTE;
 
@@ -132,7 +136,7 @@ pub fn retime(store: &Store, usage: &Usage, now: i64) -> Vec<String> {
 pub fn ended_between(store: &Store, after: i64, now: i64) -> Vec<String> {
     let ended = |r: &Rest| r.until > after && r.until <= now;
     let own = all(store).filter(|(_, r)| ended(r)).map(|(login, _)| login);
-    let models = model::all(store).into_iter().filter(|(_, r)| ended(r)).map(|(login, _)| login);
+    let models = model::all(store).into_iter().filter(|(.., r)| ended(r)).map(|(login, ..)| login);
     let mut logins: Vec<String> = own.chain(models).collect();
     logins.sort();
     logins.dedup();
@@ -153,7 +157,12 @@ pub fn reset_time(
     let windows = usage.windows(backend, login_profile)?;
     let own = family.and_then(Family::scoped_window);
     let holds = |id: &str| !models_chain::is_scoped(id) || Some(id) == own;
-    windows.iter().filter(|w| w.percent >= 99.5 && holds(&w.id)).filter_map(|w| w.resets_at).filter(|t| *t > now).max()
+    windows
+        .iter()
+        .filter(|w| w.percent >= USED_UP && holds(&w.id))
+        .filter_map(|w| w.resets_at)
+        .filter(|t| *t > now)
+        .max()
 }
 
 /// Agent `backend`'s accounts on one login (`login_profile`'s, or the computer's own, which a command of its own

@@ -18,6 +18,8 @@
 //! out, or the user signed in again or gave a key while it waited (`given_keys`), maybe on another account. Finding an
 //! agent signed in that was only out of usage (each host start and each re-check does) says nothing new: its turn keeps
 //! waiting for the reset.
+//!
+//! A limit the provider resets early sends the turns that waited for it at once too (`limit_reset`).
 
 use crate::agent::bot::Cmd;
 use crate::hub::Hub;
@@ -316,6 +318,27 @@ pub fn signed_in(hub: &Hub, is: impl Fn(&str) -> bool + Copy) {
         let still_resting = !given && super::first_step(&hub.store, &row.config, now_ms(), |_| false).is_none();
         send_again(hub, &bot, &pending, crate::analytics::Resend::SentOnSignIn { still_resting });
     }
+}
+
+/// A usage limit on login `login` was reset early: every turn waiting for a time whose chain can answer again goes out
+/// now. How many.
+pub fn limit_reset(hub: &Hub, login: &str) -> usize {
+    let mut sent = 0;
+    for (bot, _) in waiting(&hub.store) {
+        let Some(row) = hub.store.bot(&bot).ok().flatten() else { continue };
+        if !super::uses(&row.config, |l| l == login)
+            || super::first_step(&hub.store, &row.config, now_ms(), |_| false).is_none()
+        {
+            continue;
+        }
+        let for_a_time = |pending: &Pending| matches!(pending.until, Until::Time { .. });
+        let Some(mut pending) = take(&hub.store, &bot, for_a_time) else { continue };
+        // Its notices say when it went out, not the reset it no longer waited for.
+        pending.until = Until::Time { at: now_ms() };
+        send_again(hub, &bot, &pending, crate::analytics::Resend::SentOnEarlyReset);
+        sent += 1;
+    }
+    sent
 }
 
 /// The user signed in to a login (those `is` picks out) again, or gave it a key: a turn waiting on a chain with it goes

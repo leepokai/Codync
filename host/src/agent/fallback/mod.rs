@@ -17,6 +17,7 @@ pub mod rest;
 
 pub use reason::Reason;
 
+use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Fallback, Store};
 use anyhow::{Result, bail};
@@ -292,6 +293,24 @@ pub fn watch_rests(hub: &std::sync::Arc<Hub>) {
             last = now;
         }
     });
+}
+
+/// A check of a login's usage landed: a limit it shows was reset early no longer rests the login, which its bots show,
+/// and turns that waited for it go out.
+pub fn usage_checked(hub: &Hub, check: &rest::Check) {
+    for login in check.end_rests(&hub.store, crate::store::now_ms()) {
+        tell_bots(hub, &login);
+        let resent = resend::limit_reset(hub, &login);
+        crate::analytics::limit_reset_early(hub, check.agent, resent);
+    }
+}
+
+/// Whether the agent heading `cfg`'s chain rests for a usage limit though its login had room when it was last read: a
+/// limit reset early that still holds it, unless no window shows that limit.
+pub fn rests_with_room(hub: &Hub, cfg: &BotConfig) -> bool {
+    let limited = head_rest(&hub.store, cfg, crate::store::now_ms()).is_some_and(|r| r.reason == Reason::UsageLimit);
+    let family = Family::of(&cfg.backend, cfg.model.as_deref());
+    limited && rest::has_room(&hub.usage.locked(), &cfg.backend, cfg.login_profile.as_deref(), family)
 }
 
 /// The agent `on` runs answered, or the user asked for it again: its login's rest is over, and its model's there. Bots

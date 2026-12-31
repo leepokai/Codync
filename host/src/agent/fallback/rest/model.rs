@@ -10,7 +10,7 @@ use codync_agent::models_chain::Family;
 
 const PREFIX: &str = "rest_model.";
 
-fn key(login: &str, model: &str) -> String {
+pub(super) fn key(login: &str, model: &str) -> String {
     format!("{PREFIX}{login}.{model}")
 }
 
@@ -63,12 +63,9 @@ pub fn clear_refused(store: &Store, is: impl Fn(&str) -> bool) -> Vec<String> {
 /// Ends the rests of models that `ends` picks out by their login and the rest. The login of each, in order.
 pub(super) fn clear_where(store: &Store, ends: impl Fn(&str, &Rest) -> bool) -> Vec<String> {
     let mut logins = Vec::new();
-    for key in store.kv_prefix(PREFIX) {
-        let Some((login, model)) = key.strip_prefix(PREFIX).and_then(|k| k.split_once('.')) else { continue };
-        if store.kv_get_json::<Rest>(&key).is_some_and(|rest| ends(login, &rest)) {
-            clear_model(store, login, model);
-            logins.push(login.to_owned());
-        }
+    for (login, model, _) in all(store).into_iter().filter(|(login, _, rest)| ends(login, rest)) {
+        clear_model(store, &login, &model);
+        logins.push(login);
     }
     logins
 }
@@ -89,15 +86,15 @@ pub fn model_rests(store: &Store, login: &str, now: i64) -> Vec<(String, Rest)> 
         .collect()
 }
 
-/// Every model rest kept, over or not, with its login. A login holds no dot (an agent's id, a profile's uuid, a hash);
-/// a model id may (`gpt-5.5`).
-pub(super) fn all(store: &Store) -> Vec<(String, Rest)> {
+/// Every model rest kept, over or not, with its login and model. A login holds no dot (an agent's id, a profile's uuid,
+/// a hash); a model id may (`gpt-5.5`).
+pub(super) fn all(store: &Store) -> Vec<(String, String, Rest)> {
     store
         .kv_prefix(PREFIX)
         .into_iter()
         .filter_map(|k| {
-            let (login, _) = k.strip_prefix(PREFIX)?.split_once('.')?;
-            Some((login.to_owned(), store.kv_get_json(&k)?))
+            let (login, model) = k.strip_prefix(PREFIX)?.split_once('.')?;
+            Some((login.to_owned(), model.to_owned(), store.kv_get_json(&k)?))
         })
         .collect()
 }

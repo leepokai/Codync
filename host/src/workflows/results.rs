@@ -34,6 +34,7 @@ fn result(run: &Value) -> Value {
 
 /// Never truncate the run id or status behind a large output in the chat record.
 fn direct_result(run: &Value) -> Value {
+    const LIMIT: usize = 8000;
     let mut value = result(run);
     let steps = run["steps"]
         .as_array()
@@ -43,12 +44,35 @@ fn direct_result(run: &Value) -> Value {
         .map(|step| json!({"kind":step["kind"],"status":step["status"]}))
         .collect();
     value["stepResults"] = Value::Array(steps);
-    if value.to_string().len() > 8000 {
-        value["output"] = Value::Null;
+    if value.to_string().len() > LIMIT {
         value["worktrees"] = Value::Null;
         value["truncated"] = true.into();
+        if value.to_string().len() > LIMIT {
+            let output = match value["output"].take() {
+                Value::String(text) => text,
+                other => other.to_string(),
+            };
+            value["output"] = "".into();
+            let room = LIMIT.saturating_sub(value.to_string().len());
+            value["output"] = output_prefix(&output, room).into();
+        }
     }
     value
+}
+
+/// The chat limit counts JSON escapes as well as the UTF-8 bytes of the text.
+fn output_prefix(text: &str, room: usize) -> &str {
+    let (mut low, mut high) = (0, text.len().min(room));
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        let prefix = &text[..text.floor_char_boundary(mid)];
+        if serde_json::to_string(prefix).expect("strings serialize").len() <= room + 2 {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    &text[..text.floor_char_boundary(low)]
 }
 
 /// A turn that was queued before deletion or retry must not read the
@@ -122,6 +146,25 @@ fn deliver_pending(hub: &Hub, removing: Option<&str>) -> Result<()> {
         crate::chat::team::conclusion::workflow(hub, &home, &id, &title, reply.as_ref())?;
     }
     Ok(())
+}
+
+#[test]
+fn a_long_result_keeps_a_readable_prefix_and_the_run_receipt() {
+    let report = "Passed: 標題\n\"ok\"\\\u{0001}".repeat(2000);
+    for output in [json!(report), json!({"checks":report})] {
+        let receipt = direct_result(&json!({
+            "id":"run", "workflowId":"flow", "status":"done", "output":output,
+            "steps":[{"kind":"agent","status":"done","output":"private"}]
+        }));
+        let text = receipt.to_string();
+        assert!(text.len() <= 8000 && !text.contains("private"));
+        assert_eq!(receipt["runId"], "run");
+        assert_eq!(receipt["stepResults"][0]["status"], "done");
+        assert_eq!(receipt["truncated"], true);
+        let prefix = receipt["output"].as_str().expect("an output preview");
+        assert!(prefix.contains("Passed: 標題"));
+        assert!(output.as_str().unwrap_or(&output.to_string()).starts_with(prefix));
+    }
 }
 
 #[test]

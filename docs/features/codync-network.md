@@ -30,7 +30,8 @@ apps never fetch it again. An invite shows when it stops working (`networkInvite
 offers only what this computer may do to it: the host says so per row (`canRemove`, `canPromote`, from
 `Role::removes` and `Role::promotes` in the crate) and for this computer (`canInvite` from `Role::invites`,
 `canRecover`), so the apps never work out the role rules themselves. `own` marks the
-user's own computers ([network keys](../reference/remote-relay/network-keys.md)).
+user's own computers ([network keys](../reference/remote-relay/network-keys.md)). This computer's own row also gives
+each bot's id (`agents[].bot`, [for groups](groups-across-computers.md#making-one)).
 
 The desktop app adds the computers it manages over SSH without a pasted invite: under each network where this
 computer has `canInvite`, it lists every SSH computer whose own view has no network with the same `key`, and

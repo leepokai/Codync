@@ -137,6 +137,7 @@ The same on the desktop, iPhone, Android and in the terminal UI:
 - While the owner is away the chat shows that instead of the messages, and what waits to be sent, each with Remove and the user's own with Edit.
 - An app that reaches the owner too shows the group once, as the owner has it (`ownedBy.group` is its id there), unless the list leaves the owner out.
 - A bot of another computer has the avatar it has there, which its computer tells once it is asked. Until then, in the form too, it has one picked by its address.
+- The terminal UI has no rule for [where a new group is made](#making-one): it is attached to one computer, which gets the group.
 
 ## Analytics
 

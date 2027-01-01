@@ -173,6 +173,30 @@ async fn an_agent_started_again_goes_on_from_where_it_fell_silent() {
     assert!(said.iter().any(|e| e["data"]["text"] == "Looking into it"), "what it had said stays: {said:?}");
 }
 
+/// The session may have gone with the process that hung: the agent refuses to load it, or no longer offers to.
+#[tokio::test]
+async fn an_agent_started_again_without_its_session_gets_the_message_with_what_it_had_done() {
+    if python_missing() {
+        return;
+    }
+    let host = start().await;
+    for name in ["refuses", "forgets"] {
+        let bot = bot(&host, name, None).await;
+        goes_silent(&host, &bot, name, &["began", name]);
+        send(&host, &bot, "count the walnuts").await;
+
+        press(&host, &card(&host, &bot).await, RESTART).await;
+        eventually("the message was answered", SOON, async || replies(&host, &bot).await.len() == 2).await;
+        let prompt = last_prompt(&host, &bot, name);
+        assert!(prompt.contains("count the walnuts") && prompt.contains("Looking into it"), "{name}: {prompt}");
+        let asked = asked(&host, &bot, name);
+        let times = |method: &str| asked.iter().filter(|asked| *asked == method).count();
+        assert_eq!((times("new"), times("prompt")), (2, 3), "{name}: once more, in one new session: {asked:?}");
+        let said = entries(&host, &bot).await;
+        assert!(said.iter().all(|e| e["data"]["style"] != "error"), "{name}: nothing failed: {said:?}");
+    }
+}
+
 #[tokio::test]
 async fn waiting_on_brings_another_card_later_which_goes_once_the_agent_answers() {
     if python_missing() {

@@ -8,7 +8,8 @@ until that file is gone, and other files say what it does meanwhile:
 - `<name>.asks`: it asks for a permission first.
 - `<name>.deaf`: it ignores the Stop.
 
-Its sessions load again. Every request goes to `<name>.jsonl`."""
+Its sessions load again, unless there is `<name>.refuses` (it refuses to) or `<name>.forgets` (one started since doesn't
+offer to). Every request goes to `<name>.jsonl`."""
 
 import json
 import os
@@ -92,10 +93,12 @@ while True:
     with open(f"{NAME}.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
-        send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True}}})
+        send({"id": rid, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": not does("forgets")}}})
     elif method == "session/new":
         sessions += 1
         send({"id": rid, "result": {"sessionId": f"{NAME}-{os.getpid()}-{sessions}"}})
+    elif method == "session/load" and does("refuses"):
+        send({"id": rid, "error": {"code": -32002, "message": "no such session"}})
     elif method == "session/load":
         send({"id": rid, "result": {}})
     elif method == "session/prompt" and silent():

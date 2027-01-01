@@ -882,10 +882,10 @@ impl Actor {
         self.relay.held = None;
     }
 
-    /// The turn, stopped for `cut`, goes on in a new session of the same agent, whose own can't go on (it keeps the mode
-    /// it began in, or doesn't open again): its messages go out again with what was already done.
-    pub(super) async fn hand_to_new_session(&mut self, cut: carry::Cut, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
-        let stopped = self.stopped_attempt(cut);
+    /// The turn, stopped for another mode, goes on in a new session of the same agent, as its own keeps the mode it
+    /// began in: its messages go out again with what was already done.
+    pub(super) async fn hand_to_new_session(&mut self, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
+        let stopped = self.stopped_attempt(carry::Cut::NewMode);
         self.relay.failed.push(stopped);
         self.resend_attempt(done_tx).await
     }

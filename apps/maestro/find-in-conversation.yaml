@@ -27,7 +27,19 @@ onFlowComplete:
 - tapOn: "Previous match"
 - assertVisible: "1/2"
 - takeScreenshot: find-in-conversation
-- tapOn: "Close"
+# On Android Back closes it too, once the keyboard is down: the chat is its tab's first page, and with nothing open there
+# Back leaves the app.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Close"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+      - back
 - assertNotVisible: "1/2"
 # Closed, the chat follows the newest message again.
 - runScript:

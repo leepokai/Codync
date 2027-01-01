@@ -152,15 +152,15 @@ struct RootView: View {
         } page: {
             TabView(selection: Binding(get: { app.tab }, set: choose)) {
                 Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
-                    BotsTab(others: others, shown: shownComputers).toolbar(bar, for: .tabBar)
+                    BotsTab(others: others, shown: shownComputers).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .bots)
                 }
                 .tabDot(dots[.bots])
                 Tab(L10n.tr(AppTab.threads.title), systemImage: "checklist", value: AppTab.threads) {
-                    ThreadsTab(roster: threads).toolbar(bar, for: .tabBar)
+                    ThreadsTab(roster: threads).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .threads)
                 }
                 .tabDot(dots[.threads])
                 Tab(L10n.tr(AppTab.more.title), systemImage: "circle.grid.2x2", value: AppTab.more) {
-                    ExtensionsTab(others: others).toolbar(bar, for: .tabBar)
+                    ExtensionsTab(others: others).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .more)
                 }
                 .tabDot(dots[.more])
             }

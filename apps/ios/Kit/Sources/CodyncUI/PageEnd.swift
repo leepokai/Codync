@@ -9,8 +9,9 @@ public extension EnvironmentValues {
 }
 
 public extension View {
-    /// A page the row of tabs stands on: it scrolls clear of the row, over which stands what waits for an answer. Every page
-    /// of a stack carries it, one pushed by another page too: put on the stack, none of its pages has the room.
+    /// A page the row of tabs stands on: it scrolls clear of the row, over which stands what waits for an answer, and of the
+    /// fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack, none of its pages has
+    /// the room.
     func overTabRow() -> some View { modifier(OverTabRow()) }
 
     /// What stands at the end of a page the row is on, under what waits for an answer: it leaves the row its `room`, and the
@@ -34,7 +35,7 @@ private struct OverTabRow: ViewModifier {
     @Environment(\.tabRowRoom) private var room
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) { EmptyView().overTabs(room: room) }
+        content.safeAreaInset(edge: .bottom, spacing: room > 0 ? Space.s32 : 0) { EmptyView().overTabs(room: room) }
     }
 }
 

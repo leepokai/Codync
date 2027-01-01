@@ -1,0 +1,5 @@
+appId: com.pokai.Codync.ios.dev
+---
+# The finger pulls the keyboard down with the conversation.
+- swipe: { start: "50%,30%", end: "50%,95%", duration: 1500 }
+- waitForAnimationToEnd: { timeout: 3000 }

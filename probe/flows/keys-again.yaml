@@ -1,0 +1,4 @@
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 3000 }

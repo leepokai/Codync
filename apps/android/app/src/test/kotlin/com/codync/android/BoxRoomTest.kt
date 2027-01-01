@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -31,8 +34,8 @@ import org.robolectric.annotation.ConscryptMode
 
 /**
  * What a message box and the lists over it do with the room over a small phone's keyboard (docs/guides/composer.md#on-a-small-phone),
- * on plain boxes of the sizes the real ones have: [WORDS] of text over [BUTTONS], a `/` list that wants [LIST] and can do with two rows,
- * and waiting messages that want [WAITING] and can do with one. `SmallPhoneBoxTest` has the real ones.
+ * on plain boxes of about the sizes the real ones have: lines of text over [BUTTONS], a list that wants [LIST] and can do with two of its
+ * rows, and waiting messages that want [WAITING] and can do with one. `SmallPhoneBoxTest` has the real ones.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37], application = Application::class)
@@ -87,8 +90,8 @@ class BoxRoomTest {
         Box(Modifier.testTag("page").requiredSize(300.dp, HEADER + under)) {
             Box(Modifier.align(Alignment.BottomCenter).staysUnder(HEADER)) {
                 BoxUnderLists {
-                    if (waiting) Box(Modifier.testTag("waiting").fillMaxWidth().canDoWith(ONE_ROW).height(WAITING))
-                    if (list) Box(Modifier.testTag("list").fillMaxWidth().canDoWith(TWO_ROWS).height(LIST))
+                    if (waiting) Rows("waiting", WAITING, least = 1)
+                    if (list) Rows("list", LIST, least = 2)
                     Column {
                         Box(Modifier.testTag("words").fillMaxWidth().weight(1f, fill = false).canDoWith(LINE).height(words))
                         Box(Modifier.testTag("buttons").fillMaxWidth().height(BUTTONS))
@@ -96,6 +99,11 @@ class BoxRoomTest {
                 }
             }
         }
+    }
+
+    /** Five rows that take [height] together and scroll. */
+    @Composable private fun Rows(tag: String, height: Dp, least: Int) = Box(Modifier.testTag(tag).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        RowsToScroll(least) { repeat(5) { Box(Modifier.fillMaxWidth().height(height / 5)) } }
     }
 
     private fun bounds(part: String): DpRect = compose.onNodeWithTag(part).getUnclippedBoundsInRoot()
@@ -111,10 +119,10 @@ class BoxRoomTest {
         val SMALL_PHONE = 226.dp
         val LINE = 20.dp
         val BUTTONS = 86.dp
-        val LIST = 232.dp
-        val TWO_ROWS = 92.dp
+        val LIST = 230.dp
+        val TWO_ROWS = LIST / 5 * 2
         val WAITING = 190.dp
-        val ONE_ROW = 40.dp
+        val ONE_ROW = WAITING / 5
         val GAP = 6.dp
     }
 }

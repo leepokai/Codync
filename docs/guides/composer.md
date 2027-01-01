@@ -162,8 +162,9 @@ fewer lines. Where room is short, this gives way, in this order (`BoxRoom.kt`):
 4. only then the header, which the box goes on over. A screen too small for that too shows less of the list.
 
 The line being typed and the whole row of buttons always show. On a phone of 360 by 640 dp a keyboard of 312 dp leaves
-226 dp under the header: a box of one line takes 106 dp of them, which leaves a long list 114.
-A new part over the box that scrolls says what it can do with (`canDoWith`); any other keeps its whole height.
+226 dp under the header: a box of one line takes 106 dp of them and leaves a list 114, two bots, or one command and a
+half with what they do under their names, so that list goes on over the header. A new list over the box puts its rows in
+`RowsToScroll`, which says how many it can do with; any other part keeps its whole height.
 
 ## Draft lifetime
 

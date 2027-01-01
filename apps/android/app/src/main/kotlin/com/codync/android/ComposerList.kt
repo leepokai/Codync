@@ -2,7 +2,6 @@ package com.codync.android
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,11 +23,10 @@ import com.codync.android.core.Bot
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
-/** A list above the box of [count] rows: hugs them, scrolls past 280 dp (iOS `ComposerList`), on a small phone past two rows. */
-@Composable private fun ComposerList(count: Int, modifier: Modifier, rows: @Composable () -> Unit) {
-    val least = (Type.subheadline.line() + Space.s10 * 2) * minOf(count, 2) + Space.s6 * 2
-    Column(modifier.fillMaxWidth().canDoWith(least).heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
-        .padding(vertical = Space.s6)) { rows() }
+/** A list above the box: hugs its rows, scrolls past 280 dp (iOS `ComposerList`), on a small phone past the first [least] of them. */
+@Composable private fun ComposerList(modifier: Modifier, least: Int = 2, rows: @Composable () -> Unit) {
+    Box(modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
+        .padding(vertical = Space.s6)) { RowsToScroll(least, rows) }
 }
 
 /** A row of a list above the box: its icon, name and what it is, beside it where it has room for a few words, else under
@@ -55,10 +53,11 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun CommandList(commands: List<SlashCommand>, agentName: (String) -> String, agentRegistry: (String) -> String,
     pick: (SlashCommand) -> Unit, modifier: Modifier = Modifier) {
     val groups = SlashCommands.groups(commands)
+    val headed = groups.size > 1 || groups.any { (agent, _) -> agent != null }
     val translate = translator()
-    ComposerList(commands.size, modifier) {
+    ComposerList(modifier, least = if (headed) 3 else 2) {
         for ((agent, rows) in groups) {
-            if (groups.size > 1 || agent != null) Text(agent?.let(agentName) ?: "Codync",
+            if (headed) Text(agent?.let(agentName) ?: "Codync",
                 Modifier.fillMaxWidth().semantics { heading() }.padding(start = Space.s14, end = Space.s14, top = Space.s8, bottom = Space.s2),
                 style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             for (command in rows) ComposerListRow(command.shownTitle(translate), command.shownDetail(translate), { pick(command) }, own = command.isOwn) {
@@ -70,7 +69,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /** The `@` list in a group: each member's face, name and description, or its address on another computer; tapping one mentions it (iOS `MentionList`). */
 @Composable internal fun MentionList(members: List<Bot>, bots: List<Bot>, mention: (Bot) -> Unit, modifier: Modifier = Modifier) {
-    ComposerList(members.size, modifier) {
+    ComposerList(modifier) {
         for (member in members) ComposerListRow(member.name, member.description.ifEmpty { member.id.takeIf { '@' in it }.orEmpty() }, { mention(member) }) {
             BotAvatar(member, bots, 18.dp)
         }

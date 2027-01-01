@@ -30,7 +30,7 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
                 .environment(\.standsAside, drawer.isOpen)
                 // Until it is back in its place: what is read or tapped by name before that is somewhere else by then.
                 .accessibilityHidden(drawer.isShown)
-                .background { HiddenTabs(hidden: drawer.isShown) }
+                .background { HiddenTabs(drawer: drawer, hidden: drawer.isShown) }
                 .overlay { if drawer.isShown { PageEdge(open: open, tapped: drawer.isOpen ? { drawer.close() } : nil) } }
                 .offset(x: drawer.x)
                 .background { DrawnPlace(x: drawer.x, drawer: drawer) }
@@ -58,11 +58,13 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
 
 /// Hides the page's tabs from VoiceOver, which SwiftUI's own way doesn't: the system keeps them in a controller of their own.
 private struct HiddenTabs: UIViewControllerRepresentable {
+    let drawer: Drawer
     let hidden: Bool
 
     func makeUIViewController(context _: Context) -> UIViewController {
         let place = UIViewController()
         place.view.isUserInteractionEnabled = false
+        drawer.ground = place.view
         return place
     }
 

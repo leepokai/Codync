@@ -27,3 +27,5 @@ Left out, because they see to their keyboard themselves:
 Such a view says so: on the iPhone `.keepsKeyboard(true)` on its `TextField(axis: .vertical)`, or the UIKit field itself in `KeyboardAway.leftOut`; on Android `Modifier.keepsKeyboard()`, or `KeepsKeyboard` while an Android view has the focus (`CanvasInput`). A text longer than its box says so by itself, but for an Android field of its own: `Modifier.keepsKeyboardWhileScrolled`.
 
 `keyboard_stayed` counts a keyboard that is still up a second after one of the two ([events](../../reference/analytics-events.md)).
+
+On Android both gestures begin to work with the keyboard's first frame. The window knows of the keyboard a moment before the page does (`WindowInsets.isImeVisible`, which `putsKeyboardAway` asks as the finger lands), and a finger that lands in between leaves it up and isn't counted. An instrumented test can be that early (`ConversationKeyboardTest`, three runs on 2027-01-01): one that drags or taps with the keyboard up waits for `HearsKeyboard`, not for `showsKeyboard` (both in `NavigationControls.kt`).

@@ -25,6 +25,8 @@ public struct AgentIcon: View {
         .foregroundStyle(AgentBrand.style(registry: registry))
     }
 
+    static func hasLogo(_ registry: String) -> Bool { exists("agent-" + registry) }
+
     private static func exists(_ name: String) -> Bool {
         UIImage(named: name, in: .module, with: nil) != nil
     }

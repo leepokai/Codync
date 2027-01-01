@@ -8,6 +8,7 @@
 // ponytail: drop the MCP registration once pi-acp passes `mcpServers` to pi itself (svkozak/pi-acp#164); the launcher
 // stays while the turn-error hook does.
 
+use crate::acp::failure_words::of_status;
 use crate::acp::{INTERNAL_ERROR, RpcError, StopReason};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -153,14 +154,11 @@ pub fn turn_result(done: Result<Value>, error: Option<String>) -> Result<Value> 
 }
 
 /// The failure of a turn pi ended in `message` (pi's words: `503: {…}`). The HTTP status it starts with says why: a
-/// busy or rate-limited provider.
+/// busy or rate-limited provider, an account without credit.
 fn turn_error(message: &str) -> anyhow::Error {
-    let kind = match message.split([':', ' ']).next().and_then(|s| s.parse::<u16>().ok()) {
-        Some(429) => Some("rate_limit"),
-        Some(500..=599) => Some("overloaded"),
-        _ => None,
-    };
-    RpcError { code: INTERNAL_ERROR, message: message.to_owned(), kind: kind.map(Into::into) }.into()
+    let status = message.split([':', ' ']).next().and_then(|status| status.parse().ok());
+    let kind = status.and_then(of_status).map(Into::into);
+    RpcError { code: INTERNAL_ERROR, message: message.to_owned(), kind }.into()
 }
 
 /// Blocking: the launcher and the extension in `dir`, each written beside the old one and renamed over it, and
@@ -248,6 +246,7 @@ mod tests {
         let kind = |message: &str| turn_error(message).downcast::<RpcError>().expect("an RPC error").kind;
         assert_eq!(kind(r#"503: {"message":"queued: upstream busy"}"#).as_deref(), Some("overloaded"));
         assert_eq!(kind("429 Too Many Requests").as_deref(), Some("rate_limit"));
+        assert_eq!(kind("402: no credit").as_deref(), Some("billing_error"));
         assert_eq!(kind("400: context too long"), None);
         assert_eq!(kind("pi's model request failed"), None);
     }

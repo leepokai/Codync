@@ -99,7 +99,7 @@ public struct ChatView: View {
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
-            .overTabs(room: tabs?.room)
+            .overTabs(tabs != nil)
         }
         .overlay(alignment: .top) {
             VStack(spacing: Space.s4) {
@@ -484,13 +484,10 @@ public struct ChatOnTabs {
     let covered: Binding<Bool>
     /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
-    /// What the tabs' row takes over the chat's end.
-    let room: CGFloat
 
-    public init(covered: Binding<Bool>, returns: Int = 0, room: CGFloat) {
+    public init(covered: Binding<Bool>, returns: Int = 0) {
         self.covered = covered
         self.returns = returns
-        self.room = room
     }
 }
 

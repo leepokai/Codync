@@ -148,9 +148,10 @@ internal suspend fun AppStore.fetchWorkflowStep(stepId: String): WorkflowStep {
     return WireJson.decodeFromJsonElement(response.jsonObject.getValue("step"))
 }
 
-internal suspend fun AppStore.workflowLog(id: String, before: Long?): Pair<String, Long?> {
+internal suspend fun AppStore.workflowLog(id: String, before: Long?, opened: Boolean = false): Pair<String, Long?> {
     val page = ready().call("workflowStepEntries", buildJsonObject {
         put("stepId", id)
+        put("opened", opened)
         if (before != null) put("before", before)
     }).jsonObject
     return page.getValue("text").jsonPrimitive.content to page["before"]?.jsonPrimitive?.content?.toLongOrNull()

@@ -1,0 +1,4 @@
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn: { point: "50%,30%" }
+- waitForAnimationToEnd: { timeout: 3000 }

@@ -83,13 +83,16 @@ private struct WithTabRow: ViewModifier {
     @Environment(\.horizontalSizeClass) private var width
     /// What the system keeps free at the end of the screen, a home indicator's until it is measured.
     @State private var kept: CGFloat = 34
-    /// The same with a keyboard on the screen.
+    /// The same with a keyboard on the screen, also on its way down under a finger.
     @State private var covered: CGFloat = 0
-    private var keyboardIsUp: Bool { covered > kept + 1 }
+    /// A keyboard slides out by itself. It is measured as gone only once the page was laid out without it: the row's room, given
+    /// back no sooner than that, had the page sink under its place and come up again.
+    @State private var keyboardLeaves = false
+    private var keyboardIsUp: Bool { !keyboardLeaves && covered > kept + 1 }
 
     func body(content: Content) -> some View {
         content
-            .environment(\.tabRowRoom, width == .regular ? 0 : TabRow.room(over: kept, covered: covered))
+            .environment(\.tabRowRoom, width == .regular ? 0 : TabRow.room(over: kept, covered: keyboardLeaves ? kept : covered))
             .environment(\.keyboardIsUp, keyboardIsUp)
             .overlay {
                 let gone = width == .regular || away || keyboardIsUp
@@ -105,18 +108,17 @@ private struct WithTabRow: ViewModifier {
                 .animation(reduceMotion ? Motion.fade : Motion.layout, value: gone)
             }
             .background {
-                Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { now in
-                    // A keyboard that goes by itself is measured as gone while it still slides out: the row's room, given back in one
-                    // go, would lift the page before it comes down. One that a finger pulls down is measured on its way.
-                    let back = TabRow.room(over: kept, covered: now) - TabRow.room(over: kept, covered: covered)
-                    withAnimation(back > Space.s16 ? Motion.layout : nil) { covered = now }
-                }
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { covered = $0 }
             }
             .background {
                 Color.clear
                     .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { kept = $0 }
                     .ignoresSafeArea(.keyboard)
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                withAnimation(Motion.layout) { keyboardLeaves = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardLeaves = false }
     }
 }
 

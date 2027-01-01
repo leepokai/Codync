@@ -49,6 +49,8 @@ struct Binding {
     file: String,
     starter: String,
     settings: String,
+    #[serde(default)]
+    mapping: String,
     overrides: Overrides,
 }
 
@@ -156,16 +158,42 @@ impl Overrides {
     }
 }
 
-/// The script editor can only run named agents without a local starter picker.
-pub(crate) fn check_editor_script(script: &str) -> Result<()> {
-    ensure!(super::script::requests(script)?.iter().all(|r| r.bot.is_some()), "Name your own bot in agent()");
-    Ok(())
-}
-
 pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<&Value>) -> Result<Value> {
     let _gate = hub.workflows.enter();
     let (summary, _) = super::store::load(&hub.store, id)?.context("This workflow was deleted")?;
     ensure!(summary["revision"] == revision, "This workflow was edited somewhere else");
+    let (plan, _) = prepare_plan(hub, id, &summary, bot, picks)?;
+    hub.store.kv_set_stamped(&key(id), |_| Ok(serde_json::to_string(&plan.binding)?))?;
+    hub.emit_workflow(json!({"type":"workflow","change":"settings","workflowId":id}));
+    Ok(json!({"starter":bot,"revision":revision}))
+}
+
+fn json_digest(value: &impl Serialize) -> Result<String> {
+    Ok(crate::chat::files::digest_hex(&Sha256::digest(serde_json::to_vec(value)?)))
+}
+
+// Snapshot the pre-upgrade mapping before any caller can change it. Never refresh an existing digest.
+pub(super) fn migrate_bindings(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    let digest = match executor::upgrade_names(tx) {
+        Ok(names) => json_digest(&names)?,
+        Err(error) => {
+            // A repaired table must not silently authorize a different mapping on the next boot.
+            tracing::warn!(error = format!("{error:#}"), "workflow model names need review");
+            "invalid".to_owned()
+        }
+    };
+    tx.execute(
+        "UPDATE kv SET v=json_insert(v,'$.mapping',?1)
+         WHERE k GLOB 'workflow.starter.*'
+         AND CASE WHEN json_valid(v) THEN json_type(v,'$.mapping') IS NULL ELSE 0 END",
+        [digest],
+    )?;
+    Ok(())
+}
+
+fn prepare_plan(hub: &Hub, id: &str, summary: &Value, bot: &str, picks: Option<&Value>) -> Result<(Plan, BotConfig)> {
+    ensure!(summary["fileProblem"].is_null(), "This workflow was edited somewhere else");
+    let revision = summary["revision"].as_i64().context("missing workflow revision")?;
     let owner = super::store::owner(&hub.store, id)?;
     ensure!(owner.as_deref().is_none_or(|s| s == bot), "Name your own bot in agent()");
     let cfg = executor::starter(&hub.store, bot)?;
@@ -175,7 +203,9 @@ pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<
     let requests = composition::requests(src, &children)?;
     let overrides = Overrides::checked(picks, &requests)?;
     let types = super::agent_type::read(&cfg, &file, &requests)?;
+    let names = executor::names(&hub.store)?;
     let binding = Binding {
+        mapping: json_digest(&names)?,
         branch: Some(composition::branch(&file)?),
         children: composition::fingerprint(&children)?,
         types: super::agent_type::digest(&types)?,
@@ -185,9 +215,7 @@ pub(crate) fn bind(hub: &Hub, id: &str, revision: i64, bot: &str, picks: Option<
         starter: bot.to_owned(),
         settings: fingerprint(&cfg)?,
     };
-    hub.store.kv_set_stamped(&key(id), |_| Ok(serde_json::to_string(&binding)?))?;
-    hub.emit_workflow(json!({"type":"workflow","change":"settings","workflowId":id}));
-    Ok(json!({"starter":bot,"revision":revision}))
+    Ok((Plan { children, types, binding, names }, cfg))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -230,6 +258,7 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
     let children = children?;
     let requests = composition::requests(src, &children)?;
     let names = executor::names(store)?;
+    ensure!(binding.mapping == json_digest(&names)?, "review this workflow's starter again");
     let types = super::agent_type::read(&cfg, &binding.file, &requests)?;
     ensure!(binding.types == super::agent_type::digest(&types)?, "review changed workflow agent definitions");
     for request in requests.iter().filter(|r| r.bot.is_none()) {
@@ -243,6 +272,10 @@ pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<S
     binding.pin_branch(store, id, &raw, branch)?;
     Ok(Some(serde_json::to_string(&Plan { children, types, binding, names })?))
 }
+
+mod review;
+pub(super) use review::authorized;
+pub(crate) use review::{preview_run, reviewed_run};
 
 pub(super) fn children(store: &Store, run: &str) -> Result<composition::Children> {
     use rusqlite::OptionalExtension as _;
@@ -418,7 +451,7 @@ mod tests {
     }
     #[test]
     fn linked_workflows_never_fall_back_to_an_unrelated_checkout() {
-        let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/tmp");
+        let mut bot = crate::chat::calls::context::tests::bot("s", "Starter", "/nowhere");
         let base = dunce::canonicalize(std::env::temp_dir()).unwrap();
         let one = base.parent().unwrap();
         let two = base.join("..").join(base.file_name().unwrap());
@@ -432,7 +465,7 @@ mod tests {
 
     #[test]
     fn expanding_access_requires_review_but_renaming_does_not() {
-        let mut cfg = crate::chat::calls::context::tests::bot("owner", "Starter", "/tmp");
+        let mut cfg = crate::chat::calls::context::tests::bot("owner", "Starter", "/nowhere");
         let approved = fingerprint(&cfg).unwrap();
         cfg.name = "Renamed".into();
         assert_eq!(fingerprint(&cfg).unwrap(), approved);
@@ -446,7 +479,7 @@ mod tests {
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
         cfg.harness_mcp = true;
         assert_eq!(fingerprint(&cfg).unwrap(), approved);
-        cfg.shared_folders.insert("extra".into(), vec!["/tmp".into()]);
+        cfg.shared_folders.insert("extra".into(), vec!["/nowhere".into()]);
         assert_ne!(fingerprint(&cfg).unwrap(), approved);
     }
 

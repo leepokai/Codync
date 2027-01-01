@@ -280,6 +280,8 @@ pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
     NotResent,
+    /// An agent the turn failed on could answer again (it signed in, its limit reset), and the turn ended all the same.
+    CameBack,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
@@ -394,6 +396,8 @@ pub enum Resend {
 /// How a turn the network went down under stands (`network_wait`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkWait<'a> {
+    /// The offline turn couldn't be saved for retry.
+    SaveFailed,
     /// It failed offline on `agent`, which would otherwise have moved on for `reason`.
     Waiting {
         agent: &'a str,
@@ -411,6 +415,7 @@ pub fn network_wait(hub: &Hub, state: NetworkWait) {
     let p = match state {
         NetworkWait::Waiting { agent, reason } => json!({"outcome": "waiting", "agent": agent, "reason": reason}),
         NetworkWait::Resent { rests_ended } => json!({"outcome": "resent", "restsEnded": rests_ended}),
+        NetworkWait::SaveFailed => json!({"outcome":"save_failed"}),
         NetworkWait::Cancelled => json!({"outcome": "cancelled"}),
     };
     capture(hub, Event::NetworkWait, obj(p));
@@ -1273,7 +1278,7 @@ mod tests {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let own = bot("b1", "Ada", "/tmp");
+        let own = bot("b1", "Ada", "/nowhere");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..own.clone() };
         // Its box holds no task at work any more: a run the user stopped has ended by the time its turn does.
         let turn = TurnEnd {
@@ -1348,7 +1353,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
-        let cfg = bot("b-turbo", "Turbo", "/tmp");
+        let cfg = bot("b-turbo", "Turbo", "/nowhere");
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",
@@ -1403,7 +1408,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
-        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/tmp") };
+        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/nowhere") };
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",

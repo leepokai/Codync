@@ -80,6 +80,25 @@ struct PlanReadOnlyLine: View {
     }
 }
 
+/// The plan in a plan thread's header capsule: `doc.text` and its latest version (`v3`); a tap opens it.
+struct PlanButton: View {
+    let doc: PlanVersion
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: Space.s4) {
+                Image(systemName: "doc.text")
+                Text(verbatim: doc.label).font(.subheadline.weight(.medium)).monospacedDigit()
+            }
+        }
+        .accessibilityLabel(L10n.tr("Plan"))
+        .accessibilityValue(doc.label)
+        .help(L10n.tr("Plan"))
+        .accessibilityIdentifier("thread-plan")
+    }
+}
+
 /// Under a thread's bar, its plan links: on a plan one `Working · <title>` line per working thread started from it, on
 /// a working thread `From plan · <title> · v3`; a tap opens that thread.
 struct PlanLinkLines: View {

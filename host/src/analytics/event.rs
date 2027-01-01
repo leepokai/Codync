@@ -218,6 +218,8 @@ pub enum Event {
     /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
     /// again, or a turn of the agent's own that didn't say why it failed.
     FallbackMissed,
+    /// Clearing the bot’s parked conversations failed during a reset.
+    ParkedSessionResetFailed,
     /// The line of a move to the bot's next agent couldn't say why it left the one before (`tell_switch`).
     FallbackReasonMissing,
     /// A thread found at host start on fallbacks its bot no longer has (`chat::work::align_threads`, which fixes it).
@@ -332,6 +334,8 @@ pub enum Event {
     /// (`unavailable` / `failed`), `servers`, `account_servers`, `background`, `seconds`.
     AgentMcpRead,
     SessionReset,
+    /// A completed Claude task tool returned no readable checklist change. No task data.
+    ClaudeChecklistUnreadable,
     /// The user rewound a chat to one of their messages (`agent::bot::rewind`): `outcome` (`rewound` / `failed` with a
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
@@ -388,6 +392,8 @@ pub enum Event {
     WorkflowReplayed,
     /// Final result of one scripted agent call, excluding schema retries.
     WorkflowStepRan,
+    /// Whether the host accepted a request to retry a workflow step.
+    WorkflowStepRetried,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
@@ -401,6 +407,7 @@ pub enum Event {
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
     WorkflowFileMoved,
+    WorkflowSharedRun,
     WorkflowProjectReviewed,
     WorkflowComposition,
     NativeWorkflowSeen,
@@ -863,6 +870,9 @@ pub enum Event {
     PlanViewed,
     /// A plan thread's plan opened as a tab of the desktop's panel, or found no tab for it.
     PlanTabOpened,
+    /// In a low desktop window More took the place of four of the rail's pages; one was opened from it.
+    RailMoreShown,
+    RailMoreUsed,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
@@ -1097,6 +1107,7 @@ impl Event {
             Self::TurnFinished => "turn_finished",
             Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",
+            Self::ParkedSessionResetFailed => "parked_session_reset_failed",
             Self::FallbackMissed => "fallback_missed",
             Self::FallbackReasonMissing => "fallback_reason_missing",
             Self::ThreadFallbacksStale => "thread_fallbacks_stale",
@@ -1147,6 +1158,7 @@ impl Event {
             Self::ModelListFetched => "model_list_fetched",
             Self::AgentMcpRead => "agent_mcp_read",
             Self::SessionReset => "session_reset",
+            Self::ClaudeChecklistUnreadable => "claude_checklist_unreadable",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
             Self::ApprovalCut => "approval_cut",
@@ -1175,11 +1187,13 @@ impl Event {
             Self::WorkflowWorktree => "workflow_worktree",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
+            Self::WorkflowStepRetried => "workflow_step_retried",
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::NativeWorkflowSeen => "native_workflow_seen",
             Self::WorkflowComposition => "workflow_composition",
+            Self::WorkflowSharedRun => "workflow_shared_run",
             Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
@@ -1386,6 +1400,8 @@ impl Event {
             Self::PreviewOpened => "preview_opened",
             Self::PlanViewed => "plan_viewed",
             Self::PlanTabOpened => "plan_tab_opened",
+            Self::RailMoreShown => "rail_more_shown",
+            Self::RailMoreUsed => "rail_more_used",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",

@@ -95,12 +95,13 @@ onFlowComplete:
       MODEL: e2e-switched
 - takeScreenshot: thread-folder-model
 - runFlow: subflows/thread-back.yaml
-# The next one opens as the last was started: with its bot, in the bot's own folder, on the model typed. In the bot's
-# project it can get a worktree.
+# The next one opens as the last was started: with its bot, in the bot's own folder, on the model typed, and with an
+# empty box, not with the words just sent from it. In the bot's project it can get a worktree.
 - tapOn: "New thread"
 - extendedWaitUntil:
     visible: "New thread with ${output.bot.name}"
     timeout: 10000
+- assertVisible: "What should it work on\\?"
 - tapOn:
     id: "thread-folder"
 - assertNotVisible: "New worktree"

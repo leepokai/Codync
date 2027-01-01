@@ -44,7 +44,7 @@ The app remembers the last bot and the last thread for each account.
 | Back at the top left of a chat or thread | The menu button, with a dot |
 | Workflows, Extensions on a computer's heading | The third tab |
 | Browser tab; Network inside Manage computers | A card each |
-| A thread's bar: pull request, Try again, plan, usage, ⋯ | ＋ and ⋯. Pull request, plan and browser stand over the box; usage, Try again and Open chat are in ⋯ |
+| Back, at the start of a thread's bar | The menu button; the bar's end keeps the pull request, Try again, plan, usage and ⋯, without a ＋ |
 | A new thread's choices inside the box | A row over the box; computer and worktree with the folder |
 
 ## The drawer
@@ -81,7 +81,7 @@ At rest one row: 48 high, corner 24, 80 from the bottom (28 when the tabs gave w
 
 ## Threads
 
-A thread's title is in the middle when it fits there, else between the buttons. Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread.
+A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread.
 
 ## Extensions
 

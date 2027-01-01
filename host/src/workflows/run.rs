@@ -50,6 +50,7 @@ pub(super) enum Input<'a> {
     Text(&'a str),
     Request(&'a Value),
     Chat(&'a Value),
+    Reviewed(&'a Value),
 }
 
 fn allows_overlap(source: RunSource, definition: Option<&str>) -> bool {
@@ -90,6 +91,14 @@ pub(super) fn start(
         if !allows_overlap(source, summary["source"].as_str()) && open_run(&hub.store, id)?.is_some() {
             bail!("A run is already in progress");
         }
+        let review = if let Input::Reviewed(body) = input {
+            if summary["source"] != "script" {
+                bail!("This workflow was edited somewhere else");
+            }
+            Some(body)
+        } else {
+            None
+        };
         let (home, input) = match input {
             Input::Chat(card) => {
                 if card["revision"] != summary["revision"] || card["file"] != super::worker::file(&hub.store, id)? {
@@ -107,7 +116,7 @@ pub(super) fn start(
         let (payload, json_args, budget) = match input {
             Input::Chat(_) => unreachable!("chat input decoded above"),
             Input::Text(text) => (text, false, None),
-            Input::Request(params) => {
+            Input::Reviewed(params) | Input::Request(params) => {
                 let budget = super::budget::limit(params)?;
                 if let Some(value) = params.get("args") {
                     encoded = serde_json::to_string(value)?;
@@ -123,7 +132,7 @@ pub(super) fn start(
         let snapshot = graph.clone();
         let new = NewRun { workflow: id, from, source, payload, scheduled_for, home, key: &key };
         if summary["source"].as_str() == Some("script") {
-            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot, json_args, budget)?)
+            Begun::Script(super::script_run::start_script(hub, &new, &summary, &snapshot, json_args, budget, review)?)
         } else {
             if budget.is_some() {
                 bail!("Only script runs accept a token budget");
@@ -793,12 +802,48 @@ fn next_attempt(store: &Store, run: &str, node: &str) -> Result<i64> {
     Ok(count + 1)
 }
 
+// An optional failure already returned null to the script, and earlier
+// attempts are history. Keep those rows readable without offering a retry.
+fn mark_retryable(store: &Store, run: &RunRow, steps: &[StepRow], shown: &mut [Value]) -> Result<()> {
+    if !matches!(run.status.as_str(), "failed" | "stopped") {
+        return Ok(());
+    }
+    let script = run.exec == "script";
+    if !script && open_run(store, &run.workflow)?.is_some() {
+        return Ok(());
+    }
+    let (spent, optional) = if script {
+        store.with_immediate(|tx| {
+            let mut query = tx.prepare(
+                "SELECT step_id FROM workflow_optional_calls JOIN workflow_steps ON id=step_id WHERE run_id=?1",
+            )?;
+            let ids = query.query_map([&run.id], |r| r.get::<_, String>(0))?.collect::<Result<HashSet<_>, _>>()?;
+            Ok((super::budget::exhausted(tx, &run.id)?, ids))
+        })?
+    } else {
+        (false, HashSet::new())
+    };
+    let mut seen = HashSet::new();
+    for (step, value) in steps.iter().zip(shown).rev() {
+        if seen.insert(step.node_id.as_str())
+            && step.status == StepStatus::Failed
+            && !(spent && step.kind == "agent")
+            && !(script && step.node_id.contains('#'))
+            && !optional.contains(&step.id)
+        {
+            value["canRetry"] = json!(true);
+        }
+    }
+    Ok(())
+}
+
 pub fn run_detail(hub: &Hub, run_id: &str) -> Result<Value> {
     let Some(run) = load_run(&hub.store, run_id)? else { bail!("This run was deleted") };
     let steps = load_steps(&hub.store, run_id)?;
     let graph: Graph =
         serde_json::from_str(&run.graph).unwrap_or(Graph { nodes: vec![], edges: vec![], strokes: vec![] });
-    let mut shown = steps.iter().map(|s| step_json(s, &graph)).collect::<Vec<_>>();
+    let mut shown: Vec<_> = steps.iter().map(|s| step_json(s, &graph)).collect();
+    mark_retryable(&hub.store, &run, &steps, &mut shown)?;
     let worktrees = super::isolation::list(&hub.store, run_id, &mut shown)?;
     Ok(json!({
         "run": {
@@ -833,6 +878,8 @@ fn step_json(step: &StepRow, graph: &Graph) -> Value {
         "attempt": step.attempt,
         "requestId": step.request_id,
         "kind": step.kind,
+        "supportsActivity": step.kind == "agent",
+        "canRetry": false,
         "botId": step.bot,
         "status": step.status.as_str(),
         "input": clip(&step.input),
@@ -1296,9 +1343,11 @@ pub fn stop_one(hub: &Hub, step_id: &str) -> Result<()> {
 
 /// Runs the same node again. A closed run is reopened; a different open run blocks it.
 pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
-    let Some(row) = step_meta(&hub.store, step_id)? else { bail!("This step was deleted") };
+    let Some(row) = step_meta(&hub.store, step_id)? else {
+        return Err(crate::analytics::Refused::error("deleted", "This step was deleted"));
+    };
     if row.status.is_open() {
-        bail!("This step is still running");
+        return Err(crate::analytics::Refused::error("busy", "This step is still running"));
     }
     let Some(run_id) = row.run.clone() else {
         return run_solo(hub, &row.workflow, &row.node, &new_id());
@@ -1306,7 +1355,7 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
     let gate = hub.workflows.enter();
     runnable(&hub.store, &row.workflow)?;
     if node_busy(&hub.store, &run_id, &row.node)? {
-        bail!("This step is still running");
+        return Err(crate::analytics::Refused::error("busy", "This step is still running"));
     }
     if super::script_run::is_script_run(&hub.store, &run_id) {
         drop(gate);
@@ -1316,7 +1365,7 @@ pub fn retry_one(hub: &Hub, step_id: &str) -> Result<Value> {
     if let Some(open) = open_run(&hub.store, &row.workflow)?
         && open != run_id
     {
-        bail!("A run is already in progress");
+        return Err(crate::analytics::Refused::error("busy", "A run is already in progress"));
     }
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -1375,7 +1424,7 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
             tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
         super::script::draws(&snapshot)?;
         if row.kind == "agent" && super::budget::exhausted(tx, run_id)? {
-            bail!("Workflow token budget exhausted");
+            return Err(crate::analytics::Refused::error("budget", "Workflow token budget exhausted"));
         }
         // An optional failure resolved to null. Later calls may have consumed it.
         if row.status == StepStatus::Failed
@@ -1385,7 +1434,7 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
                 |r| r.get::<_, bool>(0),
             )?
         {
-            bail!("Start a new run to retry an optional step");
+            return Err(crate::analytics::Refused::error("optional", "Start a new run to retry an optional step"));
         }
         tx.execute(
             "UPDATE workflow_runs SET status = 'running', error = NULL, ended_at = NULL, updated_at = ?2 WHERE id = ?1",
@@ -1474,7 +1523,12 @@ pub fn step_value(hub: &Hub, step: &str) -> Result<Value> {
         started: None,
         ended: None,
     });
-    Ok(json!({"step": step_json(&row, &graph)}))
+    let mut step = step_json(&row, &graph);
+    if meta.run.is_none() && matches!(row.status, StepStatus::Failed) && open_run(&hub.store, &meta.workflow)?.is_none()
+    {
+        step["canRetry"] = json!(true);
+    }
+    Ok(json!({"step": step}))
 }
 
 pub(super) fn live_graph(hub: &Hub, workflow: &str) -> Result<Graph> {
@@ -1579,7 +1633,7 @@ mod tests {
 
     /// Creates a workflow whose steps can call the bot `a`, and gives its id.
     fn created(hub: &Hub, graph: Graph, script: Option<&str>) -> String {
-        let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/tmp"});
+        let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/nowhere"});
         hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
         let made = hub.workflows.create(hub, "secret", Some(graph), script, None, None).unwrap();
         made["workflow"]["id"].as_str().unwrap().to_owned()
@@ -1663,6 +1717,37 @@ mod tests {
             started: None,
             ended: None,
         }
+    }
+
+    #[test]
+    fn workflow_retry_respects_open_runs_prior_attempts_and_spent_budgets() {
+        queued(|hub| {
+            let id = created(hub, canvas("t>p"), None);
+            let started = start(hub, &id, "r", None, RunSource::Manual, Input::Text(""), None).unwrap();
+            let mut run = load_run(&hub.store, started["run"]["id"].as_str().unwrap()).unwrap().unwrap();
+            let steps = [
+                row("old", "a", StepStatus::Failed, None),
+                row("new", "a", StepStatus::Done, None),
+                row("prior", "call-1#prior", StepStatus::Failed, None),
+                row("current", "call-1", StepStatus::Failed, None),
+            ];
+            let eligible = |run: &RunRow| {
+                let mut shown = vec![json!({}); steps.len()];
+                mark_retryable(&hub.store, run, &steps, &mut shown).unwrap();
+                shown.iter().map(|s| s["canRetry"] == true).collect::<Vec<_>>()
+            };
+            assert_eq!(eligible(&run), [false; 4]);
+            run.status = "failed".into();
+            assert_eq!(eligible(&run), [false; 4], "the graph still has an open run");
+            run.exec = "script".into();
+            assert_eq!(eligible(&run), [false, false, false, true]);
+            hub.store.with_immediate(|tx| {
+                tx.execute("INSERT INTO workflow_budgets(run_id,tokens) VALUES(?1,1)", [&run.id])?;
+                tx.execute("INSERT INTO workflow_usage(step_id,tokens,incomplete) SELECT id,1,0 FROM workflow_steps WHERE run_id=?1 LIMIT 1", [&run.id])?;
+                Ok(())
+            }).unwrap();
+            assert_eq!(eligible(&run), [false; 4]);
+        });
     }
 
     #[test]

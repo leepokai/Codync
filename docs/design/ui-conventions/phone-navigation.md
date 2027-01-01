@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' Extensions tab (its cards, how each opens its page and picks its computer) or their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), or what stands at the top of a thread and over its message box.
+description: Read when changing the phones' Extensions tab (its cards, how each opens its page and picks its computer), their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top right of a thread or how a link closes an open chat, or when a page opens empty on iPhone.
 ---
 
 # Phone navigation
@@ -25,7 +25,7 @@ The line says what would make somebody open the card, never what the card is for
 
 **One computer for three cards.** Workflows, Network and Extensions are one computer's. Its badge at the top right (`ComputerPicker`, a menu of every computer with what is wrong beside one that can't be reached) picks it for all three, on the cards and on those pages, and the line under the title names it. A computer whose workflow waits for an approval says *Needs you* in that menu, and while it isn't the one shown, the badge has the amber dot: the tab's dot counts the runs of every computer, so something on the page has to say where. With one computer there is no badge, and the cards' title stands alone. It starts on the computer used last, as Usage does. Browser has no badge: it lists every computer's, each in a card of its own, because a page that needs the user can be on any of them.
 
-**Links** land on the page with the cards under it, so Back always leads to them: a pinned workflow (and on iPhone `codync://workflows`; Android has no such link) on Workflows (and that workflow, at the run or step they name), a workflow's notification on its run, `codync://plugins` on the agents, connectors and skills. The same workflow link or notification opened again leads there again, also from a page opened over it. An account that is left takes the pages and the picked computer with it.
+**Links** land on the page with the cards under it, so Back always leads to them: a pinned workflow (and on iPhone `codync://workflows`; Android has no such link) on Workflows (and that workflow, at the run or step they name), a workflow's notification on its run, `codync://plugins` on the agents, connectors and skills. The same workflow link or notification opened again leads there again, also from a page opened over it. An account that is left takes the pages and the picked computer with it. A chat that is open closes first: [leaving a chat by a link](#leaving-a-chat-by-a-link).
 
 **Workflows** adds Search to its bar (a title that holds the words, or an id that starts with them; **No results** when none do) and has no New: a workflow is made and changed on a computer. Touch and hold pins one on the bot list. **Extensions** opens with a card of what this computer has: **Connectors & skills** and **Credentials**. **Network** is there for every computer, also without a network, and says so.
 
@@ -48,4 +48,15 @@ A list lies under the page at its left. A swipe to the right on the page moves i
 
 ## A thread's page
 
-Its bar has one button at the top right, **⋯**. What the thread has open (its bot's browser, its pull request, its plan) stands over its message box in glass pills (`BoxPill`), and how much of its plan its account has used is a row of ⋯. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which pills come first and what ⋯ leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
+What can be seen of a thread stays in sight at its top right, on every phone and wherever the page was opened: its pull request's state on a glass button of its own, then one glass capsule with its plan, **Try again**, its account's usage as a ring, and **⋯**, each only where the thread has it. None of them moves into ⋯ or over the message box: of what a thread has open, only its bot's browser stands there. The title takes the room they leave; an iPhone whose bar has none for it shows it on a line of its own under the bar ([the title on the phones](../../features/work/in-the-apps.md#a-threads-page)). There is no ＋ among them: a new thread starts from the list. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which of its rows a place leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
+
+## Leaving a chat by a link
+
+A notification, a link or a widget can show another tab while a chat is open: Extensions (a workflow, `codync://plugins`), Settings (`codync://usage`) or Threads (a thread's notification). Both phones close the chat as they show that tab.
+
+On iPhone the chat is a page on the Bots tab's `NavigationStack`, and iOS never finishes closing a page on a stack that is no longer on the screen: the next chat opened there was empty but for Back, however the two changes were ordered or animated (iOS 27.2; [what was tried](https://github.com/leepokai/Codync/pull/1954)). So `RootView` gives the tab a new stack (`botsStack`) each time its chat closes behind another tab. A chat that closes with the Bots tab in front, by Back or because its bot was deleted, keeps the stack. `apps/maestro/thread-header.yaml` walks this with Extensions' link. Expect the same of any other stack that has a page closed behind another tab (not tried). Android has no such stack: `NavStack` draws the chat from the app's state.
+
+Known limits, both on iPhone:
+
+- **The Bots list starts over** with its stack: it is at its top, and its search is closed. After Back both are as they were, and on Android after a link too (read in the code).
+- **The tab bar can stay under a chat** that opens about 0.2 s after Extensions' link, from the second time on that a link led away: 7 of 7 times on a simulator, none of 18 at 0.3 s or more. The next chat opened had none under it (looked at once). A flow can be that quick, a person can't. Whether it did so before #1954 wasn't tried.

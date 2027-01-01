@@ -3,9 +3,13 @@ package com.codync.android
 import android.graphics.Bitmap
 import android.os.Build
 import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
@@ -146,6 +150,37 @@ class ScreenPresentationTest {
         // A link shows another tab.
         compose.runOnUiThread { shown.value = false }
         compose.onNodeWithText("Just words").assertDoesNotExist()
+    }
+
+    @Test fun aThreadsCameraClosesAsItsTabHidesAndLeavesBackToTheTabInFront() {
+        CameraStandIn.launch("photo")
+        try {
+            val shown = mutableStateOf(true)
+            val connected = state.copy(connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct))
+            val store = previewStore(computer)
+            var backs = 0
+            compose.setContent {
+                Hosted {
+                    BackHandler { backs++ }
+                    CompositionLocalProvider(LocalTabShown provides shown.value) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                            ThreadComposer(connected, store, "camera-fixture", takesFiles = true, accessory = {}) { _, _ -> }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription("Add files").performClick()
+            compose.onNodeWithText("Camera").performClick()
+            compose.onNodeWithContentDescription("Close camera").assertIsDisplayed()
+            // A notification opens a bot's chat, on another tab, and Back comes once that is drawn.
+            compose.runOnIdle { shown.value = false }
+            compose.waitForIdle()
+            back()
+            compose.runOnIdle { assertEquals("the tab in front takes Back", 1, backs) }
+            compose.runOnUiThread { shown.value = true }
+            compose.onNodeWithContentDescription("Close camera").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Add files").assertIsDisplayed()
+        } finally { CameraStandIn.launch("") }
     }
 
     @Test fun largeTextKeepsSettingsActionsAndCompactOptionsWithinTheSheet() {

@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -21,9 +19,9 @@ import com.codync.android.core.heldByUsage
 import com.codync.android.design.*
 
 /**
- * Usage in a thread's ⋯ (iOS `ThreadUsageSheet`): every window of the plan the thread's account runs on (5-hour, weekly, a
- * model's own week) with when each resets, then how full its conversation is, and whether the computer holds the bot to
- * one thread at a time for it.
+ * What the thread's ring stands for, from a tap on it (iOS `ThreadUsageSheet`): every window of the plan the thread's
+ * account runs on (5-hour, weekly, a model's own week) with when each resets, then how full its conversation is, and
+ * whether the computer holds the bot to one thread at a time for it.
  */
 @Composable internal fun ThreadUsageSheet(bot: Bot, task: WorkTask, state: AppState) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.ThreadUsage))
@@ -66,16 +64,10 @@ import com.codync.android.design.*
             Text(usedText(percent), style = Type.footnote.monospacedDigit, color = Palette.secondary)
         }
         percent?.let {
+            // The ring's colors: ink, amber past the host's fixed 75%, coral used up.
             val tint = PlanRing.Level.of(it).tint
             UsageTicks(it, tint, 10.dp, full = tint)
         }
         window.resetsShort()?.let { Text(resetLine(it), style = Type.caption, color = Palette.tertiary) }
     }
-}
-
-/** A plan window's color: ink, amber past the host's fixed 75%, coral used up. */
-private val PlanRing.Level.tint: Color @Composable @ReadOnlyComposable get() = when (this) {
-    PlanRing.Level.Low -> Palette.text
-    PlanRing.Level.Near -> Palette.attention
-    PlanRing.Level.Exhausted -> Palette.dotFailed
 }

@@ -1,10 +1,10 @@
 # A bot on OpenCode whose model only its project's own opencode.jsonc sets up (#1690): the chat says which project has the
 # model and which switch brings it in; the bot's settings turn that switch on and list the file as Linked; and the model,
 # picked again by its ID (the panel lists none of a project's own), answers. The bots (one for each phone) and their
-# project come from `project-provider-setup.mjs`, which tools/maestro-run.mjs starts on the computer before the run and
-# stops after it. The desktop's half is in apps/desktop/e2e/project-settings.spec.ts. The phone must already be signed in
-# or paired with the host (a worktree's sandbox run with `--cdp`, docs/guides/dev-app.md#worktree-sandboxes), with the
-# app in English:
+# project come from `project-provider-setup.mjs`, which tools/maestro-run.mjs starts on the computer before each try and
+# stops after it, so that a retry finds the switch off again. The desktop's half is in
+# apps/desktop/e2e/project-settings.spec.ts. The phone must already be signed in or paired with the host (a worktree's
+# sandbox run with `--cdp`, docs/guides/dev-app.md#worktree-sandboxes), with the app in English:
 #   node tools/maestro-run.mjs --flows project-provider.yaml
 # maestro-run: setup project-provider-setup.mjs
 appId: com.pokai.Codync.ios.dev
@@ -23,8 +23,21 @@ tags:
 - extendedWaitUntil:
     visible: "on current-a"
     timeout: 90000
+# The settings open over the chat's keyboard and put it away: left up, it covered `1 linked`. After a message the iPhone's
+# is still up and Android's only now and then, so there a tap on the box brings it back. "Space" is a key of it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Ask .*"
+      - assertVisible: "Space"
 - takeScreenshot: project-provider-off
 - tapOn: "${output.bot.name}, view details"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertNotVisible: "Space"
 - tapOn: "Settings"
 # The switch, its lines one element on the iPhone, with the project's files under it.
 - runFlow:

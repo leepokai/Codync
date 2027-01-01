@@ -1,0 +1,52 @@
+# A probe, never merged: the computer goes away and comes back while the More tab's search is open.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - extensions
+---
+- runFlow: subflows/start-app.yaml
+- tapOn:
+    id: "tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 10000
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: ".*(Offline|Can't reach|No internet).*"
+    timeout: 60000
+    optional: true
+- takeScreenshot: Android-away-1-cards
+- tapOn: "Search"
+- inputText: "claude"
+- extendedWaitUntil:
+    visible: "Claude Code(, .*)?"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "(Can't reach the computer|The computer is offline).*"
+    timeout: 90000
+- assertNotVisible: "No results"
+- takeScreenshot: Android-away-2-says-why
+- setAirplaneMode: disabled
+# Nothing is touched: the page asks again by itself.
+- extendedWaitUntil:
+    visible: "Skills"
+    timeout: 120000
+- extendedWaitUntil:
+    notVisible: "(Can't reach the computer|The computer is offline).*"
+    timeout: 30000
+- takeScreenshot: Android-away-3-back
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Connectors"
+    timeout: 60000
+- takeScreenshot: Android-away-4-connectors
+# What was found stays when it goes away again.
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: "nothing is called this"
+    timeout: 30000
+    optional: true
+- assertVisible: "Connectors"
+- assertNotVisible: "(Can't reach the computer|The computer is offline).*"
+- takeScreenshot: Android-away-5-stays
+- setAirplaneMode: disabled

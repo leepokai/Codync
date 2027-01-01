@@ -18,8 +18,13 @@ public enum UsageWidgets {
     }
 
     public static func select(_ id: ComputerID, in storage: SharedStore.Context) {
+        select(id, in: storage, activeContext: SharedStore.activeContext, reloadKind: reloadKind)
+    }
+
+    static func select(_ id: ComputerID, in storage: SharedStore.Context,
+                       activeContext: SharedStore.Context, reloadKind: (String) -> Void) {
         guard storage.lastComputerId != id else { return }
         storage.lastComputerId = id
-        if storage.id == SharedStore.activeContext.id { reload() }
+        if storage.id == activeContext.id { reload(using: reloadKind) }
     }
 }

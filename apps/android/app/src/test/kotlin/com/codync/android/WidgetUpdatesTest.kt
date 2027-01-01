@@ -20,6 +20,8 @@ class WidgetUpdatesTest {
                 delay(100)
             }
         }
-        assertEquals(listOf("idle", "failed", "needsYou", "idle"), feed.widgetUpdates().toList())
+        var reports = 0
+        assertEquals(listOf("idle", "failed", "needsYou", "idle"), feed.widgetUpdates { reports++ }.toList())
+        assertEquals(1, reports)
     }
 }

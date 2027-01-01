@@ -325,7 +325,7 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
                     WidgetSource(context.computers.isNotEmpty(), context.computers.mapNotNull { states[it.id] }
                         .map { WidgetComputer(it.computer, it.bots, it.widgetBotsCurrent) }, usage?.computer, usage?.usage)
                 }
-                .widgetUpdates().collect { source ->
+                .widgetUpdates { Analytics.capture(AnalyticsEvent.WidgetUpdatesCoalesced) }.collect { source ->
                     try {
                         val accepted = withContext(Dispatchers.IO) {
                             WidgetStore.publish(getApplication(), owner, source.computers, source.usageComputer,
@@ -368,7 +368,16 @@ private const val ACCOUNT_PREFS = "codync-account"
 private const val WITHOUT_ACCOUNT = "without_account"
 
 /** Publish the first state immediately, then the newest pending state even during continuous activity. */
-internal fun <T> Flow<T>.widgetUpdates(): Flow<T> = distinctUntilChanged().conflate().transform { value ->
-    emit(value)
-    delay(350)
+internal fun <T> Flow<T>.widgetUpdates(onCoalesced: () -> Unit): Flow<T> = flow {
+    var next = 0
+    var reported = false
+    this@widgetUpdates.distinctUntilChanged().withIndex().conflate().collect { (index, value) ->
+        if (!reported && index != next) {
+            reported = true
+            onCoalesced()
+        }
+        next = index + 1
+        emit(value)
+        delay(350)
+    }
 }

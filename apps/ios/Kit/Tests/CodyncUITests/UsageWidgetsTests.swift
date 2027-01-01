@@ -22,3 +22,21 @@ import Testing
     store.setUsage(Usage(), activeContext: storage) { notifications.append($0) }
     #expect(notifications.isEmpty)
 }
+
+@MainActor @Test func selectingAnotherComputerRefreshesOnlyActiveUsageWidgets() {
+    let (storage, suite) = context()
+    let (other, otherSuite) = context()
+    defer {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        UserDefaults(suiteName: otherSuite)?.removePersistentDomain(forName: otherSuite)
+    }
+    let id = randomComputer("Mac").id
+    var notifications: [String] = []
+    UsageWidgets.select(id, in: storage, activeContext: storage) { notifications.append($0) }
+    #expect(notifications.sorted() == ["CodyncClaudeUsage", "CodyncCodexUsage", "CodyncProviderUsage", "CodyncUsage"])
+    notifications.removeAll()
+    UsageWidgets.select(id, in: storage, activeContext: storage) { notifications.append($0) }
+    UsageWidgets.select(id, in: other, activeContext: storage) { notifications.append($0) }
+    #expect(other.lastComputerId == id)
+    #expect(notifications.isEmpty)
+}

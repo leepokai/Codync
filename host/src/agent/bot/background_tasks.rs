@@ -307,13 +307,15 @@ impl Actor {
     /// The agent's next message says that it began a turn by itself in `session`, once it had answered the prompt
     /// `answered`. Behind the chat's turn, whose end is still on its way here, it is no part of that one: it waits for
     /// that end, and so for a message that waits, whose turn it then joins. One the user's Stop holds for is stopped in
-    /// the turn it ended (`after_stop`), and a thread's task goes on with its agent.
+    /// the turn it ended (`after_stop`), a thread's task goes on with its agent, and one in another session (a workflow
+    /// step's) shows nowhere, so nothing waits for it.
     pub(super) fn own_turn_comes(&mut self, session: Option<&str>, kind: TaskKind, answered: Option<i64>) {
         let prompt_over = self.agent_turn.is_none() && answered.is_some() && answered == self.prompt_id;
         let over = prompt_over || self.ending == Ending::Sent;
-        let in_turn = session.is_some_and(|session| self.turn_in(session).is_some());
+        let in_chat =
+            session == self.session_id.as_deref() && session.is_some_and(|session| self.turn_in(session).is_some());
         let stopped = kind == TaskKind::Goal && self.turns_held_stop().is_some();
-        if over && in_turn && !stopped && !self.cfg.is_thread() {
+        if over && in_chat && !stopped && !self.cfg.is_thread() {
             self.ending = Ending::NextWaits;
             // A rebase, which would stop the agent, waits for it too.
             self.own_turn_due = Some(Instant::now() + own_turn_wait());
@@ -1060,6 +1062,19 @@ mod tests {
         assert!(matches!(fixture.actor.agent_turn, Some(AgentTurn::Own(_))));
     }
 
+    /// A workflow step's turn runs in a session of its own, and the chat shows no turn its agent begins there.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_behind_a_workflow_steps_answer_holds_nothing_up() {
+        let (mut fixture, done) = at_rest("behind-step", "qwen-code").await;
+        hosts_own_turn(&mut fixture, &done).await;
+        let actor = &mut fixture.actor;
+        actor.session_id = Some("the chat's".into());
+        let prompt = actor.prompt_id;
+        assert!(!next_waits(actor, SID, TaskKind::Goal, prompt).await);
+        assert!(!actor.owes_own_turn(), "a rebase needn't wait for it");
+    }
+
     /// An agent whose sandbox puts its locked paths back after a turn stops with it, but not in the middle of its next.
     #[cfg(unix)]
     #[tokio::test]
@@ -1124,6 +1139,34 @@ mod tests {
         begins(&mut fixture, "r4", "goal").await;
         begins(&mut fixture, "r5", "goal").await;
         assert_eq!(sent(&fixture, "own_turn_before_message"), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_ahead_of_one_message_isnt_counted_for_the_next() {
+        let (mut fixture, mut done) = at_rest("passed-next", "codync-codex").await;
+        for (message, first, second) in [("one", "r1", "r2"), ("two", "r3", "r4")] {
+            begins(&mut fixture, first, "goal").await;
+            writes(&mut fixture.actor, message);
+            begins(&mut fixture, second, "goal").await;
+            ends(&mut fixture, &mut done, second).await;
+            assert!(fixture.actor.queue.is_empty() && fixture.actor.prompt_id.is_some(), "the message went out");
+            finish(&mut fixture, &done.0, &mut done.1).await;
+        }
+        assert_eq!(sent(&fixture, "own_turn_before_message"), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn rounds_a_stop_ends_as_they_begin_arent_counted_ahead_of_a_message() {
+        let (mut fixture, _done) = at_rest("passed-stopped", "codync-codex").await;
+        begins(&mut fixture, "r1", "goal").await;
+        fixture.actor.stop().await;
+        writes(&mut fixture.actor, "and this");
+        for round in ["r2", "r3"] {
+            begins(&mut fixture, round, "goal").await;
+        }
+        assert_eq!(sent(&fixture, "own_turn_before_message"), 0);
     }
 
     /// Codex's adapter tells that a stopped turn ended once what it ran has, and Codex may have begun the next by then.

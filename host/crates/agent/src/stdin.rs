@@ -10,12 +10,15 @@ use tokio::sync::{mpsc, oneshot};
 /// How long [`Stdin::write`] waits for a line to be read. An agent that reads takes it at once.
 const READ_WITHIN: Duration = Duration::from_secs(2);
 
+/// A line, and where the outcome of writing it goes.
+type Queued = (String, oneshot::Sender<Result<()>>);
+
 /// Dropped, it closes the agent's stdin once what was sent is written.
-pub(crate) struct Stdin(mpsc::UnboundedSender<(String, oneshot::Sender<Result<()>>)>);
+pub(crate) struct Stdin(mpsc::UnboundedSender<Queued>);
 
 impl Stdin {
     pub(crate) fn new(mut stdin: ChildStdin) -> Self {
-        let (tx, mut lines) = mpsc::unbounded_channel::<(String, oneshot::Sender<Result<()>>)>();
+        let (tx, mut lines) = mpsc::unbounded_channel::<Queued>();
         tokio::spawn(async move {
             while let Some((mut line, written)) = lines.recv().await {
                 line.push('\n');

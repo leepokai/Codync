@@ -210,6 +210,17 @@ async fn a_start_ends_for_what_ends_a_running_turn_and_the_rest_waits() {
 }
 
 #[tokio::test]
+async fn what_an_agent_says_in_a_turn_of_its_own_while_one_starts_shows_there() {
+    let (mut fixture, _dir) = whose_agent("reports-early", &["reports"]).await;
+    let (started, ()) = start(&mut fixture.actor, "go", async {}).await;
+    started.expect("the turn starts");
+    fixture.actor.close_seg();
+    let entries = fixture.actor.hub.store.history("reports-early", i64::MAX, 100).expect("the chat reads");
+    let said: Vec<_> = entries.iter().filter_map(|entry| entry.data["text"].as_str()).collect();
+    assert!(said.contains(&"The walnuts are in."), "{said:?}");
+}
+
+#[tokio::test]
 async fn what_an_agent_asks_of_a_conversations_past_is_no_card() {
     let (mut fixture, dir) = whose_agent("its-past", &["replays"]).await;
     with_a_past(&mut fixture.actor, &dir);

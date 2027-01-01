@@ -18,6 +18,7 @@ that already cover one part in depth are linked instead of repeated:
 | Plan limits in the apps | [usage limits](usage-limits.md) |
 | An agent that keeps working through a host restart | [agent shim](../architecture/agent-shim.md) |
 | Another agent taking a turn over | [agent fallbacks](agent-fallback.md) |
+| Listing processes, and a bot held up by it | [what runs on the computer](codync-agent/what-runs.md) |
 | Each agent's bugs and what works around them | [upstream agent bugs](../upstream-agents/README.md) |
 | Releasing the crate | [crate releases](../guides/development/releases.md#crate-releases) |
 
@@ -250,15 +251,16 @@ a channel of `Incoming`:
 | `Incoming` | What it is |
 |---|---|
 | `Update` | a `session/update`, as a typed event ([events](#events)) |
+| `OwnTurn` | the next `Update` tells of [a turn the agent began by itself](chat-messages/own-turns.md#behind-an-answer) |
 | `Notification` | any other notification, as sent |
 | `Request` | a request from the agent: a permission, a question |
 | `Closed { stderr_tail }` | the process ended |
 
 - **Requests to the agent**: `request` (write and wait), `send` (write and get the pending `Answer`, so what is
-  written next, a `session/cancel`, reaches the agent after it) and `notify`. `Acp::session(id)` gives a session's
-  controls: `prompt`, `cancel` (`cancel_own` for one turn the agent began by itself) and `steer` (`_session/steering`: a
-  message joins the running turn; `Steered` says whether it did). `StopReason::of` reads why a turn ended; a reason the
-  crate doesn't know is kept as sent.
+  written next, a `session/cancel`, reaches the agent after it) and `notify`. What a hung agent doesn't read waits in
+  line (`stdin.rs`). `Acp::session(id)` gives a session's controls: `prompt`, `cancel` (`cancel_own` for one turn the
+  agent began by itself) and `steer` (`_session/steering`: a message joins the running turn; `Steered` says whether it
+  did). `StopReason::of` reads why a turn ended; a reason the crate doesn't know is kept as sent.
 - **Requests from the agent** (`acp/request.rs`): a `Request` is answered once (`respond`, `refuse`, `choose` for a
   permission). **Dropped unanswered, it answers by itself**: a permission as `cancelled`, a question
   (`elicitation/create`) as `cancel`, anything else as not supported, so an agent never waits on a request no one
@@ -279,12 +281,12 @@ a channel of `Incoming`:
   `answers_early_stops_late` (Kilo).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `InstallFailed`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
   type so analytics count a failure without its text. `RpcError` carries the adapter's own category in one form
-  whatever the adapter calls it (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's,
-  CodeBuddy's `data.category`, kept only when it is an identifier; OpenCode's `data.errorName`, by the table in
-  `acp/opencode_failure.rs`). From those:
-  `needs_sign_in` / `signed_out` (ACP's `-32000`, or an adapter's category; a named category is believed over the
-  words), and `may_end_session` (an internal error with no category, after which Claude's adapter answers every
-  prompt on that session with "session has ended": the host closes it, `agent/bot/lifecycle.rs`).
+  (`data.errorKind`, as Codync's own adapters send Claude Code's and Codex's, CodeBuddy's `data.category`, kept only
+  when it is an identifier; OpenCode's `data.errorName`, by the table in `acp/opencode_failure.rs`). From those:
+  `needs_sign_in` / `signed_out` (ACP's `-32000`, or an adapter's category, believed over the words), and
+  `may_end_session` (an internal error with no category, after which Claude's adapter answers every prompt on that
+  session with "session has ended": the host closes it, `agent/bot/lifecycle.rs`). Where an adapter names none,
+  `acp/failure_words.rs` [reads the words](agent-fallback/error-words.md), for fallbacks alone.
 - **Claude's adapter** (`acp/claude.rs`): `session_meta` builds a session's `_meta` (text appended to Claude Code's
   system prompt, the per-session parts moved to the first message so every session shares one cached prompt, and the
   SDK's options). `background_tasks_meta` is what `initialize` adds to hear about work Claude runs apart from its
@@ -319,10 +321,10 @@ What is left is ended by `process.rs`, which owns everything the agent started:
 
 `acp::stopped()` waits for every agent being stopped; `acp::stop_all()` stops every agent left and refuses new ones,
 which the host calls before it exits (`main.rs`). The same `Process` runs the host's
-[dev servers](dev-servers.md), and `process::list_processes` (every process on the computer, on Unix and Windows) /
-`Acp::job_processes` list a tree for [background work](work.md#background-work-left-running); the host's
-[versions](bot-workspaces.md#versions) also use `list_processes` to see whether any git runs before removing an old
-`index.lock`.
+[dev servers](dev-servers.md), and `process::list_processes` with `process::tree` (Unix) and
+`Acp::job_processes` (Windows) list a tree for [background work](work.md#background-work-left-running),
+[never through `ps`](codync-agent/what-runs.md); the host's [versions](bot-workspaces.md#versions) also use
+`list_processes` to see whether any git runs before removing an old `index.lock`.
 
 ## Events
 
@@ -430,8 +432,8 @@ Two agents lose servers an app asks for, and the crate gets them through.
   `PI_ACP_PI_COMMAND` at a launcher that starts pi with an extension of the app's, which registers the servers it
   finds in `<APP>_PI_MCP_SERVERS` (pi 0.99 or later) with the tool-call timeout the app passes (pi's own is 60 s).
   The same extension reports the error pi ended a turn in, which pi-acp drops (it answers `end_turn`):
-  `turn_error_text` and `turn_result` turn it back into a failed turn, `rate_limit` for a 429 and `overloaded` for a
-  5xx.
+  `turn_error_text` and `turn_result` turn it back into a failed turn, `billing_error` for a 402, `rate_limit` for a
+  429, `overloaded` for a 5xx.
 - **A project's own config** (`project_config.rs`, `project_mcp.rs`, `project_hooks.rs`), for an app that starts the agent outside the
   project: `project_config::find` lists the files and folder entries each agent reads from the folder it starts in
   (`CLAUDE.md`, `.claude/skills/*`, `AGENTS.md`, `.codex/config.toml`…), with where a second copy layers under the

@@ -165,6 +165,42 @@ fn content_text_flattens_blocks() {
     assert_eq!(truncate("héllo", 2), "h…");
 }
 
+/// However an agent says that it began a turn by itself, the app hears first behind which prompt's answer it did.
+#[test]
+fn a_turn_the_agent_begins_is_told_with_the_last_prompt_it_had_answered() {
+    let (inbox, mut rx) = mpsc::unbounded_channel();
+    let (pending, mut heard) = (Pending::default(), Heard::default());
+    for (id, prompt) in [(1, true), (2, false), (3, true)] {
+        pending.locked().insert(id, Waiter { answer: oneshot::channel().0, prompt, compaction: None });
+    }
+    let mut says = |line: &Value| dispatch(&line.to_string(), &mut heard, &inbox, &pending, &Weak::new());
+    let task = |update: Value| json!({"method": "session/update", "params": {"sessionId": "s1", "update": update}});
+    let spawned = |kind: &str| {
+        task(json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "t1", "taskType": kind, "name": "t1"}))
+    };
+    let qwen = json!({"sessionId": "s1", "source": "goal", "turnId": "t1"});
+    let begins = [
+        spawned("goal"),
+        json!({"method": "_qwencode/start_turn", "params": qwen}),
+        json!({"id": "asks", "method": "_qwencode/start_turn", "params": qwen}),
+    ];
+    for (answer, answered) in [(None, None), (Some(1), Some(1)), (Some(2), Some(1)), (Some(3), Some(3))] {
+        if let Some(id) = answer {
+            assert_eq!(says(&json!({"id": id, "result": {}})), Dispatched::Answered(id));
+        }
+        for line in &begins {
+            assert_eq!(says(line), Dispatched::OwnTurn, "{line}");
+            let Ok(Incoming::OwnTurn { session, kind, answered: behind }) = rx.try_recv() else { panic!("{line}") };
+            assert_eq!((session.as_deref(), kind, behind), (Some("s1"), TaskKind::Goal, answered), "{line}");
+            assert!(matches!(rx.try_recv(), Ok(Incoming::Update(_))), "{line}");
+        }
+    }
+    let ends = task(json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "t1", "state": "completed"}));
+    for line in [spawned("shell"), ends] {
+        assert_eq!(says(&line), Dispatched::Queued, "{line}");
+    }
+}
+
 #[test]
 fn only_kimis_busy_refusal_counts_as_refused_as_busy() {
     let busy = |data: Value| {
@@ -281,7 +317,7 @@ async fn request_response_roundtrip() {
     let res = acp.request("initialize", json!({})).await.unwrap();
     assert_eq!(res["ok"], true);
     match rx.recv().await.unwrap() {
-        Incoming::Update(update) => assert_eq!(update.event, crate::events::Event::Other(Value::Null)),
+        Incoming::Update(update) => assert_eq!(update.event, Event::Other(Value::Null)),
         _ => panic!("expected an update"),
     }
     assert!(matches!(rx.recv().await.unwrap(), Incoming::Closed { .. }));

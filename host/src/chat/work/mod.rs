@@ -75,7 +75,7 @@ pub use tasks::{
 pub use tasks::{Party, rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works, threads_working};
 pub use tell::{Concluded, NOT_WORKING, conclude, is_passed_on, kept, tell_choice};
 pub use thread::{
-    Refused as ThreadRefused, heard, message, picked_up, read_apps_words, reopen_for_answer, rest, taken_out,
+    Refused as ThreadRefused, heard, message, picked_up, read_apps_words, reopen_for_answer, rest, resume, taken_out,
     thread as thread_of, unhear, users_words, wake, went_on, written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};

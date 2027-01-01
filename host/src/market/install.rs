@@ -4,7 +4,7 @@
 use super::custom::custom;
 use super::registry::{listing, registry_server};
 use super::runtime::{self, Runtime};
-use super::{Connector, add_connector, composio, connectors, oauth, unique_id, update_connectors};
+use super::{Connector, add_connector, composio, connectors, new_id, oauth, update_connectors};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -322,7 +322,7 @@ async fn install_server(
     let title =
         listing(server, &all).and_then(|l| l["title"].as_str().map(str::to_owned)).unwrap_or_else(|| name.into());
     let mut c = Connector {
-        id: unique_id(&title, &all.iter().map(|c| c.id.clone()).collect::<Vec<_>>()),
+        id: new_id(&title, &all),
         name: title,
         description: server["description"].as_str().unwrap_or_default().to_owned(),
         registry_name: Some(name.to_owned()),
@@ -427,7 +427,7 @@ pub async fn import_connectors(store: &crate::store::Store, config: &str) -> Res
     update_connectors(store, |all| {
         let mut added = vec![];
         for mut c in pending {
-            c.id = unique_id(&c.name, &all.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+            c.id = new_id(&c.name, all);
             added.push(c.public());
             all.push(c);
         }

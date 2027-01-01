@@ -10,7 +10,8 @@ prompt that failed (OpenCode 1.x, Kilo, Hermes, Cursor and others), or one that 
 
 | The words say | Reason | For example |
 |---|---|---|
-| Nothing left to pay with, HTTP 402 | `outOfCredits` | "Insufficient Balance", "requires more credits", "欠费" |
+| Nothing left to pay with, HTTP 402 | `outOfCredits` | "Insufficient Balance", "payment required", "欠费" |
+| Some credit left, too little for this request | `outOfCredits`, of the model alone | "requires more credits, or fewer max_tokens" |
 | An allowance used up | `usageLimit` | "exceeded your current quota", "Monthly Limit Exhausted", "使用上限" |
 | Too many requests in a moment, HTTP 429; a quota that says "Please retry in 12s", as Gemini's limits by the minute do | `rateLimited` | "Rate limit reached", "Resource has been exhausted", "速率限制" |
 | The provider has no such model | `modelMissing` | "Model not found", "No endpoints found for", "模型不存在" |
@@ -21,6 +22,9 @@ prompt that failed (OpenCode 1.x, Kilo, Hermes, Cursor and others), or one that 
   model's name or a period. A word alone ("quota", "model") is never enough: a wrong match rests the login for an hour
   (`usageLimit`) or six (`outOfCredits`), for every bot on it, or takes the step out of the bot's list until its settings
   change (`modelMissing`).
+- **Credit too small for one request rests the model, not the login** (`reason::unaffordable`), for the same six hours. An
+  agent asks for as many tokens each time (Kilo for the model's limit, 32,000 at most; Hermes tries once more with what the
+  credit covers, then gives up), so that model can't answer until credit is added. A cheaper one on the login still may.
 - **A status counts** only where the words start with it or announce it: "status code 503", "API Error: 529".
 - **A category that says something is believed** over the words beside it.
 - **Words about a sign-in are never read**, whatever else they name ("Authentication failed: service unavailable"): the

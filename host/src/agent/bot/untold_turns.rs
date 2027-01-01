@@ -17,8 +17,11 @@ use std::time::{Duration, Instant};
 const QUIET: Duration = Duration::from_secs(15);
 /// How long after its last word a message is one of its own, not more of the last one.
 const APART: Duration = Duration::from_secs(1);
-/// How long after its last message one of the user's that waits goes first: the agent may be in the middle of what it
-/// says until then, and Kilo begins its next round later.
+/// How long after its last message one of the user's that waits goes first, on an agent that doesn't queue it
+/// ([`Capabilities::queues_prompts`]): it may be in the middle of what it says until then, and Kilo begins its next round
+/// later.
+///
+/// [`Capabilities::queues_prompts`]: codync_agent::acp::Capabilities::queues_prompts
 const YIELD: Duration = Duration::from_secs(3);
 /// How long an agent that said it goes on, or is in the middle of a turn, may say nothing: `DeepSeek` Harness sends a
 /// message once it is whole, so a long thought is silent.
@@ -38,6 +41,10 @@ pub(super) struct Untold {
 impl Actor {
     pub(super) fn own_turns_untold(&self) -> bool {
         self.conn.as_ref().is_some_and(|conn| conn.sessions.own_turns_untold())
+    }
+
+    fn queues_prompts(&self) -> bool {
+        self.conn.as_ref().is_some_and(|conn| conn.sessions.queues_prompts())
     }
 
     /// Whether the running turn is one the agent began and doesn't tell of.
@@ -78,12 +85,17 @@ impl Actor {
         self.agent_turn_began(OwnTurn::goal("untold", session.as_deref())).await;
     }
 
-    /// The running turn's agent begins to say something, not recorded yet: in a turn of its own that it doesn't tell of,
-    /// a message after a pause begins its next round.
-    pub(super) fn untold_says_more(&mut self) {
-        if self.own_turn_rest.is_some() && self.heard.elapsed() >= APART && self.own_turns_untold() {
-            self.part_text();
+    /// The running turn's agent begins to say or do something, not recorded yet: in a turn of its own that it doesn't
+    /// tell of, what comes after a pause begins its next round.
+    pub(super) fn untold_goes_on(&mut self) {
+        if self.own_turn_rest.is_none() || self.heard.elapsed() < APART || !self.own_turns_untold() {
+            return;
         }
+        // Kilo sends a word at a time, so there it may be a slow one of the same message.
+        if self.queues_prompts() {
+            self.count_passed_message();
+        }
+        self.part_text();
     }
 
     /// The running turn's agent said or did something, handled by now: in a turn of its own that it doesn't tell of, a
@@ -93,8 +105,9 @@ impl Actor {
             return;
         }
         let wait = if self.untold.goal.is_some() { LONGEST_THOUGHT } else { QUIET };
+        let quiet = if self.queues_prompts() { Duration::ZERO } else { YIELD };
         self.own_turn_rest =
-            (closes && !self.calls_run()).then(|| Rest::new(wait, Ok(finished())).yielding_after(YIELD));
+            (closes && !self.calls_run()).then(|| Rest::new(wait, Ok(finished())).yielding_after(quiet));
     }
 
     /// A tool call of the running turn, which may say how the session's goal stands.
@@ -176,10 +189,11 @@ impl Actor {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::super::queue::turbo_tests::{finish, wait_for_calls};
+    use super::super::queue::turbo_tests::{finish, hears, says, wait_for_calls, writes};
     use super::super::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use super::*;
-    use serde_json::json;
+    use crate::store::EntryKind;
+    use serde_json::{Value, json};
     use tokio::sync::mpsc;
 
     /// A bot on `DeepSeek` Harness, whose goal tools said that it goes on with a goal of its chat's session.
@@ -187,12 +201,14 @@ mod tests {
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("codync-{id}-{}", uuid::Uuid::new_v4()));
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = turbo_cfg(id, &dir, None, false);
+        let mut cfg = turbo_cfg(id, &dir, None, false);
+        cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, Some(false)).await;
         let actor = &mut fixture.actor;
         let conn = actor.conn.as_mut().expect("connected");
         conn.sessions.name = Some("deepseek-harness-acp".into());
         conn.loaded.insert(SID.into(), Instant::now());
+        conn.mode_set.insert(SID.into());
         actor.untold.goal = Some(SID.into());
         fixture
     }
@@ -201,6 +217,53 @@ mod tests {
     async fn works(actor: &mut Actor) -> bool {
         actor.tend_own_turn().await;
         actor.agent_turn.is_some()
+    }
+
+    /// What the agent says in round `round`, whole as `DeepSeek` Harness sends it.
+    fn step(round: u32) -> Value {
+        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": format!("step {round}")}})
+    }
+
+    /// The agent is in its next round by the time the host has read the last one's word, and may say another before the
+    /// message is on its way.
+    #[tokio::test]
+    async fn a_message_goes_out_behind_the_agents_last_word_and_the_next_is_part_of_its_turn() {
+        let mut fixture = goes_on("goal-message").await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let (agent, rx) = mpsc::unbounded_channel();
+        let actor = &mut fixture.actor;
+        actor.done_tx = Some(done_tx.clone());
+        actor.conn.as_mut().expect("connected").rx = rx;
+        assert!(works(actor).await);
+        hears(actor, step(1)).await;
+        writes(actor, "and now?");
+        assert!(!works(actor).await, "it goes next");
+        agent.send(says(&step(2))).expect("the host listens");
+        finish(&mut fixture, &done_tx, &mut done_rx).await;
+        let actor = &mut fixture.actor;
+        assert!(actor.queue.is_empty() && actor.prompt_id.is_some(), "the message went out");
+        actor.flush(true);
+        let chat = actor.hub.store.history(&actor.cfg.id, i64::MAX, 50).expect("the chat");
+        let said = chat.iter().filter(|e| e.kind == EntryKind::Agent.as_str());
+        let said: Vec<_> = said.map(|e| (e.data["text"].as_str().expect("text"), e.data["final"] == true)).collect();
+        assert_eq!(said, [("step 1", true), ("step 2", false)], "a reply, and what is no part of it");
+    }
+
+    #[tokio::test]
+    async fn a_message_two_rounds_it_doesnt_tell_of_went_ahead_of_is_counted_once() {
+        let mut fixture = goes_on("goal-passed").await;
+        let actor = &mut fixture.actor;
+        assert!(works(actor).await);
+        hears(actor, step(1)).await;
+        writes(actor, "and now?");
+        for round in 2..=4 {
+            actor.heard = Instant::now().checked_sub(APART).expect("a time before");
+            let thought = json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "next"}});
+            hears(actor, thought).await;
+            hears(actor, step(round)).await;
+        }
+        let events = crate::analytics::tests::drained(&actor.hub);
+        assert_eq!(events.iter().filter(|event| event["event"] == "own_turn_before_message").count(), 1);
     }
 
     #[tokio::test]

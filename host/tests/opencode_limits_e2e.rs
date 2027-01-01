@@ -210,7 +210,7 @@ async fn a_providers_words_alone_move_the_bot_on() {
     fails_with(&host, &bot, "own", &unnamed("The answer couldn't be read"));
     let said = failure(&host, &bot, "Hello").await;
     assert!(said.contains("The answer couldn't be read"), "{said}");
-    assert_eq!(resting(&host, &bot).await.iter().filter(|r| r["model"] == "gateway/glm").count(), 0);
+    assert!(resting(&host, &bot).await.iter().all(|r| r["model"] != "gateway/glm"), "its model doesn't rest");
 }
 
 /// `OpenCode` can't reach the provider while the computer is online: the next login may have another address.

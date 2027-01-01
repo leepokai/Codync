@@ -43,6 +43,9 @@ class LayoutTest {
         })
     /** Reached, and able to start a thread: the Threads tab waits for nothing. */
     private val starting = state.copy(hello = buildJsonObject { put("startThread", true) })
+    /** It waits behind others, so there is nothing to load yet. */
+    private val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+    private val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
     private val computers = hasContentDescription("Computers,", substring = true)
     /** Bot 1's chat, longer than the screen. */
     private val long: AppState get() {
@@ -284,9 +287,6 @@ class LayoutTest {
     }
 
     @Test fun theThreadsTabKeepsItsThreadWhileANewOneIsLeftWithoutAWord() = compose.withPreviewAccounts(computer) { accounts ->
-        // It waits behind others, so there is nothing to load yet.
-        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
-        val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
         compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
         compose.setContent {
             // What the tab shows is the account's.
@@ -337,8 +337,6 @@ class LayoutTest {
 
     @Test fun aNewThreadsBoxIsEmptyOnceItsWordsWentWithTheThreadTheyStarted() = compose.withPreviewAccounts(computer) { accounts ->
         val store = requireNotNull(accounts.store(computer.id))
-        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
-        val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
         val box = compose.onNodeWithContentDescription("What should it work on?")
         fun holds(words: String) = box.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(words)))
         fun type(words: String) {

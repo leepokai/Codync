@@ -1031,7 +1031,7 @@ Each app's New thread page asks for it when No bot is picked on a computer and f
 already; with none, the app's own default (Claude Code where it's ready, else the first agent that is, on its first
 login, asking in Auto mode). Where no agent has a login the phones offer no thread without a bot, and the desktop starts
 it on the first agent it can run (`plainLogin`), whose thread says what is missing. A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on the bot's
-setup, as before. `work_added` says `lastChoice` for the user's thread without a bot.
+setup, as before. `work_added`'s `lastChoice` says whether the user's thread starts as their last one did.
 
 Its thread is told nothing of Codync's (`plain` on the thread bot, copied from the box): no system prompt or
 `<bot_profile>`, no MCP servers (its own tools only), no memory folders, no message ids, no `<user_message>` or `<codync_note>` tags on

@@ -62,5 +62,17 @@ class NewThreadChoiceTest {
             bot.pick(choice.copy(model = ThreadPick(Login("codex"), ThreadSetup.Model("gpt-5")))).model)
     }
 
+    @Test fun `the bot's own model picked keeps none, so the next thread follows the bot`() {
+        val onOpus = bot(""""backend":"claude","model":"opus"""")
+        val choice = NewThreadChoice("laptop", "b1", cwd = "/p/app")
+        val other = onOpus.choosing(ThreadSetup.Model("sonnet"), choice)
+        assertEquals(ThreadPick(Login("claude"), ThreadSetup.Model("sonnet")), onOpus.pick(other))
+        val back = onOpus.choosing(ThreadSetup.Model("opus"), other)
+        assertEquals(choice, back)
+        val onHaiku = bot(""""backend":"claude","model":"haiku"""")
+        assertEquals("haiku", onHaiku.pick(back).model.id)
+        assertEquals(ThreadSetup(cwd = "/p/app"), onHaiku.setup(back, takesPlace = true))
+    }
+
     private fun bot(fields: String) = HostClient.decode(Json.parseToJsonElement("""{"id":"b1","name":"Scout","rev":1,$fields}""").jsonObject)
 }

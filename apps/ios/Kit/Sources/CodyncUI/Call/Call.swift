@@ -87,8 +87,8 @@ final class Call: Identifiable {
 
     // MARK: its engine
 
-    /// How an engine is doing, as far as the call goes by it. A class: Xcode 26.6 crashes on `Observations` of a value with this many parts.
-    private final class State: Sendable {
+    /// How an engine is doing, as far as the call goes by it.
+    private struct State: Equatable {
         let engine: ObjectIdentifier
         let phase: VoicePhase
         let isDownloading: Bool
@@ -104,7 +104,8 @@ final class Call: Identifiable {
 
     private func follow() {
         following = Task { [weak self] in
-            for await state in Observations({ @MainActor [weak self] in self?.session.map { State($0) } }) {
+            // On the main actor without saying so: Xcode 26.6 crashes on the thunk it makes of a closure that does.
+            for await state in Observations({ [weak self] in self?.session.map { State($0) } }) {
                 guard let self, !Task.isCancelled else { return }
                 if let state { engineChanged(state) }
             }

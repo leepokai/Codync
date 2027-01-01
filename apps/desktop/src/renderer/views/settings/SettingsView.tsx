@@ -5,6 +5,7 @@ import { appFormat } from '@shared/app-format'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
 import { DEVICE_LEVELS, type DeviceLevel } from '@shared/alerts'
 import { islandLabel } from '@shared/island'
+import { problemText } from '@shared/update-action'
 import { VOICE_SHORTCUTS, VOICE_TAPS, type VoiceShortcut } from '@shared/voice-shortcut'
 import { Button, CardForm, CardSection, ChoicePicker, IconButton, ProgressBar, Switch, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -394,7 +395,7 @@ function UpdateSettings() {
           ...(updates.error
             ? [
                 <div key="error" className="settings-row settings-appear">
-                  <Text tone="attention" grow="words">{tr(updates.error)}</Text>
+                  <Text tone="attention" grow="words">{tr(problemText(updates.error))}</Text>
                   <Button kind="secondary" onClick={() => window.codync.updates.check()} disabled={updates.checking}>
                     Retry
                   </Button>

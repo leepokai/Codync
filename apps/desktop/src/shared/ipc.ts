@@ -169,6 +169,13 @@ export type WindowCommand =
   /** The chat window was shown again after being hidden (`window_opened`). */
   | { kind: 'windowOpened' }
 
+/** What a person is told of an update that went wrong (`UpdateState.error`). */
+export type UpdateProblem =
+  /** A release that didn't install; `mustMove`: it can't where the app is now. A dialog tells whoever chose it at once. */
+  | { kind: 'notInstalled' | 'mustMove'; chosen: boolean }
+  /** A check, a download or the host's stop that failed, which only Settings and the menu bar tell. */
+  | { kind: 'failed'; message: string }
+
 /** The app's own updates (electron-updater, release builds only). */
 export interface UpdateState {
   supported: boolean
@@ -183,7 +190,8 @@ export interface UpdateState {
   autoCheck: boolean
   autoDownload: boolean
   lastCheck: number | null
-  error: string | null
+  /** Stays until the next try, or until a check finds another release or none. */
+  error: UpdateProblem | null
 }
 
 export interface AccountState {

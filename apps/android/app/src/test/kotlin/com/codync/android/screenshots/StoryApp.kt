@@ -360,6 +360,23 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         }
     }
 
+    /** Probe: a picture of every frame while [begin] goes on and the keyboard moves to [to] dp, from frame [from] on, as Android's takes 285 ms. */
+    fun film(name: String, to: Int, from: Int = 1, begin: () -> Unit = {}) {
+        val before = keyboard
+        begin()
+        for (frame in 1..from + 28) {
+            keyboard = before + (to - before) * (frame - from + 1).coerceIn(0, 17) / 17
+            scenario.onActivity { ViewCompat.requestApplyInsets(it.findViewById(android.R.id.content)) }
+            main.idle()
+            compose.mainClock.advanceTimeByFrame()
+            draw(File("light", "$name-%02d.png".format(frame)))
+        }
+        settle()
+    }
+
+    /** Probe: touches [label] without waiting for what comes of it. */
+    fun press(label: String) { topmost(label).performClick() }
+
     private fun draw(file: File) {
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         File(OUT).resolve(file).apply { parentFile!!.mkdirs() }.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }

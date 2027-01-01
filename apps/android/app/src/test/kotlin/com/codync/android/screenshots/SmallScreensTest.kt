@@ -35,6 +35,20 @@ class SmallScreensTest : Screens() {
     @Test fun `tall-big-new-thread-typing`() = tall { page(LinkPage.Threads); keyboard(); type("Fix the pace chart") }
     @Test fun `tall-big-list`() = tall { openList() }
 
+    // A message of eight lines over the keyboard.
+    @Test fun `small-new-thread-lines`() = screen(640, 360) { page(LinkPage.Threads); keyboard(); type(LINES) }
+    @Test fun `tall-new-thread-lines`() = screen { page(LinkPage.Threads); keyboard(); type(LINES) }
+    @Test fun `tall-new-thread-line`() = screen { page(LinkPage.Threads); keyboard(); type("Fix the pace chart") }
+
+    // Frame by frame: the keyboard up and down again, and the page opened from the list with its keyboard.
+    @Test fun `film-keyboard`() = film { page(LinkPage.Threads); film("film-up", 312); film("film-down", 0) }
+    @Test fun `film-open`() = film { page(LinkPage.Threads); tap("Thread list"); film("film-open", 312, from = 6) { press("New thread") } }
+
+    private fun film(open: StoryApp.() -> Unit) {
+        moves = true
+        try { screen(640, 360, open = open) } finally { moves = false }
+    }
+
     private fun tall(open: StoryApp.() -> Unit) {
         RuntimeEnvironment.setFontScale(2f)
         screen(open = open)
@@ -51,5 +65,8 @@ class SmallScreensTest : Screens() {
         tap(CHART)
     }
 
-    private companion object { const val CHART = "Add a weekly pace chart" }
+    private companion object {
+        const val CHART = "Add a weekly pace chart"
+        val LINES = (1..8).joinToString("\n") { "Line $it of what it should work on" }
+    }
 }

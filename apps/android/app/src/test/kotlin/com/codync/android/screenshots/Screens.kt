@@ -19,6 +19,9 @@ import org.robolectric.annotation.GraphicsMode
 /** How wide a tablet on its side is, in dp: the list stands beside the page. */
 internal const val TABLET = 1280
 
+/** Probe: animations run. */
+internal var moves = false
+
 /**
  * The pictures of the app's screens before and after a change (tools/ui-screenshots/android.mjs), one test a screen: it opens
  * the screen as a person gets there, on the made-up story, and draws it under its own name. A name is the desktop's where
@@ -30,7 +33,7 @@ internal const val TABLET = 1280
 abstract class Screens {
     @get:Rule val compose = createEmptyComposeRule(ComposeUiTestConfig(Still))
     @get:Rule val test = TestName()
-    private lateinit var app: StoryApp
+    internal lateinit var app: StoryApp
 
     @Before fun open() {
         // Compose then says what its modifiers were given: the fill of a box, the size of an icon.
@@ -78,7 +81,8 @@ abstract class Screens {
         tab?.let(::tap)
     }
 
-    private object Still : MotionDurationScale { override val scaleFactor = 0f }
+    /** Probe: [moves] for a film. */
+    private object Still : MotionDurationScale { override val scaleFactor get() = if (moves) 1f else 0f }
 
     private companion object {
         /** Whether the texts are measured (TextFit.kt) in place of the pictures: -PtextFit. */

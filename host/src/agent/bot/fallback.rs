@@ -690,7 +690,9 @@ impl Actor {
             return false;
         }
         let Some(mut reason) = reason else {
-            if let Some(unread) = fallback::reason::unread(error).filter(|_| !self.base.fallbacks.is_empty()) {
+            if !self.base.fallbacks.is_empty()
+                && let Some(unread) = fallback::reason::unread(error)
+            {
                 crate::analytics::fallback_unread(&self.hub, &self.cfg.backend, unread);
             }
             return false;

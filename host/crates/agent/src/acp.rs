@@ -119,14 +119,7 @@ impl Sink {
         let written = match self {
             Self::Pipe(stdin) => stdin.write(line).await,
             #[cfg(unix)]
-            Self::Shim(socket) => {
-                let line = crate::shim::frame(&crate::shim::ToShim::Line { line });
-                async {
-                    socket.write_all(&line).await?;
-                    socket.flush().await
-                }
-                .await
-            }
+            Self::Shim(socket) => socket.write_all(&crate::shim::frame(&crate::shim::ToShim::Line { line })).await,
         };
         match written {
             // The agent exited before reading it.

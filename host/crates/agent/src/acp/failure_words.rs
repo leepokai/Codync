@@ -157,12 +157,12 @@ fn of_words(message: &str) -> Option<&'static str> {
         return None;
     }
     let limit = limit_named(&text);
+    let used_up = limit == Some(LimitKind::UsageLimitExceeded) || any(QUOTA);
     Some(if any(UNPAID) {
         "billing_error"
-    } else if limit == Some(LimitKind::UsageLimitExceeded) || any(QUOTA) {
-        let kind = if text.contains(BACK_SOON) { LimitKind::RateLimitExceeded } else { LimitKind::UsageLimitExceeded };
-        kind.as_str()
-    } else if limit.is_some() || any(RATE) {
+    } else if used_up && !text.contains(BACK_SOON) {
+        LimitKind::UsageLimitExceeded.as_str()
+    } else if used_up || limit.is_some() || any(RATE) {
         LimitKind::RateLimitExceeded.as_str()
     } else if any(NO_MODEL) {
         "model_not_found"
@@ -189,7 +189,7 @@ fn says(text: &str, phrase: &str) -> bool {
 fn status(text: &str) -> Option<u16> {
     let mut before = None;
     for word in text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty()) {
-        if before.is_none_or(|word| BEFORE_STATUS.contains(&word))
+        if before.is_none_or(|before| BEFORE_STATUS.contains(&before))
             && let Ok(status @ 400..=599) = word.parse()
         {
             return Some(status);

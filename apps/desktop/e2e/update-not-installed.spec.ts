@@ -1,9 +1,17 @@
 import { test, expect, type Page } from '@playwright/test'
-import { MOVE_TO_APPLICATIONS, NOT_INSTALLED } from '../src/shared/update-failure.ts'
 import { showUpdate } from './app-model.ts'
-import { animationsDone, attach, shoot, withPrefs } from './sandbox.ts'
+import { animationsDone, attach, openPage, shoot, valueRow, withPrefs } from './sandbox.ts'
 
 const release = { supported: true, availableVersion: '99.0.0' }
+const NOT_INSTALLED = "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay."
+const MUST_MOVE = "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again."
+/** What can have gone wrong with an update nobody chose, and what each place says of it. */
+const problems = [
+  { error: null, tooltip: 'Update to 99.0.0', settings: null },
+  { error: { kind: 'notInstalled', chosen: false }, tooltip: NOT_INSTALLED, settings: NOT_INSTALLED },
+  { error: { kind: 'mustMove', chosen: false }, tooltip: MUST_MOVE, settings: MUST_MOVE },
+  { error: { kind: 'failed', message: 'net::ERR_INTERNET_DISCONNECTED' }, tooltip: 'Update to 99.0.0', settings: 'net::ERR_INTERNET_DISCONNECTED' },
+] as const
 
 /** Runs `check` in the app's own window, in English. */
 async function inWindow(check: (page: Page) => Promise<void>) {
@@ -23,20 +31,20 @@ test('an update that did not install says what to do each time, and offers a ret
   await inWindow(async (page) => {
     const version = await page.evaluate(() => window.codync.appVersion)
     const dialog = page.getByRole('alertdialog', { name: `Codync is still on version ${version}` })
-    for (const [where, error, says, answers] of [
-      ['in-place', NOT_INSTALLED, "The update didn't install. Try again, or download Codync again from codync.dev.", ['Not now', 'Try again']],
-      ['moved', MOVE_TO_APPLICATIONS, 'Move it to the Applications folder, open it there and update again.', ['OK']],
+    for (const [kind, says, answers] of [
+      ['notInstalled', NOT_INSTALLED, ['Not now', 'Try again']],
+      ['mustMove', MUST_MOVE, ['OK']],
     ] as const) {
       for (const answer of answers) {
-        await showUpdate(page, { ...release, error, notInstalled: true })
+        await showUpdate(page, { ...release, error: { kind, chosen: true } })
         await expect(dialog).toContainText(says)
         await expect(dialog.getByRole('button')).toHaveText([...answers])
         await animationsDone(dialog)
-        await shoot(dialog, test.info().outputPath(`${where}.png`))
+        await shoot(dialog, test.info().outputPath(`${kind}.png`))
         await dialog.getByRole('button', { name: answer }).click()
         await expect(dialog).toHaveCount(0)
         // The next try.
-        await showUpdate(page, { error: null, notInstalled: false })
+        await showUpdate(page, { error: null })
       }
     }
   })
@@ -45,16 +53,24 @@ test('an update that did not install says what to do each time, and offers a ret
 test('the Update badge says on hover that an update did not install, and leaves what the system said to Settings', async () => {
   await inWindow(async (page) => {
     const badge = page.locator('.nav-rail .update-badge')
-    for (const [error, tooltip] of [
-      [null, 'Update to 99.0.0'],
-      [NOT_INSTALLED, NOT_INSTALLED],
-      [MOVE_TO_APPLICATIONS, MOVE_TO_APPLICATIONS],
-      ['net::ERR_INTERNET_DISCONNECTED', 'Update to 99.0.0'],
-    ] as const) {
-      await showUpdate(page, { ...release, error, notInstalled: false })
+    for (const { error, tooltip } of problems) {
+      await showUpdate(page, { ...release, error })
       await expect(badge).toHaveAttribute('title', tooltip)
       await expect(page.getByRole('alertdialog', { name: 'Codync is still on version' }), 'nobody chose this update').toHaveCount(0)
       await expect(badge, 'what a press does').toHaveAccessibleName('Update to 99.0.0')
+    }
+  })
+})
+
+test('Settings says what went wrong with an update, with a Retry', async () => {
+  await inWindow(async (page) => {
+    await openPage(page, 'Settings')
+    await page.locator('.settings-item', { hasText: 'Updates' }).click()
+    await expect(valueRow(page, 'Version')).toBeVisible()
+    const row = page.locator('.settings-row').filter({ has: page.getByRole('button', { name: 'Retry', exact: true }) })
+    for (const { error, settings } of problems) {
+      await showUpdate(page, { ...release, error })
+      await expect(row).toHaveText(settings === null ? [] : [`${settings}Retry`])
     }
   })
 })

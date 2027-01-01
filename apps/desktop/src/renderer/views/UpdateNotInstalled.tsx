@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { fill } from '@shared/fill'
 import type { UpdateState } from '@shared/ipc'
-import { MOVE_TO_APPLICATIONS } from '@shared/update-failure'
+import { problemText } from '@shared/update-action'
 import { Dialog } from '../components/Overlay'
 import { useTr } from '../lib/use-language'
 
@@ -9,15 +9,16 @@ import { useTr } from '../lib/use-language'
 export function UpdateNotInstalled({ updates }: { updates: UpdateState | null }) {
   const tr = useTr()
   const [closed, setClosed] = useState(false)
-  const error = updates?.notInstalled ? updates.error : null
+  const error = updates?.error
+  const told = error && error.kind !== 'failed' && error.chosen ? error : null
   // The next try may fail too.
-  if (closed && error === null) setClosed(false)
-  const again = error !== MOVE_TO_APPLICATIONS
+  if (closed && !told) setClosed(false)
+  const again = told?.kind !== 'mustMove'
   return (
     <Dialog
-      open={error !== null && !closed}
+      open={told !== null && !closed}
       title={fill(tr('Codync is still on version {version}'), { version: window.codync.appVersion })}
-      message={tr(error ?? '')}
+      message={told && tr(problemText(told))}
       cancel={again ? 'Not now' : 'OK'}
       actions={again ? [{ title: 'Try again', action: () => window.codync.updates.install() }] : []}
       onClose={() => setClosed(true)}

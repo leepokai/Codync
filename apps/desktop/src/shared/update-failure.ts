@@ -5,10 +5,6 @@
 export type AppUpdateStage = 'check' | 'download' | 'unpack' | 'prepare' | 'install' | 'swap'
 export type AppUpdateError = 'network' | 'read_only' | 'permission' | 'disk_full' | 'signature' | 'feed' | 'app_running' | 'not_run' | 'other'
 
-/** What a person is told of a release that didn't install, in the app's words, never the system's (`UpdateState.error`). */
-export const MOVE_TO_APPLICATIONS = "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again."
-export const NOT_INSTALLED = "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay."
-
 const NETWORK = /^(ENOTFOUND|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNABORTED)$/
 
 /** The category of an electron-updater or Squirrel.Mac failure. */

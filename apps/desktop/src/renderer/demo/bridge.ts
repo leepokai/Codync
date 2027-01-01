@@ -54,7 +54,7 @@ const sshState: SSHState = start === 'no-host' ? { profiles: [], status: {}, att
   needsLinger: [],
 }
 const updates: UpdateState = {
-  supported: false, checking: false, availableVersion: null, downloadPercent: null, staged: false, installing: false, notInstalled: false,
+  supported: false, checking: false, availableVersion: null, downloadPercent: null, staged: false, installing: false,
   autoCheck: false, autoDownload: false, lastCheck: null, error: null,
 }
 

@@ -77,7 +77,8 @@ sooner; it doesn't install the release by itself meanwhile. Then:
   it is always `other`.
 - **It is said and offered again**: the Update badge is there at once, and its tooltip, **Settings → Updates** and the
   menu bar's Updates menu say that the update didn't install. Only someone who chose the update (**Restart to update**
-  or the badge) gets a dialog too, `UpdateNotInstalled`, with **Try again**.
+  or the badge) gets a dialog too, `UpdateNotInstalled`, with **Try again**. All of this stays while the app checks by
+  itself, also when that check fails, until one finds another release or none.
 - **It isn't installed by itself again**, also after another start (`updateFailed`), or the app would close every day
   for nothing. It isn't even downloaded, since macOS installs what it has on the next Quit. **Update**, **Check for
   updates** and another device's request try it again; after **Check for updates** it still waits for **Restart to
@@ -89,11 +90,14 @@ person can mend is where the app runs from: opened from the disk image, or from 
 it, it is on a read-only volume and can't be replaced, so the text says to move Codync to Applications. Nothing closed
 for a refused release, so it isn't remembered, and the next daily check tries it again.
 
-What the app says is its own (`apps/desktop/src/shared/update-failure.ts`), never the installer's words, which are in
-English or in the Mac's language whatever Codync's is. Other failures still show the error as it came, in
-**Settings → Updates** and the menu bar's Updates menu alone: a check or a download that someone asked for (one nobody
-asked for is only reported), and a host that can't be stopped, after *Update paused:*. The Update badge's tooltip then
-says only what a press does (`updateTip`).
+What the app says is its own (`problemText` in `apps/desktop/src/shared/update-action.ts`), never the installer's
+words, which are in English or in the Mac's language whatever Codync's is. Other failures still show the error as it
+came, in **Settings → Updates** and the menu bar's Updates menu alone: a check or a download that someone asked for
+(one nobody asked for is only reported), and a host that can't be stopped, after *Update paused:*. The Update badge's
+tooltip then says only what a press does (`updateTip`).
+
+`UpdateState.error` holds which of these it is, and for a release that didn't install whether the person chose it
+(`UpdateProblem`). The tooltip, the dialog and its buttons go by that, never by the sentence.
 
 ## Tests
 
@@ -125,9 +129,9 @@ The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed
 release upgrade on each OS. They cover the state the UI renders (checking, download
 percentage, staged, restarting, errors) and the labels of the shared update action,
-not the rendering itself. `e2e/update-not-installed.spec.ts` checks the Update badge and
-the dialog in a sandbox's own window, which it tells the states a sandbox never reaches
-(`showUpdate` in `e2e/app-model.ts`).
+not the rendering itself. `e2e/update-not-installed.spec.ts` checks the Update badge, the
+dialog and **Settings → Updates** in a sandbox's own window, which it tells the states a
+sandbox never reaches (`showUpdate` in `e2e/app-model.ts`).
 
 The release workflow publishes `latest-mac.yml`, `latest.yml` and `latest-linux*.yml`
 after the app archives they point at. Installs read the release GitHub marks *latest*,

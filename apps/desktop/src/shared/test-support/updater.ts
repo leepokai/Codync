@@ -141,5 +141,7 @@ export function updaterFixture(options: { version?: string; packaged?: boolean; 
     }
     await settle()
   }
-  return { updates, tracked, yielded, app, host, ipc, handlers, updater, calls, opened, spawned, behavior, preferences, sent, timers, shipIt, emit, unpacked, ready, tick, now: () => now, advance: (ms: number) => { now += ms } }
+  /** What the person is told of an update that went wrong. */
+  const problem = () => updates.state.error && { ...updates.state.error }
+  return { updates, tracked, yielded, problem, app, host, ipc, handlers, updater, calls, opened, spawned, behavior, preferences, sent, timers, shipIt, emit, unpacked, ready, tick, now: () => now, advance: (ms: number) => { now += ms } }
 }

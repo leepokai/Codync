@@ -3,8 +3,8 @@ import { join } from 'node:path'
 import { app, autoUpdater as macInstaller, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
 import type { AnalyticsEvent } from '../shared/analytics'
-import type { UpdateState } from '../shared/ipc'
-import { MOVE_TO_APPLICATIONS, NOT_INSTALLED, updateFailure, type AppUpdateError, type AppUpdateStage } from '../shared/update-failure'
+import type { UpdateProblem, UpdateState } from '../shared/ipc'
+import { updateFailure, type AppUpdateError, type AppUpdateStage } from '../shared/update-failure'
 import { isMainEnvironment } from './account'
 import { identity } from './environment'
 import { prefs, type HostController } from './host-controller'
@@ -60,7 +60,6 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     downloadPercent: null,
     staged: false,
     installing: false,
-    notInstalled: false,
     autoCheck: prefs.get('updatesAutoCheck') !== false,
     // On unless turned off: installs still wait until Codync is idle and a restart interrupts no bot.
     autoDownload: prefs.get('updatesAutoDownload') !== false,
@@ -161,7 +160,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     const why = swapFailure(pending.at)
     this.track({ event: 'app_update_failed', stage: 'swap', error: why, manual: chosen })
     // A check may have found a newer one during the wait.
-    this.set({ availableVersion: this.state.availableVersion ?? pending.version, error: whatToDo(why), notInstalled: chosen })
+    this.set({ availableVersion: this.state.availableVersion ?? pending.version, error: notInstalled(why, chosen) })
   }
 
   setAutoCheck(on: boolean) {
@@ -221,8 +220,8 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     const stage = this.failingStage()
     const asked = this.asked
     this.reportFailure(stage, error)
-    if (stage === 'unpack' || stage === 'install') this.set({ error: whatToDo(updateFailure(error)), notInstalled: asked })
-    else if (asked) this.set({ error: error instanceof Error ? error.message : String(error) })
+    if (stage === 'unpack' || stage === 'install') this.set({ error: notInstalled(updateFailure(error), asked) })
+    else if (asked) this.set({ error: { kind: 'failed', message: error instanceof Error ? error.message : String(error) } })
     this.checked({ downloadPercent: null, installing: false })
     this.unpacking = false
     this.userInitiated = false
@@ -258,7 +257,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     if (this.state.staged) return void this.install(true)
     if (this.state.downloadPercent !== null) return
     this.userInitiated = true
-    this.set({ error: null, notInstalled: false })
+    this.set({ error: null })
     reportedByEvent(autoUpdater.checkForUpdates())
   }
 
@@ -290,7 +289,9 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   private available(info: UpdateInfo) {
     const wanted = this.userInitiated || this.requested
     const waits = !wanted && failedBefore(info.version)
-    this.checked({ availableVersion: info.version, error: waits ? NOT_INSTALLED : null })
+    // What this start was told of it says more: that Codync must move, or that the person chose it.
+    const told = this.state.error?.kind === 'failed' ? null : this.state.error
+    this.checked({ availableVersion: info.version, error: waits ? told ?? { kind: 'notInstalled', chosen: false } : null })
     if (waits || !(wanted || this.state.autoDownload)) return
     this.set({ downloadPercent: 0 })
     reportedByEvent(autoUpdater.downloadUpdate())
@@ -327,7 +328,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
         return true
       } catch (error) {
         this.reportFailure('prepare', error)
-        this.set({ error: `Update paused: ${error instanceof Error ? error.message : error}` })
+        this.set({ error: { kind: 'failed', message: `Update paused: ${error instanceof Error ? error.message : error}` } })
         this.host.resumeAfterCancelledUpdate()
         return false
       } finally {
@@ -342,7 +343,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     if (this.state.installing) return
     // Restart to update, or the Update badge's restart once downloaded: the person asked (`app_update_failed`'s `manual`).
     if (inFront) this.userInitiated = true
-    this.set({ installing: true, notInstalled: false })
+    this.set({ installing: true, error: null })
     try {
       if (!(await this.prepare())) return this.set({ installing: false })
       if (inFront) prefs.set('updateRelaunchInFront', true)
@@ -353,8 +354,8 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   }
 }
 
-/** What the person can do about a release that didn't install. Only a Mac runs an app from where it can't be replaced. */
-const whatToDo = (why: AppUpdateError) => (isMac && why === 'read_only' ? MOVE_TO_APPLICATIONS : NOT_INSTALLED)
+/** What a person is told of a release that didn't install. Only a Mac runs an app from where it can't be replaced. */
+const notInstalled = (why: AppUpdateError, chosen: boolean): UpdateProblem => ({ kind: isMac && why === 'read_only' ? 'mustMove' : 'notInstalled', chosen })
 
 /** Whether the app closed for this release once and opened again without it (`Updates.afterInstall`). */
 const failedBefore = (version: string | null) => version !== null && version === prefs.get('updateFailed')

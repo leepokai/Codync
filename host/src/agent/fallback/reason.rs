@@ -265,11 +265,13 @@ mod tests {
             SignedOut,
             ProviderAuth,
             NotStarting,
+            Silent,
             ModelMissing,
+            OptionRefused,
             ModeMissing,
         ];
         let network: Vec<Reason> = all.into_iter().filter(|r| r.may_be_network()).collect();
-        assert_eq!(network, [Overloaded, SignedOut, NotStarting], "an account's limit moves on even offline");
+        assert_eq!(network, [Overloaded, SignedOut, NotStarting, Silent], "an account's limit moves on even offline");
         let by_time: Vec<Reason> = all.into_iter().filter(|r| r.ends_by_time()).collect();
         assert_eq!(by_time, [UsageLimit, RateLimited, Overloaded]);
         let of_account: Vec<Reason> = all.into_iter().filter(|r| r.of_account()).collect();

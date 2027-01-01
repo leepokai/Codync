@@ -101,6 +101,18 @@ async fn an_agent_that_goes_on_by_itself_may_take_twice_as_long_the_next_time() 
     assert_eq!((&told[0]["properties"]["outcome"], &told[0]["properties"]["minutes"]), (&json!("spoke"), &json!(20)));
 }
 
+#[tokio::test]
+async fn the_time_the_computer_slept_is_no_silence() {
+    let mut fixture = at_work("silent-asleep", None).await;
+    let (actor, (done_tx, _done_rx)) = (&mut fixture.actor, mpsc::unbounded_channel());
+    actor.silence.since = Instant::now().checked_sub(Duration::from_mins(16)).expect("a time before");
+    actor.ticked_at = now_ms() - 16 * 60_000;
+    Box::pin(actor.tend_wake(&done_tx)).await;
+    actor.tend_silence();
+    assert!(actor.silence.card.is_none(), "its agent had no time to say anything");
+    assert!(asks_after(actor, 16).is_some(), "awake, it has the time any agent has");
+}
+
 #[test]
 fn a_silent_login_rests_for_five_minutes_or_the_one_model_whose_provider_is_silent() {
     let (hub, now, error) = (hub(), now_ms(), anyhow::Error::new(WentSilent));
@@ -131,6 +143,35 @@ async fn with_a_next_agent(id: &str) -> (TurboFixture, mpsc::UnboundedSender<Don
     let lane = actor.lane.clone();
     actor.start_turn(lane, &["m1".into()], "count the walnuts", false, &done_tx).await.expect("the turn starts");
     (fixture, done_tx, done_rx)
+}
+
+/// How each card ended that `turn_went_silent` told of since the last look.
+fn ends(actor: &Actor) -> Vec<Value> {
+    let events = actor.hub.analytics.take_events();
+    events.iter().filter(|e| e["event"] == "turn_went_silent").map(|e| e["properties"]["outcome"].clone()).collect()
+}
+
+#[tokio::test]
+async fn every_way_a_card_ends_is_told_apart() {
+    let (mut fixture, done_tx, _done_rx) = Box::pin(with_a_next_agent("silent-ends")).await;
+    let actor = &mut fixture.actor;
+    for way in [Way::Wait, Way::StartAgain, Way::MoveOn] {
+        actor.silence = Silence::new();
+        assert!(asks_after(actor, 16).is_some());
+        let card = actor.silence.card.as_ref().expect("it waits");
+        let choice = card.ways.iter().find(|(_, is)| *is == way).expect("the card has each way out").0.clone();
+        actor.pick_way(&choice).expect("the press counts");
+    }
+    actor.silence = Silence::new();
+    assert!(asks_after(actor, 16).is_some());
+    Box::pin(actor.stop_turn()).await;
+    assert_eq!(ends(actor), ["kept_waiting", "started_again", "moved_on", "stopped"]);
+    fixture.release_search_path();
+
+    let mut fixture = at_work("silent-over", None).await;
+    assert!(asks_after(&mut fixture.actor, 16).is_some());
+    Box::pin(fixture.actor.turn_ended(Ok(json!({"stopReason": "end_turn"})), &done_tx)).await;
+    assert_eq!(ends(&fixture.actor), ["ended"]);
 }
 
 fn out_of_usage() -> anyhow::Error {

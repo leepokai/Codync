@@ -109,13 +109,16 @@ How each client opens one and what its header holds: [conversation details](../.
   it has neither).
 - **The title on the phones** takes the room the buttons at the top right leave; a tap on it shows it whole
   (`TaskWordsSheet`). Where they leave hardly any:
-  - **iPhone**: the system's bar draws no title at all with less than about 75 points for it, as beside a pull request,
-    **Try again**, the ring and **⋯** on a phone 375 points wide, or a pull request and a plan on one of 402. The page
-    sees that (`ThreadBar`) and shows the title and how the thread stands on a line of their own under the bar. With more
+  - **iPhone**: the system's bar draws no title at all with less than about 75 points for it (measured on iOS 27.2; iOS 26
+    wasn't tried), as beside a pull request, **Try again**, the ring and **⋯** on a phone 375 points wide, or a pull
+    request and a plan on one of 402. The page sees that (`ThreadBar`) and shows the title and how the thread stands on a
+    line of their own under the bar, on the page's ground: there messages end at an edge and don't blur away. With more
     room they stay in the bar, cut: at 402 points a failed thread with a pull request keeps the first letters of both.
-  - **Android** cuts the title and never drops it. From a text size of 1.5 times a plan thread's **Planning · read only**
-    is one line, so its header stays clear of the messages under it. Known limit: at twice the size on a phone 320 dp wide
-    nothing of the title is left beside a pull request and a plan.
+  - **Android** has no such line and cuts the title. From a text size of 1.5 times a plan thread's **Planning · read
+    only** is one line, cut too where it has no room, and the header's blur reaches down to it (`HeaderEdge`), so no
+    message reads through it. Known limits at twice the size: on a phone 375 dp wide that line reads **Plannin…**, and on
+    one of 320 dp only the bot's avatar is left of the title beside a pull request and a plan (a tap on it opens the same
+    sheet), and only dots beside a pull request and **Try again**.
 - **The message box** (**Message this thread**) shows where the host says `talk`, with + for files where it says
   `talkFiles`. Each client keeps a draft per task, apart from the chat's. The phones have no dictation there; the
   desktop has.

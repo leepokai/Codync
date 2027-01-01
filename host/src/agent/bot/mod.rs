@@ -22,6 +22,7 @@ mod answers;
 mod apply_mode;
 mod approval_request;
 mod background_tasks;
+use background_tasks::Ending;
 pub(crate) use background_tasks::OwnTurn;
 mod background_work;
 mod cache_ttl;
@@ -270,6 +271,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         idle_checked: Instant::now(),
         own_turn_due: None,
         own_turn_rest: None,
+        ending: Ending::No,
+        passed_message: 0,
         untold: untold_turns::Untold::default(),
         held_stop: None,
         own_turn_unsynced: false,
@@ -850,6 +853,12 @@ struct Actor {
     /// The agent's own turn ended, and it may begin the next at once (`background_tasks::OWN_TURN_REST`).
     #[handoff(live = "while set, a turn the agent began by itself ties it to the host (`Tie::AgentTurn`)")]
     own_turn_rest: Option<background_tasks::Rest>,
+    /// How far the running turn is over, for a turn the agent begins behind it (`background_tasks::own_turn_comes`).
+    #[handoff(derived = "read and cleared as a turn ends, whose agent isn't handed over then")]
+    ending: Ending,
+    /// The turns the agent began by itself in the running one while a message of the user's waited.
+    #[handoff(derived = "not handed over: counted again from the take-over")]
+    passed_message: u32,
     /// What tells of the turns of an agent that begins them by itself without a word (`untold_turns`).
     #[handoff(derived = "not handed over: its goal tools say it again")]
     untold: untold_turns::Untold,
@@ -900,7 +909,9 @@ impl Actor {
         self.restore_locked().await;
         // Updates sent before the prompt response are already queued; apply them first.
         // That includes the text the refusal check below reads (`chat::oneshot` does the same).
-        while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
+        while self.ending != Ending::NextWaits
+            && let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok())
+        {
             match inc {
                 // No agent ends a turn it waits on: a request queued here is for work after it, unless it began a turn
                 // of its own meanwhile, which this one goes on with.
@@ -908,6 +919,8 @@ impl Actor {
                 inc => self.on_incoming(Some(inc)).await,
             }
         }
+        // What waited for this end is read again.
+        let next_waits = std::mem::replace(&mut self.ending, Ending::No) == Ending::NextWaits;
         self.goal_after(&done);
         // One of those began a turn of the agent's own: this one, its prompt answered, goes on with it (`turn_ended`).
         if self.agent_turn.is_some() {
@@ -964,7 +977,10 @@ impl Actor {
             Some(sid) if failed => self.close_reopenable(&sid).await,
             _ => {}
         }
-        self.retire_locked().await;
+        // An agent already in its next turn stops after that one.
+        if !next_waits {
+            self.retire_locked().await;
+        }
         self.stop_spent().await;
         self.keep_row().await;
         if self.queue.is_empty() {
@@ -1009,7 +1025,7 @@ impl Actor {
                         self.keep_row().await;
                     }
                 }
-                inc = recv_incoming(&mut self.conn) => {
+                inc = recv_incoming(&mut self.conn), if self.ending != Ending::NextWaits => {
                     let shape = self.row_shape();
                     self.on_incoming(inc).await;
                     if self.row_shape() != shape {
@@ -1451,6 +1467,8 @@ for line in sys.stdin:
             idle_checked: std::time::Instant::now(),
             own_turn_due: None,
             own_turn_rest: None,
+            ending: super::Ending::No,
+            passed_message: 0,
             untold: super::untold_turns::Untold::default(),
             held_stop: None,
             own_turn_unsynced: false,

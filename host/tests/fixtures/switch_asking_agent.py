@@ -5,6 +5,7 @@ how it behaves:
 
 - `asks`: it asks before a switch; without it, it switches at once.
 - `silent`: it never answers a switch.
+- `reports`: before it answers a switch, it says in a turn of its own what its background work found.
 - `replays`: it asks something of a session's past before it answers `session/load`.
 - `forgets`: it can't load a session again.
 
@@ -49,7 +50,16 @@ def options(sid):
                                "currentValue": sessions[sid]["model"], "options": listed}]}
 
 
+def report(sid):
+    for update in [{"sessionUpdate": "async_task_spawned", "asyncTaskId": "own", "taskType": "turn", "name": "own"},
+                   {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The walnuts are in."}},
+                   {"sessionUpdate": "async_task_state_update", "asyncTaskId": "own", "state": "completed"}]:
+        send({"method": "session/update", "params": {"sessionId": sid, "update": update}})
+
+
 def switch(rid, sid, model):
+    if does("reports"):
+        report(sid)
     sessions[sid]["model"] = model
     save()
     send({"id": rid, "result": options(sid)})

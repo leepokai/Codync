@@ -359,6 +359,11 @@ impl Actor {
         }
     }
 
+    /// Whether a message of the user's waits for its turn.
+    pub(super) fn message_waits(&self) -> bool {
+        self.queue.iter().any(|q| matches!(q, Queued::User { .. }))
+    }
+
     /// Queues `item`, and starts it right away when the bot is free.
     async fn enqueue(&mut self, item: Queued, done_tx: &mpsc::UnboundedSender<Done>) {
         self.queue.push_back(item);
@@ -2041,13 +2046,19 @@ pub(super) mod turbo_tests {
     }
 
     /// `update` as the agent says it of the chat's session.
-    fn says(update: &Value) -> Incoming {
+    pub(in crate::agent::bot) fn says(update: &Value) -> Incoming {
         says_of(SID, update)
     }
 
     /// The agent sends `update` of the chat's session while no turn runs in it.
     pub(in crate::agent::bot) async fn hears(actor: &mut Actor, update: Value) {
         actor.on_incoming(Some(says(&update))).await;
+    }
+
+    /// The user writes `text`, which waits in the queue for its turn.
+    pub(in crate::agent::bot) fn writes(actor: &mut Actor, text: &str) {
+        let lane = actor.lane.clone();
+        actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: text.into() });
     }
 
     pub(in crate::agent::bot) fn compaction(status: &str) -> Value {

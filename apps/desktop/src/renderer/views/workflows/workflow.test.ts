@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { projectFiles } from './api.ts'
+import type { HostClient } from '../../client/host-client'
 import {
   canRetryNode,
   cloneGraphNewIds,
@@ -130,4 +132,9 @@ test('a failed canvas step keeps Retry on older hosts and respects an explicit r
   assert.equal(canRetryNode({ status: 'failed' }), true)
   assert.equal(canRetryNode({ status: 'failed', canRetry: false }), false)
   assert.equal(canRetryNode({ status: 'done' }), false)
+})
+
+test('an older host without file change detection cannot offer reapproval', async () => {
+  const client = { call: async () => ({ files: [{ workflowId: 'saved', file: 'sample.js' }], unavailable: [] }) } as unknown as HostClient
+  await assert.rejects(projectFiles(client), /Update Codync/)
 })

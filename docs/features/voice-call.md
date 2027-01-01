@@ -27,7 +27,7 @@ way open with a sentence or two, read aloud like any reply and part of the call 
   hears the microphone. Opening the socket or data channel isn't enough.
 - Desktop: the capsule sits 16 CSS pixels below the window top and explicitly excludes itself
   from Electron's window-drag region so the gear, mute and end buttons receive mouse clicks.
-  The iPhone places its capsule below native navigation; the terminal has no call controls.
+  Another chat ends the call. The iPhone places its capsule below native navigation.
 - Speech → text with Apple's recognizers ([on-device speech](on-device-speech.md)) in the language
   picked under Voice chat → Language (`callLanguage`; empty follows the system's first language a
   recognizer has, from `Locale.preferredLanguages`; `Locale.current` comes last, since it is English in the
@@ -192,9 +192,9 @@ The gear's first section is **Voice engine**. Each client remembers what the run
 started with; `engineChoice`). When the voice settings close and that
 differs, the call ends that engine and starts the new one without hanging up: same call, one "Voice chat" line
 at the end, cloud minutes counted up to the switch, mute kept, a fallback notice cleared. A call that fell back
-to On device tries the picked cloud engine again the same way. Desktop and Android check whenever a voice
-settings view closes (desktop: the gear, Settings; Android: the gear, the computer's card in Computer
-management); on the iPhone only the gear is open during a call.
+to On device tries the picked cloud engine again the same way. Every client checks as the gear's settings close;
+the desktop also as Settings do, Android as those of the call's computer in Computer management do. **Limit:** on
+the iPhone a pick made there waits for the gear or the next call, though the page says closing it is enough.
 On Windows and Linux, an old/default On device call preference first selects a configured provider
 and remembers it. The picker offers only OpenAI and Gemini.
 

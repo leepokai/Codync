@@ -37,12 +37,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /**
  * A chat's, a thread's and an artifact's message box over the keyboard of a small phone (docs/guides/composer.md#on-a-small-phone):
  * a page as wide as one of 360 by 640 dp and as high as its keyboard leaves it, in the place of that phone.
  */
-class SmallPhoneBoxTest {
+@RunWith(Parameterized::class)
+class SmallPhoneBoxTest(private val round: Int) {
+    private var nav = 0.dp
+    private var ime = 0.dp
+    private var under = 0.dp
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private var header = 0.dp
     /** What the app had to report before the page opened. */
@@ -132,6 +138,9 @@ class SmallPhoneBoxTest {
             reported = Analytics.pending.toSet()
             compose.activity.setContent {
                 Hosted {
+                    nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+                    this@SmallPhoneBoxTest.under = under
                     header = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         if (artifact == null) GLASS_HEADER_HEIGHT else SCREEN_HEADER_HEIGHT
                     Box(Modifier.size(360.dp, header + under).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
@@ -148,13 +157,26 @@ class SmallPhoneBoxTest {
     }
 
     /** These [rows] of the list over the box show, what stands under their names too. */
+    private fun told(at: String) {
+        compose.waitForIdle()
+        val send = compose.onNodeWithContentDescription("Send").getUnclippedBoundsInRoot()
+        val root = compose.activity.window.decorView.rootWindowInsets
+        val system = compose.runOnUiThread { androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView) }
+        fun of(type: Int) = system?.getInsets(type).toString()
+        android.util.Log.i("BoxProbe", "round $round $at: under the box ${header + under - send.bottom} header $header nav $nav ime $ime " +
+            "| system nav ${of(androidx.core.view.WindowInsetsCompat.Type.navigationBars())} status ${of(androidx.core.view.WindowInsetsCompat.Type.statusBars())} " +
+            "ime ${of(androidx.core.view.WindowInsetsCompat.Type.ime())} ${root != null}")
+    }
+
     private fun showWhole(vararg rows: String) = rows.forEach {
+        if (it == rows.first()) told("rows ${rows.toList()} " + rows.map { row -> compose.onNodeWithContentDescription(row).fetchSemanticsNode().let { at -> "${at.size.height} ${at.boundsInRoot}" } })
         val row = compose.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode()
         assertEquals("$it is not cut", row.size.height.toFloat(), row.boundsInRoot.height, 1f)
     }
 
     /** What is typed and the whole row of buttons show, all under the header. */
     private fun theBoxIsWhole() {
+        told("box")
         val words = compose.onNode(hasSetTextAction()).assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue("$words starts under the header, at $header", words.top >= header)
         for (button in listOf("Add files", "Send")) {
@@ -174,7 +196,8 @@ class SmallPhoneBoxTest {
         return compose.runOnIdle { (Analytics.pending - reported).count { it.getValue("event").jsonPrimitive.content == AnalyticsEvent.MessageBoxCut.name } }
     }
 
-    private companion object {
+    companion object {
+        @JvmStatic @Parameterized.Parameters(name = "{0}") fun rounds(): List<Int> = (1..12).toList()
         /** What a 312 dp keyboard leaves under the header of a phone 640 dp high with a status bar of 52. */
         val UNDER_HEADER = 226.dp
         val BUTTON = 34.dp

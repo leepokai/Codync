@@ -84,7 +84,9 @@ import UIKit
         defer { form.close() }
         #expect(await !until(1) { form.window.firstTextView?.isFirstResponder == true })
         let field = try form.name()
-        field.insertText("Sprint\n")
+        field.insertText("Sprint")
+        #expect(await until { field.text == "Sprint" })
+        field.insertText("\n")
         #expect(await until { !field.isFirstResponder })
         #expect(field.text == "Sprint", "Return ends the typing and creates nothing")
         #expect(await !form.remote.calls.contains("createBot"))

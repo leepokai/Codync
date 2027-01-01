@@ -28,6 +28,8 @@ import org.junit.Test
 class ConversationKeyboardTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Volatile private var keyboardIsUp = false
+
     @Test fun conversationTapClearsFocusButButtonTapKeepsIt() {
         compose.activity.setContent {
             Hosted {
@@ -53,7 +55,7 @@ class ConversationKeyboardTest {
         val message = typeAMessage(about = null)
         dragDown()
         message.assertIsFocused()
-        assertTrue(keyboardIsUp())
+        assertTrue(keyboardIsUp)
     }
 
     /** An artifact has its page's height back, and the box over it stays open. */
@@ -62,9 +64,37 @@ class ConversationKeyboardTest {
         val message = typeAMessage(ArtifactBox("Weekly report", ArtifactBoxToggle.Draft, { 1f }) { folded = true })
         dragDown()
         message.assertIsNotFocused()
-        compose.waitUntil(5_000) { !keyboardIsUp() }
+        compose.waitUntil(5_000) { !keyboardIsUp }
         assertFalse(folded)
     }
+
+    @Test fun again01() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again02() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again03() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again04() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again05() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again06() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again07() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again08() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again09() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again10() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again11() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again12() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again13() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again14() = aDragDownOverAnArtifactPutsTheKeyboardAway()
 
     /** Past its eight lines the message scrolls in its box, and a drag on it is that. */
     @Test fun aDragOnALongMessageAboutAnArtifactLeavesTheKeyboardUp() {
@@ -72,7 +102,7 @@ class ConversationKeyboardTest {
         message.performTextReplacement((1..12).joinToString("\n") { "Point $it" })
         message.performTouchInput { swipeDown() }
         message.assertIsFocused()
-        assertTrue(keyboardIsUp())
+        assertTrue(keyboardIsUp)
     }
 
     /** A message box under a page that scrolls, with the keyboard up for it. */
@@ -82,6 +112,7 @@ class ConversationKeyboardTest {
         val store = previewStore()
         compose.activity.setContent {
             Hosted {
+                HearsKeyboard { keyboardIsUp = it }
                 Column(Modifier.fillMaxSize().imePadding()) {
                     Box(Modifier.weight(1f)) {
                         ConversationList(rememberLazyListState(), listOf(ArrivingRow("message", false)), 1, false, PaddingValues(0.dp)) {
@@ -94,11 +125,9 @@ class ConversationKeyboardTest {
         }
         val message = compose.onNode(hasSetTextAction())
         message.performClick().assertIsFocused()
-        compose.waitUntil(5_000) { keyboardIsUp() }
+        compose.waitUntil(5_000) { keyboardIsUp }
         return message
     }
 
     private fun dragDown() = compose.onRoot().performTouchInput { swipeDown(startY = height * 0.15f, endY = height * 0.35f) }
-
-    private fun keyboardIsUp() = compose.activity.window.decorView.showsKeyboard()
 }

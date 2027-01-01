@@ -87,13 +87,15 @@ internal val LocalStandsAside = compositionLocalOf { false }
         BackHandler { drawer.close() }
         LaunchedEffect(Unit) { focus.clearFocus() }
     }
+    // Its list was told by then (`LocalTabShown`).
+    if (drawer.isLeft) LaunchedEffect(Unit) { drawer.isLeft = false }
 }
 
 /** One of the lists, which stays alive behind the other. What opens over it closes with it. */
 @Composable private fun DrawerPanel(drawer: Drawer, list: DrawerList, content: @Composable () -> Unit) {
     val called = tr(list.title)
     val inFront = drawer.shows(list) && (drawer.isOpen || drawer.stands)
-    CompositionLocalProvider(LocalStandsStill provides !drawer.shows(list), LocalTabShown provides inFront) {
+    CompositionLocalProvider(LocalStandsStill provides !drawer.shows(list), LocalTabShown provides (inFront && !drawer.isLeft)) {
         Box(Modifier.underPage(drawer, list).readOut(inFront).semantics { paneTitle = called }) { content() }
     }
 }

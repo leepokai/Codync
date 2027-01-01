@@ -163,6 +163,7 @@ impl Network {
     pub async fn ask_others(&self) {
         let slots = self.slots();
         let asks = slots.iter().map(|s| s.node.peers());
+        // No error to handle: each answer is kept as it comes, and a computer that takes longer stays as last heard.
         let _ = tokio::time::timeout(FIRST_LOOK, futures::future::join_all(asks)).await;
     }
 

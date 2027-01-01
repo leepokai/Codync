@@ -45,15 +45,24 @@ export function removeStuckShipIt() {
 /** Why the installer asked at `at` didn't put the release in place, by its own log. Only macOS's keeps one. */
 export function swapFailure(at: number): AppUpdateError {
   if (!isMac) return 'other'
-  const file = shipItFile('ShipIt_stderr.log')
-  if (!existsSync(file)) return 'not_run'
-  // The end is enough: an installer that failed for a long time leaves a big one.
-  const log = openSync(file, 'r')
+  try {
+    return installerFailure(endOfLog(), at)
+  } catch (error) {
+    // Without a log it never ran. One that can't be read mustn't keep the app, which is starting, from doing so.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'not_run'
+    console.error("updates: could not read the installer's log", error)
+    return 'other'
+  }
+}
+
+/** The end is enough: an installer that failed for a long time leaves a big one. */
+function endOfLog() {
+  const log = openSync(shipItFile('ShipIt_stderr.log'), 'r')
   try {
     const { size } = fstatSync(log)
-    const tail = Buffer.alloc(Math.min(size, 64 * 1024))
-    readSync(log, tail, 0, tail.length, size - tail.length)
-    return installerFailure(tail.toString('utf8'), at)
+    const end = Buffer.alloc(Math.min(size, 64 * 1024))
+    readSync(log, end, 0, end.length, size - end.length)
+    return end.toString('utf8')
   } finally {
     closeSync(log)
   }

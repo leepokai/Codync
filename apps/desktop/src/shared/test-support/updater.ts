@@ -15,14 +15,16 @@ interface UpdatesInstance extends EventEmitter {
   setAutoDownload(on: boolean): void
 }
 
-type ShipIt = { request: boolean; job: 'none' | 'idle' | 'running'; log?: string }
+/** `log`: what the installer's log holds, or the error opening it ends in; left out, there is none. */
+type ShipIt = { request: boolean; job: 'none' | 'idle' | 'running'; log?: string | Error }
 
 export function updaterFixture(options: { version?: string; packaged?: boolean; main?: boolean; platform?: 'darwin' | 'win32' | 'linux'; prefs?: Record<string, unknown>; shipIt?: ShipIt } = {}) {
   const platform = options.platform ?? 'darwin'
   const calls = { check: 0, download: 0, install: 0, prepare: 0, resume: 0, quit: 0 }
   // macOS's installer job: whether its update request exists, and its launchd state.
   const shipIt = { ...(options.shipIt ?? { request: true, job: 'idle' }), removed: 0 }
-  const shipItLog = Buffer.from(options.shipIt?.log ?? '')
+  const log = options.shipIt?.log
+  const shipItLog = Buffer.from(typeof log === 'string' ? log : '')
   const list = () => {
     if (shipIt.job === 'none') throw new Error('Could not find service')
     return shipIt.job === 'running' ? '{\n\t"PID" = 42;\n};' : '{\n\t"LastExitStatus" = 256;\n};'
@@ -89,7 +91,10 @@ export function updaterFixture(options: { version?: string; packaged?: boolean; 
     'node:fs': {
       existsSync: (file: string) => file === '/Users/me/Library/Caches/com.pokai.Codync.ShipIt/ShipItState.plist' ? shipIt.request
         : file === '/Users/me/Library/Caches/com.pokai.Codync.ShipIt/ShipIt_stderr.log' && shipIt.log !== undefined,
-      openSync: () => 3,
+      openSync: () => {
+        if (typeof log !== 'string') throw log ?? Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' })
+        return 3
+      },
       closeSync: () => {},
       fstatSync: () => ({ size: shipItLog.length }),
       readSync: (_fd: number, into: Buffer, offset: number, length: number, position: number) => shipItLog.copy(into, offset, position, position + length),

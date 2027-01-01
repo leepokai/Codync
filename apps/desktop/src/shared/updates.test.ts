@@ -186,6 +186,15 @@ test('an app that opens again without the release it closed for says so, reports
   assert.equal(silent.updates.state.notInstalled, false, 'nobody chose it, so nothing pops up')
 })
 
+test("an app starts, and says the release did not install, also when the installer's log is gone or can't be read", () => {
+  for (const [code, error] of [['ENOENT', 'not_run'], ['EACCES', 'other']] as const) {
+    const log = Object.assign(new Error(`${code}: ShipIt_stderr.log`), { code })
+    const f = updaterFixture({ prefs: { updateInstalling: asked }, shipIt: { request: true, job: 'idle', log } })
+    assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'swap', error, manual: false }])
+    assert.equal(f.updates.state.error, NOT_INSTALLED)
+  }
+})
+
 test('a release that failed to install waits until someone asks for it again; a newer one goes on by itself', async () => {
   // The start after the failure, then a check the app does by itself.
   const failed = async () => {

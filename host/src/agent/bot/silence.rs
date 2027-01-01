@@ -180,10 +180,7 @@ impl Actor {
         // Before the stop, which may take the agent its whole grace.
         let _ = reply.send(picked.map(|(choice, _)| json!({"choice": choice})));
         match way {
-            Some(Way::StartAgain) => {
-                let reopens = self.conn.as_ref().is_some_and(|conn| conn.sessions.reopen().is_some());
-                self.stop_to(StoppedTo::StartAgain { reopens }, "Starting the agent again…").await;
-            }
+            Some(Way::StartAgain) => self.stop_to(StoppedTo::StartAgain, "Starting the agent again…").await,
             Some(Way::MoveOn) => self.stop_to(StoppedTo::MoveOn, "Moving on to the next agent…").await,
             Some(Way::Wait) | None => {}
         }
@@ -212,16 +209,12 @@ impl Actor {
     }
 
     /// The turn stopped to start its silent agent again, having said `text` last, goes on with a new process of it.
-    pub(super) async fn start_again(&mut self, reopens: bool, text: &str, done_tx: &mpsc::UnboundedSender<Done>) {
+    pub(super) async fn start_again(&mut self, text: &str, done_tx: &mpsc::UnboundedSender<Done>) {
         let untouched = self.untouched(text);
         self.requeue_unheard();
         self.retire(Retired::WentSilent).await;
-        if untouched && self.resend_attempt(done_tx).await {
-            return;
-        }
-        let cut = Cut::Failed(Reason::Silent);
-        if reopens || !self.hand_to_new_session(cut, done_tx).await {
-            self.go_on(cut, done_tx).await;
+        if !untouched || !self.resend_attempt(done_tx).await {
+            self.go_on(Cut::Failed(Reason::Silent), done_tx).await;
         }
     }
 }

@@ -369,6 +369,23 @@ impl Actor {
         }
     }
 
+    /// The message that joined the running turn last waits as its own again (`requeue_unheard`): whoever goes on with the
+    /// turn doesn't get it too.
+    pub(super) fn relay_left(&mut self, entry_id: &str, text: &str) {
+        let Some(attempt) = &mut self.relay.attempt else { return };
+        if attempt.entries.last().is_none_or(|last| last != entry_id) {
+            return;
+        }
+        attempt.entries.pop();
+        if let Some(before) = attempt.text.strip_suffix(text).and_then(|before| before.strip_suffix("\n\n")) {
+            attempt.text = before.to_owned();
+        }
+        // A turn that is over was let go already (`finish_turn`).
+        if self.kept_turn().is_some() {
+            self.keep_turn();
+        }
+    }
+
     /// The agent says or does something in this turn: it heard what the turn has, and what an app wrote there was read
     /// at the level that holds it. A turn that never gets so far may not have reached it.
     pub(super) fn agent_spoke(&mut self) {
@@ -882,10 +899,10 @@ impl Actor {
         self.relay.held = None;
     }
 
-    /// The turn, stopped for `cut`, goes on in a new session of the same agent, whose own can't go on (it keeps the mode
-    /// it began in, or doesn't open again): its messages go out again with what was already done.
-    pub(super) async fn hand_to_new_session(&mut self, cut: carry::Cut, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
-        let stopped = self.stopped_attempt(cut);
+    /// The turn, stopped for another mode, goes on in a new session of the same agent, as its own keeps the mode it
+    /// began in: its messages go out again with what was already done.
+    pub(super) async fn hand_to_new_session(&mut self, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
+        let stopped = self.stopped_attempt(carry::Cut::NewMode);
         self.relay.failed.push(stopped);
         self.resend_attempt(done_tx).await
     }

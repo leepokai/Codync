@@ -2,10 +2,12 @@
 
 use super::background_work::Left;
 use super::fallback::History;
+use super::go_on::SessionLost;
 use super::held::Held;
 use super::held_up::watched;
 use super::opening::Opened;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Reacted, Seg, SegKind};
+use crate::agent::fallback::carry::Cut;
 use crate::analytics::{self, AlertSkip, HeldUpBy, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::team::{Hold, conclusion};
@@ -361,6 +363,10 @@ impl Actor {
         };
         let text = rebuilt.as_deref().unwrap_or(text);
         let (written, users) = self.written_to_thread(entry_ids);
+        // The user had the agent started again: its new session gets the turn's messages (`go_on`), if it has any.
+        if self.session_fresh && matches!(goes_on, Some((_, Cut::Failed(_)))) && self.kept_turn().is_some() {
+            return Err(SessionLost.into());
+        }
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
             self.cut_off_for_good(goes_on.map(|(_, cut)| cut));

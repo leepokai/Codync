@@ -19,17 +19,29 @@ const STARTED_AGAIN_PROMPT: &str = "Nothing had come from you for a long time, s
 
 /// Said when the agent couldn't go on in another mode.
 const NOT_IN_MODE: &str = "The agent couldn't pick its session up again to go on in the new permissions, so it stopped here. Send a message to go on.";
-/// Said when the agent, started again, couldn't go on.
+/// Said when the agent, started again, lost the session of a turn that has no messages to give a new one.
 const NOT_AGAIN: &str =
     "The agent couldn't pick its session up again after it was started again. Send a message to go on.";
+
+/// The session a turn was to go on in didn't open again: its agent has a new one, which knows nothing of the turn.
+#[derive(Debug)]
+pub(super) struct SessionLost;
+
+impl std::fmt::Display for SessionLost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the turn's session didn't open again")
+    }
+}
+
+impl std::error::Error for SessionLost {}
 
 /// What a turn is stopped for that goes on after the stop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum StoppedTo {
     /// To work in the mode the user picked.
     ApplyMode,
-    /// To start its silent agent again. `reopens`: that agent can open the session it is in again.
-    StartAgain { reopens: bool },
+    /// To start its silent agent again.
+    StartAgain,
     /// To go on with the bot's next agent, as this one is silent.
     MoveOn,
 }
@@ -72,7 +84,7 @@ impl Actor {
         }
         match to {
             StoppedTo::ApplyMode => self.go_on_in_mode(text, done_tx).await,
-            StoppedTo::StartAgain { reopens } => self.start_again(reopens, text, done_tx).await,
+            StoppedTo::StartAgain => self.start_again(text, done_tx).await,
             // It fails, which moves it on (`fall_back`).
             StoppedTo::MoveOn => return Some(Err(super::WentSilent.into())),
         }
@@ -103,7 +115,8 @@ impl Actor {
     }
 
     /// The turn goes on in its session where it stopped, as the same turn: its number, its messages and when it began.
-    /// `cut`: why it stopped. Whether it goes on.
+    /// `cut`: why it stopped. Where its agent, started again, lost that session, the new one gets the turn's messages with
+    /// what was done. Whether it goes on.
     pub(super) async fn go_on(&mut self, cut: Cut, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
         let lane = self.lane.clone();
         let (turn_text, turn_all_entries) = (self.turn_text.take(), std::mem::take(&mut self.turn_all_entries));
@@ -123,7 +136,7 @@ impl Actor {
         }
         self.relay_restored(&lane, cut_off);
         self.relay.goes_on = Some(cut);
-        // For an agent that takes the turn over later: this one's session has it.
+        // For an agent or a new session that takes the turn over: the one it was in has it.
         self.relay.note_stopped(before);
         self.turn_text = turn_text;
         self.turn_all_entries = turn_all_entries;
@@ -134,6 +147,9 @@ impl Actor {
             r.message = was.message;
         });
         let Err(error) = started else { return true };
+        if error.is::<SessionLost>() && self.resend_attempt(done_tx).await {
+            return true;
+        }
         self.start_error(error, done_tx).await;
         false
     }

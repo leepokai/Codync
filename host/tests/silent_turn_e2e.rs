@@ -2,7 +2,7 @@
 //! offers the ways out, where such a turn held up its bot's chat for ever (#1793).
 
 use common::host::Host;
-use common::steer::{entries, entry, idle};
+use common::steer::{entries, entry, idle, status};
 use common::{eventually, fixture_command, python_missing};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -171,6 +171,55 @@ async fn an_agent_started_again_goes_on_from_where_it_fell_silent() {
     assert!(prompt.contains("continue exactly where you left off") && !prompt.contains("walnuts"), "{prompt}");
     let said = entries(&host, &bot).await;
     assert!(said.iter().any(|e| e["data"]["text"] == "Looking into it"), "what it had said stays: {said:?}");
+}
+
+/// The session may have gone with the process that hung: the agent refuses to load it, or no longer offers to.
+#[tokio::test]
+async fn an_agent_started_again_without_its_session_gets_the_message_with_what_it_had_done() {
+    if python_missing() {
+        return;
+    }
+    let host = start().await;
+    for name in ["refuses", "forgets"] {
+        let bot = bot(&host, name, None).await;
+        goes_silent(&host, &bot, name, &["began", name]);
+        send(&host, &bot, "count the walnuts").await;
+
+        press(&host, &card(&host, &bot).await, RESTART).await;
+        eventually("the message was answered", SOON, async || replies(&host, &bot).await.len() == 2).await;
+        let prompt = last_prompt(&host, &bot, name);
+        assert!(prompt.contains("count the walnuts") && prompt.contains("Looking into it"), "{name}: {prompt}");
+        let asked = asked(&host, &bot, name);
+        let times = |method: &str| asked.iter().filter(|asked| *asked == method).count();
+        assert_eq!((times("new"), times("prompt")), (2, 3), "{name}: once more, in one new session: {asked:?}");
+        let said = entries(&host, &bot).await;
+        assert!(said.iter().all(|e| e["data"]["style"] != "error"), "{name}: nothing failed: {said:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_message_that_joined_a_silent_turn_goes_out_once_when_the_agent_lost_its_session() {
+    if python_missing() {
+        return;
+    }
+    let host = start().await;
+    let bot = bot(&host, "only", None).await;
+    goes_silent(&host, &bot, "only", &["began", "refuses"]);
+    send(&host, &bot, "count the walnuts").await;
+    eventually("it began", SOON, async || {
+        entries(&host, &bot).await.iter().any(|e| e["data"]["text"] == "Looking into it")
+    })
+    .await;
+    let figs = host.call("send", json!({"botId": bot, "text": "and the figs"})).await["entry"]["id"].clone();
+    host.call("steer", json!({"botId": bot, "entryId": figs})).await;
+    let figs = figs.as_str().expect("an entry has an id");
+    eventually("it joined the turn", SOON, async || status(&host, &bot, figs).await == "sent").await;
+
+    press(&host, &card(&host, &bot).await, RESTART).await;
+    eventually("both messages were answered", SOON, async || replies(&host, &bot).await.len() == 3).await;
+    let prompts = host.log(&bot, "only.jsonl").into_iter().filter(|r| r["method"] == "session/prompt");
+    let asked = prompts.filter(|r| r.to_string().contains("and the figs")).count();
+    assert_eq!(asked, 1, "in one prompt of the new session");
 }
 
 #[tokio::test]

@@ -60,7 +60,7 @@ private sealed interface StackPage {
     }
     // Looked for once somebody is there to wait for it, again as its computer has more to say.
     val awaited = place.awaited
-    if (awaited != null && LocalTabShown.current) LaunchedEffect(states.whereabouts(awaited)) { accounts.findThread() }
+    if (awaited != null && LocalTabShown.current) LaunchedEffect(awaited, states.held(awaited) != null, states.listed(awaited)) { accounts.findThread() }
     // Its bot is gone: from then on the tab goes on without it.
     val lost = place.shown != null && page == ThreadsPage.New
     LaunchedEffect(lost) { if (lost) accounts.leaveLostThread() }
@@ -92,10 +92,14 @@ private sealed interface StackPage {
     val summary = connectionSummary(shown)
     Box(Modifier.fillMaxSize()) {
         HeaderStage(bottomInset, { ListHeader(leading, tr("Threads"), TitleLine.Words(summary.filled(tr(summary.template)))) }) { room ->
-            val page = Modifier.fillMaxSize().padding(room)
-            if (waits) Box(page, contentAlignment = Alignment.Center) { Spinner(28.dp) }
-            else EmptyState("checklist", "No threads right now", page, message = "Tasks your bots work on show up here.")
+            NoThreads(waits, Modifier.fillMaxSize().padding(room))
         }
         TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** What stands where threads would, on the tab and in its list: it [waits] for some that are still on their way, or there are none. */
+@Composable internal fun NoThreads(waits: Boolean, modifier: Modifier) {
+    if (waits) Box(modifier, contentAlignment = Alignment.Center) { Spinner(28.dp) }
+    else EmptyState("checklist", "No threads right now", modifier, message = "Tasks your bots work on show up here.")
 }

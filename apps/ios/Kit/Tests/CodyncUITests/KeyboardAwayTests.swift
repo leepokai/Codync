@@ -99,6 +99,18 @@ private final class Dragged: UIPanGestureRecognizer {
         #expect(page.heard(on: picked).isEmpty, "the drag moves an end of what is picked")
     }
 
+    /// A terminal doesn't say that something is typed in it: the keyboard's coming does.
+    @Test func aSignInsTerminalGivesItsKeyboardUpToo() {
+        let terminal = TerminalBridge(session: TermSession(), background: Palette.background) { _ in }.make()
+        let page = TypedPage(field: terminal)
+        defer { page.close() }
+        NotificationCenter.default.post(name: UIResponder.keyboardDidShowNotification, object: nil)
+        #expect(page.heard(on: page.controller.view) == [.tap, .drag])
+        #expect(page.heard(on: terminal) == [.drag], "a tap is the terminal's")
+        page.away.putAway(.drag)
+        #expect(!terminal.isFirstResponder)
+    }
+
     @Test func nothingIsHeardWhileNothingIsTypedOrTheFieldSeesToItself() {
         let page = TypedPage()
         defer { page.close() }

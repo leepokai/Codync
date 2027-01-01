@@ -63,6 +63,7 @@ private struct KeyboardAwayListener: UIViewRepresentable {
         for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(editingBegan), name: name, object: nil)
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardCame), name: UIResponder.keyboardDidShowNotification, object: nil)
     }
 
     func listen(in window: UIWindow?) {
@@ -73,6 +74,12 @@ private struct KeyboardAwayListener: UIViewRepresentable {
     }
 
     @objc private func editingBegan(_ note: Notification) { field = note.object as? UIView }
+
+    /// A sign-in's terminal and a web page are typed in without saying so.
+    @objc private func keyboardCame() {
+        if field?.isFirstResponder != true { field = tap.view?.typedIn }
+    }
+
     @objc private func tapped() { putAway(.tap) }
     @objc private func dragged() { if drag.state == .began { putAway(.drag) } }
 
@@ -120,6 +127,9 @@ private struct KeyboardAwayListener: UIViewRepresentable {
 }
 
 private extension UIView {
+    /// What has the keyboard, in here.
+    var typedIn: UIView? { isFirstResponder ? self : subviews.lazy.compactMap(\.typedIn).first }
+
     /// A drag on this text is its own: it scrolls in its box, or moves the ends of what is selected.
     var takesDrags: Bool {
         if let scroller = self as? UIScrollView, scroller.isScrollEnabled, scroller.contentSize.height > scroller.bounds.height + 1 { return true }

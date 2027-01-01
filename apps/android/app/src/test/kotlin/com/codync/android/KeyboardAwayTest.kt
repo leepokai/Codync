@@ -25,12 +25,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -38,6 +40,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
@@ -47,9 +50,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.codync.android.design.CodyncSheet
 import com.codync.android.design.CodyncTheme
+import com.codync.android.design.DialogAction
 import com.codync.android.design.LinkButton
 import com.codync.android.design.OverlayRoot
 import com.codync.android.design.PlainTextField
+import com.codync.android.design.TextPrompt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -99,22 +104,29 @@ class KeyboardAwayTest {
      * A sheet whose name is being typed, over a button, [more] and the empty rest of it. What is first there takes the focus
      * the name lets go of: unlike a phone's, this window always hands it on.
      */
+    private fun typeInSheet(more: @Composable () -> Unit = {}) = type {
+        CodyncSheet(open, { open = false }) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.size(1.dp).focusable())
+                NameField()
+                LinkButton("Press", Modifier.testTag("button")) { presses++ }
+                more()
+                Box(Modifier.size(200.dp).testTag("ground"))
+            }
+        }
+    }
+
+    @Composable private fun NameField() =
+        PlainTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("name"), singleLine = true)
+
     @OptIn(ExperimentalLayoutApi::class)
-    private fun typeInSheet(more: @Composable () -> Unit = {}) {
+    private fun type(page: @Composable () -> Unit) {
         compose.setContent {
             CodyncTheme(false) {
                 OverlayRoot {
                     val up = WindowInsets.isImeVisible
                     SideEffect { shown = up }
-                    CodyncSheet(open, { open = false }) {
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.size(1.dp).focusable())
-                            PlainTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("name"), singleLine = true)
-                            LinkButton("Press", Modifier.testTag("button")) { presses++ }
-                            more()
-                            Box(Modifier.size(200.dp).testTag("ground"))
-                        }
-                    }
+                    page()
                 }
             }
         }
@@ -133,6 +145,20 @@ class KeyboardAwayTest {
         keyboard(up = false)
         compose.onNodeWithTag("ground").performTouchInput { swipeDown(durationMillis = 80) }
         compose.runOnIdle { assertFalse("without the keyboard the same drag closes the sheet", open) }
+    }
+
+    @Test fun `a drag beside a dialog puts the keyboard away and leaves the dialog open`() {
+        type {
+            Box(Modifier.size(1.dp).focusable())
+            TextPrompt("Rename", open, { open = false }, field = { NameField() }) { listOf(DialogAction("Save") {}) }
+        }
+        fun beside(down: Float) = Offset(4f, 100 + down)
+        compose.onRoot().performTouchInput { swipe(beside(0f), beside(80f)) }
+        compose.onNodeWithTag("name").assertIsNotFocused()
+        assertTrue(open)
+        keyboard(up = false)
+        compose.onRoot().performTouchInput { click(beside(0f)) }
+        compose.runOnIdle { assertFalse("a tap there closes it", open) }
     }
 
     @Test fun `a tap on empty ground puts the keyboard away`() {

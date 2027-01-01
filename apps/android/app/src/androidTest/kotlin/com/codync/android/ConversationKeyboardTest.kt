@@ -15,8 +15,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.codync.android.core.Bot
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
@@ -74,6 +72,5 @@ class ConversationKeyboardTest {
         assertTrue(keyboardIsUp())
     }
 
-    private fun keyboardIsUp() =
-        ViewCompat.getRootWindowInsets(compose.activity.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+    private fun keyboardIsUp() = compose.activity.window.decorView.showsKeyboard()
 }

@@ -273,22 +273,30 @@ import kotlinx.coroutines.launch
  * while the thread is [working], an empty box's button is Stop ([stop]). Send waits while the box isn't [ready]; [send]
  * empties the box when it calls its second argument. [bot]: the thread's bot, whose skills and agent commands a `/` lists and
  * the box draws as capsules, as the chat's box does (not `/side`, `/new` or `/plan`, the bot's own chat's); a new thread's box has none.
+ * [typing]: the box is to take the keyboard, once; [typed] hears that it did.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry> = emptyList(),
     steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
-    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, modifier: Modifier = Modifier, send: (String, clear: () -> Unit) -> Unit) {
+    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, modifier: Modifier = Modifier, typing: Boolean = false,
+    typed: () -> Unit = {}, send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
-    // A new thread may go to another computer under its box, which then holds what was written for that one.
-    var filledFrom by remember { mutableStateOf(store) }
-    LaunchedEffect(store) {
-        if (filledFrom === store) return@LaunchedEffect
-        filledFrom = store
-        val draft = store.state.value.drafts[draftKey]?.text.orEmpty()
-        if (!text.text.contentEquals(draft)) text.setTextAndPlaceCursorAtEnd(draft)
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(typing) {
+        if (!typing) return@LaunchedEffect
+        focus.requestFocus()
+        typed()
     }
     val capsuleCommands = bot?.let { SlashCommands.all(it, state, inThread = true) }.orEmpty()
-    CommandEdits(text, draftKey, capsuleCommands) { store.editDraft(draftKey, it) }
+    // What the box last wrote in its draft. Once that says something else, the box does too (iOS: it holds the draft itself): a new thread's
+    // words went with the thread they started, maybe from a page before this one, or they are for another computer now.
+    var written by remember(draftKey) { mutableStateOf(text.text.toString()) }
+    CommandEdits(text, draftKey, capsuleCommands) { written = it; store.editDraft(draftKey, it) }
+    LaunchedEffect(store, draftKey, state.drafts[draftKey]?.text) {
+        // As the store has it by now: what the page was drawn from may be a letter behind.
+        val draft = store.state.value.drafts[draftKey]?.text.orEmpty()
+        if (draft != written) text.setTextAndPlaceCursorAtEnd(draft)
+    }
     val slash = if (bot != null) text.slashTrigger() else null
     val commands = if (bot != null && slash != null) {
         SlashCommands.list(bot, slash.query, state.plugins?.skills.orEmpty(), place = slash.place, inThread = true)
@@ -309,7 +317,8 @@ import kotlinx.coroutines.launch
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) ComposerButton.Stop else ComposerButton.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
-                field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
+                overMessages = draftKey != NEW_THREAD_DRAFT,
+                field = Modifier.focusRequester(focus).semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true, camera = { focusManager.clearFocus(); camera = true }) },
                 accessory = accessory) {
                 if (trailing == ComposerButton.Stop) stop()
@@ -442,12 +451,13 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
  * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot
  * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
  * (focus, pasted files). [marks]: the command words of a text to draw as capsules ([CommandCapsules]), their logos by [agentRegistry].
- * [fold]: over an artifact's page, folds the box away, by a button beside the text. [calls]: a chat's box, whose button is
- * the call button at times, behind this guard.
+ * [fold]: over an artifact's page, folds the box away, by a button beside the text. [overMessages]: they are read and dragged
+ * while one is typed, so the keyboard stays up for that. [calls]: a chat's box, whose button is the call button at times,
+ * behind this guard.
  */
 @Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: ComposerButton, canSend: Boolean, enabled: Boolean = true, calls: CallGuard? = null,
     marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, fold: (() -> Unit)? = null,
-    dictating: Boolean = false, bar: @Composable () -> Unit = {},
+    overMessages: Boolean = fold == null, dictating: Boolean = false, bar: @Composable () -> Unit = {},
     leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
     // Only the dictation bar until there are words to show above it. The field stays, unseen: what a keyboard types goes in,
     // and it keeps the focus.
@@ -465,8 +475,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         Row(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier.weight(1f, fill = false)) {
             BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8)
                 .canDoWith(Type.body.line()).then(field).then(sendKey).keepsSwipesWhileTyping()
-                // An artifact's page is read once the message about it is written; a chat's messages all along.
-                .then(if (fold == null) Modifier.keepsKeyboard() else Modifier.keepsKeyboardWhileScrolled { capsuleLayer.scroll.maxValue > 0 }),
+                .then(if (overMessages) Modifier.keepsKeyboard() else Modifier.keepsKeyboardWhileScrolled { capsuleLayer.scroll.maxValue > 0 }),
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),

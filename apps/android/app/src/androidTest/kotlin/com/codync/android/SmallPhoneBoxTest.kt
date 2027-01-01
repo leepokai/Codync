@@ -27,7 +27,6 @@ import com.codync.android.core.ThreadSetup
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.artifactDraftKey
-import com.codync.android.core.threadDraftKey
 import com.codync.android.design.SCREEN_HEADER_HEIGHT
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -122,9 +121,9 @@ class SmallPhoneBoxTest {
     private fun open(bot: Bot, draft: String, others: List<Bot> = emptyList(), entries: List<Entry> = emptyList(), thread: WorkTask? = null,
         artifact: Artifact? = null, under: Dp = UNDER_HEADER) {
         val store = previewStore()
-        val key = thread?.let { threadDraftKey(bot.id, it.id) } ?: artifact?.let { artifactDraftKey(bot.id, it.id) } ?: bot.id
+        val key = artifact?.let { artifactDraftKey(bot.id, it.id) } ?: bot.id
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = others + bot, entries = entries,
-            historyEnd = mapOf(bot.id to HistoryEnd.Complete), drafts = mapOf(key to ComposerDraft(key, draft)),
+            historyEnd = mapOf(bot.id to HistoryEnd.Complete), drafts = if (thread == null) mapOf(key to ComposerDraft(key, draft)) else emptyMap(),
             hello = thread?.let { buildJsonObject { put("threadModel", true) } },
             artifacts = artifact?.let { ArtifactCache().store(it, "<p>${it.title}</p>") } ?: ArtifactCache(),
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct))
@@ -136,7 +135,7 @@ class SmallPhoneBoxTest {
                         if (artifact == null) GLASS_HEADER_HEIGHT else SCREEN_HEADER_HEIGHT
                     Box(Modifier.size(360.dp, header + under).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
                         when {
-                            thread != null -> ThreadChat(bot, thread.id, state, store, inDetails = false, openDetails = null, openArtifact = {},
+                            thread != null -> ThreadChat(bot, thread.id, state, store, tabs = null, openDetails = null, openArtifact = {},
                                 openThread = {}, back = {})
                             artifact != null -> ArtifactViewer(OpenArtifact(bot.id, artifact.id, artifact.title, artifact.entryId), bot, state, store) {}
                             else -> ChatScreen(state, store, {})
@@ -145,6 +144,8 @@ class SmallPhoneBoxTest {
                 }
             }
         }
+        // A thread's box goes by the words its store has, and this one keeps none: they are typed.
+        if (thread != null) compose.onNode(hasSetTextAction()).performTextInput(draft)
     }
 
     /** These [rows] of the list over the box show, what stands under their names too. */

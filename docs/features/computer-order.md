@@ -12,7 +12,9 @@ its old offline entry may need removing. Signing in with Apple, Google or GitHub
 this state only when they reach the same Codync account.
 
 Desktop and iOS show one section per selected computer, or no computer headings when
-only one is selected. Drag a section heading to reorder it. Desktop also supports
+only one is selected. On the phones what is pinned on any of them stands over those sections in one of its own
+([the bot list](../design/ui-conventions/phone-navigation.md#the-bot-list)); a pinned bot still moves only among its own
+computer's. Drag a section heading to reorder it. Desktop also supports
 Alt+Up/Down on the heading; iOS exposes Move up/down accessibility actions.
 Filtering, folding and ordering are device-local preferences. The iPhone and each
 desktop installation keep their own order, even when signed in to the same account.
@@ -105,7 +107,7 @@ The host trims the name, treats an empty one as none, and refuses one over 40 ch
 control character. The roster shows the lead and pinned rows first, then each section under its header
 in device-local order, initially sorted by name (the way the device's language sorts; the terminal UI sets case and accents aside but
 has no per-language rules, so Swedish "å" sorts as "a" there), then rows in no section (under a "Bots"
-label when there are sections); inside a section rows keep the order above. A section exists while
+label when there are sections, on the phones also right under pinned rows); inside a section rows keep the order above. A section exists while
 a bot is in it. A bot's menu has Move to section and a section header's menu has Rename section and
 Remove section, offered on the desktop, iPhone and Android once the host's `hello` came (their `minHost` is 2.58.1, past 2.32.0); the apps show the change at once and put
 it back when the host refuses it. The lead stays on top, outside sections, and its menus offer no
@@ -137,4 +139,5 @@ Only the user files bots: one that manages the team can't set a section (`sectio
 `host/src/chat/manage.rs`). In each device's section order a renamed section keeps its place, and one merged into
 another takes the other's. One function per client turns the sorted list into its lines, headings and the "Bots"
 label included: `rosterLines` in the desktop's `lib/roster-sections.ts` and in Android's `RosterSections.kt`,
-`RosterSection.lines` on the iPhone, `roster_lines` in the terminal UI's `app/roster.rs`.
+`RosterSection.lines` on the iPhone, `roster_lines` in the terminal UI's `app/roster.rs`. The phones put what is pinned
+above those lines: `lines` in `BotListView.swift`, `listLines` in Android's `RosterList.kt`.

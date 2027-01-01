@@ -1,10 +1,22 @@
 ---
-description: Read when changing the phones' row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top right of a thread, how a link closes an open chat, what the Account sheet holds (Settings, Computers), the More tab or one of its cards, how those pick their computer, or when a page opens empty on iPhone.
+description: Read when changing the rows of the phones' bot list, their row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places), what stands at the top right of a thread, how a link closes an open chat, what the Account sheet holds (Settings, Computers), the More tab or one of its cards, how those pick their computer, or when a page opens empty on iPhone.
 ---
 
 # Phone navigation
 
 How the iPhone and Android apps are moved around in, one section for each part as it is built. What comes next: [the plan](../../plans/phone-navigation.md).
+
+## The bot list
+
+What the Bots tab opens on. A row says who is there, and more only while there is something to know: the chat behind it has the rest. Code: `BotListView.swift`, `BotRow.swift` and `DrawerRow.swift` on iPhone, `RosterList.kt` and `DrawerRow.kt` on Android, the last named for the drawer the list moves into.
+
+- **A row** is a mark of 34, the name (a pinned bot's pin before it) and sometimes a second line, the most pressing thing first: the bot needs the user (amber, behind its moving mark), it works or its threads do, its last turn failed (its last words, in danger ink), or nobody has written to it yet (its agent and folder, or how many bots a group has). A chat that only has messages has no second line, and no row says a time. The name is semibold where there is a [dot](../notification-dots.md). A finger's ground stands 8 from the edge with corner `m`; at the accessibility text sizes the words wrap.
+- **A pinned workflow's row** says where it runs and its short id, then how its run stands or its last one went and when. It ends in an arrow, since it opens a page.
+- **Pinned** comes first: the workflows of every shown computer, then their bots, each computer's in its own order. The bots right under it have the **Bots** label when they have no heading of their own, or they would read as pinned too.
+- **A computer's heading** has the symbol of its route at the end, Wi-Fi or a cloud, and words only while it isn't simply online (*Connecting…*, *Offline*, *Updating…*): the symbol says that, and VoiceOver and TalkBack say *Online*. While it can't be reached its bots and pinned workflows are faint too: what they say was last known before. One that is asleep or updating only says so.
+- **Before there is a bot** it offers to make the first one, or leads to Computers. While a computer still sends its bots it only shows that it loads (`awaitsBots`): nobody knows yet that there is none. One that can't be reached isn't waited for, also while it is tried again, or the list would come and go with every attempt. With several computers, *No bots yet* stands by the same rule under the heading of each one without bots.
+- **A question about a bot** (Delete, New session) is asked at its row (`RowQuestions`): iOS points the card at the view that asks, and for the whole list that arrow pointed at nothing. Android asks at the bottom of the screen, as it does everywhere (`ConfirmationDialog`).
+- **Known gap:** VoiceOver reads a row's name and its dot, not the line under the name, since the row's own label stands for all that is in it. TalkBack wasn't tried.
 
 ## The row of tabs
 

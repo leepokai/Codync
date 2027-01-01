@@ -53,7 +53,7 @@ class ComputerRosterTest {
             compose.setContent {
                 Hosted {
                     var shown by remember { mutableStateOf("") }
-                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, {}, {}, { _, _ -> }, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
+                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, NewChats(null, null), { _, _ -> }, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
                 }
             }
             compose.onNode(heading("Mac fixture")).assertIsDisplayed()
@@ -87,7 +87,7 @@ class ComputerRosterTest {
         try {
             compose.setContent {
                 Hosted {
-                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, {}, {}, { _, _ -> }, 0.dp,
+                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, NewChats(null, null), { _, _ -> }, 0.dp,
                         "", {}, mutableMapOf(), false, {}, saved) { saved = it }
                 }
             }

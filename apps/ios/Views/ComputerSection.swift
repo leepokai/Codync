@@ -2,8 +2,9 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// A computer's heading above its bots: badge, name and connection, and while folded the highest dot of its bots'
-/// chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on this device).
+/// A computer's heading above its bots: badge, name and connection (the symbol of its route alone while it is online), and
+/// while folded the highest dot of its bots' chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on
+/// this device).
 struct ComputerSection: View {
     let store: BotStore
     let empty: Bool
@@ -18,20 +19,18 @@ struct ComputerSection: View {
     @State private var reconnecting = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s6) {
+        VStack(alignment: .leading, spacing: 0) {
             heading
             if empty && !collapsed {
                 Text(L10n.tr("No bots yet"))
                     .font(.footnote)
                     .foregroundStyle(Palette.tertiary)
-                    .padding(.horizontal, Space.s8)
+                    .padding(.horizontal, Space.s12)
                     .padding(.bottom, Space.s4)
                     .transition(.opacity)
             }
         }
-        .padding(.top, Space.s24)
-        .padding(.bottom, Space.s2)
-        .padding(.horizontal, -Space.s8)
+        .padding(.top, Space.s8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityLabel([store.hostName, L10n.tr(store.statusText), shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
@@ -49,19 +48,21 @@ struct ComputerSection: View {
     private var shownDot: NotificationDot? { collapsed ? dot : nil }
 
     private var heading: some View {
-        HStack(spacing: Space.s4) {
-            ComputerBadge(store.computer, size: 20)
+        HStack(spacing: Space.s6) {
+            ComputerBadge(store.computer, size: 18)
             // The connection sits at the trailing edge, before the heading's buttons; under the name where both don't fit.
             WordsRow(spacing: Space.s8) {
                 Text(store.hostName)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(1)
             } beside: {
-                Text(L10n.tr(store.statusText))
-                    .font(.subheadline)
-                    .foregroundStyle(store.isUnreachable ? Palette.warning : Palette.tertiary)
-                    .contentTransition(.opacity)
+                if let status = store.statusUnlessOnline {
+                    Text(L10n.tr(status))
+                        .font(.footnote)
+                        .foregroundStyle(store.isUnreachable ? Palette.attention : Palette.tertiary)
+                        .contentTransition(.opacity)
+                }
             }
             if store.connection == .online {
                 RouteIcon(route: store.hostRoute, cloud: store.computer.cloud).font(.footnote).foregroundStyle(Palette.tertiary)
@@ -74,18 +75,18 @@ struct ComputerSection: View {
             // button's touch area, which reaches past its frame.
             Button(action: toggle) {
                 Image(systemName: "chevron.down")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .fixedTextSize()
                     .foregroundStyle(Palette.tertiary)
                     .rotationEffect(.degrees(collapsed ? -90 : 0))
-                    .frame(width: 40, height: 40)
+                    .frame(width: 32, height: 40)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
             .accessibilityHidden(true)
         }
-        .padding(.vertical, Space.s4)
-        .padding(.horizontal, Space.s8)
+        .padding(.leading, Space.s12)
+        .padding(.trailing, Space.s2)
         .contentShape(Rectangle())
         // The attempt it asked for ended (online, or offline again).
         .onChange(of: store.connection == .connecting) { _, connecting in if !connecting { reconnecting = false } }
@@ -107,7 +108,7 @@ struct ComputerSection: View {
         } else if reconnect != nil {
             Button(action: retry) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.footnote.weight(.semibold))
                     .fixedTextSize()
                     .foregroundStyle(Palette.secondary)
                     .frame(width: 44, height: 40)

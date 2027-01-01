@@ -137,6 +137,8 @@ final class AppStore {
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
     var tab = AppTab.bots
+    /// The bot or group being made, from the bot list.
+    var creating: NewTarget?
     var showComputers = false
     /// The usage limits, opened by a link or a widget.
     var showUsage = false
@@ -210,6 +212,7 @@ final class AppStore {
         account.showSwitcher = false
         showComputers = false
         showUsage = false
+        creating = nil
     }
 
     /// The sheet on its way up, over the tabs or over another one.
@@ -271,6 +274,7 @@ final class AppStore {
     /// What was open, back to how the app opens: an account or computers left behind take their pages along.
     private func leavePlaces() {
         tab = .bots
+        creating = nil
         showComputers = false
         showUsage = false
         thread = nil

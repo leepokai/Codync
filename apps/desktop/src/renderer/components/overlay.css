@@ -37,12 +37,13 @@
   min-height: 0;
 }
 /* One whose content may still grow (`growsTo`): centred by the height it opened with, it grows down from there, as far as
-   a centred card of its full height would reach. */
+   a centred card of its full height would reach (`--tallest`, for what it holds too). */
 .modal-content.grows {
   --start: min(var(--opened, var(--grows-to)), var(--grows-to));
+  --tallest: calc((var(--grows-to) + var(--start)) / 2);
   align-self: start;
   top: calc((100% - var(--start)) / 2);
-  max-height: calc((var(--grows-to) + var(--start)) / 2);
+  max-height: var(--tallest);
 }
 .modal-dim[data-starting-style],
 .modal-dim[data-ending-style],

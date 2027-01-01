@@ -103,6 +103,24 @@ test("a new group's sheet is as tall as its bots, and grows down under them as a
   }
 })
 
+test("a new group's sheet keeps its buttons in sight when the low window it opened in grows", async () => {
+  const { browser, page } = await attach()
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    await setViewport(cdp, 1280, 500)
+    const sheet = await openNewGroup(page)
+    await animationsDone(sheet)
+    for (const height of [500, 630, 900]) {
+      await setViewport(cdp, 1280, height)
+      await expect(sheet.getByRole('button', { name: 'Create', exact: true }), `in a window ${height} high`).toBeInViewport({ ratio: 1 })
+    }
+  } finally {
+    await page.keyboard.press('Escape').catch(() => {})
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+    await browser.close()
+  }
+})
+
 test("a group's long name and description are read whole in its editor, and its name stays one line of text", async () => {
   const { browser, page } = await attach()
   const stamp = Date.now()

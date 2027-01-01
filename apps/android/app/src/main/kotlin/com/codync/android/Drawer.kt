@@ -36,6 +36,8 @@ import kotlinx.coroutines.launch
     /** The window has room for a list and the page: they stand side by side, and nothing opens or closes. */
     var stands by mutableStateOf(false)
         private set
+    /** A link just led to another page beside the list that stands: what the list had open over the app goes, and nothing else. */
+    var isLeft by mutableStateOf(false)
     /** The list takes the whole screen, nothing of the page beside it: while something is searched for in it. */
     var fillsScreen by mutableStateOf(false)
         private set
@@ -93,6 +95,7 @@ import kotlinx.coroutines.launch
 
     /** [ended]: what closed it, for `drawer_used`; [velocity]: that of the finger that let the page go. */
     fun close(ended: DrawerEnd = DrawerEnd.Closed, velocity: Float = 0f) {
+        if (stands && ended == DrawerEnd.Left) isLeft = true
         if (!isOpen) return
         Analytics.capture(AnalyticsEvent.DrawerUsed(list, openedBy, ended))
         rest(false, velocity)

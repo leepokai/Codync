@@ -1,5 +1,5 @@
 // The workflow graph the desktop canvas shares with the host. No React.
-// Host validate (host/src/workflows/graph.rs) is authoritative on save.
+// Host validate (host/crates/workflow/src/graph.rs) is authoritative on save.
 import { fill } from '../../../shared/fill.ts'
 
 export type NodeKind = 'trigger' | 'prompt' | 'agent' | 'condition' | 'approval' | 'output' | 'text' | 'note' | 'shape'

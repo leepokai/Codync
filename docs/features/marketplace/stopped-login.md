@@ -8,7 +8,7 @@ Part of [Extensions and agent setup](../marketplace.md).
 
 An agent's process keeps the credentials it started with, and its account check can still say signed in when they no longer work (`claude auth status` reports `loggedIn: true` with a revoked OAuth token). So a prompt the agent refuses for auth (`acp::needs_sign_in`, `agent/bot/sign_in.rs` `invite_sign_in`) always drops the bot's process. When that process was already running before the turn, the turn's messages go out again on a new one first (`agent_sign_in::send_again`), which picks up a sign-in done elsewhere.
 
-Only a refusal on a process started for the turn posts the sign-in card and marks the login refused (`note_prompt_refused`; for a bot on a [login profile](../login-profiles.md) that login is the login profile, not the agent's own, which keeps its state). From then on its account check reads signed out, so the sheet offers to sign in instead of showing *Signed in*, until one of these:
+Only a refusal on a process started for the turn posts the [sign-in card](sign-in-cards.md) and marks the login refused (`note_prompt_refused`; for a bot on a [login profile](../login-profiles.md) that login is the login profile, not the agent's own, which keeps its state). From then on its account check reads signed out, so the sheet offers to sign in instead of showing *Signed in*, until one of these:
 
 - a prompt goes through;
 - a sign-in finishes in Codync (a setup terminal that exits 0, `authenticate`, saved keys);

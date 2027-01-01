@@ -97,6 +97,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case chatScrollStuttered(ScrollStutter, working: Bool)
     /// Glass turned light by itself, once per start of the app and reason.
     case glassLightened(LightGlassReason)
+    /// The keyboard was still up a second after a drag down or a tap on empty ground should have put it away.
+    case keyboardStayed(KeyboardGesture)
     case switchNoticeTruncated
     /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
     /// staying on as an empty page.
@@ -612,6 +614,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .chatPictureMoved: "chat_picture_moved"
         case .chatScrollStuttered: "chat_scroll_stuttered"
         case .glassLightened: "glass_lightened"
+        case .keyboardStayed: "keyboard_stayed"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
         case .chatScrollUndone: "chat_scroll_undone"
@@ -760,6 +763,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
         case let .chatPictureMoved(place): return ["size": .string(place.rawValue)]
         case let .glassLightened(reason): return ["reason": .string(reason.rawValue)]
+        case let .keyboardStayed(gesture): return ["by": .string(gesture.rawValue)]
         case let .chatScrollStuttered(stutter, working): return ["late": .string(stutter.rawValue), "working": .bool(working)]
         case let .linkOpened(link), let .linkOpenFailed(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]

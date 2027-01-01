@@ -93,7 +93,7 @@ private fun whoRows(bots: List<WorkingBot>, plains: List<AppState>, choice: NewT
     val said = listOfNotNull(box.hostName, title, tr("New worktree").takeIf { inWorktree }).joinToString(", ")
     DropdownMenu({ computers + folders + places }, Modifier.testTag("thread-folder").semantics { stateDescription = said }, label = tr("Workspace")) {
         BoxPillLabel {
-            Symbol(if (choice.remote == null) computerSymbol(box.hello?.text("device")) else "network", size = 14.dp, tint = Palette.secondary)
+            Symbol(if (choice.remote == null) "folder" else "network", size = 16.dp, tint = Palette.secondary)
             // A folder's name keeps to a few words; the app's own ("Own folder") shows whole.
             Text(title, if (title == own) Modifier else Modifier.widthIn(max = Type.subheadline.ems(8)), style = Type.subheadline, color = Palette.text, maxLines = 1)
             if (inWorktree) Symbol("arrow.triangle.branch", size = 12.dp, tint = Palette.secondary)

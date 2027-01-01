@@ -11,6 +11,8 @@ import UIKit
     private let suite: String
     private let window: UIWindow
     private var rev: Int64 = 0
+    enum Arranged: CaseIterable { case alone, atEnd, underCapsule }
+    var arranged = Arranged.alone
 
     init(bot status: String, screen: CGSize = CGSize(width: 390, height: 640)) async throws {
         let (storage, suite) = context()
@@ -68,7 +70,14 @@ import UIKit
 
     /// In the same place each time, so a box shown again is the one that was there, changed.
     private func show(_ box: some View) {
-        let view = AnyView(box.environment(store))
+        let placed = switch arranged {
+        case .alone: AnyView(box)
+        case .atEnd: AnyView(Color.clear.safeAreaInset(edge: .bottom, spacing: 0) { box })
+        case .underCapsule: AnyView(Color.clear.safeAreaInset(edge: .bottom) {
+            VStack(spacing: 6) { Color.blue.frame(height: 54); VStack(spacing: 6) { box } }
+        })
+        }
+        let view = AnyView(placed.environment(store))
         if let shown = window.rootViewController as? UIHostingController<AnyView> {
             shown.rootView = view
         } else {
@@ -80,6 +89,24 @@ import UIKit
     /// Its field, once that holds the draft.
     func field() async -> UITextView? {
         await until { self.window.firstTextView?.text == self.draft } ? window.firstTextView : nil
+    }
+
+    func tell(_ what: String, picture: String) {
+        window.layoutIfNeeded()
+        func say(_ rect: CGRect) -> String { String(format: "%.1f…%.1f (%.1f)", rect.minY, rect.maxY, rect.height) }
+        print("PROBE == \(what): window \(window.bounds.size) safe \(window.safeAreaInsets) root \(say(window.rootViewController?.view.frame ?? .null))")
+        func walk(_ view: UIView) {
+            if let scroll = view as? UIScrollView {
+                let caret = (scroll as? UITextView).flatMap { field in field.selectedTextRange.map { say(field.convert(field.caretRect(for: $0.end), to: nil)) } }
+                print("PROBE    \(type(of: view)) \(say(view.convert(view.bounds, to: nil))) content \(scroll.contentSize.height) at \(scroll.contentOffset.y) caret \(caret ?? "-") font \((scroll as? UITextView)?.font?.pointSize ?? 0)")
+            }
+            view.subviews.forEach(walk)
+        }
+        walk(window)
+        print("PROBE    buttons", buttons.map(say).joined(separator: " | "))
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        try? FileManager.default.createDirectory(atPath: "/tmp/kit-pictures", withIntermediateDirectories: true)
+        try? image.pngData()?.write(to: URL(fileURLWithPath: "/tmp/kit-pictures/\(picture).png"))
     }
 
     /// Where the row under its text draws its buttons: circles, and as round ones that are longer.

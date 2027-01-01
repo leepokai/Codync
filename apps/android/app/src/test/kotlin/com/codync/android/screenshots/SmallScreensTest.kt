@@ -25,6 +25,20 @@ class SmallScreensTest : Screens() {
     @Test fun `big-new-thread`() = big { page(LinkPage.Threads) }
     @Test fun `big-new-thread-typing`() = big { page(LinkPage.Threads); keyboard(); type("Fix the pace chart") }
     @Test fun `big-list`() = big { openList() }
+    @Test fun `big-thread-typing`() = big { thread(); keyboard(); type("And the legend.") }
+
+    // A phone as tall as most, with the largest text.
+    @Test fun `tall-big-chat`() = tall { chat("relay") }
+    @Test fun `tall-big-chat-typing`() = tall { chat("relay"); keyboard(); type("And tag the release.") }
+    @Test fun `tall-big-thread`() = tall { thread() }
+    @Test fun `tall-big-new-thread`() = tall { page(LinkPage.Threads) }
+    @Test fun `tall-big-new-thread-typing`() = tall { page(LinkPage.Threads); keyboard(); type("Fix the pace chart") }
+    @Test fun `tall-big-list`() = tall { openList() }
+
+    private fun tall(open: StoryApp.() -> Unit) {
+        RuntimeEnvironment.setFontScale(2f)
+        screen(open = open)
+    }
 
     private fun big(open: StoryApp.() -> Unit) {
         RuntimeEnvironment.setFontScale(2f)

@@ -32,9 +32,18 @@ prompt that failed (OpenCode 1.x, Kilo, Hermes, Cursor and others), or one that 
 - **Nor are words about something else**: a tool server (`mcp`), the computer's disk quota.
 - **`RpcError.kind` stays what the adapter sent.** A session whose prompt failed without a category may be over
   (`acp::may_end_session`), so it is closed and opened again, also where the words are known.
+- **An agent kept running since an earlier turn starts again first** when it refuses a new session in words about an
+  overload or a connection, as with words nothing reads: what broke may be the agent itself
+  ([a session that fails](../../architecture/conversation-runtime.md), `Actor::broke_while_kept`). A limit, no credit or
+  a missing model moves the turn on at once.
 
-An error nothing explains leaves the bot where it is, with the agent's own words in its chat. With fallbacks set up it
-sends `fallback_missed` with `cause` `unread`; its `agent_reason` is what the looser list of the statistics
+An error nothing explains leaves the bot where it is, with the agent's own words in its chat. A turn of a bot with
+fallbacks then sends `fallback_missed` with `cause` `unread` ([events](../../reference/analytics-events.md)); a
+[job](every-place.md) sends none. Its `agent_reason` is what the looser list of the statistics
 (`analytics::turns::reason_of`) makes of the words, so a wording this list lacks shows as `quota`, `rate_limit`,
 `overloaded`, `network` or `model` there. Add it from the provider's documentation or a real error, with a test beside the
 others in the module.
+
+Checked on stand-ins by `host/tests/opencode_limits_e2e.rs` (words that move a bot on, and words that don't),
+`host/tests/fallback_e2e.rs` (too little credit), `host/tests/turns_e2e.rs` (the kept agent) and, on the desktop,
+`apps/desktop/e2e/fallback-words.spec.ts`. No phone flow has words that move a bot on.

@@ -1,0 +1,20 @@
+appId: com.pokai.Codync.ios.dev
+---
+# A link that leads to another tab while a message is typed.
+- extendedWaitUntil:
+    visible: "(Ask|Queue a message for) .*"
+    timeout: 60000
+- tapOn: "(Ask|Queue a message for) .*"
+- extendedWaitUntil: { visible: { id: delete }, timeout: 15000 }
+- inputText: "Half a sen"
+- takeScreenshot: y1-typing
+- openLink: codync-dev://workflows
+- tapOn: { text: "Open", optional: true }
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: y2-link
+- tapOn: { id: tab-threads, optional: true }
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: y3-threads
+- tapOn: { id: tab-bots, optional: true }
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: y4-back

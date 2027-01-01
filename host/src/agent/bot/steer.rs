@@ -297,6 +297,9 @@ impl Actor {
             }
         }
         for item in unheard.into_iter().rev() {
+            if let Queued::User { entry_id, text, .. } = &item {
+                self.relay_left(entry_id, text);
+            }
             self.put_first(item);
         }
         self.renumber_waiting();

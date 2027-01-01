@@ -28,7 +28,7 @@ impl Actor {
         self.requeue_unheard();
         let went = if untouched && self.resend_attempt(done_tx).await {
             ModeApplied::Resent
-        } else if self.mode_is_fixed() && self.hand_to_new_session(Cut::NewMode, done_tx).await {
+        } else if self.mode_is_fixed() && self.hand_to_new_session(done_tx).await {
             ModeApplied::HandedOver
         } else if self.go_on(Cut::NewMode, done_tx).await {
             ModeApplied::Continued

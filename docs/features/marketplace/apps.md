@@ -55,11 +55,13 @@ could not be completed, its page didn't open and Remove failed.
 
 ## Limits
 
-- **A Platform key Composio no longer accepts can't be replaced.** The app's card can't be completed and a connected app
-  can't be removed: both answer "Composio did not accept the API key. Reconnect in Extensions." (`composio/api.rs`), where
-  no app has a field for the key. Only *Reset saved credentials* clears it, with everything else in the
-  [vault](../connector-credentials.md#storage) (a Codync Cloud computer has no such reset). From then on a bot's request
-  asks for the connector.
+- **No app can replace or clear a Platform key Composio no longer accepts.** The app's card can't be completed and a
+  connected app can't be removed: both answer "Composio did not accept the API key. Reconnect in Extensions."
+  (`composio/api.rs`), where no app has a field for the key. The local API's `setComposioKey` does both. With an empty key
+  it forgets the key and its apps, on a Codync Cloud computer the keeper's copy too, and nothing else; the
+  [manual](../../../web/content/docs/connectors-and-skills.mdx) has the command. From then on a bot's request asks for the
+  connector. Never send a user to *Reset saved credentials* for this: that deletes everything in the
+  [vault](../connector-credentials.md#storage).
 - **A card that installs Composio takes only the registry's.** Adding Composio by its URL while the card waits doesn't
   complete it (`requests::finish`: "this connector does not match the request"), and its Connect would add the registry's
   beside it. A bot that asks again is answered by what the computer has by then; the first card expires after its 24 hours.

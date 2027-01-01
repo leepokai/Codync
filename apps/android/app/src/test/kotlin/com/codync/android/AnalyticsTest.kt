@@ -107,6 +107,7 @@ class AnalyticsTest {
         assertEquals("""{"from":"search","state":"connected"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Search, ConnectorState.Connected)))
         assertEquals("more_searched", AnalyticsEvent.MoreSearched(MoreSearch.Skill).name)
         assertEquals("""{"outcome":"skill"}""", json(AnalyticsEvent.MoreSearched(MoreSearch.Skill)))
+        assertEquals("""{"outcome":"failed","error":"unreachable"}""", json(AnalyticsEvent.MoreSearched(MoreSearch.Failed, MoreSearchError.Unreachable)))
         assertEquals("connector_connect_tapped", AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.Setup).name)
         assertEquals("""{"from":"extensions","step":"sign_in"}""", json(AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.SignIn)))
         assertEquals("connector_connect_finished", AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Chat, ConnectOutcome.Connected).name)

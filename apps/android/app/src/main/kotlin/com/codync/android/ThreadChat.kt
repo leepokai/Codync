@@ -82,6 +82,7 @@ import com.codync.android.core.toldLine
 import com.codync.android.core.quickAction
 import com.codync.android.core.whereLine
 import com.codync.android.design.*
+import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 

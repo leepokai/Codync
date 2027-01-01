@@ -2830,6 +2830,8 @@
   "Allow the microphone for Codync in Settings to talk to your bots.": "Permite el micrófono para Codync en Ajustes para hablar con tus bots.",
   "Siri and Dictation are off on this Mac. Turn on Dictation in System Settings → Keyboard, or pick OpenAI or Gemini for voice.": "Siri y Dictado están desactivados en este Mac. Activa Dictado en Ajustes del Sistema → Teclado, o elige OpenAI o Gemini para la voz.",
   "Allowed once": "Permitido una vez",
+  "Steps at once": "Pasos simultáneos",
+  "Always allow this version": "Permitir siempre esta versión",
   "Always allow": "Permitir siempre",
   "Always allowed": "Permitido siempre",
   "Answered": "Respondido",

@@ -1,0 +1,36 @@
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil: { visible: { id: "tab-more" }, timeout: 60000 }
+- tapOn: { id: "tab-more" }
+- extendedWaitUntil: { visible: { id: "card-workflows" }, timeout: 15000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: g1-more
+- tapOn: { id: "card-workflows" }
+- extendedWaitUntil: { visible: "Weekly release.*", timeout: 15000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: g2-workflows
+- tapOn: "Weekly release.*"
+- extendedWaitUntil: { visible: "Mode", timeout: 15000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: g3-workflow
+- swipe: { start: "50%,60%", end: "50%,45%", duration: 600 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: g4-workflow-a-little
+- swipe: { start: "50%,70%", end: "50%,20%", duration: 400 }
+- swipe: { start: "50%,70%", end: "50%,20%", duration: 400 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: g5-workflow-end
+- tapOn: { point: "8%,9%" }
+- extendedWaitUntil: { visible: "Weekly release.*", timeout: 15000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: { point: "8%,9%" }
+- extendedWaitUntil: { visible: { id: "card-extensions" }, timeout: 15000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: { id: "card-extensions" }
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: g6-extensions
+- tapOn: "Search.*"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: g7-extensions-typing
+- tapOn: { id: "tab-threads", optional: true }
+- tapOn: { point: "50%,30%", optional: true }

@@ -36,6 +36,14 @@
 .modal-content > * {
   min-height: 0;
 }
+/* One whose content may still grow (`growsTo`): centred by the height it opened with, it grows down from there, as far as
+   a centred card of its full height would reach. */
+.modal-content.grows {
+  --start: min(var(--opened, var(--grows-to)), var(--grows-to));
+  align-self: start;
+  top: calc((100% - var(--start)) / 2);
+  max-height: calc((var(--grows-to) + var(--start)) / 2);
+}
 .modal-dim[data-starting-style],
 .modal-dim[data-ending-style],
 .dialog-dim[data-starting-style],

@@ -27,4 +27,4 @@ What differs is the keyboard and the button:
 | Return | Ends the typing, as in the editor, so a name can be typed first and the bots picked after it | Creates the group |
 | Creating | The checkmark in the header | Create in the footer, beside Cancel and the computer |
 
-On the desktop both are sheets of one size, and that of a new group keeps it, so nothing moves as its rows come.
+On the desktop the editor is a sheet of one size. A new group's is never smaller, and grows with its bots as far as the window goes, so they are in sight without scrolling. Its top stays where it opened (`growsTo` of `Sheet`, `Overlay.tsx`): another computer's bots that come later, or a line more under the rows, make it grow down. They are asked for as the + menu opens, so they are mostly there before the sheet is.

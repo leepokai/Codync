@@ -375,10 +375,15 @@ function ChatSplitView() {
   }
   const openNetwork = () => setPage('network')
 
-  const create =(kind: CreateTarget['kind']) => {
-    // The selected bot's computer if it's online, else this computer, else any online one.
-    const target = firstAmong(onlineStores, [selectedStore, app.local])
-    if (target) setCreating({ kind, computerId: target.computer.id })
+  // Where a new bot or group starts: the selected bot's computer if it's online, else this computer, else any online one.
+  const newHome = firstAmong(onlineStores, [selectedStore, app.local])
+  const create = (kind: CreateTarget['kind']) => {
+    if (newHome) setCreating({ kind, computerId: newHome.computer.id })
+  }
+  const toggleNewMenu = () => {
+    // So a new group's page opens with the bots of the other computers too, as tall as it needs to be.
+    if (!newMenu) newHome?.askGroupBots()
+    setNewMenu((open) => !open)
   }
   const newChoice = creating ? computerChoice(onlineStores, creating.computerId, (computerId) => setCreating({ ...creating, computerId })) : null
 
@@ -550,7 +555,7 @@ function ChatSplitView() {
   const lists = {
     bots: {
       title: 'Bots',
-      add: <IconButton title="New" icon="plus" size={32} className="sidebar-header-action" buttonRef={newButton} menuOpen={newMenu} onClick={() => setNewMenu((o) => !o)} disabled={!onlineStores.length} />,
+      add: <IconButton title="New" icon="plus" size={32} className="sidebar-header-action" buttonRef={newButton} menuOpen={newMenu} onClick={toggleNewMenu} disabled={!onlineStores.length} />,
       menu: newItems,
       search: { label: 'Search bots', empty: 'No matching bots', items: () => botItems(visibleRoster, openBot) },
     },
@@ -776,7 +781,7 @@ function ChatSplitView() {
           </StoreContext.Provider>
         ) : null}
       </Sheet>
-      <Sheet open={creating !== null} onClose={() => setCreating(null)} maxHeight={sheetHeight}>
+      <Sheet open={creating !== null} onClose={() => setCreating(null)} growsTo={sheetHeight}>
         {creating && createStore ? (
           <StoreContext.Provider value={createStore}>
             {/* A group's bots belong to its computer: another computer starts it over. */}

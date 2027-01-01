@@ -1,6 +1,6 @@
 import { Action, TextInput } from './Primitives'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ComponentProps, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { tileRadius } from '../lib/design-values'
 import { reduceMotion } from '../lib/theme'
 import { afterExit } from '../lib/exit-delay'
@@ -50,7 +50,7 @@ const autofocusTarget = (card: RefObject<HTMLElement | null>) => () =>
 
 /** The Mac modal (`.codyncSheet`): a centered card over a dim; the content sizes it. Base UI's Dialog keeps focus in
  * it, makes the page behind inert, closes it on Escape and returns focus when it closes. */
-export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = false, children }: {
+export function Sheet({ open, onClose, width, height, maxHeight, growsTo, dismissOnDim = false, children }: {
   open: boolean
   onClose: () => void
   /** A click outside the card closes it (transient pickers, not forms). */
@@ -59,11 +59,19 @@ export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = 
   height?: number | string
   /** Without `height` the card fits its content, up to this (and the window). */
   maxHeight?: number | string
+  /** As `maxHeight`, for content that may still grow while it is open: the card's top stays where it opened, so it grows
+   * down and nothing on it moves. */
+  growsTo?: number
   children: ReactNode
 }) {
   const last = useRef(children)
-  const card = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLDivElement | null>(null)
   const titleId = useId()
+  const grows = growsTo !== undefined
+  const opened = useCallback((el: HTMLDivElement | null) => {
+    card.current = el
+    if (grows) el?.style.setProperty('--opened', `${el.offsetHeight}px`)
+  }, [grows])
   if (open) last.current = children
   return (
     <BaseDialog.Root open={open} onOpenChange={closeRequest(onClose)} disablePointerDismissal={!dismissOnDim}>
@@ -71,7 +79,8 @@ export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = 
         <SuspendWindowDrag />
         <BaseDialog.Backdrop className="modal-dim" />
         <BaseDialog.Viewport className="modal-card" onContextMenu={(e) => e.stopPropagation()}>
-          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} className="modal-content" aria-labelledby={titleId} initialFocus={autofocusTarget(card)} style={{ width, height, maxHeight }}>
+          <BaseDialog.Popup ref={opened} onKeyDown={claimEscape} className={`modal-content ${grows ? 'grows' : ''}`} aria-labelledby={titleId} initialFocus={autofocusTarget(card)}
+            style={{ width, height, maxHeight, ...(grows && { '--grows-to': `${growsTo}px` }) } as CSSProperties}>
             <DismissContext.Provider value={onClose}>
               <ModalTitleContext.Provider value={titleId}>
                 {open ? children : last.current}

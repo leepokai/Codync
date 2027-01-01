@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { animationsDone, api, attach, echoBot, rosterRow, withPrefs } from './sandbox.ts'
+import { holdGroupBots } from './app-model.ts'
+import { animationsDone, api, attach, echoBot, frames, rosterRow, setViewport, withPrefs } from './sandbox.ts'
 
 type Group = { id: string; name: string; description: string }
 
@@ -50,6 +51,51 @@ test('a new group has a row per bot, which a click picks or leaves out with no r
     expect((await api<{ bot: Group & { members: string[] } }>(page, 'updateBot', { id })).bot.members).toEqual(made.slice(0, 2))
   } finally {
     for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a new group's sheet is as tall as its bots, and grows down under them as another computer's come", async () => {
+  const { browser, page } = await attach()
+  const cdp = await page.context().newCDPSession(page)
+  const stamp = Date.now()
+  const made: string[] = []
+  try {
+    await setViewport(cdp, 1280, 1600)
+    for (const n of [1, 2, 3, 4, 5]) made.push((await echoBot(page, `Tall sheet ${n} ${stamp}`)).id)
+    const { tell } = await holdGroupBots(page)
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'New group chat' }).click()
+    const sheet = page.getByRole('dialog', { name: 'New group chat', exact: true })
+    const rows = sheet.getByRole('button', { name: new RegExp(`^Tall sheet . ${stamp}$`) })
+    await expect(rows).toHaveCount(5)
+    await animationsDone(sheet)
+    const showsAll = () => sheet.locator('.card-form').evaluate((el) => el.scrollHeight <= el.clientHeight)
+    const at = () => sheet.evaluate((el) => ({ top: el.getBoundingClientRect().top, rows: [...el.querySelectorAll('.group-choice')].slice(0, 5).map((row) => row.getBoundingClientRect().top) }))
+    const height = async () => (await sheet.boundingBox())!.height
+    const [opened, short] = [await at(), await height()]
+    expect(short, 'taller than for a few bots').toBeGreaterThan(560)
+    expect(await showsAll(), 'every bot in sight').toBe(true)
+
+    // They come later than the page, then one is picked, which has more to say under the rows.
+    await tell([1, 2].map((n) => ({ id: `far-${n}@laptop`, name: `Far ${n}`, about: '', computer: 'laptop', online: true, cloud: false })))
+    const far = sheet.getByRole('button', { name: 'Far 2', exact: true })
+    await expect(far).toHaveAccessibleDescription('On laptop')
+    await far.click()
+    await expect(sheet.getByText('A bot on another computer takes part once you allow it there.')).toBeVisible()
+    await frames(page, 2)
+    expect(await at(), 'no row moves').toEqual(opened)
+    expect(await height(), 'the sheet grows').toBeGreaterThan(short)
+    expect(await showsAll(), 'every bot still in sight').toBe(true)
+
+    // A window too low for all of them: the sheet stays inside it, and its rows scroll.
+    await setViewport(cdp, 1280, 560)
+    await expect.poll(() => sheet.evaluate((el) => { const { top, bottom } = el.getBoundingClientRect(); return top >= 0 && bottom <= innerHeight })).toBe(true)
+    expect(await showsAll()).toBe(false)
+  } finally {
+    await page.reload().catch(() => {}) // Asks its computer itself again.
+    for (const botId of made) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     await browser.close()
   }
 })

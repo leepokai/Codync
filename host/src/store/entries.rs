@@ -699,6 +699,14 @@ impl Store {
         Ok(self.db.locked().query_row(&sql, params![lane.chat, after_seq, before_seq], |r| r.get(0))?)
     }
 
+    /// A parked session cannot rely on a message that changed while it was away.
+    /// Check withdrawn rows too, without returning their contents.
+    pub fn revised_before(&self, chat: &str, through: i64, rev: i64) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM entries WHERE bot_id = ?1 AND seq <= ?2
+                   AND rev > ?3 AND kind IN ('user', 'agent'))";
+        Ok(self.db.locked().query_row(sql, params![chat, through, rev], |row| row.get(0))?)
+    }
+
     /// The newest `limit` tool calls of the work done in `lane` after `after_seq`, newest first: what a handoff's
     /// ledger reads. Not the bot's own bookkeeping (a message sent, a memory kept), nor turn `except_turn`'s calls.
     pub fn tools_after(&self, lane: &Lane, after_seq: i64, except_turn: Option<i64>, limit: i64) -> Result<Vec<Entry>> {

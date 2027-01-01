@@ -34,7 +34,7 @@ knew. `session_started.knows` says which it was: `copy`, `handover` or `nothing`
 
 ## What it costs
 
-A tenth of the agent's window and at most 20,000 tokens, once for each such session; the latest 12 messages when no
+A tenth of the agent's window and at most 20,000 tokens, once for each such session; up to 4,000 estimated tokens when no
 window is known. Half of that when the chat's own recap goes too: a thread that moved down the chain in the middle of
 its work. A fork reads the chat's whole context, most of it from the prompt cache. `handoff_carried` counts them as
 `kind: chat`.

@@ -206,7 +206,7 @@ fn own_chats(actor: &BotConfig) -> Vec<String> {
 
 /// Who wrote message `e`: the bot itself, the user, or whoever wrote it in the user's place (`host`: Codync, and in a
 /// thread the chat that gives it its work; `app`: an outside app, over MCP; `voice`: a call's voice).
-fn author(e: &Entry) -> &'static str {
+pub(crate) fn author(e: &Entry) -> &'static str {
     if e.kind != EntryKind::User.as_str() {
         return "you";
     }

@@ -106,9 +106,8 @@ fn attempt(case: &str) -> String {
     takeover(&attempts).unwrap()
 }
 
-fn render(case: &str, entries: &[Entry], live: &str, reader: bool) -> String {
+fn render(case: &str, entries: &[Entry], live: &str, bookmark: Option<&str>) -> String {
     let same = matches!(case, "shared-login" | "in-place-model");
-    let last = entries.last().unwrap().id.as_str();
 
     let history = if same || matches!(case, "reset" | "edited-rollover") { Vec::new() } else { said(entries) };
     let change = match case {
@@ -121,12 +120,12 @@ fn render(case: &str, entries: &[Entry], live: &str, reader: bool) -> String {
     let recap = match case {
         "reset" | "shared-login" | "in-place-model" => String::new(),
         "edited-rollover" => format!("{LIMIT}\n{HEAD}"),
-        "return" => catch_up(&history[1..], None).unwrap(),
+        "return" => catch_up(&history[1..], None, bookmark, None).unwrap(),
         _ => Recap {
             from: "Atlas",
             change,
             said: &history,
-            bookmark: reader.then_some(last),
+            bookmark,
             room: (change == Change::Rewind).then(|| rewind_room(None)),
             ..Default::default()
         }
@@ -162,7 +161,19 @@ async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]
     };
     let live = Element::new(Tag::UserMessage).attr("id", "live").data(request).to_string();
     let reader = !matches!(case, "no-reader" | "fork-refused" | "reset" | "edited-rollover");
-    let mut input = render(case, entries, &live, reader);
+    let rows = if case == "return" { &entries[1..] } else { entries };
+    let bookmark = (reader && !matches!(case, "shared-login" | "in-place-model"))
+        .then(|| super::section::bookmark(&hub.store, actor, rows).unwrap());
+    let mut input = render(case, entries, &live, bookmark.as_deref());
+    if case == "restart" {
+        let lane = Lane::main(&actor.id);
+        let id = hub.store.insert_entry(&lane, EntryKind::User, 2, &json!({"text":request})).unwrap().id;
+        hub.store
+            .insert_entry(&lane, EntryKind::Tool, 2, &json!({"toolKind":"execute","title":LOOKUP,"status":"running"}))
+            .unwrap();
+        input.push_str(&crate::agent::fallback::carry::interrupted(&hub.store, &lane, &id).unwrap());
+        assert!(input.contains("outcome is unknown"));
+    }
     assert_eq!(input.matches(request).count(), 1);
     if case == "reset" {
         assert!(!input.contains("PR #42"));
@@ -184,10 +195,7 @@ async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]
     }
     assert!(!input.contains("withdrawn-secret"));
     let action = first_action(&input);
-    assert!(
-        action == expected || (matches!(case, "no-reader" | "restart") && action == Action::Missing),
-        "{case}: {action:?}"
-    );
+    assert!(action == expected, "{case}: {action:?}");
     if case == "return" {
         assert_eq!(reads, 0);
     }

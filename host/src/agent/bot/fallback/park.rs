@@ -24,8 +24,38 @@ fn parked_key(bot: &str, login: &str) -> String {
 }
 
 /// The chat's last entry when the main session left the agent on `login`: what it saw.
-pub(super) fn left_key(bot: &str, login: &str) -> String {
+fn left_key(bot: &str, login: &str) -> String {
     format!("fallback.left.{bot}.{login}")
+}
+
+/// A login can open several sessions over its lifetime. Bind the delta to the one
+/// that left. Older unbound positions safely fall back to a fresh recap.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Position {
+    session: String,
+    through: i64,
+    revision: i64,
+}
+
+impl Position {
+    fn confirmed(&self, store: &Store, bot: &str, opened: &str) -> Option<i64> {
+        if self.session != opened || self.through < 0 || self.through > store.last_seq(bot) {
+            return None;
+        }
+        let revised = store
+            .revised_before(bot, self.through, self.revision)
+            .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "could not verify the parked chat"))
+            .ok()?;
+        (!revised).then_some(self.through)
+    }
+}
+
+impl Actor {
+    pub(super) fn left(&self) -> Option<i64> {
+        let key = left_key(&self.base.id, &fallback::login::of(&self.cfg));
+        let position: Position = self.hub.store.kv_get_json(&key)?;
+        position.confirmed(&self.hub.store, &self.base.id, self.session_id.as_deref()?)
+    }
 }
 
 /// This bookkeeping failing costs a resume or a catch-up, not the turn: logged.
@@ -78,6 +108,7 @@ impl Actor {
         let bot = self.base.id.clone();
         let from_login = fallback::login::of(&self.cfg);
         // What this agent has seen of the chat: not a message that starts a turn it won't answer.
+        let revision = self.hub.store.current_rev();
         let unseen = self
             .relay
             .failed
@@ -90,7 +121,12 @@ impl Actor {
         // is of the agent before it.
         let ran = self.relay.recap.is_none();
         let store = &self.hub.store;
-        let marked = if ran { store.kv_set(&left_key(&bot, &from_login), &left.to_string()) } else { Ok(()) };
+        let marked = if ran && let Some(session) = &self.session_id {
+            let position = Position { session: session.clone(), through: left, revision };
+            store.kv_set_json(&left_key(&bot, &from_login), &position)
+        } else {
+            Ok(())
+        };
         let saved = marked.and_then(|()| match &self.session_id {
             Some(sid) => store.kv_set(&parked_key(&bot, &from_login), sid),
             None => store.kv_delete(&parked_key(&bot, &from_login)),
@@ -170,6 +206,7 @@ impl Actor {
     pub(in crate::agent::bot) fn drop_parked(&mut self) {
         let bot = self.base.id.clone();
         // A login removed while active may have been parked after the chain changed.
+        logged(&bot, "forget parked positions", self.hub.store.kv_delete_prefix(&left_key(&bot, "")));
         let forgot = self.hub.store.kv_delete_prefix(&parked_key(&bot, ""));
         if forgot.is_err() {
             crate::analytics::capture(
@@ -181,5 +218,28 @@ impl Actor {
         logged(&bot, "forget parked sessions", forgot);
         self.relay.recap = None;
         self.handed_off(false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::{EntryKind, Lane};
+    use serde_json::json;
+
+    #[test]
+    fn a_return_requires_the_same_session_and_unchanged_earlier_messages() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let store = &hub.store;
+        let lane = Lane::main("a");
+        let first = store.insert_entry(&lane, EntryKind::User, 1, &json!({"text":"review only"})).unwrap();
+        let position = Position { session: "one".into(), through: first.seq, revision: store.current_rev() };
+        for turn in 2..=11 {
+            store.insert_entry(&lane, EntryKind::User, turn, &json!({"text":"continue"})).unwrap();
+            assert_eq!(position.confirmed(store, "a", "one"), Some(first.seq));
+        }
+        assert_eq!(position.confirmed(store, "a", "other"), None);
+        store.update_entry_turn(&first.id, None, &json!({"text":"stop"})).unwrap();
+        assert_eq!(position.confirmed(store, "a", "one"), None);
     }
 }

@@ -125,6 +125,8 @@ pub(super) struct Relay {
     pub(super) must_reopen: Option<String>,
     /// The agents that failed this turn, in order: why, and what each had done.
     failed: Vec<carry::Failed>,
+    /// Evidence from the matching interrupted turn only.
+    recovered: Option<String>,
     /// Why the agent just left stopped and when it comes back, for the chat line.
     stopped: Option<(Reason, Option<i64>)>,
     /// Every agent of the chain failed this turn: its failure notice says how each one is.
@@ -249,6 +251,7 @@ impl Actor {
     /// was left and report instead. It stays this turn, so what holds it (`turn_carried`) holds the next agent too.
     pub(super) fn relay_own_turn(&mut self, towards_goal: bool) {
         self.relay.tried.clear();
+        self.relay.recovered = None;
         self.relay.failed.clear();
         self.relay.signed_out.clear();
         self.relay.stopped = None;
@@ -266,6 +269,16 @@ impl Actor {
         self.keep_turn();
     }
 
+    /// Only a cold restart lost the tool map. A live mode change or an adopted
+    /// connection already carries these calls in its own attempt.
+    pub(super) fn restart_prompt(&mut self, lane: &Lane, turn: Option<&tried::Turn>, prompt: String) -> String {
+        self.relay.recovered = turn.and_then(|prior| prior.recover(&self.hub.store, lane));
+        match &self.relay.recovered {
+            Some(work) => format!("{work}\n\n{prompt}"),
+            None => prompt,
+        }
+    }
+
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
     pub(super) fn relay_restored(&mut self, lane: &Lane, turn: Option<tried::Turn>) {
         let Some(turn) = turn else { return };
@@ -279,7 +292,9 @@ impl Actor {
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: what they already failed on still counts (`passed`).
-            self.relay.tried = tried::kept(&self.hub.store, &self.cfg.id, entries);
+            let prior = tried::kept(&self.hub.store, &self.cfg.id, entries);
+            self.relay.recovered = prior.as_ref().and_then(|turn| turn.recover(&self.hub.store, lane));
+            self.relay.tried = prior.map(|turn| turn.tried).unwrap_or_default();
             self.relay.failed.clear();
             self.relay.signed_out.clear();
             self.relay.stopped = None;
@@ -431,6 +446,7 @@ impl Actor {
             }
         }
         let user_switch = owed.as_ref().and_then(|o| o.line.clone());
+        carried.extend(self.relay.recovered.clone());
         carried.extend(carry::takeover(&self.relay.failed));
         let text = (!carried.is_empty()).then(|| carried.join("\n\n"));
         let excerpt = text.as_deref().map(|t| carry::excerpt(t, LINE_CARRIED));
@@ -537,8 +553,8 @@ impl Actor {
         let (kind, room, text, history) = match destination {
             Destination::Continuing => return None,
             Destination::Returning(left) => {
-                // A catch-up isn't sized to the agent's window.
-                (Carried::CatchUp, None, self.catch_up_text(left)?, History::Carried)
+                let room = self.agent_window().map(carry::room);
+                (Carried::CatchUp, room, self.catch_up_text(left, room)?, History::Carried)
             }
             Destination::Fresh => {
                 let room = match change {
@@ -569,18 +585,13 @@ impl Actor {
         section::boundary(&self.hub.store, chat).unwrap_or(i64::MAX)
     }
 
-    /// The main chat's last entry when the main session last left the agent the bot is on.
-    fn left(&self) -> Option<i64> {
-        let key = park::left_key(&self.base.id, &fallback::login::of(&self.cfg));
-        self.hub.store.kv_get(&key).and_then(|v| v.parse().ok())
-    }
-
     /// For an agent back in the session it had: what was said, and what the other agents did, since it `left`.
-    fn catch_up_text(&self, left: i64) -> Option<String> {
+    fn catch_up_text(&self, left: i64, room: Option<usize>) -> Option<String> {
         let bot = &self.base.id;
         let view = self.history_view(bot, left)?;
         let ledger = self.ledger(bot, view.after);
-        carry::catch_up(&carry::said(&view.entries), ledger.as_ref())
+        let bookmark = section::bookmark(&self.hub.store, &self.base, &view.entries[..view.history_len]);
+        carry::catch_up(&carry::said(&view.entries), ledger.as_ref(), bookmark.as_deref(), room)
     }
 
     /// For an agent in a new session: the conversation so far in `chat` with agent `from` (in its session
@@ -1104,6 +1115,8 @@ mod tests {
         actor.relay.attempt = Some(Attempt::new(actor.lane.clone(), vec![live.id], "live input".into()));
         let (recap, _) = actor.recap_text("recaps", "claude", None, None, Change::Agent, None).unwrap();
         assert!(recap.contains("mid-turn reply") && !recap.contains("live input"));
+        let delta = actor.catch_up_text(prior.seq, None).unwrap();
+        assert!(delta.contains("mid-turn reply") && !delta.contains("live input") && !delta.contains("earlier"));
         let key = section::bookmark(&hub.store, &actor.base, &[prior]).unwrap();
         assert!(recap.contains(&key), "{recap}");
         let page =

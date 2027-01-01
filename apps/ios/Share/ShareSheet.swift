@@ -32,6 +32,7 @@ struct ShareSheet: View {
             }
         }
         .background(Palette.background)
+        .putsKeyboardAway()
         .environment(\.dismissModal, DismissModalAction { share.cancel() })
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: share.phase)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: share.selected)

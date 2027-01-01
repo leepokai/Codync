@@ -1,74 +1,29 @@
 name: iOS Kit
 
-# The iPhone app's Swift package (apps/ios/Kit): models, client, stores and screens. On every release pull request
-# (dev into main), whatever it changed, where tools/pr-gate.py requires it, and every night on dev (kit-nightly.yml,
-# which calls this file): a Mac runs those of what a change touches on its own simulator
-# (docs/guides/test-stack/who-tests-what.md), so pull requests into dev don't wait for a macOS runner.
+# A probe, never merged: one file of Swift, compiled in several ways.
 on:
-  pull_request:
-    branches: [main]
-  workflow_call:
-    inputs:
-      ref:
-        description: "The branch to test; empty is the one that started the run"
-        type: string
-        default: ""
   workflow_dispatch:
-
-# A newer push to the same PR supersedes the run in progress; the nightly run always finishes.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    # Its first iPhone has iOS 26, the oldest the app runs on. Nothing else in CI checks that one, and what only it gets
-    # wrong (FloatingTapsTests.swift) would pass unseen on a newer image.
+  probe:
     runs-on: macos-26
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: apps/ios/Kit
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref }}
-      # What ios-lint.yml checks on Linux before a change reaches dev, by the same script and SwiftLint version: here it
-      # shows that a Mac still finds the same.
-      - name: Install SwiftLint
-        run: node ../../../tools/swiftlint/run.mjs --install
-      - name: The app's UI rules (apps/ios/.swiftlint.yml)
-        run: node ../../../tools/swiftlint/run.mjs
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
-      # With made-up packages: this runner's Xcode builds a reviewed plugin and refuses any other.
-      - name: Xcode refuses a package plugin nobody reviewed
-        run: python3 ../../../tools/trust-swift-plugins-xcode-test.py
-      - name: Trust the reviewed package plugins
-        run: python3 ../../../tools/trust-swift-plugins.py
-      - name: Test on an iPhone simulator
+      - name: Try it
         run: |
-          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}')
-          # Wait for SpringBoard before UIKit tests start, and use this ready device
-          # instead of booting parallel test simulators on the shared runner.
-          xcrun simctl bootstatus "$DEVICE" -b
-          # A test that fails is run again, up to twice: a timing hiccup on a busy runner no longer fails
-          # the whole run (the result bundle still records the retries).
-          xcodebuild test -scheme CodyncKit-Package -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/CodyncKit.xcresult" -retry-tests-on-failure -test-iterations 3 -quiet
-      - name: Report test failures
-        if: failure()
-        run: |
-          if [ -d "$RUNNER_TEMP/CodyncKit.xcresult" ]; then
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/CodyncKit.xcresult"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: ios-kit-test-results
-          path: ${{ runner.temp }}/CodyncKit.xcresult
-          retention-days: 7
+          xcodebuild -version | head -1; xcrun swiftc --version | head -1
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
+          for WAY in $(seq 0 11); do
+            if xcrun swiftc -c -Onone -swift-version 6 -D "V$WAY" -sdk "$SDK" -target arm64-apple-ios26.0-simulator probe/probe.swift -o "$RUNNER_TEMP/v.o" > "$RUNNER_TEMP/v.log" 2>&1; then echo "PROBE V$WAY ok"
+            elif grep -q 'Stack dump' "$RUNNER_TEMP/v.log"; then echo "PROBE V$WAY CRASH $(grep -m1 -o 'While emitting IR.*' "$RUNNER_TEMP/v.log" | cut -c1-160)"
+            else echo "PROBE V$WAY no $(grep -m2 'error:' "$RUNNER_TEMP/v.log" | cut -c1-240)"; fi
+          done

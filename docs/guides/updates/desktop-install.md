@@ -4,8 +4,9 @@ description: Read before you change how the desktop app installs its own update,
 
 # Installing the desktop app's update
 
-How `apps/desktop/src/main/updates.ts` gets from a finished download to the new version. How it finds and
-downloads one, and when it may install by itself: [the desktop app](../updates.md#desktop-app).
+How `apps/desktop/src/main/updates.ts` gets from a finished download to the new version (macOS's installer job is in
+`ship-it.ts` beside it). How it finds and downloads one, and when it may install by itself:
+[the desktop app](../updates.md#desktop-app).
 
 ## Contents
 
@@ -65,11 +66,13 @@ The app can open again on its old version: ShipIt gives up after three tries, an
 there. So the record of an install (`updateInstalling`) holds the release, the version that asked for it and when. The next start that finds
 that same version running knows that the release isn't in place (`Updates.afterInstall`); a newer version someone
 installed by hand is no failure. On Windows and Linux nothing tells whether the installer still runs, so there an old
-copy opened within two minutes waits for the next start with this. Then:
+copy opened within two minutes waits two minutes more before it says so, or leaves it to its next start when it closes
+sooner; it doesn't install the release by itself meanwhile. Then:
 
 - **It is reported**: `app_update_failed` with the stage `swap` and a category of why, from the end of ShipIt's log
   (`~/Library/Caches/<app id>.ShipIt/ShipIt_stderr.log`, `installerFailure`). It goes by each error's domain and
-  code, since the words are in the Mac's language. `not_run`: ShipIt wrote nothing since it was asked.
+  code, since the words are in the Mac's language. `not_run`: ShipIt wrote nothing since it was asked. A log that can't
+  be read makes it `other`: the reason never keeps the app from starting.
 - **It is said and offered again**: the Update badge is there at once, and its tooltip, **Settings → Updates** and the
   menu bar's Updates menu say that the update didn't install. Only someone who chose the update (**Restart to update**
   or the badge) gets a dialog too, `UpdateNotInstalled`, with **Try again**.

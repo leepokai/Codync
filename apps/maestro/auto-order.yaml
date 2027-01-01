@@ -132,11 +132,25 @@ onFlowComplete:
           when:
             visible: "Edit profile"
           file: subflows/close-menu.yaml
-      - swipe:
-          from:
-            text: "${output.rows.second.name}.*"
-          direction: UP
-          duration: 20000
+      # iPhone: from the second row to the first by their places. A swipe by its direction ends over the list's bar, and a
+      # row let go there goes back to where it was.
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - swipe:
+                start: 30%, 21%
+                end: 30%, 15%
+                duration: 10000
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - swipe:
+                from:
+                  text: "${output.rows.second.name}.*"
+                direction: UP
+                duration: 20000
       - runFlow:
           file: subflows/rows-in-order.yaml
           env:

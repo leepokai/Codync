@@ -17,6 +17,7 @@ class ComputerScreensTest : Screens() {
     @Test fun `extensions-elsewhere`() = screen { elsewhere() }
     @Test fun `extensions-menu`() = screen { elsewhere(); tap("Computer: Mac mini, MacBook Pro: Needs you") }
     @Test fun `extensions-search`() = screen { tap("tab-more"); keyboard(); type("release") }
+    @Test fun `extensions-wide`() = screen(800, TABLET) { tap("tab-more") }
     @Test fun browsers() = screen { tap("tab-more"); tap("Browser") }
     @Test fun network() = screen(1500) { tap("tab-more"); tap("Network") }
     @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { tap("tab-more"); tap("Network"); tap("Older sessions: 1") }
@@ -45,7 +46,7 @@ class ComputerScreensTest : Screens() {
     @Test fun `marketplace-skills`() = screen { page(LinkPage.Marketplace); tap("Skills") }
     @Test fun `marketplace-search`() = screen { page(LinkPage.Marketplace); type("post") }
     @Test fun `marketplace-none`() = screen { page(LinkPage.Marketplace); type("zzz") }
-    @Test fun `marketplace-wide`() = screen(width = TABLET) { page(LinkPage.Marketplace) }
+    @Test fun `marketplace-wide`() = screen(800, TABLET) { page(LinkPage.Marketplace) }
     @Test fun `agent-install`() = screen { page(LinkPage.Marketplace); tap("Gemini CLI") }
     @Test fun `agent-installing`() = screen(twist = { tell("""{"agentSetups": [${setup("running")}]}""") }) {
         page(LinkPage.Marketplace); tap("Gemini CLI"); tap("Show")
@@ -119,7 +120,6 @@ class ComputerScreensTest : Screens() {
         """{"backend": "$agent", "step": "${if (agent.isEmpty()) "node" else "install"}", "term": "term-$agent", "command": "", "state": "$state"}"""
 
     private companion object {
-        const val TABLET = 840
         const val NOTHING = """{"items": []}"""
         const val GEAR = """{"skills": [{"name": "webapp-testing", "description": "Opens a web app and checks what it shows", "detail": "~/.claude/skills"},
             {"name": "changelog", "description": "", "detail": "~/.claude/skills/changelog"}], "connectors": [], "rules": [{"name": "CLAUDE.md", "description": "", "detail": "~/.claude/CLAUDE.md"}],

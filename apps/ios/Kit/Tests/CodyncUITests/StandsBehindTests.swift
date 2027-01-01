@@ -38,6 +38,36 @@ import UIKit
         #expect(await until { !place.opened })
     }
 
+    private struct ListBesidePage: View {
+        @Bindable var place: Place
+        let drawer: Drawer
+
+        var body: some View {
+            DrawerStage(drawer) {
+                Text(verbatim: "Bots").codyncSheet(isPresented: $place.opened) { Text(verbatim: "New bot") }
+            } threads: { Text(verbatim: "Threads") } page: {
+                // As wide as the window leaves it, as every page of the app is: the stage measures itself by it.
+                Color.clear
+            }
+        }
+    }
+
+    /// On an iPad the list stays beside the page a link opens: no drawer closes, and no tab changes over it.
+    @Test func aSheetOfTheListBesideThePageIsToldToCloseOnceALinkLeadsElsewhere() async {
+        let place = Place(), drawer = Drawer()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 1366))
+        window.rootViewController = UIHostingController(rootView: ListBesidePage(place: place, drawer: drawer))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        #expect(await until { drawer.stands })
+        place.opened = true
+        #expect(await until(10) { window.rootViewController?.presentedViewController != nil })
+        drawer.close(.left)
+        #expect(await until { !place.opened })
+        #expect(await until { !drawer.isLeft }, "the next sheet stays")
+    }
+
     @Test func theKeyboardMakesWayForTheDrawerHoweverItOpens() async {
         let drawer = Drawer()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))

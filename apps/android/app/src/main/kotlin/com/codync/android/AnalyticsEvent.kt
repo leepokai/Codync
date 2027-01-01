@@ -214,6 +214,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class VoiceCallStarted(val engine: VoiceEngineKind) : AnalyticsEvent("voice_call_started") {
         override val properties get() = mapOf("engine" to engine.json)
     }
+    /** A call went on while another page than its bot's chat was in front, once per call. */
+    data object VoiceCallLeftChat : AnalyticsEvent("voice_call_left_chat")
     /** How one engine of a call fared ([com.codync.android.core.CallQuality]). */
     data class VoiceCallQuality(val engine: VoiceEngineKind, val report: com.codync.android.core.CallQuality.Report) : AnalyticsEvent("voice_call_quality") {
         override val properties get() = mapOf("engine" to engine.json, "reconnects" to JsonPrimitive(report.reconnects),
@@ -479,6 +481,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class DrawerUsed(val list: DrawerList, val by: DrawerOpening, val ended: DrawerEnd) : AnalyticsEvent("drawer_used") {
         override val properties get() = mapOf("list" to list.json, "by" to by.json, "ended" to ended.json)
     }
+    /** The window has room for the list and the page beside each other, where there is no drawer (iOS `sidebarShown`): as the app starts, or made so. */
+    data object SidebarShown : AnalyticsEvent("sidebar_shown")
     /** A new thread was asked for (iOS `newThreadOpened`): where. */
     data class NewThreadOpened(val by: NewThreadPlace) : AnalyticsEvent("new_thread_opened") {
         override val properties get() = mapOf("by" to by.json)

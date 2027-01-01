@@ -7,6 +7,11 @@ extension EnvironmentValues {
     @Entry var standsAside = false
 }
 
+public extension EnvironmentValues {
+    /// The page has room for more than one column. `horizontalSizeClass` is the window's, of which a list may take a part.
+    @Entry internal(set) var isWidePage = false
+}
+
 /// The drawer under a tab's page, which moves aside as a whole.
 public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
     private let drawer: Drawer
@@ -22,36 +27,47 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
     }
 
     public var body: some View {
-        let open = min(1, drawer.x / drawer.width)
+        let open = drawer.stands ? 1 : min(1, drawer.x / drawer.width)
         ZStack(alignment: .leading) {
             panel(.bots, bots, open: open)
             if drawer.listsThreads { panel(.threads, threads, open: open) }
             page
                 .environment(\.standsAside, drawer.isOpen)
+                .environment(\.isWidePage, drawer.hasWidePage)
                 // Until it is back in its place: what is read or tapped by name before that is somewhere else by then.
                 .accessibilityHidden(drawer.isShown)
                 .background { HiddenTabs(drawer: drawer, hidden: drawer.isShown) }
                 .overlay { if drawer.isShown { PageEdge(open: open, tapped: drawer.isOpen ? { drawer.close() } : nil) } }
+                .overlay(alignment: .leading) {
+                    if drawer.stands { Palette.border.frame(width: 0.5).ignoresSafeArea() }
+                }
+                .padding(.leading, drawer.stands ? drawer.width : 0)
                 .offset(x: drawer.x)
                 .background { DrawnPlace(x: drawer.x, drawer: drawer) }
         }
         .background(Palette.background, ignoresSafeAreaEdges: .all)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { drawer.fit($0) }
+        // As high as it is without the keyboard over it.
+        .onGeometryChange(for: CGSize.self) {
+            CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom)
+        } action: { drawer.fit($0) }
+        // Its list was told by then (`standsBehind`).
+        .onChange(of: drawer.isLeft) { drawer.isLeft = false }
         .gesture(DrawerSwipe(drawer: drawer))
     }
 
     /// One of its lists, kept in its place while the other shows.
     private func panel(_ kind: AnalyticsEvent.DrawerList, _ list: some View, open: CGFloat) -> some View {
         let shown = drawer.shows(kind)
+        let inFront = shown && (drawer.isOpen || drawer.stands)
         return list
             .environment(\.standsStill, !shown)
-            .environment(\.standsBehind, !(shown && drawer.isOpen))
+            .environment(\.standsBehind, !inFront || drawer.isLeft)
             .frame(width: drawer.width)
             .offset(x: (open - 1) * 34)
             // Out of the way too, not only clear: a UI test finds its rows by where they are.
             .animation(nil) { $0.opacity(shown ? 1 : 0).offset(x: shown ? 0 : -2 * drawer.width) }
             .allowsHitTesting(shown)
-            .accessibilityHidden(!(shown && drawer.isOpen))
+            .accessibilityHidden(!inFront)
             .accessibilityAction(.escape) { drawer.close() }
     }
 }

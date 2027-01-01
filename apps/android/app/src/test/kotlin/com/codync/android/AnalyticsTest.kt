@@ -105,6 +105,8 @@ class AnalyticsTest {
         assertEquals("drawer_used", AnalyticsEvent.DrawerUsed(DrawerList.Bots, DrawerOpening.Swipe, DrawerEnd.Row).name)
         assertEquals("""{"list":"bots","by":"swipe","ended":"row"}""", json(AnalyticsEvent.DrawerUsed(DrawerList.Bots, DrawerOpening.Swipe, DrawerEnd.Row)))
         assertEquals("""{"list":"threads","by":"button","ended":"new"}""", json(AnalyticsEvent.DrawerUsed(DrawerList.Threads, DrawerOpening.Button, DrawerEnd.New)))
+        assertEquals("sidebar_shown", AnalyticsEvent.SidebarShown.name)
+        assertEquals("{}", json(AnalyticsEvent.SidebarShown))
         assertEquals("new_thread_opened", AnalyticsEvent.NewThreadOpened(NewThreadPlace.Tab).name)
         assertEquals("""{"by":"tab"}""", json(AnalyticsEvent.NewThreadOpened(NewThreadPlace.Tab)))
         assertEquals("thread_gone", AnalyticsEvent.ThreadGone(AwaitedThread.Notification).name)
@@ -121,6 +123,8 @@ class AnalyticsTest {
             json(AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Extensions, ConnectOutcome.Failed(ConnectFailure.SignIn))))
         assertEquals("""{"computers":2,"keys":"moved"}""", json(AnalyticsEvent.SignedOutPairingsMoved(2, MovedKeys.Moved)))
         assertEquals("""{"computers":1,"keys":"rescan"}""", json(AnalyticsEvent.SignedOutPairingsMoved(1, MovedKeys.Rescan)))
+        assertEquals("voice_call_left_chat", AnalyticsEvent.VoiceCallLeftChat.name)
+        assertEquals("{}", json(AnalyticsEvent.VoiceCallLeftChat))
         assertEquals("""{"engine":"gemini","reconnects":1,"stuck":"none","failure":"connection","ready_ms":1200}""",
             json(AnalyticsEvent.VoiceCallQuality(VoiceEngineKind.Gemini, CallQuality.Report(1_200, 1, VoiceStuck.None, VoiceFailureKind.Connection))))
         // An engine that was never ready leaves `ready_ms` out.

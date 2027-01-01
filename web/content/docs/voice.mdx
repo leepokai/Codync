@@ -13,10 +13,12 @@ When the message box is empty and the bot isn't working, the send button becomes
 
 The call bar floats at the top of the chat, and the chat stays readable and usable underneath. From left to right:
 
-- the bot's avatar: it pulses while the bot speaks, and tapping it then interrupts the reply
+- the bot's avatar: it pulses while the bot speaks, and tapping it then interrupts the reply; on the phone, a tap at any other time opens the bot's chat
 - a line of dots that follows your voice while you speak, ripples while the bot speaks, breathes slowly while it works, and rests as a still row otherwise; while the call connects, a line gliding back and forth takes its place until the voice can really hear you
 - the provider's name, whenever audio leaves your device (see "What goes where" below)
 - **Call settings** (the gear), **Mute**, and **End call** (the red ✕)
+
+On the iPhone and Android the call goes on whatever you open in the app: another chat, a thread, another tab. Its bar is at the top of each. You can be on one call at a time: **Call** in another bot's chat ends the one you're on and calls that bot. In the desktop app, opening another chat ends the call.
 
 Most bots wait for you to speak. Your [lead bot](/docs/bots#your-lead-bot) speaks first: once the call connects, it tells you in a sentence or two what deserves your attention, or greets you. If it's busy working, its reply comes when the work is done instead.
 
@@ -30,11 +32,11 @@ On Android, the call's notification shows the same: the call's state and what th
 
 ### From Shortcuts (iPhone)
 
-In the Shortcuts app, add Codync's **Open Live Mode** action and pick a **Bot**, or leave it empty to call your lead bot, whichever bot you made the lead; if you have none, it asks which bot. With a lead on more than one computer, it calls the first computer's, or the one you pick in **Settings → Shortcuts → Lead to call**. Running it opens that bot's chat and starts a call. Siri runs it too: say "Talk to Codync" or "Open Live Mode in Codync" to call your lead bot, or the same in your phone's language if it's one Codync has. The computer has to be online; otherwise the action stops with an error instead of starting a call.
+In the Shortcuts app, add Codync's **Open Live Mode** action and pick a **Bot**, or leave it empty to call your lead bot, whichever bot you made the lead; if you have none, it asks which bot. With a lead on more than one computer, it calls the first computer's, or the one you pick in **Settings → Shortcuts → Lead to call**. Running it opens that bot's chat and starts a call, in place of one you're on with another bot. Siri runs it too: say "Talk to Codync" or "Open Live Mode in Codync" to call your lead bot, or the same in your phone's language if it's one Codync has. The computer has to be online; otherwise the action stops with an error instead of starting a call.
 
 ### From the app icon (Android)
 
-Touch and hold the Codync icon and choose **Talk to Codync**: it opens your lead bot's chat and starts a call, like Open Live Mode without a bot. With a lead on more than one computer, it calls the first computer's, or the one you pick in **Settings → Shortcuts → Lead to call**. With no lead, it opens Bots so you can pick one; a computer that can't be reached shows an error instead of starting a call.
+Touch and hold the Codync icon and choose **Talk to Codync**: it opens your lead bot's chat and starts a call, like Open Live Mode without a bot. If you're on a call already, it only opens the chat. With a lead on more than one computer, it calls the first computer's, or the one you pick in **Settings → Shortcuts → Lead to call**. With no lead, it opens Bots so you can pick one; a computer that can't be reached shows an error instead of starting a call.
 
 ## Choose a voice engine
 

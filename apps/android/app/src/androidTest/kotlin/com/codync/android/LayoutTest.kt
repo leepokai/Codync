@@ -16,6 +16,7 @@ import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -129,6 +130,81 @@ class LayoutTest {
         assertEquals(listOf("bot-3"), read())
         // Now the button to the list speaks for the first.
         compose.onNode(hasTestTag("open-drawer") and hasStateDescription("Unread")).assertIsDisplayed()
+    }
+
+    @Test fun aWideWindowHasTheListBesideThePage() = compose.withPreviewAccounts(computer) { accounts ->
+        val wide = DpSize(900.dp, 1000.dp)
+        val window = mutableStateOf(wide)
+        val roster = mutableStateOf(starting)
+        compose.runOnUiThread { accounts.showChats(emptyList()) }
+        compose.setContent {
+            // Which page shows is the account's.
+            val live by accounts.state.collectAsState()
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(window.value)) {
+                Hosted {
+                    CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage),
+                        mapOf(computer.id to roster.value), accounts)
+                }
+            }
+        }
+        val menu = compose.onNodeWithTag("open-drawer")
+        val lastRow = compose.onNodeWithText("Bot 5")
+        val threads = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Thread list"))
+        fun place(node: SemanticsNodeInteraction) = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        menu.assertDoesNotExist()
+        val list = place(lastRow)
+        assertTrue("the page starts where the list ends", list.right <= place(compose.onNode(chatTitle and hasText("Bot 1"))).left)
+        assertTrue("the tabs are the page's", list.right <= place(compose.onNode(tab("Bots"))).left)
+        // A row changes the chat beside it, and the list stays.
+        compose.onNodeWithText("Bot 3").performClick()
+        compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        lastRow.assertIsDisplayed()
+        // The threads have their own list, the cards the bots'.
+        compose.onNode(tab("Threads")).performClick()
+        threads.assertIsDisplayed()
+        lastRow.assertDoesNotExist()
+        menu.assertDoesNotExist()
+        compose.onNode(tab("More")).performClick()
+        lastRow.assertIsDisplayed()
+        threads.assertDoesNotExist()
+        menu.assertDoesNotExist()
+        // Made narrow, the window has the list under the page again.
+        compose.runOnUiThread { window.value = DpSize(412.dp, 892.dp) }
+        menu.assertIsDisplayed()
+        lastRow.assertDoesNotExist()
+        // Before there is a bot the page says how to make the first, or the list beside it, never both.
+        val invitation = compose.onNodeWithText("No bots yet")
+        compose.onNode(tab("Bots")).performClick()
+        // Caught up (`rev`): until then the open chat's bot may yet come back, and the page waits for it.
+        val current = buildJsonObject { put("startThread", true); put("rev", 0) }
+        compose.runOnUiThread { roster.value = starting.copy(bots = emptyList(), hello = current) }
+        invitation.assertIsDisplayed()
+        compose.runOnUiThread { window.value = wide }
+        invitation.assertIsDisplayed()
+    }
+
+    /** No drawer closes there and no tab changes over the list, which is all that closes its menus elsewhere. */
+    @Test fun aLinkClosesWhatTheListBesideThePageHasOpen() = compose.withPreviewAccounts(computer) { accounts ->
+        val context = mutableStateOf(app)
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 1000.dp))) {
+                Hosted { CodyncApp(context.value, mapOf(computer.id to starting), accounts) }
+            }
+        }
+        val ofTheBar = compose.onNodeWithText("New group chat")
+        val ofARow = compose.onNodeWithText("Edit profile")
+        fun openBars() = compose.onNodeWithContentDescription("New").performClick()
+        openBars()
+        ofTheBar.assertIsDisplayed()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Bots) }
+        ofTheBar.assertDoesNotExist()
+        compose.onNodeWithText("Bot 5").performTouchInput { longClick() }
+        ofARow.assertIsDisplayed()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 2, navigationPage = LinkPage.Bots) }
+        ofARow.assertDoesNotExist()
+        // What is opened after that stays.
+        openBars()
+        ofTheBar.assertIsDisplayed()
     }
 
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
@@ -377,6 +453,66 @@ class LayoutTest {
         holds("")
     }
 
+    @Test fun aCallGoesOnWithItsBarOnEveryPageAndItsBotLeadsBackToTheirChat() = compose.withPreviewAccounts(computer) { accounts ->
+        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+        val busy = starting.copy(bots = starting.bots.map { if (it.id == "bot-1") it.copy(work = listOf(waits)) else it })
+        val shown = mutableStateOf(busy)
+        compose.runOnUiThread { accounts.showChats(emptyList()) }
+        compose.setContent {
+            // Which page shows is the account's.
+            val live by accounts.state.collectAsState()
+            Hosted {
+                CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage),
+                    mapOf(computer.id to shown.value), accounts)
+            }
+        }
+        val bar = compose.onNodeWithContentDescription("End call")
+        val face = compose.onNodeWithTag("call-bot")
+        val callButton = compose.onNodeWithContentDescription("Call")
+        callButton.assertIsDisplayed()
+        // The line of the bar never stands still: step the clock by hand.
+        compose.mainClock.autoAdvance = false
+        fun settle() = compose.mainClock.advanceTimeBy(1_000)
+        fun turnTo(page: String) {
+            compose.onNode(tab(page)).performClick()
+            settle()
+        }
+        fun ring(voice: VoiceCallViewState?) {
+            compose.runOnUiThread { shown.value = busy.copy(voice = voice) }
+            settle()
+        }
+        ring(VoiceCallViewState("call-1", "bot-1", VoiceState(VoicePhase.Listening)))
+        bar.assertIsDisplayed()
+        // In its bot's own chat already.
+        face.assertIsNotEnabled()
+        callButton.assertDoesNotExist()
+        turnTo("More")
+        bar.assertIsDisplayed()
+        val first = compose.onNodeWithText("Workflows").fetchSemanticsNode().boundsInRoot
+        assertTrue("the cards start under the bar", bar.fetchSemanticsNode().boundsInRoot.bottom <= first.top)
+        turnTo("Threads")
+        compose.onNodeWithText("New thread with Bot 1").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+        settle()
+        compose.onNodeWithTag("thread-title").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        // Another bot's chat, which offers a call of its own.
+        compose.runOnUiThread { requireNotNull(accounts.store(computer.id)).openBot("bot-3") }
+        settle()
+        compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        bar.assertIsDisplayed()
+        callButton.assertIsDisplayed()
+        turnTo("More")
+        face.performClick()
+        settle()
+        compose.onNode(tab("Bots")).assertIsSelected()
+        compose.onNode(chatTitle and hasText("Bot 1")).assertIsDisplayed()
+        ring(null)
+        bar.assertDoesNotExist()
+        callButton.assertIsDisplayed()
+    }
+
     @Test fun aConversationGoesBackToTheThreadItWasOpenedFrom() = compose.withPreviewAccounts(computer) { accounts ->
         val own = listOf(ShownChat(computer.id, "bot-1"))
         val conversation = own + ShownChat(computer.id, "bot-2")
@@ -385,7 +521,7 @@ class LayoutTest {
         compose.setContent {
             Hosted {
                 MainTabs(app.copy(chats = chats.value), listOf(starting), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, front.value, { front.value = it }) { _, tabs ->
-                    tabs.leading()
+                    tabs.leading?.invoke()
                 }
             }
         }

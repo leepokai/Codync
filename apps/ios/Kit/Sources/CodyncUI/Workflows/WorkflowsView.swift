@@ -11,7 +11,6 @@ public struct WorkflowsView: View {
     @State private var query = ""
     @State private var error: String?
     @State private var loaded = false
-    @State private var pinRevision = 0
 
     public init(open: @escaping (WorkflowSummary) -> Void) { self.open = open }
 
@@ -69,11 +68,10 @@ public struct WorkflowsView: View {
     }
 
     private func pinItem(_ workflow: WorkflowSummary) -> MenuItem {
-        let _ = pinRevision
+        let _ = PinnedWorkflows.revision
         let pinned = PinnedWorkflows.contains(workflow.id, computer: model.computer.id)
         return MenuItem(pinned ? "Unpin" : "Pin", icon: pinned ? "pin.slash" : "pin") {
             PinnedWorkflows.toggle(workflow.id, computer: model.computer.id)
-            pinRevision += 1
         }
     }
 }
@@ -154,8 +152,13 @@ struct WorkflowIdLine: View {
 }
 
 /// Pins live on this phone only, under `pinnedWorkflows.{computerId}`, at most 20.
-public enum PinnedWorkflows {
+@MainActor public enum PinnedWorkflows {
     public static let limit = 20
+    /// Goes up with each change, whichever page made it: a view that shows the pins reads it.
+    public static var revision: Int { changes.count }
+    private static let changes = Changes()
+
+    @MainActor @Observable fileprivate final class Changes { var count = 0 }
 
     public static func key(_ computer: ComputerID) -> String { "pinnedWorkflows.\(computer)" }
 
@@ -174,10 +177,12 @@ public enum PinnedWorkflows {
             if next.count > limit { next = Array(next.prefix(limit)) }
         }
         defaults.set(next, forKey: key(computer))
+        changes.count += 1
     }
 
     public static func remove(_ id: String, computer: ComputerID, defaults: UserDefaults = .standard) {
         let next = ids(computer, defaults: defaults).filter { $0 != id }
         defaults.set(next, forKey: key(computer))
+        changes.count += 1
     }
 }

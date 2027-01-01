@@ -3,8 +3,8 @@ package com.codync.android
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
-/** The computer without any chat's or thread's rows: what a list of bots is drawn from. */
-internal fun AppState.withoutRows() = copy(entries = emptyList(), threadEntries = emptyMap(), mirrorRevision = 0)
+/** The computer without any chat's or thread's rows, and without its call, which draws itself ([LocalCall]): what a list of bots is drawn from. */
+internal fun AppState.withoutRows() = copy(entries = emptyList(), threadEntries = emptyMap(), mirrorRevision = 0, voice = null)
 
 /** What a chat's row is drawn from besides its own entry: neither the other rows nor what is being typed. */
 internal fun AppState.aroundRows() = withoutRows().copy(drafts = emptyMap())

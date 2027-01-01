@@ -78,6 +78,8 @@ private struct Pages: View {
     private let remote = FakeRemote(.ready(.direct))
     private let window: UIWindow
     private let store: BotStore
+    /// Who holds the call that a thread's page has the bar of.
+    private let accounts: AccountStore
     private let suite: String
     private let way = Way()
     private var buttons: BarButtons
@@ -90,12 +92,13 @@ private struct Pages: View {
         let (storage, suite) = context()
         self.suite = suite
         store = BotStore(computer: randomComputer("Mac"), storage: storage) { [remote] _ in remote }
+        accounts = AccountStore(storage: storage, cloud: nil)
         await remote.setAnswer("threadEntries", #"{"entries":[]}"#)
         store.setActive(true)
         #expect(await until { await self.remote.subscribed })
         await call(name)
         let task = try #require(store.bot("b1")?.work.first)
-        window.rootViewController = UIHostingController(rootView: Pages(way: way, task: task).environment(store))
+        window.rootViewController = UIHostingController(rootView: Pages(way: way, task: task).environment(store).environment(accounts))
         window.makeKeyAndVisible()
         await arrive()
     }
@@ -103,6 +106,7 @@ private struct Pages: View {
     func close() {
         window.isHidden = true
         store.retire()
+        accounts.retire()
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
     }
 

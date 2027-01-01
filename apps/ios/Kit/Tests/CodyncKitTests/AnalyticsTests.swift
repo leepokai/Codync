@@ -119,6 +119,8 @@ import Testing
     #expect(AnalyticsEvent.drawerUsed(.bots, .swipe, .row).name == "drawer_used")
     #expect(try json(.drawerUsed(.bots, .swipe, .row)) == #"{"by":"swipe","ended":"row","list":"bots"}"#)
     #expect(try json(.drawerUsed(.threads, .button, .new)) == #"{"by":"button","ended":"new","list":"threads"}"#)
+    #expect(AnalyticsEvent.sidebarShown.name == "sidebar_shown")
+    #expect(try json(.sidebarShown) == "{}")
     #expect(AnalyticsEvent.newThreadOpened(.tab).name == "new_thread_opened")
     #expect(try json(.newThreadOpened(.tab)) == #"{"by":"tab"}"#)
     #expect(AnalyticsEvent.threadGone(.notification).name == "thread_gone")
@@ -138,6 +140,8 @@ import Testing
     #expect(AnalyticsEvent.connectorConnectTapped(.chat, step: .setup).name == "connector_connect_tapped")
     #expect(AnalyticsEvent.connectorConnectFinished(.chat, outcome: .cancelled).name == "connector_connect_finished")
     #expect(try json(.voiceCallStarted(.onDevice)) == #"{"engine":"on_device"}"#)
+    #expect(AnalyticsEvent.voiceCallLeftChat.name == "voice_call_left_chat")
+    #expect(try json(.voiceCallLeftChat) == "{}")
     #expect(try json(.voiceCallQuality(.gemini, readyMs: 1200, reconnects: 1, stuck: .none, failure: .connection))
         == #"{"engine":"gemini","failure":"connection","ready_ms":1200,"reconnects":1,"stuck":"none"}"#)
     // An engine that was never ready leaves `ready_ms` out.

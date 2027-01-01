@@ -105,8 +105,10 @@ private struct NoChatPage: View {
         let outdated = accounts.outdated(of: shown)
         ScrollView {
             if !app.drawer.stands {
-                UpdateNotices(outdated: outdated)
-                if outdated.isEmpty { EmptyRoster(shown: shown).padding(.horizontal, Space.s16) }
+                VStack(spacing: 0) {
+                    UpdateNotices(outdated: outdated)
+                    if outdated.isEmpty { EmptyRoster(shown: shown).padding(.horizontal, Space.s16) }
+                }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)

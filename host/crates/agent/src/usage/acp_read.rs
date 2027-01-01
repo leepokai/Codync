@@ -160,7 +160,7 @@ impl Talk<'_> {
         match incoming {
             Incoming::Update(update) => self.note(update.event),
             // A request dropped unanswered refuses itself.
-            Incoming::Notification { .. } | Incoming::Request(_) => {}
+            Incoming::OwnTurn { .. } | Incoming::Notification { .. } | Incoming::Request(_) => {}
             Incoming::Closed { .. } => bail!("the agent closed"),
         }
         Ok(())

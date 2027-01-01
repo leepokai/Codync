@@ -1,7 +1,7 @@
 //! A request that ends without an answer on its card (docs/features/marketplace/request-cards.md): its connector works
 //! by now, its bot asked again or took it back, or nobody waits for it any more.
 
-use super::{MUTATION, RequestKind, RequestStatus, close, go_on, is_for, text};
+use super::{MUTATION, RequestKind, RequestStatus, close, finish_with, is_for, text};
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::market::{Connector, connectors, health, verify};
@@ -59,7 +59,7 @@ async fn answer(hub: &Arc<Hub>, id: &str, check: Check) -> Result<()> {
     }
     let _guard = MUTATION.lock().await;
     for card in answered_by(&hub.store, id)? {
-        if let Err(error) = go_on(hub, &card, id) {
+        if let Err(error) = finish_with(hub, &card, id) {
             tracing::warn!(connector = id, card = card.id, error = format!("{error:#}"), "a request didn't complete");
         }
     }

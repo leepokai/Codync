@@ -209,6 +209,9 @@ pub enum Event {
     TurnStopped,
     /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
     StopForced,
+    /// Before it heard a turn's prompt, the agent asked the user something or didn't answer (`agent::bot::opening`):
+    /// such a turn couldn't be answered or stopped until 2.67.1.
+    SessionStartStalled,
     TurnFinished,
     /// A reply said something and then passed too ("Done. (pass)"), so the token was cut from it (`agent::bot::turn`);
     /// it was shown until 2.65.0.
@@ -409,6 +412,8 @@ pub enum Event {
     WorkflowFileMoved,
     WorkflowSharedRun,
     WorkflowProjectReviewed,
+    /// Preview or approval of a registered file.
+    WorkflowFileReviewed,
     WorkflowComposition,
     NativeWorkflowSeen,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
@@ -581,6 +586,9 @@ pub enum Event {
     /// A request card closed with no answer (`kind`; `reason`: `market::requests::over::Why`; for `age`, `connected`:
     /// whether its connector worked for the bot all the same).
     ConnectionRequestExpired,
+    /// A request card's answer didn't complete it (`connectorRequestFinish`; `kind`, `source`: `chat`, `thread` or
+    /// `group`, `error`). Bug: through 2.67.0 `actor_gone` for every card in a thread whose work had ended.
+    ConnectionRequestFailed,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -627,6 +635,9 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
+    /// A message of the user's still waited as the agent began its second turn by itself in the running one (`agent`,
+    /// `chat`): turns of its own go ahead of it.
+    OwnTurnBeforeMessage,
     /// An agent told to stop in two rounds it began after the user's Stop began a third (`agent`): that didn't end its goal.
     OwnTurnAfterStop,
     /// The user pressed Stop again, in a turn the agent began by itself right after a Stop pressed between two (`agent`,
@@ -1110,6 +1121,7 @@ impl Event {
             Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",
             Self::StopForced => "stop_forced",
+            Self::SessionStartStalled => "session_start_stalled",
             Self::TurnFinished => "turn_finished",
             Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",
@@ -1200,6 +1212,7 @@ impl Event {
             Self::NativeWorkflowSeen => "native_workflow_seen",
             Self::WorkflowComposition => "workflow_composition",
             Self::WorkflowSharedRun => "workflow_shared_run",
+            Self::WorkflowFileReviewed => "workflow_file_reviewed",
             Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
@@ -1267,6 +1280,7 @@ impl Event {
             Self::FolderTrustGranted => "folder_trust_granted",
             Self::FolderTrustDeclined => "folder_trust_declined",
             Self::ConnectionRequestExpired => "connection_request_expired",
+            Self::ConnectionRequestFailed => "connection_request_failed",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::AlertPushed => "alert_pushed",
@@ -1284,6 +1298,7 @@ impl Event {
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",
+            Self::OwnTurnBeforeMessage => "own_turn_before_message",
             Self::OwnTurnAfterStop => "own_turn_after_stop",
             Self::StopBetweenRoundsLost => "stop_between_rounds_lost",
             Self::ThreadSettled => "thread_settled",

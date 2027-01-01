@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
 
 /// The name it answers `initialize` with.
 pub const NAME: &str = "codync-codex";
@@ -72,7 +72,13 @@ impl CodexAgent {
         Ok(fields)
     }
 
-    async fn answer(&self, client: Arc<Client>, method: &str, params: Value) -> Result<Value, RpcError> {
+    async fn answer(
+        &self,
+        client: Arc<Client>,
+        method: &str,
+        params: Value,
+        answered: oneshot::Receiver<()>,
+    ) -> Result<Value, RpcError> {
         match method {
             "initialize" => {
                 let asked = &params["clientCapabilities"];
@@ -109,7 +115,8 @@ impl CodexAgent {
                 archived.map(|()| json!({}))
             }
             "session/prompt" => {
-                self.session(&params).await?.prompt(&params["prompt"], &params["_meta"]["outputSchema"]).await
+                let schema = &params["_meta"]["outputSchema"];
+                self.session(&params).await?.prompt(&params["prompt"], schema, answered).await
             }
             "_session/steering" => self.session(&params).await?.steer(&params["prompt"]).await,
             "session/set_mode" => {
@@ -132,8 +139,14 @@ impl CodexAgent {
 }
 
 impl Agent for CodexAgent {
-    async fn request(self: Arc<Self>, client: Arc<Client>, method: String, params: Value) -> Result<Value, RpcError> {
-        self.answer(client, &method, params).await
+    async fn request(
+        self: Arc<Self>,
+        client: Arc<Client>,
+        method: String,
+        params: Value,
+        answered: oneshot::Receiver<()>,
+    ) -> Result<Value, RpcError> {
+        self.answer(client, &method, params, answered).await
     }
 
     async fn notification(self: Arc<Self>, _client: Arc<Client>, method: String, params: Value) {

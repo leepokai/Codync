@@ -27,6 +27,8 @@ use serde_json::{Value, json};
 /// Composio's own connector in the MCP Registry: its hosted server at [`CONNECT_HOST`].
 pub(super) const REGISTRY_NAME: &str = "io.github.ComposioHQ/composio";
 const CONNECT_HOST: &str = "connect.composio.dev";
+/// The header a connector added by [`CONNECT_HOST`]'s URL sends a consumer key in.
+pub(super) const KEY_HEADER: &str = "x-consumer-api-key";
 /// Connector ids for Composio apps: `composio-<toolkit slug>`.
 pub const PREFIX: &str = "composio-";
 pub(super) const SLOT: &str = "composio";
@@ -103,7 +105,7 @@ pub fn connections(store: &Store) -> Result<Vec<Connection>> {
 }
 
 /// The toolkit of the connected app whose connector is `id`. None for an installed connector, whose id can start with
-/// [`PREFIX`] too: "Composio MCP" is `composio-mcp`.
+/// [`PREFIX`] too when it was added through 2.67.0: "Composio MCP" was `composio-mcp`.
 pub fn toolkit_of<'a>(store: &Store, id: &'a str) -> Result<Option<&'a str>> {
     let Some(toolkit) = id.strip_prefix(PREFIX) else { return Ok(None) };
     let installed = super::connectors(store)?.iter().any(|c| c.id == id);

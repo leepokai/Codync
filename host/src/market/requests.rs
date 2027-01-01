@@ -8,11 +8,12 @@ pub use over::{Check, connected};
 
 use super::connectors;
 use crate::analytics::{self, Event};
+use crate::chat::{prompt::TOLD, work};
 use crate::prompt::NoteKind;
 use crate::{
     agent::bot::{Cmd, Refresh},
     hub::Hub,
-    store::{Entry, EntryKind, Lane, now_ms},
+    store::{BotConfig, Entry, EntryKind, Lane, now_ms},
 };
 use anyhow::{Result, anyhow, bail, ensure};
 use over::Why;
@@ -84,7 +85,7 @@ pub fn asks(card: &Entry) -> Option<(String, bool)> {
 pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result<Value> {
     hub.store.bot(bot)?.filter(|b| !b.deleted && !b.config.is_group()).ok_or_else(|| anyhow!("unknown bot"))?;
     // A card a group chat raises in its room is its bot's: the bot's connectors change, and the room shows who.
-    let asker = crate::chat::work::chat_owner(hub, bot);
+    let asker = work::chat_owner(hub, bot);
     match name {
         "search_connectors" => super::browse_connectors(&hub.store, text(args, "query")?, "").await,
         "list_connectors" => super::list_connectors(&hub.store),
@@ -305,7 +306,10 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
         .as_str()
         .or(args["connectorId"].as_str())
         .ok_or_else(|| anyhow!("choose a connector"))?;
-    if kind != RequestKind::App {
+    if kind == RequestKind::App {
+        // By the app the card names: a connector can have its id (`composio::toolkit_of`).
+        super::verify::app(&hub.store, text(request, "toolkit")?).await?;
+    } else {
         super::update_connectors(&hub.store, |all| {
             let c = all.iter_mut().find(|c| c.id == connector_id).ok_or_else(|| anyhow!("unknown connector"))?;
             if request["connectorId"].is_null() && request["registryName"].as_str() != c.registry_name.as_deref() {
@@ -329,34 +333,45 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
             }
             Ok(())
         })?;
+        super::verify::verify(&hub.store, connector_id, hub.port).await?;
     }
-    super::verify::verify(&hub.store, connector_id, hub.port).await?;
     // The check can take a while, and removing the connector meanwhile cancels the request (`connector_removed`).
     waiting(hub, id)?;
-    go_on(hub, &e, connector_id)
+    finish_with(hub, &e, connector_id)
 }
 
 /// Request `e`'s connector `connector_id` works: it is on for the bot that asked from now on, which goes on with it.
-fn go_on(hub: &Arc<Hub>, e: &Entry, connector_id: &str) -> Result<Value> {
+fn finish_with(hub: &Arc<Hub>, e: &Entry, connector_id: &str) -> Result<Value> {
     let request = &e.data["connectionRequest"];
     let bot = text(request, "botId")?;
-    let row = hub.store.bot(bot)?.ok_or_else(|| anyhow!("unknown bot"))?;
+    // A thread's sessions get its bot's connectors (`Actor::home`), never its own row's.
+    let owner = work::owner(&hub.store, bot);
+    let row = hub.store.bot(&owner)?.ok_or_else(|| anyhow!("unknown bot"))?;
     let mut enabled = row.config.connectors;
     if !enabled.iter().any(|s| s == connector_id) {
         enabled.push(connector_id.to_owned());
     }
-    hub.update_bot(&json!({"id":bot,"connectors":enabled}))?;
+    hub.update_bot(&json!({"id":owner,"connectors":enabled}))?;
+    // A thread's actor stopped as its work ended: it starts again to open its session with the tools.
+    let woke = owner != bot && work::wake(hub, bot)?;
     hub.send_cmd(bot, Cmd::RefreshTools(Refresh::Asked))?;
-    let note = format!(
-        "Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.",
-        request["title"].as_str().unwrap_or_default()
-    );
-    complete(hub, e, NoteKind::Connection, &note)
+    let note = set_up(request["title"].as_str().unwrap_or_default());
+    let done = complete(hub, e, NoteKind::Connection, &note);
+    if woke {
+        // It has work again, unless the request was cancelled meanwhile.
+        work::rest(hub, &owner, bot);
+    }
+    done
+}
+
+/// What a chat goes on with once the connection `name` is set up.
+fn set_up(name: &str) -> String {
+    format!(
+        "Connection setup completed: {name}. Credentials were submitted securely and are not in this conversation. Continue your work."
+    )
 }
 
 /// Marks request `e` ready and resumes its bot once with `note`, unless the request was cancelled meanwhile.
-/// The chat shows `note` as written; the bot reads it as a `<codync_note>` of `kind` (a site, a username and a
-/// connector's title are outside words).
 fn complete(hub: &Arc<Hub>, e: &Entry, kind: NoteKind, note: &str) -> Result<Value> {
     let bot = text(&e.data["connectionRequest"], "botId")?.to_owned();
     let entry = hub.edit_entry(&e.id, |card| {
@@ -364,21 +379,36 @@ fn complete(hub: &Arc<Hub>, e: &Entry, kind: NoteKind, note: &str) -> Result<Val
         card.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
         Ok(true)
     })?;
-    let lane = Lane::main(&e.bot_id);
-    let text = kind.element().data(note).to_string();
-    let (ack, added) = hub.add_entry_once(
-        &format!("connection-ack-{}", e.id),
-        &lane,
-        EntryKind::User,
-        0,
-        // Written for the user, not by them: memory doesn't take it as their words, and the apps show Codync's own
-        // sentence (`ours`) in their language. A resend reads `told`.
-        &json!({"text": note, (crate::chat::prompt::TOLD): &text, "status": "queued", "from": "host", "ours": true}),
-    )?;
-    if added {
-        hub.send_cmd(&resumed(hub, e, &bot)?, Cmd::Send { lane, entry_id: ack.id, text })?;
+    let thread = hub.store.bot(&bot)?.map(|row| row.config).filter(BotConfig::in_box);
+    if let Some(thread) = thread {
+        work::resume(hub, &thread, &ack_id(&e.id), message(kind, note))?;
+    } else if let Some(go_on) = go_on(hub, &ack_id(&e.id), Lane::main(&e.bot_id), kind, note)? {
+        hub.send_cmd(&resumed(hub, e, &bot)?, go_on)?;
     }
     Ok(json!({"entry":entry}))
+}
+
+/// The message that resumes a chat after `what` it waited for.
+fn ack_id(what: &str) -> String {
+    format!("connection-ack-{what}")
+}
+
+/// Adds `note` to `lane` as message `id` and gives the command that resumes a chat with it; none when it was added
+/// before.
+fn go_on(hub: &Hub, id: &str, lane: Lane, kind: NoteKind, note: &str) -> Result<Option<Cmd>> {
+    let data = message(kind, note);
+    let text = data[TOLD].as_str().unwrap_or_default().to_owned();
+    let (ack, added) = hub.add_entry_once(id, &lane, EntryKind::User, 0, &data)?;
+    Ok(added.then_some(Cmd::Send { lane, entry_id: ack.id, text }))
+}
+
+/// `note` as the message a chat goes on with. The chat shows it as written; the bot reads it as a `<codync_note>` of
+/// `kind` (a site, a username and a connector's title are outside words).
+fn message(kind: NoteKind, note: &str) -> Value {
+    let told = kind.element().data(note).to_string();
+    // Written for the user, not by them: memory doesn't take it as their words, and the apps show Codync's own
+    // sentence (`ours`) in their language. A resend reads `told`.
+    json!({"text": note, (TOLD): told, "status": "queued", "from": "host", "ours": true})
 }
 
 /// Who goes on after `bot`'s request `e`: the bot, or for a card in a group its group chat there, which asked, set
@@ -398,7 +428,7 @@ fn resumed(hub: &Arc<Hub>, e: &Entry, bot: &str) -> Result<String> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::store::{BotConfig, Store};
+    use crate::store::Store;
     use std::path::{Path, PathBuf};
 
     pub(in crate::market) fn fixture() -> (Arc<Hub>, PathBuf) {
@@ -728,7 +758,7 @@ pub(super) mod tests {
         // The chat shows the note as written; a resend of it reads the tagged note the bot heard.
         let ack = hub.store.entry(&format!("connection-ack-{id}")).unwrap();
         let told = NoteKind::Login.element().data(ack.data["text"].as_str().unwrap()).to_string();
-        assert_eq!(ack.data[crate::chat::prompt::TOLD], told);
+        assert_eq!(ack.data[TOLD], told);
         assert_eq!(ack.data["ours"], true, "each app shows Codync's sentence in its own language");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);

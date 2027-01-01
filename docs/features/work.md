@@ -56,7 +56,7 @@ own, and reads and writes its bot's memory as the thread's own turn ([memory](#m
 No client lists a thread bot. `Store::bots()` leaves them out, `emit_bot` for one emits its bot instead, and its
 entries leave as `threadEntry` events, not `entry`.
 
-A thread works one task per turn. When the turn ends the task is done and reported (unless a message of the user's
+A thread works one task per turn. When the turn ends the task is done and reported (unless a message
 waits in its [thread](#talking-to-a-thread): that message's turn is the task's end); a thread with no task left ends (its
 actor and agent process stop; its transcript stays for its tasks' details, and a message to one of them starts it again). A thread bot no task names any more is
 deleted with its transcript; one whose tasks went to the [archive](#older-threads) is parked there instead.
@@ -95,10 +95,10 @@ the user (`needsYou`: an approval, a choice, a sign-in) keeps its seat, so the u
 the ceiling. A thread that only waits for an answer to what it asked gives its
 seat up (`dispatch::only_waits`, `seat: false` on the wire). When the answer comes with no seat free, its task is first
 in line (`back_in_line`, `work_waits_for_seat`) and goes on where it was (`paused`), a routine's run too, whose time
-limit counts on meanwhile. It never gives way to another either: it has no seat to give. The count can still be over it two ways: a message the user writes
-to a thread that had ended ([talking to a thread](#talking-to-a-thread)) works there again at once, and a lowered
+limit counts on meanwhile. It never gives way to another either: it has no seat to give. The count can still be over it: a message the user writes
+to a thread that had ended ([talking to a thread](#talking-to-a-thread)), or a card they complete there, works there again at once, and a lowered
 `maxThreads` stops nothing that works. Nothing new starts until fewer than `maxThreads` work, and `work::lines` says the
-count is over and names both. The host counts `work_over_ceiling` when a reopened thread takes a seat past it (`cause:
+count is over and names the message and the lowering. The host counts `work_over_ceiling` when a reopened thread takes a seat past it (`cause:
 reopened`), or should a dispatcher pass ever seat more work past it than it found (`cause: dispatch`, a bug).
 
 A new thread waits for any turn of the bot to end, a routine run's too (it shares its actor); that turn's end looks
@@ -250,7 +250,7 @@ chat's own queue: nothing here is a second copy of it.
   Steering into an existing delegated turn keeps the original destination. A decision answer stays part of the
   work that requested it.
 - **After it ended.** A done, failed or stopped task whose thread bot still exists (it is kept with the task, in the
-  [archive](#older-threads) after a week, until the user's `threadKeepDays`) takes a message too. The first one reopens it: `working` again, under Threads, `startedAt` now, counted
+  [archive](#older-threads) after a week, until the user's `threadKeepDays`) takes a message too, and a completed [request card](marketplace/apps.md#when-a-bot-asks-for-an-app). The first one reopens it: `working` again, under Threads, `startedAt` now, counted
   among the bot's running threads even past `maxThreads` (the user asked), so the dispatcher starts nothing else while
   the bot is over its ceiling, and neither it nor the hourly look ends the thread. The thread's actor starts again and
   opens its session as an actor does after a restart: `session/load` or `session/resume` where the agent can, so
@@ -258,7 +258,7 @@ chat's own queue: nothing here is a second copy of it.
   the user's words and notes, what it reported; not when a fallback's recap of the conversation already told it,
   [agent fallback](agent-fallback.md)). A worktree that was kept is its folder again; one that was
   removed or is gone leaves the thread in its folder (`Task::folder`). The answer stays in the thread. The task keeps its result and notes for
-  recall. Its saved `replyTo` is `thread` for this round, so it creates no report, even on failure or restart.
+  recall. Its saved `replyTo` is `thread` for this round (a card leaves it), so it creates no report, even on failure or restart.
   New words from the bot (`update_task`) restore `source`, and so does the task starting again in a new
   thread (tried again or gave way). An answer to a decision or a thread's question keeps the existing
   destination. The preceding delegation keeps its own report. A
@@ -1384,7 +1384,7 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 
 The phones' thread page takes its top right from Claude's app: after the [pull request](#pull-requests), one glass
 capsule holds what a tap reaches (`ThreadChatView`, Android `ThreadChat`), a plan thread's `v3` too (on Android before
-Try again). The title takes the room left: [known limits](work/in-the-apps.md#a-threads-page).
+Try again). The title takes the room left, or on iPhone [a line under the bar](work/in-the-apps.md#a-threads-page).
 
 - **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
   action nothing else in sight offers (⋯ has it too). Stop stays the composer's (or the read-only line's) and the model
@@ -1523,7 +1523,8 @@ A held turn's cards have no **Always allow**: the host leaves it out, and the cl
 At host start (`work::restore`): tasks ended over 7 days ago leave the box for the [archive](#older-threads), their
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
 off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
-works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
+works on it in a shim or when no agent had heard it yet) stays working, and its thread's actor resumes the turn, [starts
+it again](chat-messages/turn-start.md#across-a-host-restart) if no agent had heard it, or on macOS and Linux takes over the
 turn its agent kept working on through the restart, with no resume prompt, or the idle agent the last host left
 running with the background work the task waits on ([agents that outlive a host
 restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with

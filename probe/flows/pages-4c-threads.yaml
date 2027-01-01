@@ -1,0 +1,9 @@
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil: { visible: { id: "tab-threads" }, timeout: 60000 }
+- tapOn: { id: "tab-threads" }
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: g8-threads
+- swipe: { start: "50%,70%", end: "50%,20%", duration: 400 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: g9-threads-scrolled

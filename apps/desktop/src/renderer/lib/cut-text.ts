@@ -65,8 +65,8 @@ export function tellCutTexts(onOverflow: (part: TextPart) => void) {
   document.addEventListener('pointerout', untell, true)
   document.addEventListener('pointerover', ({ target, relatedTarget }) => {
     if (!(target instanceof Element)) return
-    const box = target.closest('.title-pill, button')
-    if (box && !box.contains(relatedTarget as Node | null) && runsOut(box)) onOverflow(box.matches('.title-pill') ? 'title' : 'button')
+    const box = target.closest('.title-pill, button, .chat-notice-error')
+    if (box && !box.contains(relatedTarget as Node | null) && runsOut(box)) onOverflow(box.matches('.chat-notice-error') ? 'error_card' : box.matches('.title-pill') ? 'title' : 'button')
     const found = untold(target)
     if (!found) return
     told = { ...found, before: found.on.getAttribute('title') }

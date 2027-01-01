@@ -102,10 +102,7 @@ public struct WorkflowSummaryLine: View {
                     Text(location.project ?? L10n.tr("This computer")).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
                 WorkflowIdLine(id: workflow.id)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(subtitleColor)
-                    .lineLimit(1)
+                WorkflowOutcome(workflow: workflow).font(.caption).lineLimit(1)
             }
             Spacer(minLength: Space.s8)
             Image(systemName: "chevron.right")
@@ -115,8 +112,15 @@ public struct WorkflowSummaryLine: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
+}
 
-    private var subtitle: String {
+/// How a workflow's run stands, or how its last one went and when.
+struct WorkflowOutcome: View {
+    let workflow: WorkflowSummary
+
+    var body: some View { Text(words).foregroundStyle(color) }
+
+    private var words: String {
         guard let status = WorkflowCopy.status(workflow.running ?? workflow.lastRun?.status) else {
             return L10n.tr("Never run")
         }
@@ -126,7 +130,7 @@ public struct WorkflowSummaryLine: View {
         return "\(label) · \(date)"
     }
 
-    private var subtitleColor: Color {
+    private var color: Color {
         switch workflow.running ?? workflow.lastRun?.status {
         case "failed": Palette.danger
         case "approval": Palette.attention

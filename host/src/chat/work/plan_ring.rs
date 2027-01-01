@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn a_reading_that_moves_a_ring_sends_its_bots_work_again_and_one_that_doesnt_sends_nothing() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let key = Key { login: Login { backend: "claude".into(), profile: None }, model: String::new() };
         hub.work.rings.sent("b1", vec![(key.clone(), None)]);
         let mut events = hub.events.subscribe();
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn a_row_carries_the_ring_of_the_plan_its_thread_runs_on() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let task = serde_json::json!({"id": "i1", "title": "Later", "brief": "x", "status": "waiting", "order": 1,
             "createdAt": 0, "source": {"kind": "user"}});
         super::super::tasks::change(&hub, "b1", |tasks| {
@@ -182,9 +182,9 @@ mod tests {
     #[test]
     fn a_thread_reads_the_plan_of_its_login_profile_or_of_the_fallback_step_it_is_on() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         crate::agent::login_profiles::tests::insert(&hub.store, &[("a1", "claude"), ("c1", "codex")]);
-        let on_profile = BotConfig { login_profile: Some("a1".into()), ..bot("t1", "Mika", "/tmp") };
+        let on_profile = BotConfig { login_profile: Some("a1".into()), ..bot("t1", "Mika", "/nowhere") };
         let key = thread_on(&hub, on_profile, 0);
         assert_eq!(key.login, Login { backend: "claude".into(), profile: Some("a1".into()) });
         assert_eq!(key.model, "opus");
@@ -194,7 +194,7 @@ mod tests {
             model: Some("gpt-5".into()),
             ..Default::default()
         };
-        let chained = BotConfig { fallbacks: vec![fallback], ..bot("t2", "Mika", "/tmp") };
+        let chained = BotConfig { fallbacks: vec![fallback], ..bot("t2", "Mika", "/nowhere") };
         let key = thread_on(&hub, chained, 1);
         assert_eq!(
             (key.login, key.model.as_str()),
@@ -206,8 +206,8 @@ mod tests {
     #[test]
     fn an_agent_whose_usage_the_user_hides_shows_no_ring_and_a_deleted_bot_sends_nothing() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let key = Key::of(&hub.store, &bot("b1", "Mika", "/tmp"));
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+        let key = Key::of(&hub.store, &bot("b1", "Mika", "/nowhere"));
         hub.update_usage(|u| u.land_for_test("claude", vec![Window::new("seven_day", "Weekly", 40.0, None)]));
         let read = key.ring_in(&hub.usage.locked());
         assert!(read.is_some());
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn a_read_that_sends_nothing_doesnt_hide_a_ring_that_moved() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let task = serde_json::json!({"id": "i1", "title": "Later", "brief": "x", "status": "waiting", "order": 1,
             "createdAt": 0, "source": {"kind": "user"}});
         super::super::tasks::change(&hub, "b1", |tasks| {

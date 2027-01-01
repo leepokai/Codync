@@ -44,7 +44,7 @@ The app remembers the last bot and the last thread for each account.
 | Back at the top left of a chat or thread | The menu button, with a dot |
 | Workflows, Extensions on a computer's heading | More |
 | Browser tab; Network inside Manage computers | A card each |
-| A thread's bar: pull request, Try again, plan, usage, ⋯ | ＋ and ⋯. Pull request, plan and browser stand over the box; usage, Try again and Open chat are in ⋯ |
+| Back, at the start of a thread's bar | The menu button; the bar's end keeps the pull request, Try again, plan, usage and ⋯, without a ＋ |
 | A new thread's choices inside the box | A row over the box; computer and worktree with the folder |
 
 ## The drawer
@@ -52,6 +52,7 @@ The app remembers the last bot and the last thread for each account.
 - `min(354, width - 44)` wide: today's bar needs 354, and the 44 left beside it close the drawer.
 - It lies under the page, which moves to the right as a whole, corners 50, over a veil (text at 13%, dark 7.5%). The drawer's content follows from 34 to the left.
 - While searching it takes the whole screen, and bots can be grouped by status, those that need the user first.
+- What its rows say, and when they have a second line: [the bot list](../../design/ui-conventions/phone-navigation.md#the-bot-list).
 - A computer that can't be reached is dimmed, with Reconnect beside it.
 - A tap on a row closes the drawer, shows that bot or thread and takes the pages over the tab's first page away. A pinned workflow goes to More, Workflows, that workflow.
 - A question asked in a bot's chat has no thread of its own: its row opens that chat, as today.
@@ -77,11 +78,11 @@ It moves with the page when the drawer opens. It gives way (70 down, fading) whi
 
 ## The message box
 
-At rest one row: 48 high, corner 24, 80 from the bottom (28 when the tabs gave way), 16 at the sides, its round buttons 34. Tapped, or with words in it, it has two: the words, up to four lines in view, over the model and the dictation engine. 8 over the keyboard. The top of the box stands 128 from the bottom of the screen; it was 135.
+As it was: two rows, 84 high, the words (up to eight lines in view) over ＋, the model, dictation and Call or Send. It is the same at rest, while the user types and over the keyboard, so the model can be changed at any time. 80 from the bottom (28 when the tabs gave way), 16 at the sides, 8 over the keyboard. Its top stands 164 from the bottom of the screen; it was 135, without tabs under it.
 
 ## Threads
 
-A thread's title is in the middle when it fits there, else between the buttons. Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread.
+A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread.
 
 ## More
 
@@ -109,7 +110,7 @@ Each puts the drawer and the pages in the way aside. Android restores the tab af
 
 ## iPad
 
-Wide enough for both: the list stands at the side as the system's sidebar, always open, and there is no menu button.
+The tabs stay in the system's bar along the top, with their names. Wide enough for both: the list stands at the side, always open, and there is no menu button.
 
 ## Accessibility
 

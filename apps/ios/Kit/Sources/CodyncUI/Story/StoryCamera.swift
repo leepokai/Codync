@@ -101,11 +101,11 @@ enum StoryCamera {
         for look in TextRuler.looks {
             window.frame.size.width = look.width ?? own.width
             window.traitOverrides.preferredContentSizeCategory = look.text
-            var last: TextRuler?, texts = TextRuler(scene, text: look.text)
+            var last: TextRuler?, texts = TextRuler(scene.windows, text: look.text)
             while last != texts {
                 if whole { _ = try await fit(window, own.height...longest) }
                 try await nextFrame()
-                (last, texts) = (texts, TextRuler(scene, text: look.text))
+                (last, texts) = (texts, TextRuler(scene.windows, text: look.text))
             }
             let found = texts.problems
             problems += found.map { "\(look.name): \($0)" }

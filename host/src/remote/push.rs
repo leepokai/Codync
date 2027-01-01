@@ -583,10 +583,10 @@ mod tests {
         let hub = hub();
         let card = json!({"status": "pending", "title": "Run it?"});
         // A reply and no card; a card; a card in a hidden bot's chat; a card in the threads without a bot.
-        let replied = bot("b1", "Bot", "/tmp");
-        let asks = bot("b2", "Asks", "/tmp");
-        let hidden = BotConfig { hidden: true, ..bot("b3", "Hidden", "/tmp") };
-        let plain = BotConfig { hidden: true, plain: true, ..bot("b4", "No bot", "/tmp") };
+        let replied = bot("b1", "Bot", "/nowhere");
+        let asks = bot("b2", "Asks", "/nowhere");
+        let hidden = BotConfig { hidden: true, ..bot("b3", "Hidden", "/nowhere") };
+        let plain = BotConfig { hidden: true, plain: true, ..bot("b4", "No bot", "/nowhere") };
         for cfg in [&replied, &asks, &hidden, &plain] {
             hub.store.save_bot(cfg).unwrap();
         }
@@ -608,7 +608,7 @@ mod tests {
     #[test]
     fn a_group_alert_carries_the_faces_of_bots_on_other_computers() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Bot", "/tmp")).unwrap();
+        hub.store.save_bot(&bot("b1", "Bot", "/nowhere")).unwrap();
         let member = |id: &str, state| RemoteMember {
             id: id.into(),
             network: String::new(),
@@ -624,7 +624,7 @@ mod tests {
             kind: BotKind::Group,
             members: vec!["b1".into()],
             remote_members: vec![member("ada@desk", Invited::Allowed), member("eve@desk", Invited::Pending)],
-            ..bot("g1", "Group", "/tmp")
+            ..bot("g1", "Group", "/nowhere")
         };
         let faces = faces(&hub, &group, Some("ada@desk"));
         assert_eq!(faces[0]["members"], json!(["b1", "ada@desk"]), "none the user has yet to allow");
@@ -635,7 +635,7 @@ mod tests {
     #[test]
     fn a_threads_face_is_its_bots() {
         let hub = hub();
-        let owner = bot("b1", "Bot", "/tmp");
+        let owner = bot("b1", "Bot", "/nowhere");
         let thread = crate::chat::work::as_side(&owner, owner.clone(), "thread-1".into(), 0);
         assert_eq!(faces(&hub, &thread, None)[0]["id"], "b1");
     }
@@ -650,7 +650,7 @@ mod tests {
 
     #[test]
     fn a_workflow_alert_names_its_workflow() {
-        let bot = bot("b1", "Bot", "/tmp");
+        let bot = bot("b1", "Bot", "/nowhere");
         let link = WorkflowLink { workflow: "w1".into(), run: None, step: "s1".into(), node: String::new() };
         let alert = |body, kind, link| {
             alert_event(&bot, Words::Theirs("Flow"), Words::Theirs(body), kind, AlertSource::Card, None, link)
@@ -763,7 +763,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        let mut b = bot("level-1", "Bot", "/tmp");
+        let mut b = bot("level-1", "Bot", "/nowhere");
         notify(&hub, &b, None, NAME, DONE, AlertKind::Done, AlertSource::Routine, None);
         let batch = next(&mut pushes).await;
         assert_eq!(batch["notifications"][0], json!({"ticket": "important", "deduplicateOnly": true}));

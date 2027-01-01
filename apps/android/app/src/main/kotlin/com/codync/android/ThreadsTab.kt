@@ -34,10 +34,10 @@ private sealed interface StackPage {
 /**
  * The Threads tab (iOS `ThreadsTab`): the thread opened last, or a new one, which stands on the tab as [own] says ([page]), then the threads
  * its plan's links opened over it. The other threads are in the drawer at its left ([ThreadListView]). [states]: the computers with their
- * chats' rows; [shown]: those that the list shows. [start] opens a new thread, from what [starts] has; [typing] and [typed]: [NewThreadPage].
+ * chats' rows; [shown]: those that the list shows. A new thread starts from what [starts] has; [typing] and [typed]: [NewThreadPage].
  */
 @Composable internal fun ThreadsTab(app: AccountContext, page: ThreadsPage, states: List<AppState>, shown: List<AppState>, starts: ThreadStarts,
-    accounts: AccountStore, own: ChatOnTabs, bottomInset: Dp, typing: Boolean, typed: () -> Unit, start: () -> Unit) {
+    accounts: AccountStore, own: ChatOnTabs, bottomInset: Dp, typing: Boolean, typed: () -> Unit) {
     val place = app.threads
     val first = (page as? ThreadsPage.Thread)?.let { StackPage.Thread(it.of.state.computer.id, it.of.bot.id, it.task.id, opening = place.opening) }
     val stack: List<StackPage> = if (first == null) listOf(StackPage.Without) else listOf(first) + place.over.map { first.copy(taskId = it, linked = true, opening = 0) }
@@ -45,7 +45,7 @@ private sealed interface StackPage {
     NavStack(stack, key = StackPage::key, pop = back) { top ->
         when (top) {
             is StackPage.Thread -> ThreadPage(top, states, accounts, if (top.linked) ChatOnTabs({ GlassBackButton(back) }) else own,
-                last = place.task.takeIf { place.last == top.reference }, start.takeIf { starts.any }, back)
+                last = place.task.takeIf { place.last == top.reference }, back)
             StackPage.Without -> {
                 // As it goes it is still the page it was.
                 val without = lastOf(page.takeUnless { it is ThreadsPage.Thread })
@@ -63,7 +63,7 @@ private sealed interface StackPage {
 }
 
 /** [page]'s thread, with its bot's details over it on demand (the desktop's panel). */
-@Composable private fun ThreadPage(page: StackPage.Thread, states: List<AppState>, accounts: AccountStore, tabs: ChatOnTabs, last: WorkTask?, start: (() -> Unit)?,
+@Composable private fun ThreadPage(page: StackPage.Thread, states: List<AppState>, accounts: AccountStore, tabs: ChatOnTabs, last: WorkTask?,
     back: () -> Unit) {
     // A page that slides away keeps its bot, gone or not.
     val of = lastOf(states.holder(page.reference)) ?: return
@@ -76,7 +76,7 @@ private sealed interface StackPage {
     // The box of threads without a bot has no details.
     ThreadChat(of.bot, page.taskId, of.state, store, tabs, openDetails = if (of.bot.plain) null else { request -> details = request },
         openArtifact = { viewing = it }, openThread = { accounts.openLinkedThread(of.bot, it) }, back = back,
-        openChat = { store.openChat(of.bot, it) }, last = last, start = start)
+        openChat = { store.openChat(of.bot, it) }, last = last)
     CodyncSheet(details, { details = null }) { request ->
         BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
     }

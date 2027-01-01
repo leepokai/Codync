@@ -12,8 +12,8 @@
 // The iPhone's, shut down once nobody uses it (open-simulators.mjs), has more:
 //   reopens(device)                   its udid whether it runs or not, when whoever needs it may open it again, else null
 //   deviceOf(udid)                    the name of the one with this udid
-//   settled(device), used(udid, device)  before it is asked something: waits for a shutdown that has begun and says why it
-//                                     isn't running; after: notes that it was used until now
+//   settled(device), used(udid, device, tested)  before it is asked something: waits for a shutdown that has begun and says
+//                                     why it isn't running; after: notes that it was used until now, `tested` by a flow run
 // A `device` is the phone's own name for a sandbox's: the prefix, then the sandbox's name.
 import { realpathSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
@@ -30,7 +30,7 @@ export function mustBeOurs(phone, device) {
   if (!isOurs(phone, device)) throw new Error(`${device} isn't a worktree ${phone.kind} (${phone.prefix}<name>).`)
 }
 
-/** Boots the phone when it is this computer's turn: a boot is heavy, a phone that runs already isn't. */
+/** Boots the phone when it is this computer's turn, and an iPhone simulator when one more may be open: a boot is heavy, a phone that runs already isn't. */
 export async function boot(phone, device, options) {
   const shutDown = await phone.settled?.(device)
   if (phone.serialOf(device)) return phone.start(device, options)
@@ -39,7 +39,7 @@ export async function boot(phone, device, options) {
   if (refusal) throw new Error(refusal)
   // Only here, for no other command needs the queue's database.
   const { takeHeavyTurn } = await import('./work-queue.mjs')
-  const turn = await takeHeavyTurn(`the boot of ${device}`)
+  const turn = await takeHeavyTurn(`the boot of ${device}`, { phones: phone.reopens ? [phone.reopens(device) ?? device] : [] })
   if (shutDown) console.error(`${shutDown.why} Opening it again.`)
   try {
     return await phone.start(device, options)

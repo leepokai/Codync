@@ -158,8 +158,8 @@ mod tests {
     #[tokio::test]
     async fn repeated_report_is_one_visible_original_and_never_prompt_history() {
         let hub = hub();
-        let owner = bot("a", "Bot", "/tmp");
-        let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Bot", "/tmp") };
+        let owner = bot("a", "Bot", "/nowhere");
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Bot", "/nowhere") };
         for cfg in [&owner, &thread] {
             hub.store.save_bot(cfg).unwrap();
         }
@@ -186,8 +186,8 @@ mod tests {
     #[tokio::test]
     async fn an_ended_threads_message_names_it_until_it_is_removed() {
         let hub = hub();
-        let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Bot", "/tmp") };
-        for cfg in [&bot("a", "Bot", "/tmp"), &thread] {
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Bot", "/nowhere") };
+        for cfg in [&bot("a", "Bot", "/nowhere"), &thread] {
             hub.store.save_bot(cfg).unwrap();
         }
         let task = json!({"id":"task","title":"Docs cleanup","brief":"docs","status":"done","order":1,"createdAt":0,"endedAt":5,"thread":"t"});

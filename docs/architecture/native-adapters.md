@@ -148,7 +148,14 @@ outright if that isn't over 7 s after the start (`NESTED_DEADLINE`). Codex goes 
 sign-in check (`backends/codex_login.rs`) too. Code that runs inside an adapter never stops a CLI with `Acp::kill`,
 which takes the host's 10 s.
 
+Claude Code's top-level `TaskList` replaces the plan. Successful `TaskCreate`, `TaskGet` and `TaskUpdate`
+results update individual items in the same reader. Failed calls and nested agents leave the plan alone.
+On resume the reader rebuilds confirmed items from the transcript. An update to an unknown item pauses
+plan changes until the next complete `TaskList`. The reader still accepts `TodoWrite` on models that use it.
+
 ## Analytics
+
+`claude_checklist_unreadable` counts completed task results the reader could not apply, without task data.
 
 `turn_finished` carries `adapter` (`codync-claude`, `codync-codex`), so these adapters' failures read apart
 ([analytics events](../reference/analytics-events.md)). A Claude Code the system refused to start for its command line

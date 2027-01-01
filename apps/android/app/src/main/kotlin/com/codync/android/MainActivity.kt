@@ -92,10 +92,9 @@ class MainActivity : ComponentActivity() {
             } }
         }
         // Rotation keeps its ViewModel/navigation; process restoration gets a fresh owner and the activity's first intent
-        // again, as does a return from Recents: its links open again, but a call or a share happened once.
+        // again, as does a return from Recents.
         val replayed = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (savedInstanceState?.getString("codync:activityOwner") != accounts.activityOwnerId &&
-            !(replayed && intent.action in setOf(LiveShortcut.ACTION, Intent.ACTION_SEND))) handle(intent)
+        if (savedInstanceState?.getString("codync:activityOwner") != accounts.activityOwnerId && !(replayed && intent.happenedOnce())) handle(intent)
     }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString("codync:activityOwner", accounts.activityOwnerId)
@@ -141,12 +140,12 @@ class MainActivity : ComponentActivity() {
         }
         // Retain the scoped, non-secret destination for Activity/process restoration.
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host in setOf("bot", "usage")) {
-            val workflowId = intent.getStringExtra(NotificationDisplay.WORKFLOW_ID) ?: uri.getQueryParameter("workflow")
-            val runId = intent.getStringExtra(NotificationDisplay.RUN_ID) ?: uri.getQueryParameter("run")
-            val stepId = intent.getStringExtra(NotificationDisplay.STEP_ID) ?: uri.getQueryParameter("step")
-            val threadId = intent.getStringExtra(NotificationDisplay.THREAD_ID) ?: uri.getQueryParameter("thread")
-            if (uri.host == "bot" && !workflowId.isNullOrBlank()) accounts.openWorkflowLink(uri, workflowId, runId, stepId)
-            else if (uri.host == "bot" && !threadId.isNullOrBlank()) accounts.openThreadLink(uri, threadId)
+            val workflowId = intent.linked(NotificationDisplay.WORKFLOW_ID, "workflow")
+            val runId = intent.linked(NotificationDisplay.RUN_ID, "run")
+            val stepId = intent.linked(NotificationDisplay.STEP_ID, "step")
+            val threadId = intent.linked(NotificationDisplay.THREAD_ID, "thread")
+            if (uri.host == "bot" && workflowId != null) accounts.openWorkflowLink(uri, workflowId, runId, stepId)
+            else if (uri.host == "bot" && threadId != null) accounts.openThreadLink(uri, threadId)
             else accounts.openLink(uri)
         }
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host == "oauth") { intent.data = null; accounts.finishConnectorSignIn(uri) }
@@ -155,6 +154,16 @@ class MainActivity : ComponentActivity() {
         if (uri.scheme == BuildConfig.URL_SCHEME && uri.host == "plugins") { intent.data = null; accounts.openPage(LinkPage.Marketplace) }
     }
 }
+
+/** What a link names beside its bot: the notification's [extra], or [parameter] in its address. */
+private fun Intent.linked(extra: String, parameter: String): String? = (getStringExtra(extra) ?: data?.getQueryParameter(parameter))?.takeIf { it.isNotBlank() }
+
+/**
+ * Android hands an activity its first intent again long after: a call or a share isn't asked for a second time, nor is a bot's chat, since the
+ * app opens with the one it was left with. A workflow, a thread and the usage limits open again.
+ */
+internal fun Intent.happenedOnce(): Boolean = action in setOf(LiveShortcut.ACTION, Intent.ACTION_SEND) ||
+    data?.host == "bot" && linked(NotificationDisplay.WORKFLOW_ID, "workflow") == null && linked(NotificationDisplay.THREAD_ID, "thread") == null
 
 /** One active loader: switching accounts closes old requests before their cache can be erased. */
 internal object AccountImages {

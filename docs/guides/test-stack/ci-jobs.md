@@ -80,7 +80,7 @@ Every other red job, a flaky test and a lost runner included, is a test failure:
 
 A rerun hides an attempt's failures from the pull request's checks, so the gate also lists them in `earlier_failures` with their kind.
 
-A check cancelled because a newer run took its place (a pull request opened, then edited, starts two) holds nothing once the same check has succeeded in that newer run on the same head, or was skipped there and the whole run succeeded (a skipped check alone holds nothing either); any other cancelled check still counts as failed, and a newer success never covers a failure. The exceptions are *PR validation* ([what it checks](../issue-pr-review.md)) and *Repository lint* (its lines in the description, [`Manual:`](../user-docs.md#the-check) and [`Size:`](../after-code-change/splitting.md#when-it-cant-be-split)), `READS_TEXT` in `tools/pr-gate.py`: they read the pull request's title and description, so their newest run on the head is the one that counts, over an older failure too.
+A check cancelled because a newer run took its place (a pull request opened, then edited, starts two) holds nothing once the same check has succeeded in that newer run on the same head, or was skipped there and the whole run succeeded (a skipped check alone holds nothing either); any other cancelled check still counts as failed, and a newer success never covers a failure. The exceptions are *PR validation* ([what it checks](../issue-pr-review.md)) and *Repository lint* (its lines in the description, [`Manual:`](../user-docs.md#the-check) and [`Size:`](../after-code-change/splitting.md#when-it-cant-be-split)), `READS_TEXT` in `tools/pr-gate.py`: they read the pull request's title and description, so their newest run on the head is the one that counts, over an older failure too. Skipped isn't enough for a check the gate needs by name ([Prove, `PATH_CHECKS`](#macos-only-on-release-pull-requests)).
 
 ### Shown to fail on `dev` too
 
@@ -91,7 +91,7 @@ A failure isn't the change's when the same test, build or lint fails with the sa
 | An Android flow or instrumented test | Run that one there: `gh workflow run android-e2e.yml --ref dev -f flows=<flow>.yaml`, or `-f instrumented=<Class>#<method>`. It prints the run's address: `node tools/cloud-tests.mjs --run <its number>` waits for it, about 12 minutes, and brings back the screens. `computer-choice-empty.yaml` can't be named: only a whole run (no `-f`) and the nightly have it |
 | An agent's scenario (`agent-upstream`) | Run it there: `gh workflow run agent-upstream.yml --ref dev -f only=<backend> -f scenario=<name>` |
 | A desktop spec, an iPhone flow | Last night's run of `desktop-e2e.yml` or `ios-e2e-nightly.yml`, which GitHub lists under `main`: `gh run list --workflow <file> --event schedule --limit 3` |
-| A test of the host, the desktop app, `cloud/` or the tools; the host's, the desktop app's or the iPhone's lint | Run it in a worktree of `dev`, a test by its name |
+| A test of the host, the desktop app, `cloud/` or the tools; the host's, the desktop app's, the website's or the iPhone's lint | Run it in a worktree of `dev`, a test by its name |
 | One of those builds, *Repository lint*, Android's lint or a unit test of it | The newest runs on `dev`: `gh run list --branch dev --event push --limit 20`. An empty list, or one whose newest run is days old, is GitHub answering late, not `dev` passing: ask again (five of eight answers on 2026-12-31) |
 
 ## macOS only on release pull requests
@@ -100,11 +100,11 @@ macOS runners are scarce (five at once, queues of an hour or more) and [after-co
 
 - `kit.yml` and `ios-e2e.yml` (the iPhone, [phones in CI](phones-in-ci.md)), `screen-macos.yml` (the macOS screen helper), `speech-macos.yml` (Apple's [speech](../../features/on-device-speech/checking.md)) and `macos-tool-tests.yml`: their `pull_request` trigger names `branches: [main]`, so they don't run on a PR into `dev` at all.
 - `host.yml`: the `test` and `once` jobs add `macos-latest` only when the base is `main` (into `dev` they run on the pull request's [final run](../pr-loops.md#the-outer-loop-final-gate); on every push run `lint`, formatting and clippy, `lint for Windows` and `changed`, [the tests of what changed](host-tests.md#what-runs-and-when), all on Linux). The `build` job (tags and `dev` pushes, which publish the dev release channel's macOS host archives) is unchanged.
-- `rust-cache.yml`: the macOS cache is saved only on `main`, the one release PRs read.
+- `rust-cache.yml`: the macOS [caches](ci-caches.md) are saved only on `main`, for release PRs.
 - `release-desktop.yml`: the `macos` job (signing and notarizing the Mac app) runs on tags, manual runs and release PRs into `main`, never on a PR into `dev`.
 - `desktop-e2e.yml`: the host and the shards run on `ubuntu-24.04` for a PR into `dev` and on macOS for a release PR, the nightly and manual runs (Windows beside them: [Windows in CI](desktop.md#windows-in-ci)). A Linux run has no System Events, so its specs that need it skip there, and so does `window-recovery.spec.ts`, which fails on Linux (the app doesn't come back from a crashed page): open bugs, caught on macOS only until fixed.
 
-A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and also requires, into `dev`, the [Prove check](#the-prove-check) on a `fix:` PR and the iPhone's lint on one that changes its Swift ([on Linux](../clean-code/lint-rules.md#the-iphones-ui-rules), `PATH_CHECKS`), and the iPhone's checks and the [upstream agent check](upstream-agents.md) into `main` (`RELEASE_CHECKS`).
+A PR into `dev` has no macOS checks in its rollup; `tools/pr-gate.py` reads the checks that ran, and also requires, into `dev`, the [Prove check](#the-prove-check) on a `fix:` PR, the iPhone's lint ([on Linux](../clean-code/lint-rules.md#the-iphones-ui-rules)) on one that changes its Swift and the host's two (`lint`, `lint for Windows`) on one that changes the host (both in `PATH_CHECKS`), and the iPhone's checks and the [upstream agent check](upstream-agents.md) into `main` (`RELEASE_CHECKS`).
 
 ### Accepted: the iPhone's unit tests don't hold a pull request into dev
 
@@ -129,7 +129,7 @@ Both phones' suites are split by how long each flow took before, and nobody edit
 - **A new flow** counts as a middling one until a run has timed it.
 - **No times** (no artifact yet, or an unreadable one): the flows are dealt out in turn and the whole suite runs.
 
-An artifact and not GitHub's cache: the repository's 10 GB of caches fill up so fast that one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
+An artifact and not one of GitHub's [caches](ci-caches.md): jobs save none of their own, and when pull requests did, one saved at 19:53 UTC was gone by 22:00 (2026-12-23). The job's token reads it without the `actions: read` permission as long as the repository is public; asking for that permission would stop the whole night at startup, since `main`'s nightly file doesn't grant it.
 
 **What a split can't even out**: a flow that fails runs once more, after the simulator boots again. `tasks.yaml` alone takes 20 minutes on an iPhone, so its retry made one shard last 100 minutes on 2026-12-23. When a shard is late, look for a retry in its log first.
 

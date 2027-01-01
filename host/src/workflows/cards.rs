@@ -94,8 +94,8 @@ mod tests {
     #[tokio::test]
     async fn only_permissions_follow_the_origin_and_choices_stay_with_the_executor() {
         let hub = hub();
-        hub.store.save_bot(&bot("home", "Origin", "/tmp")).unwrap();
-        hub.store.save_bot(&bot("executor", "Runner", "/tmp")).unwrap();
+        hub.store.save_bot(&bot("home", "Origin", "/nowhere")).unwrap();
+        hub.store.save_bot(&bot("executor", "Runner", "/nowhere")).unwrap();
         let script = r#"export const meta = {name:"Check"}
 await approval(args.input);
 return "finished";"#;

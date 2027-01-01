@@ -4,6 +4,8 @@ import SwiftUI
 public extension EnvironmentValues {
     /// How far the row of tabs reaches over the end of a page it stands on.
     @Entry var tabRowRoom: CGFloat = 0
+    /// A keyboard is on the screen, which needs the room of what can wait.
+    @Entry var keyboardIsUp = false
 }
 
 public extension View {
@@ -12,16 +14,17 @@ public extension View {
     /// stack, none of its pages has the room.
     func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())) }
 
-    /// What stands at the end of a page the row is on: it leaves the row its `room`, and the page ends there in its own color.
-    /// Nil: the row isn't on the page.
+    /// What stands at the end of a page the row is on, under what waits for an answer: it leaves the row its `room`, and the
+    /// page ends there in its own color. Nil: the row isn't on the page.
     @ViewBuilder func overTabs(room: CGFloat?) -> some View {
         if let room {
             VStack(spacing: 0) {
+                AccessBanners()
                 self
                 Color.clear.frame(height: room)
             }
             .frame(maxWidth: .infinity)
-            .background(alignment: .bottom) { TabGround(room: room) }
+            .background(alignment: .bottom) { if room > 0 { TabGround(room: room) } }
         } else {
             self
         }
@@ -33,14 +36,9 @@ private struct OverTabRow<Box: View>: ViewModifier {
     @Environment(\.tabRowRoom) private var room
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                AccessBanners()
-                box
-            }
-            .overTabs(room: room)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) { CallBarSlot() }
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) { box.overTabs(room: room) }
+            .safeAreaInset(edge: .top, spacing: 0) { CallBarSlot() }
     }
 }
 

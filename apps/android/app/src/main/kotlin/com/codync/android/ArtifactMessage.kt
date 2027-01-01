@@ -23,7 +23,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.codync.android.core.Bot
@@ -95,11 +94,11 @@ internal class ArtifactBox(
 @Composable internal fun messageAbout(title: String): String = tr("Message about “{title}”").replace("{title}", title)
 
 /**
- * A message box's glass, as round as [corner]. Over an artifact ([about]) it grows out of the button at its bottom end: the
- * box inside is laid out whole all along, so nothing in it wraps anew, and is let out from that corner.
+ * A message box's glass. Over an artifact ([about]) it grows out of the button at its bottom end: the box inside is laid
+ * out whole all along, so nothing in it wraps anew, and is let out from that corner.
  */
-@Composable internal fun Modifier.boxGlass(about: ArtifactBox?, corner: Dp): Modifier {
-    val shape = RoundedRectangle(corner)
+@Composable internal fun Modifier.boxGlass(about: ArtifactBox?): Modifier {
+    val shape = RoundedRectangle(Radius.xl)
     if (about == null) return glass(shape)
     return wrapContentWidth(Alignment.End).glass(shape).clip(shape).layout { measurable, constraints ->
         val box = measurable.measure(constraints.copy(minWidth = constraints.maxWidth))

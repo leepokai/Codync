@@ -1,0 +1,31 @@
+# maestro-run: setup workflow-retry-setup.mjs
+appId: com.pokai.Codync.ios.dev
+tags:
+  - workflows
+---
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
+- extendedWaitUntil:
+    visible: ".*${TITLE}.*"
+    timeout: 20000
+- tapOn: ".*${TITLE}.*"
+- tapOn: "Run 1.*"
+- extendedWaitUntil:
+    visible: "Retry"
+    timeout: 15000
+- takeScreenshot: workflow-retry
+- tapOn: "Retry"
+- extendedWaitUntil:
+    notVisible: "Retry"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Approve"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Approve"
+- extendedWaitUntil:
+    notVisible: "Approve"
+    timeout: 15000

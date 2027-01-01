@@ -192,9 +192,8 @@ The gear's first section is **Voice engine**. Each client remembers what the run
 started with; `engineChoice`). When the voice settings close and that
 differs, the call ends that engine and starts the new one without hanging up: same call, one "Voice chat" line
 at the end, cloud minutes counted up to the switch, mute kept, a fallback notice cleared. A call that fell back
-to On device tries the picked cloud engine again the same way. Every client checks as the gear's settings close;
-the desktop also as Settings do, Android as those of the call's computer in Computer management do. **Limit:** on
-the iPhone a pick made there waits for the gear or the next call, though the page says closing it is enough.
+to On device tries the picked cloud engine again the same way. Every client checks whenever a voice settings view
+closes: the gear's, the desktop's Settings, and on the phones those of the computer's card in Computer management.
 On Windows and Linux, an old/default On device call preference first selects a configured provider
 and remembers it. The picker offers only OpenAI and Gemini.
 
@@ -476,8 +475,8 @@ carries audio and talks to these methods:
 ### The call outside the app
 
 - iPhone: the app owns the call's audio session (`CallAudioSession`): each engine activates it as its audio starts
-  and releases it as it stops (OpenAI's WebRTC manages its own with the same options); interruptions and route
-  changes come from `AVAudioSession` notifications (above). CallKit carried the call in a build that never shipped and
+  and releases it as it stops (OpenAI's WebRTC manages its own with the same options), and a dictation meanwhile leaves
+  it as it is; interruptions and route changes come from `AVAudioSession` notifications (above). CallKit carried the call in a build that never shipped and
   was taken out: [CallKit (archived)](../archive/callkit.md).
 - iPhone Live Activity: while a call is on, the bot's activity shows it (`ContentState.call`: connecting, listening,
   speaking, paused; `callStartedAt` for its length) and the bot's latest progress line from the computer until its

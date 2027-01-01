@@ -26,7 +26,7 @@ final class Call: Identifiable {
     @ObservationIgnored private var engineChoice = ""
     /// `voice_call_started` went out for this call, and `voice_call_left_chat`.
     @ObservationIgnored private var reported = false
-    @ObservationIgnored private var leftChat = false
+    @ObservationIgnored private(set) var leftChat = false
     /// Each engine's `voice_call_quality`.
     @ObservationIgnored private let quality = CallQuality()
     /// The bot's Live Activity showing the call.

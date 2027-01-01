@@ -14,6 +14,7 @@ public struct CallBarSlot: View {
     @Environment(AccountStore.self) private var accounts
     @Environment(\.openBot) private var openBot
     @Environment(\.inSheet) private var inSheet
+    @Environment(\.standsBehind) private var standsBehind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(chat: BotReference? = nil) { self.chat = chat }
@@ -24,7 +25,7 @@ public struct CallBarSlot: View {
                 let elsewhere = call.bot != chat
                 CallBar(call: call, openChat: elsewhere ? { openBot(call.bot) } : nil) { accounts.endCall() }
                     .environment(call.store)
-                    .onAppear { if elsewhere { call.showsElsewhere() } }
+                    .onChange(of: elsewhere && !standsBehind, initial: true) { _, shows in if shows { call.showsElsewhere() } }
                     .id(call.id)
                     .padding(.vertical, Space.s4)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -69,7 +70,6 @@ private struct CallBar: View {
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: call.notice)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: session?.download == nil)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: session?.searchResult?.html)
-        .onChange(of: settings) { _, open in if !open { call.switchEngine() } }
         .codyncSheet(isPresented: $settings) { VoiceChatSettingsView() }
     }
 

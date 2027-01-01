@@ -75,6 +75,8 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
     val hostName = name.lowercase().replace(' ', '-') + ".local"
     /** What the app asked, and of that what the story has no answer to. */
     val asked = mutableSetOf<Question>()
+    /** For the probe: the same, every time it asked. */
+    val calls = java.util.concurrent.CopyOnWriteArrayList<Question>()
     val unanswered = mutableSetOf<Question>()
 
     /** This computer as a phone that paired with it keeps it. */
@@ -127,6 +129,7 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
     private fun told(method: String, body: JsonObject): JsonElement {
         val question = Question(method, body)
         asked += question
+        calls += question
         refused[method]?.let { throw HostError(409, it) }
         return when (method) {
             "hello" -> hello

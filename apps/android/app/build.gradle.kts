@@ -231,6 +231,8 @@ android.testOptions.unitTests.all { test ->
         test.outputs.upToDateWhen { false }
         test.outputs.doNotCacheIf("The pictures aren't Gradle's own output") { true }
         test.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        test.testLogging.showStandardStreams = true
+        test.testLogging.events("passed", "failed", "skipped")
         test.systemProperty("codync.uiScreenshots", rootProject.file(uiScreenshots).absolutePath)
         // -PtextFit measures the texts of the same screens instead, on the story as it is (story) or in long words (long).
         test.systemProperty("codync.textFit", providers.gradleProperty("textFit").getOrElse(""))

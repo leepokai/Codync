@@ -32,6 +32,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: The drawer and its gesture are ours on both phones. Why: iOS has no drawer, and Android's is a Material part, which this app doesn't use.
 - 2026-12-31: The drawer's header is laid out by us from system glass buttons. Why: a system toolbar 331 to 354 points wide drops the title, or folds Search and New into a menu.
 - 2026-12-31: A swipe is judged by where it would come to rest, never by a limit on its speed. Why: a limit missed gentle flicks in the prototype.
+- 2027-01-01: The model button stays in view, so the message box keeps its two rows: at rest, while the user types and over the keyboard. Why: the model is changed in the middle of a conversation, and a box that showed it only after a tap would put it one step away. The box of one row, which this plan had before, is not built.
 - 2026-12-31: The parts go tab bar first, drawer after. Why: each step leaves a whole app, and the drawer then has one bar to move instead of the system's.
 
 ## Parts
@@ -49,7 +50,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | A thread's top right as it was before #1915 | built | #1945 |
 | Threads the same way: the last thread, its list in the drawer with ＋ over it | open | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | open | |
-| The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |
+| The tabs give way while the user types or reads back | open | |
 | A call's bar on all three tabs, search over the whole screen, bots by status, the iPad's standing sidebar; what this replaces is taken out | open | |
 
 ## Open decisions

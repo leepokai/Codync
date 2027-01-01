@@ -73,9 +73,12 @@ internal fun ComposeTestRule.onRowButton(label: String, text: String): Semantics
     return buttons[index]
 }
 
-/** The paired computer's agents, connectors and skills, from their card on the Extensions tab (both are called Extensions). */
+/** The tab called [title] in the row under the page: an icon, whose name is only read out. By its id too: a page's ⋯ is called More as well. */
+internal fun tab(title: String) = hasTestTag("tab-${title.lowercase()}") and hasContentDescription(title)
+
+/** The paired computer's agents, connectors and skills, from their card on the More tab. */
 internal fun ComposeTestRule.openMarketplace() {
-    onNode(hasText("Extensions") and isSelectable()).performClick()
+    onNode(tab("More")).performClick()
     onNodeWithTag("card-extensions").performClick()
     waitUntil(10_000) { onAllNodesWithText("Credentials").fetchSemanticsNodes().size == 1 }
 }

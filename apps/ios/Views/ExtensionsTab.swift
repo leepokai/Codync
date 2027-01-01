@@ -2,7 +2,7 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// A page pushed over the Extensions tab's cards.
+/// A page pushed over the More tab's cards.
 enum ExtensionsPage: Hashable {
     case workflows
     /// One workflow: at a run, or at a step run on its own, when a link or an alert names one. Each of those opened has a
@@ -14,7 +14,7 @@ enum ExtensionsPage: Hashable {
     case marketplace
 }
 
-/// The Extensions tab: a card for each thing a computer has beside its bots, opening its page over the cards. Workflows,
+/// The More tab: a card for each thing a computer has beside its bots, opening its page over the cards. Workflows,
 /// Network and Extensions (its agents, connectors and skills) are one computer's, picked at the top right for all three;
 /// Browser lists every computer's.
 struct ExtensionsTab: View {
@@ -23,13 +23,14 @@ struct ExtensionsTab: View {
 
     var body: some View {
         NavigationStack(path: Bindable(app).extensions) {
-            onComputer("Extensions", named: accounts.computers.count > 1) {
+            onComputer("More", named: accounts.computers.count > 1) {
                 ExtensionCards { app.extensions = [$0] }
             }
+            .overTabRow()
             .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.
-                destination(page).id(page)
+                destination(page).overTabRow().id(page)
             }
         }
     }
@@ -57,7 +58,7 @@ struct ExtensionsTab: View {
             if let store {
                 page().environment(store).id(store.computer.id)
             } else {
-                EmptyState(title: "No computer yet", systemImage: "square.grid.2x2")
+                EmptyState(title: "No computer yet", systemImage: "circle.grid.2x2")
             }
         }
         .background(Palette.background)
@@ -140,7 +141,7 @@ private struct ExtensionCards: View {
             }
         }
         .buttonStyle(PressScale())
-        // The tab and a page say Extensions too, so flows find a card by its id.
+        // A card's page has the card's name, so flows find a card by its id.
         .accessibilityIdentifier("card-\(title.lowercased())")
     }
 }

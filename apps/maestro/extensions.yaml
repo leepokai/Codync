@@ -1,4 +1,4 @@
-# The phones' Extensions tab: each of its four cards opens its own page and Back leads to the cards again, and the link to
+# The phones' More tab: each of its four cards opens its own page and Back leads to the cards again, and the link to
 # the agents, connectors and skills lands on their page with the cards under it. A sandbox has one computer, so nothing
 # offers to pick another.
 # The phone must already be signed in and paired with the host (a worktree's sandbox,
@@ -37,9 +37,10 @@ tags:
     file: subflows/extension.yaml
     env:
       CARD: "Network"
-- extendedWaitUntil:
-    visible: "Who may do what here"
-    timeout: 10000
+# The page's last card: a computer with many agent sessions has it far down.
+- scrollUntilVisible:
+    element: "Who may do what here"
+    timeout: 120000
 - takeScreenshot: ${maestro.platform}-extensions-network
 - runFlow: subflows/thread-back.yaml
 - runFlow:

@@ -1,5 +1,5 @@
 ---
-description: Read before you write or run a Rust host test or a test of `tools/`, when one reads the real home folder or repository or times out, when `lint for Windows` fails, or when you ask which host tests run on a push.
+description: Read before you write or run a Rust host test or a test of `tools/`, when one reads the real home folder or repository or times out, when `lint for Windows` or `tmp-folder` fails, or when you ask which host tests run on a push.
 ---
 
 # Host tests
@@ -21,6 +21,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 | Need where a test's home folder is, or the guard failed | [Temporary home](#tests-never-see-the-real-home) |
 | Got an error from `lint for Windows`, or ask why Linux checks Windows' code | [Windows' errors](#windows-errors-on-every-push) |
 | Repeat a test, restart its host or give it a time limit | [Timing](#timing-in-host-tests) |
+| Give a test's bot a folder, or got an error from `tmp-folder` | [A test's folder](#a-tests-folder) |
 | Write a tool test that uses git | [Scratch repositories](#tests-never-touch-the-real-repository) |
 | Change how the iPhone catches up after a host restart | [iPhone reconnect test](#the-iphone-reconnect-test) |
 
@@ -28,6 +29,7 @@ description: Read before you write or run a Rust host test or a test of `tools/`
 
 - [What runs, and when](#what-runs-and-when)
 - [Tests never see the real home](#tests-never-see-the-real-home)
+- [A test's folder](#a-tests-folder)
 - [Tests never touch the real repository](#tests-never-touch-the-real-repository)
 - [Timing in host tests](#timing-in-host-tests)
 - [The iPhone reconnect test](#the-iphone-reconnect-test)
@@ -83,7 +85,7 @@ The job `codync-host / lint for Windows` holds the whole host against clippy a s
 - **Why**: from 16 to 31 December 2026 it stopped 12 commits whose clippy on Linux had passed. The last four came after Windows was left to the final run (2026-12-20), and each cost one more pass of the outer loop. On Linux all 12 are refused too, and the commits that fixed them pass (run 52930233277).
 - **What it costs**: four minutes of one Linux machine a push (3.6 to 4.5 in its first three runs). Clippy alone took 2.7 (the median of 36 checks), and up to 3.9 on the older machines GitHub gives; leaving out incremental files or debug info saved at most 20 seconds.
 - **Why a job of its own**: as a step of `lint` it would have been the last thing the push waited for in 13 of 52 pushes, by more than a minute in 8.
-- **Why without a cache**: one would save 75 seconds and take 145 MB of the repository's 10 GB, which are full.
+- **Why without a cache**: one would save 75 seconds and take 145 MB of the 10 GB [all caches share](ci-caches.md).
 - **Why not on Windows as well**: it would hold the same code against the same rules. The tests at the final gate still compile and link all of it there. Code for `target_env = "msvc"` alone would go unread here; the host has none.
 - **Why not on the writer's computer**: a push would wait for it there, on a Mac that already does other work, and each computer would need Windows' compiler.
 - **What a label put on by hand does**: `ready-to-merge` while the push's run is still going cancels that run, and the label's own starts neither `lint` nor `lint for Windows`. On a pull request into `dev` that changes `host/` or `host.yml`, the gate then waits for both until a head has them passed (`PATH_CHECKS` in `tools/pr-gate.py`), so it takes another push: `dev` merged in or, when it has nothing new, an empty commit (`git commit --allow-empty`). It asks for neither when files under `host/` were only deleted or moved out, nor on a release into `main`, where the label's run has clippy on macOS alone (the job `once`). Leave the label to the gate, which puts it on once both have passed.
@@ -110,6 +112,17 @@ checks the wrapper.
 This keeps tests from touching the real home by its usual name; it doesn't stop code that reads an absolute path.
 What stops an outside contributor's code from reading this Mac at all is that it runs in a VM:
 [running outside code](../security-check/outside-code.md#running-outside-code).
+
+## A test's folder
+
+Windows has no `/tmp`. A test that counts on it passes on macOS and Linux, so on every push, and fails on Windows, in
+the final run. Five fixes from October to December 2026 were for nothing else, each for a bot in `/tmp` whose folder the
+host looked for. So a test's folder exists on every system or on none, and `tools/repo-lint.mjs` refuses `/tmp` in the
+host's Rust (`tmp-folder`; [what it doesn't see](../clean-code/lint-rules.md)):
+
+- `/nowhere` where nothing looks for the folder: a test that needs one after all then fails on every system, on the first run. On Windows it is no full path (it names no drive): where the host asks for one, use `folder()`.
+- `folder()` (`chat::calls::context::tests`, beside `bot` and `hub`) where the host checks that it is there: saving a bot over the API, a turn, a thread, a grant. In `host/tests` and the crates, `std::env::temp_dir()`.
+- `/tmp` only in code for macOS and Linux (`#[cfg(unix)]`, or after `if cfg!(unix)`), such as for a socket, whose path has to be short.
 
 ## Tests never touch the real repository
 

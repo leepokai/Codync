@@ -74,6 +74,11 @@ assert gate.ci([ok, claude_review]) == ("pass", [])
 assert gate.ci([ok, {**claude_review, "status": "IN_PROGRESS", "conclusion": ""}]) == ("pending", [])
 assert gate.ci([ok, {**claude_review, "workflowName": "CI"}]) == ("fail", ["review"])
 assert gate.ci([ok, {**claude_review, "name": "post"}]) == ("fail", ["post"])
+# Nor does a look at Android's screens somebody asked for on the branch, failed or cut short; the emulators' job in the
+# same workflow does.
+screens = {**failed, "workflowName": "Android e2e", "name": "screens"}
+assert gate.ci([ok, screens]) == ("pass", []) == gate.ci([ok, {**screens, "conclusion": "CANCELLED"}])
+assert gate.ci([ok, {**screens, "name": "Android emulator · 1 of 1"}]) == ("fail", ["Android emulator · 1 of 1"])
 
 # A run cancelled for a newer one on the same head stays in the rollup (#1042: opened, then edited a second later). It is
 # left out only when that newer run's same job succeeded.
@@ -285,17 +290,6 @@ assert gate.unhandled([], [outside, comment(f"False positive: {link}0 is guarded
 assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nNo findings outside the diff remain.")]) == []
 assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nsomething new")])[0]["url"].endswith("issuecomment-1")
 assert gate.unhandled([], [comment(outside["body"], "someone")]) == []
-
-
-# Screens CI found changed are named until a person says why these very changes were made; the newest pictures count.
-CI_USER = "github-actions[bot]"
-listed = comment("<!-- ui-screenshots desktop:0123456789ab android:ba9876543210 -->\n### Desktop", CI_USER)
-assert gate.unexplained([]) == [] == gate.unexplained([comment("<!-- ui-screenshots -->\nNo screen changed.", CI_USER)])
-assert gate.unexplained([listed]) == ["android", "desktop"]
-assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->\nWhy", ME)]) == ["android"]
-assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:aaaaaaaaaaaa android:ba9876543210 -->", ME)]) == ["desktop"]
-assert gate.unexplained([comment(listed["body"], ME), listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->", CI_USER)]) == ["android", "desktop"]
-assert gate.unexplained([comment("quoted: <!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]) == []
 
 
 def codex(status, login="chatgpt-codex-connector[bot]"):
@@ -716,9 +710,9 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("tools/x.py",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=(), runs=None):
+def gated(base="dev", paths=("tools/x.py",), comments=(), repository=(notice,), status="COMPLETED", checks=(), rebased=(), runs=(started(HEAD_AT, branch="feat/x"),)):
     """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error, `runs`
-    the head's workflow runs (started()) instead of one of each of `workflows`."""
+    the head's workflow runs (started())."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
         if args[:2] == ("pr", "view"):
@@ -727,9 +721,8 @@ def gated(base="dev", paths=("tools/x.py",), comments=(), repository=(notice,), 
         if "/collaborators/" in path:
             return {"permission": "admin"}
         if "/actions/runs?" in path:
-            return [{"id": i, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1, **run}
-                    for i, (name, run) in enumerate([("CI", r) for r in runs] if runs else
-                                                    [(w, started(HEAD_AT, branch="feat/x")) for w in workflows], 1)]
+            return [{"id": i, "name": "CI", "status": "completed", "conclusion": "success", "run_attempt": 1, **run}
+                    for i, run in enumerate(runs, 1)]
         if "/issues/comments?" in path:
             assert status == "COMPLETED", "read the repository while checks still run"
             if isinstance(repository, Exception):
@@ -774,13 +767,6 @@ s = gated(comments=[reading], runs=[minutes_ago(45, "workflow_dispatch"), minute
 assert not s["waited_out"] and not s["ready"] and not s["settled"] and gate.busy(s), s
 s = gated(comments=[reading], runs=[minutes_ago(50, "workflow_dispatch"), minutes_ago(45)])
 assert s["waited_out"] and s["ready"], s
-changed_screens = [comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]
-s = gated(comments=changed_screens, workflows=("CI", "UI screenshots"))
-assert s["ready"] and s["pictures"] == ["desktop"]
-# Every change a picture can show taken back: CI draws nothing on this head, so nobody could explain the older list.
-assert gated(comments=changed_screens)["pictures"] == []
-# A release gathers changes whose own pull requests said why.
-assert gated("main", comments=changed_screens, workflows=("CI", "UI screenshots"))["pictures"] == []
 # A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then).
 s = gated(paths=("tools/pr-gate.py",))
 assert s["ready"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5
@@ -910,11 +896,6 @@ for change, code_want, want in (({}, 0, "GATE ready pr=934 head=aaaaaaa ci=pass 
     gate.judge(s)
     code, out, *_ = watched([s])
     assert code == code_want and out.startswith(want), out
-# Changed screens nobody has explained are named in the line, and the gate passes all the same.
-s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "pictures": ["android", "desktop"]}
-gate.judge(s)
-code, out, *_ = watched([s])
-assert code == 0 and " pictures=unexplained:android,desktop details=" in out, out
 # What waits for a Mac's walk names the files and the command that says what to do.
 s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "mac": swift * 5, "final": True}
 gate.judge(s)

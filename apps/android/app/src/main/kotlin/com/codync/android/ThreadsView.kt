@@ -197,6 +197,7 @@ private class ThreadRowActions(val accounts: AccountStore, private val openThrea
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val place = rememberLazyListState()
+    ReturnsToStart { place.animateScrollToItem(0) }
     LoadsFirstOlderThreads(shown, accounts)
     // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

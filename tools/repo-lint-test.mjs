@@ -277,6 +277,32 @@ try {
   git('rm', '-q', '--cached', ...read)
   for (const path of read) rmSync(join(repo, path))
   write('apps/android/app/B.kt', 'val x = 1\n@SuppressLint("ViewConstructor")\nclass V\n')
+  // Windows has no `/tmp`: code that takes it for a folder is flagged, unless Windows is set apart there.
+  const usesTmp = (files) => {
+    for (const [path, text] of Object.entries(files)) write(path, text)
+    const found = lint(repo, { only: 'tmp-folder' })[0]?.[1] ?? []
+    for (const path of Object.keys(files)) rmSync(join(repo, path))
+    return found.map((hit) => hit.split(':').slice(0, 2).join(':')).join()
+  }
+  const rust = 'host/src/chat/t.rs'
+  const inTest = (body, attribute, head = 'fn finds_it() {') => `#[cfg(test)]\nmod tests {\n    #[cfg(unix)]\n    fn before() {}\n\n${attribute ? `    ${attribute}\n` : ''}    #[test]\n    ${head}\n        ${body}\n    }\n}\n`
+  for (const body of ['save(&bot("a", "Ada", "/tmp"));', 'json!({"cwd": "/tmp"});', 'r#"{"cwd":"/tmp"}"#;', '"{\\"cwd\\":\\"/tmp\\"}";', 'format!("/tmp/x-{id}");', 'std::fs::write("/tmp/x", "y");']) {
+    check(usesTmp({ [rust]: inTest(body) }) === `${rust}:8`, `flags ${body}`)
+  }
+  for (const attribute of ['#[cfg(windows)]', '#[cfg(any(unix, test))]', '#[cfg(not(target_os = "linux"))]', '#[cfg(feature = "usage")]']) {
+    check(usesTmp({ [rust]: inTest('spawn("/tmp");', attribute) }) === `${rust}:9`, `flags it under ${attribute}`)
+  }
+  for (const body of ['prepare("/tmp/slot");', 'save(&bot("a", "Ada", "/nowhere"));', 'cut("/private/tmp");', 'assert_eq!(writes("/tmp"), cfg!(unix));', 'if cfg!(unix) {\n            add("/tmp");\n        }']) {
+    check(usesTmp({ [rust]: inTest(body) }) === '', `leaves ${body} alone`)
+  }
+  for (const attribute of ['#[cfg(unix)]', '#[cfg(not(windows))]', '#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]', '#[cfg(unix)]\n    /// Needs a shell.\n    #[expect(\n        dead_code,\n        reason = "x"\n    )]']) {
+    for (const head of ['fn finds_it() {', 'fn finds_it(\n        id: &str,\n    ) -> Vec<Id> {']) {
+      check(usesTmp({ [rust]: inTest('let ids = [\n            start("/tmp"),\n        ];', attribute, head) }) === '', `leaves code under ${attribute} alone: ${head}`)
+    }
+  }
+  const spawns = 'fn f() {\n    spawn("/tmp");\n}\n'
+  check(usesTmp({ 'host/tests/a.rs': `//! Stops.\n#![cfg(unix)]\n\n${spawns}` }) === '', 'leaves a file for Unix alone')
+  check(usesTmp({ 'host/src/x/mod.rs': '#[cfg(target_os = "linux")]\npub(crate) mod jail;\nmod door;\n', 'host/src/x/jail.rs': spawns, 'host/src/x/jail/walls.rs': spawns, 'host/src/x/door.rs': spawns }) === 'host/src/x/door.rs:2', 'leaves the files of a module for Linux alone')
   // A sleep in e2e code fails unless a `sleep-ok:` reason sits on its line or the line above; other code may sleep.
   write('tools/ci-e2e-x.sh', 'until curl -sf "$url"; do\n  sleep 1\ndone\n')
   check(names().includes('fixed-sleep'), `flags a bare sleep in e2e code: ${names()}`)
@@ -450,6 +476,37 @@ try {
     git('rm', '-q', '--cached', file)
     rmSync(join(repo, file))
   }
+  // A CI step that would save a cache: only rust-cache-save.yml's may.
+  const uses = (action, ...inputs) => `      - uses: ${action}@${'a'.repeat(40)} # v1\n${inputs.length ? '        with:\n' : ''}${inputs.map((input) => `          ${input}\n`).join('')}`
+  const readOnly = ['shared-key: host-test', 'save-if: false']
+  for (const [steps, flagged] of [
+    [uses('Swatinem/rust-cache', 'workspaces: host', ...readOnly), false],
+    [uses('Swatinem/rust-cache', 'shared-key: host-test'), true],
+    [uses('Swatinem/rust-cache', 'shared-key: host-test', "save-if: ${{ github.event_name == 'schedule' }}"), true],
+    // Read only, but one nobody saves.
+    [uses('Swatinem/rust-cache', 'save-if: false'), true],
+    // The step after it isn't this one's, a comment on it is no input, and the inputs may come first.
+    [uses('Swatinem/rust-cache', 'shared-key: a') + uses('Swatinem/rust-cache', ...readOnly), true],
+    [uses('Swatinem/rust-cache', 'shared-key: a', '# save-if: false'), true],
+    [`      - name: Cache\n        with:\n          shared-key: a\n          save-if: false # Saved on dev.\n        uses: Swatinem/rust-cache@${'a'.repeat(40)}\n`, false],
+    [uses('gradle/actions/setup-gradle', 'cache-provider: basic'), true],
+    [uses('gradle/actions/setup-gradle', 'cache-read-only: true'), false],
+    [uses('gradle/actions/setup-gradle', "cache-read-only: ${{ github.ref != 'refs/heads/dev' }}"), false],
+    [uses('actions/setup-node', 'node-version: 24', 'cache: npm'), true],
+    [uses('actions/setup-node', 'node-version: 24', 'package-manager-cache: false'), false],
+    [uses('astral-sh/setup-uv'), true],
+    [uses('astral-sh/setup-uv', 'enable-cache: false'), false],
+    [uses('actions/cache', 'path: x'), true],
+    [uses('actions/cache/restore', 'path: x'), false],
+  ]) {
+    write('.github/workflows/c.yml', `jobs:\n  a:\n    steps:\n${steps}      - run: x\n`)
+    const found = lint(repo, { only: 'cache-read-only' }).flatMap(([, lines]) => lines)
+    check(flagged ? found.length === 1 && found[0].startsWith('.github/workflows/c.yml:4:') : !found.length, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(steps)}: ${found}`)
+  }
+  rmSync(join(repo, '.github/workflows/c.yml'))
+  write('.github/workflows/rust-cache-save.yml', `jobs:\n  a:\n    steps:\n${uses('Swatinem/rust-cache', 'shared-key: a')}`)
+  check(!lint(repo, { only: 'cache-read-only' }).length, 'the workflow that saves may')
+  rmSync(join(repo, '.github/workflows/rust-cache-save.yml'))
   // The copies the ChatGPT app makes of Claude Code's skills are ignored, a skill of ours in the same folder never.
   const copies = (options) => lint(repo, { only: 'skill-copies', ...options }).flatMap(([, found]) => found)
   write('.claude/skills/animate/SKILL.md', 'x\n')

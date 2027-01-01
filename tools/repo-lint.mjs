@@ -8,6 +8,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedFiles } from './after-code-change/plan.mjs'
+import { savesCache } from './ci-caches.mjs'
 import { docsLinks, docsPages, LINE_LIMIT, LONG_PAGES, TOKEN_LIMIT } from './docs-pages.mjs'
 import { docsPlans } from './docs-plans.mjs'
 import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
@@ -16,6 +17,7 @@ import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 import { PHONES, phoneDesignValues, phoneTokens } from './phone-design-values.mjs'
 import { phoneTextFit } from './phone-text-fit.mjs'
 import { GUIDE as SIZE_GUIDE, prSize, sizeNote } from './pr-size.mjs'
+import { tmpFolder } from './tmp-folder.mjs'
 import { GUIDE as MANUAL_GUIDE, manualBehind, manualMap } from './user-docs.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
@@ -78,6 +80,11 @@ export const CHECKS = [
     pattern: '"--(append-)?(subagent-)?system-prompt(=|")',
     paths: ['host/*.rs'],
     message: 'Give Claude Code a prompt in a file (`launch::files`, `--append-system-prompt-file`), never as an argument: Windows starts no `.cmd` with a line break in one and no command line past 32,767 characters (docs/architecture/native-adapters.md#launch-files).',
+  },
+  {
+    name: 'tmp-folder',
+    run: (src) => tmpFolder(src),
+    message: 'Windows has no `/tmp`, so what counts on it passes on macOS and Linux and fails in the final run. In a test, a folder that has to be there is `folder()` (`crate::chat::calls::context::tests`; in a crate `std::env::temp_dir()`), and one nothing looks for is `/nowhere`, which no system has. Code for macOS and Linux alone may use it: `#[cfg(unix)]` (docs/guides/test-stack/host-tests.md#a-tests-folder).',
   },
   {
     name: 'screen-linux-crates-stand-alone',
@@ -171,6 +178,11 @@ export const CHECKS = [
     name: 'ci-polling',
     run: (src) => ciPolling(src),
     message: 'Tell agents to wait for CI with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>` (one run: `--run <id> --watch`), rerunning the `rerun=` command it prints on exit 2: `gh pr checks --watch`, `gh run watch`, a bare `gh event listen`, a `sleep` of 30 s or more and the gate\'s old `--wait` wake the model for nothing (docs/guides/clean-code.md#waiting-for-ci). A line that must name one (the rule itself) says why with `watch-ok:` on it or the line above.',
+  },
+  {
+    name: 'cache-read-only',
+    run: (src) => savesCache(src),
+    message: "A CI job reads caches and saves none: one a pull request saves helps no other run and pushes the shared ones out of the repository's 10 GB. `Swatinem/rust-cache` gets `save-if: false` and the `shared-key` of one rust-cache.yml saves, `setup-gradle` gets `cache-read-only: true`, `setup-uv` gets `enable-cache: false`, any other setup action no `cache:` (npm installs as fast without), and `actions/cache` becomes `actions/cache/restore`. What is worth sharing is saved in rust-cache.yml (docs/guides/test-stack/ci-caches.md#adding-one).",
   },
   {
     name: 'long-wait',
@@ -473,7 +485,7 @@ const suppressWithoutReason = (src) => {
 
 /** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
 const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-*.mjs', 'tools/android-emulator.mjs',
-  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/phone-stand-ins.mjs', 'tools/open-simulators*.mjs', 'tools/test-phone.mjs', 'tools/until.mjs',
+  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/phone-stand-ins.mjs', 'tools/open-simulators*.mjs', 'tools/simulator-places*.mjs', 'tools/test-phone.mjs', 'tools/until.mjs',
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`

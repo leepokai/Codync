@@ -16,6 +16,7 @@ struct WorkflowRunView: View {
     @State private var run: WorkflowRunDetail?
     @State private var soloStep: WorkflowStep?
     @State private var expanded: Set<String> = []
+    @State private var unfolded: Set<String> = []
     @State private var expandedInput: Set<String> = []
     @State private var error: String?
     @State private var busy = false
@@ -35,12 +36,21 @@ struct WorkflowRunView: View {
                     if let error {
                         Text(L10n.tr(error)).font(.caption).foregroundStyle(Palette.danger).textSelection(.enabled)
                     }
-                    let steps = orderedSteps(run)
+                    let steps = orderedSteps(run).filter { $0.foldedUnder.map(unfolded.contains) ?? true }
                     ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                         if let phase = step.phase, !phase.isEmpty, index == 0 || steps[index - 1].phase != phase {
                             Text(phase).font(.headline).foregroundStyle(Palette.text)
                         }
                         stepCard(step)
+                        if let counts = step.moreStates {
+                            let label = counts.keys.sorted().map { key in
+                                "\(counts[key, default: 0]) " + L10n.tr(WorkflowCopy.status(key) ?? key)
+                            }.joined(separator: " · ")
+                            let open = unfolded.contains(step.id)
+                            disclosure(L10n.tr(open ? "Show less" : "Show more") + " · " + label, open: open) {
+                                if open { unfolded.remove(step.id) } else { unfolded.insert(step.id) }
+                            }
+                        }
                     }
                 } else if let soloStep {
                     if let error {
@@ -59,7 +69,6 @@ struct WorkflowRunView: View {
         .background(Palette.background)
         .navigationTitle(run.map { $0.source == "claude" ? "Claude Code" : WorkflowCopy.runTitle($0.number) } ?? soloStep.map(shownTitle) ?? "")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar(.hidden, for: .tabBar)
         .task(id: model.workflowRunReload) { await reload() }
         .tracked(.screenViewed(target.screen))
     }
@@ -124,6 +133,9 @@ struct WorkflowRunView: View {
                     RunStatusPill(status: step.status)
                 }
             }
+            if let start = step.startedAt, let end = step.endedAt {
+                Text(WorkflowCopy.duration(from: start, to: end)).font(.caption).foregroundStyle(Palette.secondary)
+            }
             if let agents = step.agents, !agents.isEmpty {
                 Text(agents.joined(separator: " → ")).font(.caption).foregroundStyle(Palette.secondary)
             }
@@ -136,15 +148,16 @@ struct WorkflowRunView: View {
                 }
                 .disabled(busy || model.isOffline)
             }
-            if let run, run.source != "claude", ["failed", "stopped"].contains(run.status),
-               step.status == "failed", !step.nodeId.contains("#"),
-               run.steps.last(where: { $0.nodeId == step.nodeId })?.id == step.id {
+            if let run, run.canRetry(step) {
                 Button(L10n.tr("Retry")) { Task { await control(run, retry: step.id) } }
                     .buttonStyle(.primary)
                     .disabled(busy || model.isOffline)
             }
             if step.status == "failed", let message = step.error, !message.isEmpty {
                 Text(L10n.tr(message)).font(.caption).foregroundStyle(Palette.danger)
+            }
+            if step.supportsActivity == true {
+                StepActivity(step: step.id, status: step.status).id(step.id)
             }
             if !step.input.isEmpty {
                 disclosure(L10n.tr(inputOpen ? "Hide input" : "Show input"), open: inputOpen) {
@@ -441,9 +454,9 @@ struct WorkflowRunsList: View {
         .background(Palette.background)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .navigationDestination(item: $opened) { route in
             WorkflowRunView(target: route.target)
+                .overTabRow()
                 .environment(model)
         }
         .task { await reload(before: nil) }
@@ -465,5 +478,48 @@ struct WorkflowRunsList: View {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+}
+
+private struct StepActivity: View {
+    let step: String
+    let status: String
+    @Environment(BotStore.self) private var model
+    @State private var open = false
+    @State private var text = ""
+    @State private var before: Int64?
+    @State private var cursor: Int64?
+    @State private var error: String?
+
+    var body: some View {
+        DisclosureGroup(L10n.tr("Activity"), isExpanded: $open) {
+            if open {
+                VStack(alignment: .leading, spacing: Space.s8) {
+                    if let before { Button(L10n.tr("Load earlier messages")) { cursor = before } }
+                    if let error { Text(L10n.tr(error)).foregroundStyle(Palette.danger) }
+                    Text(text).textSelection(.enabled)
+                }
+                .font(.callout)
+                .task(id: "\(status)-\(cursor ?? 0)") {
+                    guard let client = model.client else { return }
+                    do {
+                        repeat {
+                            let page = try await client.workflowLog(step, before: cursor)
+                            try Task.checkCancellation()
+                            text = page.0.isEmpty ? L10n.tr("No messages yet.") : page.0
+                            before = page.1
+                            error = nil
+                            guard cursor == nil, status == "running" else { return }
+                            try await Task.sleep(for: .seconds(3))
+                        } while !Task.isCancelled
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        if !Task.isCancelled { self.error = error.localizedDescription }
+                    }
+                }
+            }
+        }
+        .onChange(of: open) { _, value in if !value { cursor = nil } }
     }
 }

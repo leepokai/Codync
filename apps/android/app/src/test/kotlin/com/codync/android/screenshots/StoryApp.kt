@@ -256,7 +256,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
             }
             settle()
         }
-        val page = compose.onAllNodes(hasScrollAction() and hasAnyDescendant(named(label))).onLast()
+        val page = scrolling(label).onLast()
         val by = middle(topmost(label)) - middle(page)
         val sideways = SemanticsProperties.HorizontalScrollAxisRange in page.fetchSemanticsNode().config
         page.performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
@@ -266,6 +266,15 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     }
 
     private fun missing(label: String) = compose.onAllNodes(named(label)).fetchSemanticsNodes().isEmpty()
+
+    /** What scrolls with [label] in it. */
+    private fun scrolling(label: String) = compose.onAllNodes(hasScrollAction() and hasAnyDescendant(named(label)))
+
+    /** Whether the row of tabs lies over [label], which its page scrolls clear of it. */
+    private fun underTabs(label: String): Boolean {
+        val tab = compose.onAllNodes(named("tab-more")).fetchSemanticsNodes().firstOrNull() ?: return false
+        return middle(topmost(label)).y > tab.positionInRoot.y && scrolling(label).fetchSemanticsNodes().isNotEmpty()
+    }
 
     private fun middle(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().run { positionInRoot + size.center.toOffset() }
 
@@ -299,8 +308,8 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     /** Touches what is called [label]. A touch that changes nothing missed it, and the picture would be of another screen. */
     private fun act(label: String, touch: SemanticsNodeInteraction.() -> Unit) {
-        // Longer words push it further down than where the pictures show it.
-        if (LongWords.areTold && (missing(label) || !topmost(label).isDisplayed())) reach(label)
+        // Longer words push it further down than where the pictures show it, or under the row of tabs.
+        if (LongWords.areTold && (missing(label) || !topmost(label).isDisplayed() || underTabs(label))) reach(label)
         val before = said()
         val node = topmost(label).assertIsDisplayed()
         check(keyboard == 0 || middle(node).y < compose.onRoot().fetchSemanticsNode().size.height - with(compose.density) { keyboard.dp.toPx() }) {
@@ -311,10 +320,11 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         if (said() == before) throw AssertionError("Touching \"$label\" changed nothing. Is it further down (reach) or under something?")
     }
 
-    /** [label] as it stands, or as the story's long words made it. */
+    /** [label] as it stands, or as the story's long words made it; or a test tag, for what shares its words with something else. */
     private fun named(label: String) = SemanticsMatcher("called \"$label\"") { node ->
         val texts = node.config.getOrNull(SemanticsProperties.Text).orEmpty() + listOfNotNull(node.config.getOrNull(SemanticsProperties.EditableText))
-        texts.any { LongWords.without(it.text) == label } || node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { LongWords.without(it) == label }
+        texts.any { LongWords.without(it.text) == label } || node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { LongWords.without(it) == label } ||
+            node.config.getOrNull(SemanticsProperties.TestTag) == label
     }
 
     /** The topmost of the nodes called [label]: a sheet lies over the same words. */
@@ -369,11 +379,14 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         if (problems.isNotEmpty()) throw AssertionError("Texts that don't fit (docs/guides/ui-screenshots.md):\n${problems.joinToString("\n")}")
     }
 
-    /** What the app itself says in [look], [counted], but for what the story or a sample calls someone. */
+    /**
+     * What the app itself says in [look], [counted], but for what the story or a sample calls someone, and for a plan
+     * thread's one line under its title, which may end in "…".
+     */
     private fun phrases(look: Look): Set<String> {
         val english = look.language == AppLanguage.En
         val names = Story.names + WidgetPreview.bots { it }.map { it.name }
-        val phrases = AppLanguageStore.phrases(application, if (english) AppLanguage.Zh else look.language) - names
+        val phrases = AppLanguageStore.phrases(application, if (english) AppLanguage.Zh else look.language) - names - "Planning · read only"
         return (if (english) phrases.keys else phrases.values).mapTo(mutableSetOf(), ::counted)
     }
 

@@ -250,7 +250,7 @@ mod tests {
     async fn a_second_quick_request_replaces_the_first_before_either_card_is_up() {
         let hub = crate::chat::calls::context::tests::hub();
         let lead: crate::store::BotConfig = serde_json::from_value(json!({
-            "id": "5f0c7a52-0000-4000-8000-0000000000aa", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+            "id": "5f0c7a52-0000-4000-8000-0000000000aa", "name": "Lead", "backend": "claude", "cwd": "/nowhere", "lead": true,
         }))
         .expect("a bot");
         hub.store.save_bot(&lead).expect("saved");
@@ -274,7 +274,7 @@ mod tests {
     fn hub_with_a_lead() -> Arc<Hub> {
         let hub = crate::chat::calls::context::tests::hub();
         let lead: crate::store::BotConfig = serde_json::from_value(json!({
-            "id": "5f0c7a52-0000-4000-8000-0000000000ad", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+            "id": "5f0c7a52-0000-4000-8000-0000000000ad", "name": "Lead", "backend": "claude", "cwd": "/nowhere", "lead": true,
         }))
         .expect("a bot");
         hub.store.save_bot(&lead).expect("saved");
@@ -372,7 +372,7 @@ mod tests {
     async fn turning_the_sandbox_off_from_another_computer_waits_for_allow_and_on_applies_at_once() {
         let hub = crate::chat::calls::context::tests::hub();
         let lead: crate::store::BotConfig = serde_json::from_value(json!({
-            "id": "5f0c7a52-0000-4000-8000-0000000000ab", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+            "id": "5f0c7a52-0000-4000-8000-0000000000ab", "name": "Lead", "backend": "claude", "cwd": "/nowhere", "lead": true,
         }))
         .expect("a bot");
         hub.store.save_bot(&lead).expect("saved");
@@ -405,7 +405,7 @@ mod tests {
     async fn the_sandbox_back_on_applies_at_once_while_more_access_waits_for_allow() {
         let hub = crate::chat::calls::context::tests::hub();
         let lead: crate::store::BotConfig = serde_json::from_value(json!({
-            "id": "5f0c7a52-0000-4000-8000-0000000000ac", "name": "Lead", "backend": "claude", "cwd": "/tmp", "lead": true,
+            "id": "5f0c7a52-0000-4000-8000-0000000000ac", "name": "Lead", "backend": "claude", "cwd": "/nowhere", "lead": true,
         }))
         .expect("a bot");
         hub.store.save_bot(&lead).expect("saved");

@@ -2,10 +2,12 @@ import { Action } from './Primitives'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import type { Dot } from '@shared/dot'
 import { tileRadius } from '../lib/design-values'
 import { useTr } from '../lib/use-language'
 import { Icon } from './Icon'
 import { claimEscape, closeMenuOnly, closeRequest, layerOf, SuspendWindowDrag } from './layer'
+import { NotificationDot } from './NotificationDot'
 import { HStack, IconSlot, VStack } from './Stack'
 import { Text } from './Text'
 
@@ -19,6 +21,8 @@ interface MenuRow {
   icon?: string
   /** A picture in the icon's place (an agent's logo). */
   leading?: ReactNode
+  /** The notification dot of what it leads to, after the title. */
+  dot?: Dot | null
   selected?: boolean
   destructive?: boolean
   divider?: boolean
@@ -121,6 +125,7 @@ function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind;
         <span>{title}</span>
         {detail && <span className="menu-detail">{detail}</span>}
       </span>
+      {item.dot ? <NotificationDot dot={item.dot} /> : null}
       {item.submenu ? (
         <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
       ) : item.selected !== undefined ? (

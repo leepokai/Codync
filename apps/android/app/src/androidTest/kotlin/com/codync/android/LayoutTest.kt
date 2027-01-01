@@ -11,7 +11,11 @@ import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.codync.android.core.*
+import com.codync.android.design.Text
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -29,7 +33,6 @@ class LayoutTest {
             Bot("bot-$it", "Bot $it", lastMessage = "A recent reply", unread = if (it == 1) 12 else 0)
         })
     private val computers = hasContentDescription("Computers,", substring = true)
-    private fun tab(title: String) = hasText(title) and isSelectable()
 
     @Test fun theRosterShowsFiveRowsAndKeepsActionsOnDemand() = compose.withPreviewAccounts(computer) { accounts ->
         compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to state), accounts) } }
@@ -39,7 +42,7 @@ class LayoutTest {
         snapshot("roster")
         compose.onNodeWithText("New bot").assertDoesNotExist()
         compose.onNodeWithText("Account").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Switch account").performClick()
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Account").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithText("Account").assertDoesNotExist()
@@ -50,26 +53,27 @@ class LayoutTest {
         compose.onNode(hasSetTextAction() and hasText("Name your bot")).assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.onNodeWithContentDescription("Create").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Account").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        val gallery = compose.onNodeWithText("Show status").assertIsDisplayed()
         // The status gallery's widget previews never stop moving: step the clock by hand there.
         compose.mainClock.autoAdvance = false
-        compose.onNode(tab("Settings")).performClick()
-        compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Show status").performClick()
+        gallery.performClick()
         compose.mainClock.advanceTimeBy(1_000)
-        compose.onNode(tab("Settings")).assertIsSelected()
         compose.onNodeWithText("Widget").assertIsSelected()
         compose.onNodeWithText("Choose your widget").performScrollTo()
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Choose your widget").assertIsDisplayed()
         snapshot("widget-gallery")
-        compose.onNodeWithText("Bot 1").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close").performClick()
         // The sheet slides away on a spring; until it's gone, its dim takes the next tap.
         repeat(50) { if (compose.onAllNodesWithText("Choose your widget").fetchSemanticsNodes().isNotEmpty()) compose.mainClock.advanceTimeBy(100) }
         compose.onNodeWithText("Choose your widget").assertDoesNotExist()
-        compose.onNode(tab("Bots")).performClick()
-        compose.mainClock.advanceTimeBy(1_000)
         compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Show status").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.onNodeWithText("Account").assertDoesNotExist()
         compose.onNode(tab("Bots")).assertIsSelected()
         compose.onNodeWithText("Bot 5").assertIsDisplayed()
     }
@@ -78,28 +82,63 @@ class LayoutTest {
         // A cold start: the link is counted while the account loads, before the tabs first show.
         val context = mutableStateOf(app.copy(loading = true))
         compose.setContent { Hosted { CodyncApp(context.value, mapOf(computer.id to state), accounts) } }
-        // The status gallery's widget previews never stop moving: step the clock by hand.
-        compose.mainClock.autoAdvance = false
-        compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Usage) }
-        compose.mainClock.advanceTimeBy(1_000)
-        // Usage opens its sheet over the Settings tab, as on the iPhone.
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Threads) }
+        compose.onNode(tab("Threads")).assertIsSelected()
+        // Usage and the computers open as sheets over the tab in front, which stays as it was.
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 2, navigationPage = LinkPage.Usage) }
         compose.onNodeWithText("Usage").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.onNode(tab("Settings")).assertIsSelected()
-        compose.runOnUiThread { context.value = app.copy(navigationRequest = 2, navigationPage = LinkPage.Computers) }
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.mainClock.autoAdvance = true
-        compose.onNode(tab("Bots")).assertIsSelected()
+        compose.onNodeWithText("Usage").assertDoesNotExist()
+        compose.onNode(tab("Threads")).assertIsSelected()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 3, navigationPage = LinkPage.Computers) }
         compose.onNodeWithText("Computer management").assertIsDisplayed()
-        // A computer's agents, connectors and skills are a page of the Extensions tab, over its cards.
-        compose.runOnUiThread { context.value = app.copy(navigationRequest = 3, navigationPage = LinkPage.Marketplace) }
+        compose.onNode(tab("Threads")).assertIsSelected()
+        // A computer's agents, connectors and skills are a page of the More tab, over its cards.
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 4, navigationPage = LinkPage.Marketplace) }
         compose.onNodeWithText("Computer management").assertDoesNotExist()
-        compose.onNode(tab("Extensions")).assertIsSelected()
+        compose.onNode(tab("More")).assertIsSelected()
         compose.onNodeWithText("Credentials").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Credentials").assertDoesNotExist()
         compose.onNodeWithText("Workflows").assertIsDisplayed()
+    }
+
+    @Test fun aTapOnTheTabInFrontReturnsToItsStart() = compose.withPreviewAccounts(computer) { accounts ->
+        val many = state.copy(bots = (1..40).map { Bot("bot-$it", "Bot $it") })
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to many), accounts) } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(35)
+        compose.onNodeWithText("Bot 1").assertDoesNotExist()
+        compose.onNode(tab("Bots")).performClick()
+        compose.onNodeWithText("Bot 1").assertIsDisplayed()
+        // The More tab starts with its cards: a page open over them closes.
+        compose.openMarketplace()
+        compose.onNode(tab("More")).performClick()
+        compose.onNodeWithText("Credentials").assertDoesNotExist()
+        compose.onNodeWithText("Workflows").assertIsDisplayed()
+    }
+
+    @Test fun theTabsGiveWayToAChatAndToTheKeyboard() = compose.withPreviewAccounts(computer) { accounts ->
+        val shown = mutableStateOf(state)
+        compose.setContent {
+            Hosted { MainTabs(app, listOf(shown.value), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) { Text("The chat") } }
+        }
+        compose.onNode(tab("Bots")).assertIsDisplayed()
+        compose.runOnUiThread { shown.value = state.copy(selectedBot = "bot-1") }
+        compose.onNodeWithText("The chat").assertIsDisplayed()
+        compose.onNode(tab("Bots")).assertDoesNotExist()
+        compose.runOnUiThread { shown.value = state }
+        compose.onNodeWithText("The chat").assertDoesNotExist()
+        compose.onNode(tab("Bots")).assertIsDisplayed()
+        keyboard(800)
+        compose.onNode(tab("Bots")).assertDoesNotExist()
+        keyboard(0)
+        compose.onNode(tab("Bots")).assertIsDisplayed()
+    }
+
+    /** Tells the app of a keyboard [height] px tall: the emulator's own may stay away. */
+    private fun keyboard(height: Int) = compose.runOnUiThread {
+        ViewCompat.dispatchApplyWindowInsets(compose.activity.findViewById(android.R.id.content),
+            WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, height)).build())
     }
 
     @Test fun largerTextKeepsTheHeaderControlsAndUnreadDotAccessible() = compose.withPreviewAccounts(computer) { accounts ->
@@ -109,7 +148,7 @@ class LayoutTest {
                 Hosted { CodyncApp(app, mapOf(computer.id to state), accounts) }
             }
         }
-        val account = compose.onNodeWithContentDescription("Switch account").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val account = compose.onNodeWithContentDescription("Account").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val summary = compose.onNode(computers).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val new = compose.onNodeWithContentDescription("New").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         compose.onNodeWithTag("dot-unread").assertIsDisplayed()

@@ -1,13 +1,8 @@
 use super::*;
-use crate::chat::calls::context::tests::{bot, hub};
+use crate::chat::calls::context::tests::{bot, folder, hub};
 use crate::store::BotConfig;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-
-/// A folder that exists on every OS (switching a thread's login validates its workspace folder).
-fn folder() -> String {
-    std::env::temp_dir().to_string_lossy().into_owned()
-}
 
 fn put(hub: &Hub, task: &Value) {
     let task = serde_json::from_value(task.clone()).expect("a task");

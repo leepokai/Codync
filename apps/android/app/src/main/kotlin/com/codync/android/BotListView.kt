@@ -127,6 +127,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     var query by rememberSaveable { mutableStateOf("") }
     var collapsed by remember { mutableStateOf(RosterComputers.folded(context)) }
     val listState = rememberLazyListState()
+    ReturnsToStart { listState.animateScrollToItem(0) }
     val agentLogos by AppearancePreferences.agentLogos.collectAsStateWithLifecycle()
     val portraitStyle by AppearancePreferences.agentPortrait.collectAsStateWithLifecycle()
     val rosters = remember(app.contextId) { mutableMapOf<String, RosterBlock>() }
@@ -522,6 +523,12 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
     }
 }
 
+/** The bot's newest message as the list shows it: the user's own says so in the app's language. */
+internal fun Bot.lastLine(translate: (String) -> String): String? {
+    val mine = lastMessage?.takeIf { lastMine && it.startsWith("You: ") } ?: return lastMessage
+    return fill(translate("You: {text}"), "text" to mine.removePrefix("You: "))
+}
+
 /** The first non-empty line, without Markdown markers (CodyncKit `MessagePreview`). */
 internal fun messagePreview(text: String): String {
     val first = text.lines().map(String::trim).firstOrNull(String::isNotEmpty).orEmpty()
@@ -548,11 +555,11 @@ internal fun messagePreview(text: String): String {
     }
 }
 
-/** The account capsule: who's signed in, opening the account sheet. */
+/** The account capsule: who's signed in, opening the Account sheet. */
 @Composable internal fun AccountSwitcherButton(state: AccountContext, open: () -> Unit) {
     val (source, pressed) = rememberPress()
     val account = state.account.current?.title ?: tr("Local pairing")
-    val label = tr("Switch account")
+    val label = tr("Account")
     Row(Modifier.height(44.dp).glass(Capsule(), pressed = pressed)
         .clickable(source, null, role = Role.Button, onClick = open)
         .semantics { contentDescription = label; stateDescription = account }

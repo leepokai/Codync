@@ -2,7 +2,6 @@ package com.codync.android.design
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,15 +16,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,10 +38,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -51,8 +46,7 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 
-// Codync's screen chrome, as CodyncUI `Chrome.swift` has it: headers, back buttons, the tab bar
-// and the push navigation of a `NavigationStack`.
+// Codync's screen chrome, as CodyncUI `Chrome.swift` has it: headers, back buttons and the push navigation of a `NavigationStack`.
 
 /** A header's title. Two lines of it fill the bar, and a third makes it taller, so the app's own words show whole; a longer name ends in "…". */
 @Composable fun HeaderTitle(title: String, textAlign: TextAlign = TextAlign.Start) =
@@ -143,48 +137,17 @@ private const val BAR_TEXT = 1.3f
     else ModalHeader({ heading() }, trailing)
 }
 
-/** A tab's dot at its icon's corner, no number (iOS: `tabDot`, the tab badge's `●` on a clear badge): its [color], what TalkBack says
- *  ([label], translated) and what UI tests find it by ([tag]). */
-class TabDot(val color: Color, val label: String, val tag: String)
-
-/** One tab of the system tab bar; [dot] shows at its icon's corner, none when all is seen. */
-class TabItem<T>(val value: T, val title: String, val systemImage: String, val dot: TabDot? = null)
-
-/** The iOS 26 tab bar: a floating glass capsule whose selection pill slides between tabs. */
-@Composable fun <T> GlassTabBar(selection: T, tabs: List<TabItem<T>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
-    val index = tabs.indexOfFirst { it.value == selection }.coerceAtLeast(0)
-    BoxWithConstraints(modifier.glass(Capsule()).padding(Space.s4)) {
-        // A narrow window shares its width among the tabs.
-        val width = minOf(TAB_WIDTH, maxWidth / tabs.size)
-        val pill by animateDpAsState(width * index, Motion.layout(), label = "Tab selection")
-        Box(Modifier.offset(x = pill).size(width, 54.dp).clip(Capsule()).background(Palette.field))
-        Row {
-            for (tab in tabs) {
-                val on = tab.value == selection
-                Column(Modifier.size(width, 54.dp).clip(Capsule()).selectable(on, role = Role.Tab) { select(tab.value) },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box {
-                        Symbol(tab.systemImage, size = 28.dp, tint = Palette.text)
-                        tab.dot?.let { dot ->
-                            Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 1.dp).size(TAB_DOT).clip(CircleShape).background(dot.color)
-                                .semantics { contentDescription = dot.label; testTagsAsResourceId = true }.testTag(dot.tag))
-                        }
-                    }
-                    FixedTextSize { Text(tr(tab.title), style = Type.mini.medium, color = Palette.text, maxLines = 1) }
-                }
-            }
-        }
-    }
-}
-
-private val TAB_WIDTH = 82.dp
-
-/** A tab's dot: small, at its icon's corner without covering it (docs/design/notification-dots.md). */
-private val TAB_DOT = 8.dp
-
 /** Whether the tab a view is in shows. A hidden tab stays composed: its pages leave Back alone ([NavStack]), and what it
  *  has open over the app closes ([OverlayCloses]). */
 val LocalTabShown = compositionLocalOf { true }
+
+/** Runs [leave] on [what] as the tab a view is in hides, as the view goes, and as another [what] takes its place (iOS
+ *  `onDisappear`): a hidden tab stays composed, so what a page turned on has to be let go of there too. */
+@Composable fun <T> OnLeave(what: T, leave: (T) -> Unit) {
+    val shown = LocalTabShown.current
+    val latest by rememberUpdatedState(leave)
+    DisposableEffect(what, shown) { onDispose { if (shown) latest(what) } }
+}
 
 /**
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts
@@ -197,14 +160,20 @@ val LocalTabShown = compositionLocalOf { true }
     val holder = rememberSaveableStateHolder()
     var shown by remember { mutableStateOf(stack) }
     val away = remember { Animatable(0f) }
+    // A page that left the stack is gone, as on iOS: pushed again it starts anew, without the words last typed in it.
+    fun show() {
+        val kept = stack.map(key)
+        shown.map(key).filter { it !in kept }.forEach(holder::removeState)
+        shown = stack
+    }
     LaunchedEffect(stack) {
         when {
-            stack.size > shown.size -> { shown = stack; away.snapTo(1f); away.animateTo(0f, Motion.present()) }
+            stack.size > shown.size -> { show(); away.snapTo(1f); away.animateTo(0f, Motion.present()) }
             stack.size < shown.size -> {
                 if (away.value < 1f) away.animateTo(1f, Motion.present())
-                shown = stack; away.snapTo(0f)
+                show(); away.snapTo(0f)
             }
-            else -> shown = stack
+            else -> show()
         }
     }
     PredictiveBackHandler(enabled = LocalTabShown.current && stack.size > 1 && stack == shown) { events ->

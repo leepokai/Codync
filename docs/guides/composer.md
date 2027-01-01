@@ -72,6 +72,12 @@ the client.
   Ctrl/Meta+Enter sends (send state only).
   The terminal uses immediate text layout, with Shift/Alt-Enter (where supported)
   or Ctrl+J for a newline; it has no voice button or graphical inspector animation.
+- After a send the iPhone's box keeps the keyboard, while a chat's box on Android usually closes it (10 of 12 sends of
+  one flow in the cloud, 2026-12-31): its field is off while the phone saves the message (`enabled = !queuing` in
+  `MessageComposer.kt`), and Compose takes the keyboard and the focus from a field that goes off. A save that is over
+  before the box is drawn again never turns it off, and the keyboard stays. A thread's box there (`ThreadComposer`)
+  never turns its field off, so it keeps the keyboard. A tap on a chat's box brings it back: a Maestro flow that needs
+  it up on Android taps first and checks for one of its keys (`project-provider.yaml`).
 
 ## Attachments
 
@@ -92,7 +98,7 @@ menu, ⌘V) or **Paste** in the + menu. To offer Paste, the composer only checks
 whether the clipboard holds an image (`hasImages`, and `changeCount` while the
 field edits: no content read, no paste notice); it never suggests the clipboard
 on its own and attaches nothing until the user pastes. Picking a photo or image file, or taking one with + → Camera
-([the camera card](../features/file-attachments.md#the-camera-card)), uses the same preview.
+([the camera card](../features/file-attachments/camera-card.md)), uses the same preview.
 A draft containing only attachments shows Send, including when another reply is
 running (the message is queued).
 
@@ -147,7 +153,9 @@ like `recallQueued` and fills the box the same way.
 
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
 Each chat has its own draft. Switching chats or reopening the client restores its
-text and its attached files. Deleting a bot removes its drafts, files included.
+text and its attached files. Deleting a bot removes its drafts, files included. A new
+thread's box on the phones has one per computer, which can still hold words just sent
+([known limits](../features/work/in-the-apps.md#a-threads-page)).
 
 Desktop stores text in a versioned localStorage record per account context and
 computer, independently of transcript caches. iOS uses its account-scoped

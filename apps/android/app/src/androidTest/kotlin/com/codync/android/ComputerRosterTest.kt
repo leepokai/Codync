@@ -26,8 +26,7 @@ class ComputerRosterTest {
     private val app = AccountContext(loading = false, setupComplete = true, account = AccountState(ready = true), computers = listOf(mac, linux))
     private fun state(computer: Computer, vararg bots: String) = AppState(computer, loading = false, rosterLoaded = true,
         connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = bots.map { Bot(it, it) })
-    /** A computer that answers says nothing but its name. */
-    private fun heading(name: String) = hasContentDescription(name) and isHeading()
+    private fun heading(name: String) = hasContentDescription("$name,", substring = true) and isHeading()
 
     @Test fun browserDetailsStayBelowTheToolbarAfterSelectingASession() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val hello = WireJson.parseToJsonElement(
@@ -125,9 +124,11 @@ class ComputerRosterTest {
         // The account's own state, as the app shows it: Back clears it there.
         compose.setContent {
             val live by accounts.state.collectAsState()
-            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}, status = {}, usage = {}) {} }
+            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) {} }
         }
         compose.onNodeWithText("This computer was removed").assertIsDisplayed()
+        // It is no chat any more, so the tabs stay with it.
+        compose.onNode(tab("Bots")).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(5_000) { !accounts.state.value.removedChat }
     }

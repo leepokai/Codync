@@ -18,10 +18,6 @@ struct ThreadsTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var searching = false
     @State private var query = ""
-    /// The new-thread page pushed over the list, which becomes the thread's chat once sent.
-    @State private var newThread = false
-    /// The thread pushed over the list.
-    @State private var thread: ThreadTarget?
 
     var body: some View {
         let key = { (item: RosterItem) in "\(item.ref.computerId)/\(item.ref.botId)" }
@@ -42,16 +38,18 @@ struct ThreadsTab: View {
                     ThreadList(sections: sections, found: found, store: { accounts.store(for: $0.ref.computerId) },
                                openDetails: { openDetails($0, on: $1) },
                                openChat: openChat,
-                               thread: $thread,
+                               thread: Bindable(app).thread,
                                loadMore: { shownStores.forEach { $0.loadOlderThreads() } })
                 }
             }
             .background(Palette.background)
-            .threadChat($thread, store: { accounts.store(for: $0.ref.computerId) }, openChat: openChat)
-            .navigationDestination(isPresented: $newThread) {
+            .returnsToStart(app.toStart)
+            .overTabRow()
+            .threadChat(Bindable(app).thread, store: { accounts.store(for: $0.ref.computerId) }, openChat: openChat)
+            // It becomes the thread's chat once sent.
+            .navigationDestination(isPresented: Bindable(app).newThread) {
                 NewThreadView(bots: threadBots, plain: plainStore, store: { accounts.store(for: $0) },
                               item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) }, openChat: openChat)
-                    .toolbar(.hidden, for: .tabBar)
             }
             .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
             .toolbar {
@@ -72,7 +70,7 @@ struct ThreadsTab: View {
                     }
                     Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
                     if !threadBots.isEmpty || plainStore != nil {
-                        Button(L10n.tr("New thread"), systemImage: "plus") { newThread = true }
+                        Button(L10n.tr("New thread"), systemImage: "plus") { app.newThread = true }
                     }
                 }
             }
@@ -82,8 +80,8 @@ struct ThreadsTab: View {
         .onChange(of: pendingThreadTarget?.task.id, initial: true) { _, _ in
             guard let target = pendingThreadTarget else { return }
             app.pendingThread = nil
-            newThread = false
-            thread = target
+            app.newThread = false
+            app.thread = target
         }
         // Older threads, first page of each computer that lists them, again whenever a computer starts them over.
         .task(id: shownStores.map { "\($0.computer.id)/\($0.olderThreadsGeneration)/\($0.listsOlderThreads)" }) {

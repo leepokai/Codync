@@ -14,13 +14,13 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-rename`() = screen { page(LinkPage.Threads); hold(CHART); tap("Rename") }
     @Test fun thread() = screen { page(LinkPage.Threads); tap(CHART) }
     @Test fun `thread-working`() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test") }
-    @Test fun browser() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test"); tap("Browser · ci.pace.example.com") }
+    @Test fun browser() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test"); tap("ci.pace.example.com") }
     @Test fun `thread-stop`() = screen { page(LinkPage.Threads); tap("Fix the flaky sync test"); tap("Stop") }
     @Test fun `thread-approval`() = screen { page(LinkPage.Threads); tap("Deploy the staging build") }
     @Test fun `thread-failed`() = screen { page(LinkPage.Threads); tap("Today 4:41\u202fAM") }
     @Test fun `thread-told`() = screen { page(LinkPage.Threads); tap(CHART); tap("What it was told") }
     @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Model") }
-    @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("More"); tap("Usage") }
+    @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { page(LinkPage.Threads); tap(CHART); tap("Usage, Weekly · 47% used") }
     @Test fun `task-words`() = screen { page(LinkPage.Threads); tap("Draft the 1.4 release notes") ; tap("Draft the 1.4 release notes") }
     @Test fun `thread-quotes`() = screen(twist = { answer("threadEntries", QUOTES) }) { page(LinkPage.Threads); tap(CHART) }
     @Test fun `thread-request`() = screen(twist = { tell("task-thread-chart", """{"talk": false, "source": {"kind": "request", "id": "relay"},
@@ -29,8 +29,8 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-read-only`() = screen(twist = { tell("task-thread-plan-sync", RUNS_ON) }) { page(LinkPage.Threads); tap("Offline sync"); tap("Model") }
     @Test fun `threads-empty`() = screen(twist = { forget() }) { page(LinkPage.Threads) }
     @Test fun `thread-plan`() = screen { page(LinkPage.Threads); tap("Offline sync") }
-    @Test fun plan() = screen { page(LinkPage.Threads); tap("Offline sync"); tap(PLAN) }
-    @Test fun `plan-versions`() = screen(twist = { answer("readPlan", VERSIONS) }) { page(LinkPage.Threads); tap("Offline sync"); tap(PLAN); tap("Versions") }
+    @Test fun plan() = screen { page(LinkPage.Threads); tap("Offline sync"); tap("Plan") }
+    @Test fun `plan-versions`() = screen(twist = { answer("readPlan", VERSIONS) }) { page(LinkPage.Threads); tap("Offline sync"); tap("Plan"); tap("Versions") }
     @Test fun `thread-new`() = screen { page(LinkPage.Threads); tap("New thread") }
     @Test fun `thread-bot`() = screen { page(LinkPage.Threads); tap("New thread"); tap("Choose a bot") }
     @Test fun `thread-computer`() = screen { page(LinkPage.Threads); tap("New thread"); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders") }
@@ -44,10 +44,10 @@ class WorkScreensTest : Screens() {
 
     @Test fun workflows() = screen { page(LinkPage.Workflows) }
     @Test fun `workflow-menu`() = screen { page(LinkPage.Workflows); hold("Weekly release") }
-    @Test fun workflow() = screen(1000) { open(RELEASE) }
+    @Test fun workflow() = screen(1080) { open(RELEASE) }
     @Test fun `workflow-mode`() = screen { open(RELEASE); tap("Mode") }
-    @Test fun `workflow-lines`() = screen(1000) { open(RELEASE); tap("Mode"); tap("Line mode") }
-    @Test fun `workflow-run`() = screen(1200) { open(RELEASE, "flow-run-12") }
+    @Test fun `workflow-lines`() = screen(1080) { open(RELEASE); tap("Mode"); tap("Line mode") }
+    @Test fun `workflow-run`() = screen(1280) { open(RELEASE, "flow-run-12") }
 
     @Test fun `workflow-runs`() = screen(twist = { answer("workflowRuns", RUNS) }) { open(RELEASE); reach("Show older runs"); tap("Show older runs") }
     @Test fun `workflow-step`() = screen(twist = { answer("workflowStep", STEP) }) { open(RELEASE, step = "step-alone") }
@@ -68,7 +68,6 @@ class WorkScreensTest : Screens() {
     private companion object {
         const val FILTER = "Computers, 2 connected. Filter conversations"
         const val CHART = "Add a weekly pace chart"
-        const val PLAN = "Plan v1"
         const val RELEASE = "flow-release"
         const val FOLDERS = """{"path": "/Users/demo/code", "parent": "/Users/demo", "ancestors": [{"name": "Users", "path": "/Users"},
             {"name": "demo", "path": "/Users/demo"}, {"name": "code", "path": "/Users/demo/code"}], "dirs": [{"name": "pace", "path": "/Users/demo/code/pace", "isGit": true},

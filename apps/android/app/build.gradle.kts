@@ -310,3 +310,9 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.mockwebserver)
 }
+
+// Probe only: whole stack traces and what the tests print.
+tasks.withType<Test>().configureEach {
+    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    testLogging.showStandardStreams = true
+}

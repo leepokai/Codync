@@ -2,11 +2,11 @@ package com.codync.android
 
 import android.app.Application
 import android.content.ComponentName
-import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -34,6 +34,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
@@ -81,22 +82,22 @@ class KeyboardAwayTest {
     /** Whether the app sees a keyboard. */
     private var shown = false
 
+    private val view get() = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+
     /** The keyboard comes up or goes, as a phone's does with the field that has the cursor; nothing draws in its place. */
     private fun keyboard(up: Boolean) {
+        // Straight to the view: this window's own pass over its views doesn't come while nothing else moves.
         compose.runOnUiThread {
-            val content = compose.activity.findViewById<View>(android.R.id.content)
-            ViewCompat.setOnApplyWindowInsetsListener(content) { _, _ ->
-                WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, if (up) 200 else 0))
-                    .setVisible(WindowInsetsCompat.Type.ime(), up).build()
-            }
-            ViewCompat.requestApplyInsets(content)
+            ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, if (up) 200 else 0))
+                .setVisible(WindowInsetsCompat.Type.ime(), up).build())
         }
         compose.runOnIdle { assertEquals(up, shown) }
     }
 
     /**
-     * A sheet whose name is being typed, under a button and over [more] and the empty rest of it. The button is first because
-     * this window, which no finger has touched, gives the focus a field lets go of to the first that can take it.
+     * A sheet whose name is being typed, over a button, [more] and the empty rest of it. What is first there takes the focus
+     * the name lets go of: unlike a phone's, this window always hands it on.
      */
     @OptIn(ExperimentalLayoutApi::class)
     private fun typeInSheet(more: @Composable () -> Unit = {}) {
@@ -107,8 +108,9 @@ class KeyboardAwayTest {
                     SideEffect { shown = up }
                     CodyncSheet(open, { open = false }) {
                         Column(Modifier.fillMaxSize()) {
-                            LinkButton("Press", Modifier.testTag("button")) { presses++ }
+                            Box(Modifier.size(1.dp).focusable())
                             PlainTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("name"), singleLine = true)
+                            LinkButton("Press", Modifier.testTag("button")) { presses++ }
                             more()
                             Box(Modifier.size(200.dp).testTag("ground"))
                         }
@@ -168,7 +170,6 @@ class KeyboardAwayTest {
     @Test fun `a word half written stays as it is`() {
         typeInSheet()
         compose.runOnUiThread {
-            val view = (compose.onNodeWithTag("name").fetchSemanticsNode().root as ViewRootForTest).view
             val typed = requireNotNull(view.onCreateInputConnection(EditorInfo()))
             typed.setSelection(name.length, name.length)
             typed.setComposingText("ㄅㄛ", 1)
@@ -187,6 +188,8 @@ class KeyboardAwayTest {
         compose.onNodeWithTag("instructions").assertIsFocused()
         assertTrue(open)
         compose.runOnIdle { instructions = "Step 1" }
+        // Or the next finger would be the second press of a double tap.
+        compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithTag("instructions").performTouchInput { swipeDown() }
         compose.onNodeWithTag("instructions").assertIsNotFocused()
         assertTrue(open)

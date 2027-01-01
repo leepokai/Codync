@@ -20,7 +20,8 @@ status. `acp::opencode_failure` turns the name into the category the other agent
 | `provider.no-route`, `provider.invalid-request` with status 404 or for an address that isn't one | `modelMissing` |
 | none: a refused key or model is ACP's `-32000`; words about a sign-in | `providerAuth`, or `signedOut` on OpenCode's own models |
 
-Any other name (a request too long, a filtered answer) doesn't move the bot on: the next agent would fail the same way.
+Any other name tells nothing, so [the provider's words](error-words.md) are read instead. A request too long or a filtered
+answer isn't among them and doesn't move the bot on: the next agent would fail the same way.
 
 - **What rests.** A limit, an empty account or an outage of another provider rests the model it was on, on that login
   (`provider_auth::on_a_providers_account`): the login's other models go on, and so do the bots on them. Zen and Go

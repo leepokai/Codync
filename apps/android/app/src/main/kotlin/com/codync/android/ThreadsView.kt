@@ -241,7 +241,7 @@ private val WorkingBot.showsStatus: Boolean get() = state.showsBotThreadStatus
 }
 
 /** The [shown] computers whose older threads the list has yet to read: none while its tab is hidden, where it stays composed and asks for nothing. */
-@Composable internal fun unreadOlderThreads(shown: List<AppState>): List<String> = if (!LocalTabShown.current) emptyList() else
+@Composable internal fun unreadOlderThreads(shown: List<AppState>): List<String> =
     shown.filter { it.wantsFirstOlderThreads && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }.map { it.computer.id }
 
 /** The filter menu's own options: how the threads are grouped, and beside that how each group's are ordered. */

@@ -4,12 +4,12 @@ use super::script_child::{Process, WorkerReply, WorkerRequest};
 use super::script_journal::{Recorded, digest};
 use crate::{LockExt, hub::Hub};
 use anyhow::{Result, ensure};
+use codync_workflow::runtime::DRIFT;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const IDLE: Duration = Duration::from_secs(600);
-pub(super) const DRIFT: &str = "This script didn't repeat itself";
 
 #[derive(Default)]
 pub(super) struct Pool(Mutex<HashMap<String, Live>>);
@@ -46,7 +46,7 @@ pub(super) fn advance(
     if cfg!(test) {
         let mut engine = None;
         return drain(&mut HashMap::new(), &mut HashSet::new(), true, initial, history, |req| {
-            super::script_run::answer(&mut engine, req)
+            codync_workflow::runtime::answer(&mut engine, req)
         });
     }
     let mut live = match live {
@@ -187,7 +187,7 @@ return String(budget.spent());
                 cold,
                 WorkerRequest { total: Some(100), script: script.into(), payload: String::new(), calls: vec![] },
                 history,
-                |req| super::super::script_run::answer(&mut engine, req),
+                |req| codync_workflow::runtime::answer(&mut engine, req),
             )
             .unwrap();
             assert!(result.fresh.is_empty());
@@ -221,7 +221,7 @@ return String(budget.spent());
             true,
             WorkerRequest { total: None, script: "approval('changed')".into(), payload: String::new(), calls: vec![] },
             history,
-            |request| super::super::script_run::answer(&mut engine, request),
+            |request| codync_workflow::runtime::answer(&mut engine, request),
         );
         assert_eq!(result.err().unwrap().to_string(), DRIFT);
     }

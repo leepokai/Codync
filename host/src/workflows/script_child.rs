@@ -2,7 +2,7 @@
 use super::limits::{SCRIPT_REPLY_CAP, SCRIPT_WALL};
 use crate::hub::Hub;
 use anyhow::{Context as _, Result};
-use serde::{Deserialize, Serialize};
+pub(super) use codync_workflow::runtime::{WorkerCall, WorkerFresh, WorkerNote, WorkerReply, WorkerRequest};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -145,7 +145,7 @@ pub fn worker() -> Result<()> {
     let mut output = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let request = serde_json::from_str(&line?)?;
-        let reply = super::script_run::answer(&mut engine, request)
+        let reply = codync_workflow::runtime::answer(&mut engine, request)
             .unwrap_or_else(|e| WorkerReply { error: Some(e.to_string()), ..Default::default() });
         serde_json::to_writer(&mut output, &reply)?;
         output.write_all(b"\n")?;
@@ -229,60 +229,6 @@ fn committed() -> u64 {
         return 0;
     }
     u64::try_from(counters.PagefileUsage).unwrap_or(0)
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) struct WorkerRequest {
-    pub(super) total: Option<i64>,
-    pub(super) script: String,
-    pub(super) payload: String,
-    pub(super) calls: Vec<WorkerCall>,
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) struct WorkerCall {
-    pub(super) tokens: i64,
-    pub(super) index: i64,
-    pub(super) status: String,
-    pub(super) output: Option<String>,
-    pub(super) error: Option<String>,
-    pub(super) schema: Option<String>,
-}
-
-#[derive(Serialize, Deserialize)]
-pub(super) struct WorkerFresh {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) worker: Option<super::executor::Request>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(super) optional: bool,
-    pub(super) index: i64,
-    pub(super) kind: String,
-    pub(super) bot: String,
-    pub(super) prompt: String,
-    pub(super) label: String,
-    pub(super) phase: String,
-    pub(super) schema: Option<String>,
-    pub(super) target: String,
-    pub(super) text: String,
-    pub(super) fail: Option<String>,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub(super) struct WorkerNote {
-    pub(super) kind: String,
-    pub(super) text: String,
-}
-
-#[derive(Default, Serialize, Deserialize)]
-pub(super) struct WorkerReply {
-    pub(super) cancelled: Vec<i64>,
-    pub(super) pending: bool,
-    pub(super) fresh: Vec<WorkerFresh>,
-    pub(super) notes: Vec<WorkerNote>,
-    pub(super) fatal: Option<String>,
-    pub(super) phase: Option<String>,
-    pub(super) output: Option<String>,
-    pub(super) error: Option<String>,
 }
 
 #[cfg(test)]

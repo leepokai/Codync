@@ -426,7 +426,7 @@ struct Composer: View {
                 .frame(width: buttonSize, height: buttonSize)
                 .contentShape(Circle())
         }
-        .buttonStyle(PressScale())
+        .buttonStyle(.borderless)
         .accessibilityLabel(L10n.tr("Collapse"))
         .help(L10n.tr("Collapse"))
     }

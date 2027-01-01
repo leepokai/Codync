@@ -397,3 +397,6 @@ mod tests {
         assert_eq!(super::kind(None), "none");
     }
 }
+
+#[cfg(test)]
+mod replay;

@@ -50,7 +50,7 @@ public final class AccountStore {
             if selection != oldValue {
                 for store in stores.values { store.cancelVoiceCallRequest() }
             }
-            if let id = selection?.computerId { storage.lastComputerId = id }
+            if let id = selection?.computerId { UsageWidgets.select(id, in: storage) }
         }
     }
 

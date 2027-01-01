@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 PROJECT_DIR=$(mktemp -d)
 ADD_DIR="$PROJECT_DIR/added-repo"
 git init -q "$PROJECT_DIR"
+git -C "$PROJECT_DIR" -c user.name=e2e -c user.email=e2e@localhost commit -q --allow-empty -m "Start" # a worktree starts from it
 git init -q "$ADD_DIR"
 echo "# Project rules" > "$PROJECT_DIR/CLAUDE.md"
 mkdir "$PROJECT_DIR/.codex"

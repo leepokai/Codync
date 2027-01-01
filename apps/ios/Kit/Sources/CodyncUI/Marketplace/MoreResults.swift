@@ -10,11 +10,7 @@ public struct MoreResults: View {
     private let openWorkflow: (WorkflowSummary) -> Void
     @Binding private var found: Bool
     @Environment(BotStore.self) private var model
-    @State private var connectors = ConnectorCatalog<MarketConnector>()
-    /// The words the registry answered for: before that, nothing found may only mean it wasn't asked yet.
-    @State private var answered: String?
-    @State private var skills: [MarketSkill] = []
-    @State private var error: String?
+    @State private var answers = MoreAnswers()
     @State private var agent: Backend?
     @State private var skill: SkillRef?
     @State private var connector: MarketConnector?
@@ -31,8 +27,10 @@ public struct MoreResults: View {
     public var body: some View {
         let workflows = WorkflowSummary.matching(model.workflows, query)
         let agents = model.marketAgents(matching: query)
-        let foundSkills = skills.matching(query)
-        let anything = !(workflows.isEmpty && agents.isEmpty && foundSkills.isEmpty && connectors.items.isEmpty)
+        let skills = answers.skills.matching(query)
+        let connectors = answers.connectors
+        let anything = !(workflows.isEmpty && agents.isEmpty && skills.isEmpty && connectors.items.isEmpty)
+        let online = model.connection == .online
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ListStart()
@@ -44,7 +42,7 @@ public struct MoreResults: View {
                         AgentIcon(registry: backend.registry ?? backend.id, size: 18)
                     } open: { opened(.agent); agent = backend }
                 }
-                section("Skills", foundSkills) { item in
+                section("Skills", skills) { item in
                     row(item.name, item.description) { Image(systemName: "book.pages").font(.system(size: 16)) } open: { opened(.skill); skill = SkillRef(item) }
                 }
                 section("Connectors", connectors.items.items) { item in
@@ -52,9 +50,9 @@ public struct MoreResults: View {
                         ServiceLogo(website: item.website, name: item.title, registryName: item.name, size: 32)
                     } open: { opened(.connector); connector = item }
                 }
-                if answered != query {
+                if answers.waits(for: query) {
                     Spinner().frame(maxWidth: .infinity).padding(.vertical, Space.s16)
-                } else if let error = error ?? connectors.error {
+                } else if let error = answers.error {
                     Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger).padding(.vertical, Space.s16)
                 } else if !anything {
                     EmptyState(title: "No results", systemImage: "magnifyingglass")
@@ -68,14 +66,8 @@ public struct MoreResults: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onChange(of: anything, initial: true) { found = anything }
-        .task {
-            do { skills = try await model.marketSkills() } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-        }
-        .task(id: query) {
-            guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-            await connectors.load(search: query, fetch: model.marketConnectors)
-            if !Task.isCancelled { answered = query }
-        }
+        .task(id: online) { await answers.loadSkills(fetch: model.marketSkills) }
+        .task(id: [query, online ? "online" : "waiting"]) { await answers.search(query, online: online, fetch: model.marketConnectors) }
         .codyncSheet(item: $agent) { AgentSheet(initial: $0) }
         .codyncSheet(item: $skill) { SkillSheet(skill: $0) }
         .codyncSheet(item: $connector) { ConnectorDetailSheet(item: $0, from: .search) {} }

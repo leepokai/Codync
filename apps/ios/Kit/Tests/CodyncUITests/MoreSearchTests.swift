@@ -33,3 +33,52 @@ import Testing
     #expect(skills.matching("spreadsheet").isEmpty)
     #expect(skills.matching("").count == 2)
 }
+
+/// A computer as the search asks it, which answers nothing while it is away.
+@MainActor private final class AskedComputer {
+    var away = false
+    private(set) var asked: [String] = []
+
+    func skills() throws -> [MarketSkill] {
+        asked.append("skills")
+        if away { throw HostError.unreachable }
+        return [MarketSkill(source: "pdf", name: "pdf", description: "Read and fill in forms")]
+    }
+
+    func connectors(search: String, cursor: String?) throws -> (items: [MarketConnector], next: String?) {
+        asked.append(search)
+        if away { throw HostError.unreachable }
+        return ([MarketConnector(name: "io.example/\(search)", title: search, options: [])], nil)
+    }
+}
+
+@MainActor @Test func whatAComputerCouldntAnswerWhileAwayIsAskedAgainOnceItIsBack() async {
+    let computer = AskedComputer(), answers = MoreAnswers()
+    computer.away = true
+    await answers.loadSkills(fetch: computer.skills)
+    await answers.search("pdf", online: false, fetch: computer.connectors)
+    #expect(!answers.waits(for: "pdf") && answers.error == HostError.unreachable.localizedDescription)
+
+    computer.away = false
+    await answers.loadSkills(fetch: computer.skills)
+    await answers.search("pdf", online: true, fetch: computer.connectors)
+    #expect(answers.skills.map(\.id) == ["pdf"])
+    #expect(answers.connectors.items.items.map(\.id) == ["io.example/pdf"])
+    #expect(!answers.waits(for: "pdf") && answers.error == nil)
+}
+
+@MainActor @Test func whatTheSearchFoundStaysWhenItsComputerGoesAwayAndComesBack() async {
+    let computer = AskedComputer(), answers = MoreAnswers()
+    await answers.loadSkills(fetch: computer.skills)
+    await answers.search("pdf", online: true, fetch: computer.connectors)
+
+    for away in [true, false] {
+        computer.away = away
+        await answers.loadSkills(fetch: computer.skills)
+        await answers.search("pdf", online: !away, fetch: computer.connectors)
+        #expect(answers.skills.map(\.id) == ["pdf"])
+        #expect(answers.connectors.items.items.map(\.id) == ["io.example/pdf"])
+        #expect(!answers.waits(for: "pdf") && answers.error == nil)
+    }
+    #expect(computer.asked == ["skills", "pdf"], "nothing it answered is asked again")
+}

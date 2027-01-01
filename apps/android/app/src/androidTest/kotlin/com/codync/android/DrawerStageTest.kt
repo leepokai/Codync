@@ -22,10 +22,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
-/** The page over the bot list, moved by a finger: which swipes are the page's, and what closes the list. */
+/** The page over the drawer's lists, moved by a finger: which swipes are the page's, and what closes the list. */
 class DrawerStageTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val list get() = compose.onNodeWithText("Scout")
+    private val threads get() = compose.onNodeWithText("Fix the login")
     private val table get() = compose.onNodeWithTag("table")
     private val messages get() = compose.onNodeWithTag("messages")
     private val words get() = compose.onNodeWithTag("words")
@@ -35,9 +36,9 @@ class DrawerStageTest {
 
     @Before fun aPageWithATableOverItsMessages() = compose.setContent { Hosted {
         val drawer = rememberDrawer()
-        DrawerStage(drawer, "Bot list", swipes = true, panel = { Text("Scout") }) {
+        DrawerStage(drawer, swipes = true, bots = { Text("Scout") }, threads = { Text("Fix the login") }) {
             Column(Modifier.fillMaxSize()) {
-                DrawerButton("Bot list", null, drawer::open)
+                for (list in DrawerList.entries) DrawerButton(list.title, null) { drawer.turnTo(list); drawer.open() }
                 Box(Modifier.testTag("table").fillMaxWidth().scrollsAcross()) { Box(Modifier.size(2_000.dp, 120.dp)) }
                 PlainInput("scout@example.com", {}, "Username or email", Modifier.testTag("words"))
                 LazyColumn(Modifier.testTag("messages").fillMaxWidth().weight(1f)) { items(60) { Text("Message $it", Modifier.height(48.dp)) } }
@@ -96,14 +97,17 @@ class DrawerStageTest {
         compose.onNodeWithText("Message 0").assertDoesNotExist()
     }
 
-    @Test fun talkBackHearsTheListComeAndGoAndBackClosesIt() {
-        val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Bot list")
-        compose.onNode(pane).assertDoesNotExist()
-        compose.onNodeWithContentDescription("Bot list").performClick()
-        compose.onNode(pane).assertIsDisplayed()
-        list.assertIsDisplayed()
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.onNode(pane).assertDoesNotExist()
-        list.assertDoesNotExist()
+    @Test fun talkBackHearsEachListComeAndGoAndBackClosesIt() {
+        for ((title, shown, other) in listOf(Triple("Bot list", list, threads), Triple("Thread list", threads, list), Triple("Bot list", list, threads))) {
+            val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
+            compose.onNode(pane).assertDoesNotExist()
+            compose.onNodeWithContentDescription(title).performClick()
+            compose.onNode(pane).assertIsDisplayed()
+            shown.assertIsDisplayed()
+            other.assertDoesNotExist()
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.onNode(pane).assertDoesNotExist()
+            shown.assertDoesNotExist()
+        }
     }
 }

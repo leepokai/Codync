@@ -109,7 +109,7 @@ import kotlinx.coroutines.launch
         val TIGHT = 300.dp
 
         /** On a narrow [screen] less: the 44 left beside it close the drawer. */
-        fun width(screen: Dp): Dp = minOf(WIDTH, screen - 44.dp)
+        fun width(screen: Dp): Dp = (screen - 44.dp).coerceIn(0.dp, WIDTH)
 
         /** Whether a page let go at [x] comes to rest open: where the throw would take it decides, so a gentle flick counts. */
         fun opens(x: Float, velocity: Float, width: Float): Boolean = x + velocity * 0.42f > width / 2

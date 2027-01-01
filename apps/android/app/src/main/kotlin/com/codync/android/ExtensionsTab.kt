@@ -70,11 +70,9 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
             go(place.copy(computer = id))
         }
     }
-    val focus = LocalFocusManager.current
     val header: @Composable (ExtensionsPage) -> Unit = { page ->
         val named = state?.takeIf { page != ExtensionsPage.Cards || several }
-        // The account's sheet comes without the search's keyboard over it.
-        ListHeader({ if (page == ExtensionsPage.Cards) AccountSwitcherButton(app) { focus.clearFocus(); account() } else GlassBackButton(back) }, tr(page.title),
+        ListHeader({ if (page == ExtensionsPage.Cards) AccountSwitcherButton(app, account) else GlassBackButton(back) }, tr(page.title),
             named?.let { TitleLine.Name(it.hostName) }, actions = if (several) ({ picker() }) else null)
     }
     // The search stays with its tab, on another computer too, and goes with the account.
@@ -87,7 +85,8 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
         query = ""
         opened = false
     }
-    // A page that opens leaves the keyboard behind, one from a link too.
+    // A page that opens leaves the keyboard behind, one from a link too; a sheet does so itself.
+    val focus = LocalFocusManager.current
     LaunchedEffect(place.page) { if (place.page != ExtensionsPage.Cards) focus.clearFocus() }
     NavStack(listOf(ExtensionsPage.Cards, place.page).distinct(), key = { it }, pop = back, Modifier.fillMaxSize()) { page ->
         if (page.screen != null && LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(page.screen))
@@ -110,7 +109,6 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
                             go(place.copy(page = it))
                         } else MoreResults(words, state, store, room, { found = it }, { kind ->
                             opened = true
-                            focus.clearFocus()
                             Analytics.capture(AnalyticsEvent.MoreSearched(kind))
                         }) { workflow ->
                             store.showWorkflow(workflow.id)

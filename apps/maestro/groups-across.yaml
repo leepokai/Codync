@@ -25,6 +25,7 @@ tags:
 - scrollUntilVisible:
     element: "Connect laptop to create the group."
     direction: UP
+- takeScreenshot: groups-across-new-offline
 - scrollUntilVisible:
     element: "${ADA}"
 - tapOn: "${ADA}"

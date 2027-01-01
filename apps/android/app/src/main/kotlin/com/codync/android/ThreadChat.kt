@@ -382,7 +382,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
     actions: ThreadMenuActions, showUsage: () -> Unit, showWords: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
     Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(horizontal = Space.s16).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        if (tabs == null) GlassBackButton(back) else tabs.leading?.invoke()
+        if (tabs == null) GlassBackButton(back) else HeaderStart(tabs.leading)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Row(Modifier.testTag("thread-title").plainButton(action = showWords), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s8)) {

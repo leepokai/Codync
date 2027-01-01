@@ -226,6 +226,31 @@ class LayoutTest {
         compose.onNodeWithText("Approve on Your computer").assertIsDisplayed().assert(!inTheList)
     }
 
+    /** There a page's header has nothing at its start, only what stands at its end. */
+    @Test fun aPagesTitleKeepsTheMiddleBesideTheList() {
+        val second = Computer("fixture-computer-00002", "Second computer", "fixture")
+        compose.withPreviewAccounts(computer, second) { accounts ->
+            compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+            compose.setContent {
+                // What the tab shows is the account's.
+                val live by accounts.state.collectAsState()
+                Wide {
+                    CodyncApp(app.copy(computers = listOf(computer, second), threads = live.threads),
+                        mapOf(computer.id to busy, second.id to state.copy(computer = second, bots = emptyList())), accounts)
+                }
+            }
+            fun place(node: SemanticsNodeInteraction) = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            // The second of the three tabs stands in the page's middle.
+            val middle = place(compose.onNode(tab("Threads"))).center.x
+            // A header's button, which would move the title by half its width.
+            val slack = place(compose.onNodeWithContentDescription("New")).width / 4
+            compose.onNode(tab("Threads")).performClick()
+            assertEquals(middle, place(compose.onNodeWithTag("thread-title")).center.x, slack)
+            compose.onNode(tab("More")).performClick()
+            assertEquals(middle, place(compose.onNode(isHeading() and hasText("More"))).center.x, slack)
+        }
+    }
+
     /** In a window with room for the list beside the page. */
     @Composable private fun Wide(content: @Composable () -> Unit) =
         DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 1000.dp))) { Hosted(content) }

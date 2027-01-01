@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,12 +70,15 @@ internal sealed interface TitleLine {
         verticalAlignment = Alignment.CenterVertically) {
         if (searching) ListSearchField(query, setQuery, prompt, close)
         else {
-            leading?.invoke()
-            ListTitle(title, line, alone = leading != null && actions == null)
+            HeaderStart(leading)
+            ListTitle(title, line, alone = actions == null)
             if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(between), content = actions)
         }
     }
 }
+
+/** The button at the start of a header; without one (the list stands beside the page) its place, so the title keeps the page's middle. */
+@Composable internal fun HeaderStart(leading: (@Composable () -> Unit)?) = if (leading != null) leading() else Spacer(Modifier.size(HEADER_BUTTON))
 
 /** In the middle of what the buttons leave; [alone] with the leading one, of the whole header as far as the words fit there. */
 @Composable private fun RowScope.ListTitle(title: String, line: TitleLine?, alone: Boolean) {

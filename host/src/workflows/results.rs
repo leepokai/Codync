@@ -32,6 +32,49 @@ fn result(run: &Value) -> Value {
     value
 }
 
+/// Never truncate the run id or status behind a large output in the chat record.
+fn direct_result(run: &Value) -> Value {
+    const LIMIT: usize = 8000;
+    let mut value = result(run);
+    let steps = run["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .take(32)
+        .map(|step| json!({"kind":step["kind"],"status":step["status"]}))
+        .collect();
+    value["stepResults"] = Value::Array(steps);
+    if value.to_string().len() > LIMIT {
+        value["worktrees"] = Value::Null;
+        value["truncated"] = true.into();
+        if value.to_string().len() > LIMIT {
+            let output = match value["output"].take() {
+                Value::String(text) => text,
+                other => other.to_string(),
+            };
+            value["output"] = "".into();
+            let room = LIMIT.saturating_sub(value.to_string().len());
+            value["output"] = output_prefix(&output, room).into();
+        }
+    }
+    value
+}
+
+/// The chat limit counts JSON escapes as well as the UTF-8 bytes of the text.
+fn output_prefix(text: &str, room: usize) -> &str {
+    let (mut low, mut high) = (0, text.len().min(room));
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        let prefix = &text[..text.floor_char_boundary(mid)];
+        if serde_json::to_string(prefix).expect("strings serialize").len() <= room + 2 {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    &text[..text.floor_char_boundary(low)]
+}
+
 /// A turn that was queued before deletion or retry must not read the
 /// replacement run. The origin is checked again when the turn actually begins.
 pub(crate) fn prompt(hub: &Hub, run: &str, home: &str) -> Result<Option<String>> {
@@ -58,20 +101,36 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
     if hub.rounds.is_held() {
         return Ok(());
     }
+    deliver_pending(hub, None)
+}
+
+/// Deletion removes every return row, including runs still settling a worktree.
+/// After stopping all runs, send those results directly while they still exist.
+pub(super) fn before_removal(hub: &Hub, workflow: &str) -> Result<()> {
+    deliver_pending(hub, Some(workflow))
+}
+
+fn deliver_pending(hub: &Hub, removing: Option<&str>) -> Result<()> {
     let pending = hub.store.with_immediate(|tx| {
         let mut query = tx.prepare(
-            "SELECT w.run_id,w.home,w.title FROM workflow_returns w
-            JOIN workflow_runs r ON r.id=w.run_id WHERE r.status IN ('done','failed','stopped')
-            AND NOT EXISTS (SELECT 1 FROM workflow_worktrees t WHERE t.run_id=r.id AND t.tree IS NOT NULL AND t.settled=0)
-            ORDER BY r.ended_at,r.id LIMIT 32",
+            "SELECT w.run_id,w.home,w.title,f.owner_bot_id IS NOT w.home FROM workflow_returns w
+            JOIN workflow_runs r ON r.id=w.run_id JOIN workflows f ON f.id=r.workflow_id WHERE r.status IN ('done','failed','stopped')
+            AND (?1 IS NULL OR r.workflow_id=?1)
+            AND (?1 IS NOT NULL OR NOT EXISTS (
+                SELECT 1 FROM workflow_worktrees t WHERE t.run_id=r.id AND t.tree IS NOT NULL AND t.settled=0))
+            ORDER BY r.ended_at,r.id LIMIT CASE WHEN ?1 IS NULL THEN 32 ELSE -1 END",
         )?;
         Ok(query
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+            .query_map([removing], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?)
     })?;
-    for (id, home, title) in pending {
+    for (id, home, title, shared) in pending {
         let reply = if let Some(row) = hub.store.bot(&home)?.filter(|row| !row.deleted) {
-            if hub.has_actor(&home)
+            // A development task needs the terminal result itself, even if it ended
+            // its turn waiting. A conversational summary can lose the run id or HEAD.
+            let direct = removing.is_some() || (row.config.workflow.is_none() && (row.config.in_box() || shared));
+            if !direct
+                && hub.has_actor(&home)
                 && let Some(page) = crate::chat::team::conversation::workflow(hub, &row.config, &id, &title)?
                 && (hub.rounds.has_turn(&page, &home)
                     || (hub.store.newest_round(&page)?.is_none()
@@ -80,13 +139,32 @@ pub(super) fn deliver(hub: &Hub) -> Result<()> {
                 continue;
             }
             let detail = super::run::run_detail(hub, &id)?;
-            Some(result(&detail["run"]))
+            Some(if direct { direct_result(&detail["run"]) } else { result(&detail["run"]) })
         } else {
             None
         };
         crate::chat::team::conclusion::workflow(hub, &home, &id, &title, reply.as_ref())?;
     }
     Ok(())
+}
+
+#[test]
+fn a_long_result_keeps_a_readable_prefix_and_the_run_receipt() {
+    let report = "Passed: 標題\n\"ok\"\\\u{0001}".repeat(2000);
+    for output in [json!(report), json!({"checks":report})] {
+        let receipt = direct_result(&json!({
+            "id":"run", "workflowId":"flow", "status":"done", "output":output,
+            "steps":[{"kind":"agent","status":"done","output":"private"}]
+        }));
+        let text = receipt.to_string();
+        assert!(text.len() <= 8000 && !text.contains("private"));
+        assert_eq!(receipt["runId"], "run");
+        assert_eq!(receipt["stepResults"][0]["status"], "done");
+        assert_eq!(receipt["truncated"], true);
+        let prefix = receipt["output"].as_str().expect("an output preview");
+        assert!(prefix.contains("Passed: 標題"));
+        assert!(output.as_str().unwrap_or(&output.to_string()).starts_with(prefix));
+    }
 }
 
 #[test]

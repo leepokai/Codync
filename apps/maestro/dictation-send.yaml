@@ -43,7 +43,6 @@ onFlowComplete:
     env:
       ROW: "${output.bot.name}"
 - tapOn: ${output.bot.name}
-- runFlow: subflows/open-box.yaml
 - tapOn: "Dictation engine"
 - tapOn: "OpenAI"
 - tapOn: "Ask ${output.bot.name}"
@@ -72,6 +71,5 @@ onFlowComplete:
     visible: "Call"
     timeout: 60000
 - waitForAnimationToEnd
-- runFlow: subflows/open-box.yaml
 - tapOn: "Dictation engine"
 - tapOn: "On device"

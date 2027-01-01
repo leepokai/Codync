@@ -207,7 +207,8 @@ it, and its last message is a reply. How each agent tells of one, how it stops, 
 
 ## While it works
 
-The working line under the last message shows the bot's activity; composing a `send_message`
+The working line under the last message shows the bot's activity ([a turn's start](chat-messages/turn-start.md) has its
+own waits); composing a `send_message`
 reads as **Typing…** (`activity()` in `agent/bot/tool_entry.rs`). The activity indicator shows an
 animated orb, a short status and elapsed time, in a pill no wider than an agent bubble whose status
 truncates to one line. Replies arrive as complete messages.

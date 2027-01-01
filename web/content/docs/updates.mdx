@@ -20,7 +20,7 @@ Both offer the same controls:
 | **Automatically check for updates** | The daily check. |
 | **Automatically download and install** | Downloads releases on its own and installs them when Codync is idle. |
 
-While a release is available, an **Update** button also appears in the chat window's sidebar. One click downloads it (a ring shows the progress, and Codync stays usable) and restarts into it.
+While a release is available, an **Update** button also appears in the bar of icons at the left of the window, above **Settings**. One click downloads it (a ring shows the progress, and Codync stays usable) and restarts into it.
 
 A finished download never quits the app by itself. Automatic installation waits until no Codync window is in front, you haven't used the keyboard or mouse for ten minutes, and the restart would interrupt no bot ([what an update waits for](#what-an-update-waits-for)). A downloaded update also installs when you quit Codync. On macOS and Windows, quitting the app also stops its bundled host ([Quitting Codync stops it](/docs/troubleshooting#quitting-codync-stops-it)).
 
@@ -37,6 +37,7 @@ It waits only for work the restart would interrupt:
 - A step of a [workflow](/docs/workflows).
 - A [plan thread](/docs/conversations#plan-threads) that's working.
 - A thread that waits for your answer or for a sign-in. One that waits for a usage limit to reset holds an update up too, though it would go on afterwards.
+- A bot whose agent [asks something before it starts](/docs/conversations#when-an-agent-asks-before-it-starts) on your message, until you answer.
 - Kilo or DeepSeek Harness while it [keeps working towards a goal](/docs/conversations#approval-cards) by itself.
 - A bot whose [network is limited](/docs/bots#sandbox), and on Linux a bot or thread in the **Codync sandbox**, while it works.
 - An install or a sign-in that's running.
@@ -47,7 +48,7 @@ When you ask for an update meanwhile, Codync says which bot or thread is in the 
 
 An update doesn't wait for what a bot left running in the background between replies, such as a long command. Where a restart would interrupt the bot's replies, it stops that work too.
 
-On macOS and Windows, **Restart to update** and the sidebar's **Update** button don't wait: you chose the moment, so they restart Codync even when that interrupts such work.
+On macOS and Windows, **Restart to update** and the **Update** button above **Settings** don't wait: you chose the moment, so they restart Codync even when that interrupts such work.
 
 ## The host on its own
 
@@ -78,7 +79,7 @@ A Windows computer shows only its version there, with **Update** only when this 
 
 ## The iPhone app
 
-The iPhone app updates through the App Store. Every iPhone release goes through Apple's App Review first, so the App Store version can be a day or more behind the desktop app and the host. When a newer version is out, a card at the top of the bot list tells you which version is available, with an **Update** button that opens the App Store. You can dismiss it.
+The iPhone app updates through the App Store. Every iPhone release goes through Apple's App Review first, so the App Store version can be a day or more behind the desktop app and the host. When a newer version is out, a card under the title of the chat you're in, and at the top of the bot list, tells you which version is available, with an **Update** button that opens the App Store. You can dismiss it.
 
 Your computer accounts for the review delay: a computer update that needs a newer phone app isn't offered to computers until the App Store has the iPhone version and Google Play has the Android version.
 
@@ -88,7 +89,7 @@ When a release brings something important, the iPhone and Android apps, the desk
 
 ## When the phone and computer versions don't match
 
-Each side knows the oldest version of the other side it still works with. When one side is too old, you see a notice above that computer's bots and in place of the message box, and the computer's status reads **Needs update**. Your chats stay safe on the computer, and drafts are kept. The notice names the app or computer that needs updating and the minimum version it needs. A cloud computer updates itself: its status reads **Updating…**, and the app reconnects when it finishes. Once the older side is updated, the notice goes away on its own.
+Each side knows the oldest version of the other side it still works with. When one side is too old, you see a notice above that computer's bots and in place of the message box, and the computer's status reads **Needs update**. On iPhone and Android the notice also stands under the title of a chat on another computer. Your chats stay safe on the computer, and drafts are kept. The notice names the app or computer that needs updating and the minimum version it needs. A cloud computer updates itself: its status reads **Updating…**, and the app reconnects when it finishes. Once the older side is updated, the notice goes away on its own.
 
 | Notice | What to do |
 | --- | --- |

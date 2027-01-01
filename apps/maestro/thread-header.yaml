@@ -1,8 +1,11 @@
-# A thread's header on the phones: at its end only ⋯ (`thread-more`), with Rename, Details, Usage, Stop, Try again and the
-# rest. Usage says how much of its plan the thread's account has used (only when the computer reads that plan) and opens
-# every window of it, then how full the thread's conversation is.
-# Rename, from ⋯ or the Threads row's touch and hold, renames the thread everywhere. The phone must already be signed in and paired with the host (a worktree's
-# sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
+# A thread's header on the phones (Claude's): beside its pull request, one capsule with Try again after a failure, the
+# ring of how much of its plan its account has used (`thread-usage`, its percent inside; only when the computer reads
+# that plan), and ⋯ (`thread-more`) with Rename, Details, Stop and the rest. A tap on the ring opens Usage: every window
+# of the plan, then how full the thread's conversation is.
+# Rename, from ⋯ or the Threads row's touch and hold, renames the thread everywhere; Open chat, in the same menu, leads
+# to the chat of its bot.
+# The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
 #   node tools/maestro-run.mjs --flows thread-header.yaml
 # maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 # maestro-run: alone. It reads and writes Claude Code's usage, which is the host's, not the phone's: the other phone's flows
@@ -29,19 +32,16 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
-# ⋯: Rename, Details, Usage with its weekly limit, copy and Drop, and no Try again on a thread that is done.
-- tapOn:
-    id: "thread-more"
+# The ring of its weekly limit, and no Try again on a thread that is done.
 - extendedWaitUntil:
-    visible: "Rename"
-    timeout: 10000
-- assertVisible: "Details"
-- assertVisible: "(Usage, )?Weekly · [0-9]+% used"
-- assertVisible: "Copy title"
-- assertVisible: "Drop"
-- assertNotVisible: "Try again"
-- takeScreenshot: thread-header-menu
-- tapOn: "Usage(, .*)?"
+    visible:
+      id: "thread-usage"
+    timeout: 20000
+- assertNotVisible:
+    id: "thread-quick-action"
+- takeScreenshot: thread-header-ring
+- tapOn:
+    id: "thread-usage"
 # Every window of the plan first, then the thread's context.
 - extendedWaitUntil:
     visible: "Weekly"
@@ -52,11 +52,16 @@ onFlowComplete:
 - takeScreenshot: thread-header-usage
 - tapOn: "Close"
 - waitForAnimationToEnd
+# ⋯: Rename, Details, copy and Drop.
 - tapOn:
     id: "thread-more"
 - extendedWaitUntil:
     visible: "Rename"
     timeout: 10000
+- assertVisible: "Details"
+- assertVisible: "Copy title"
+- assertVisible: "Drop"
+- takeScreenshot: thread-header-menu
 - tapOn: "Rename"
 - runFlow:
     when:
@@ -96,7 +101,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.bot.renamedInRow}.*"
     timeout: 10000
-# A thread that was stopped offers Try again there.
+# A thread that was stopped offers Try again beside the ring.
 - runScript:
     file: thread-header.js
     env:
@@ -106,12 +111,51 @@ onFlowComplete:
     timeout: 10000
 - tapOn: ".*${output.bot.held}.*"
 - extendedWaitUntil:
-    visible: "Message this thread"
+    visible:
+      id: "thread-quick-action"
     timeout: 20000
+- assertVisible:
+    id: "thread-usage"
+- takeScreenshot: thread-header-try-again
+# Open chat leads to the chat of the thread's bot, also when a page was left open over that chat behind another tab: the
+# page closes, and the next one opened there is whole. Only the iPhone goes that way twice: its system stack can show an
+# empty page then (docs/design/ui-conventions/phone-navigation.md#bots), and Android has no such stack.
 - tapOn:
     id: "thread-more"
+- tapOn: "Open chat"
 - extendedWaitUntil:
-    visible: "Try again"
+    visible: "Ask ${output.bot.name}"
     timeout: 10000
-- takeScreenshot: thread-header-try-again
-- runFlow: subflows/close-menu.yaml
+- takeScreenshot: thread-header-chat
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # The thread's report in the chat, never the message that asked for it: it opens what the two told each other.
+      - tapOn: ".*${output.bot.renamedInRow},?( ·)? Done.*"
+      - extendedWaitUntil:
+          visible: "Message · @ to pick.*"
+          timeout: 10000
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: codync-dev://plugins
+            FROM: "Message · @ to pick.*"
+            EXPECT: "Credentials"
+      # The tab as it was left: the thread, not the list.
+      - tapOn:
+          text: "Threads(, .*)?"
+          waitToSettleTimeoutMs: 300
+      - tapOn:
+          id: "thread-more"
+      - tapOn: "Open chat"
+      - extendedWaitUntil:
+          visible: "Ask ${output.bot.name}"
+          timeout: 10000
+      - assertNotVisible: "Message · @ to pick.*"
+      - tapOn: ".*${output.bot.renamedInRow},?( ·)? Done.*"
+      - extendedWaitUntil:
+          visible: "Message · @ to pick.*"
+          timeout: 10000
+      - takeScreenshot: thread-header-chat-again
+      - runFlow: subflows/thread-back.yaml

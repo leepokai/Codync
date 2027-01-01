@@ -1,5 +1,0 @@
-# Taps the message box of the chat or thread that shows. At rest the box is one row; tapped it has two, and the second has
-# the model it runs on and the dictation engine (docs/guides/composer.md#the-box).
-appId: com.pokai.Codync.ios.dev
----
-- tapOn: "((Ask|Queue a message for) .*|Message this thread|Message · @ to pick.*)"

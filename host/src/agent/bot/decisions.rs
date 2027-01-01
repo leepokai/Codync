@@ -315,8 +315,11 @@ impl Actor {
     ) -> Result<Value> {
         self.expire_abandoned_decisions();
         let mut card = decision::pending_card(&self.hub.store, id)?;
-        // A thread's card is in its bot's chat, numbered with that chat's turns.
-        let this_turn = self.cfg.cards_in_chat() || self.turn == Some(card.turn);
+        // A workflow's card uses the chat's turn number, independent of its step transcript.
+        let this_turn = match card.data["workflowStepId"].as_str() {
+            Some(step) => self.active_workflow.as_deref() == Some(step) && self.turn.is_some(),
+            None => self.cfg.cards_in_chat() || self.turn == Some(card.turn),
+        };
         if !self.asked.contains_key(id) || self.stop_requested || !this_turn {
             decision::expire(&self.hub, id);
             return Err(anyhow!("that card expired: no live call is waiting"));

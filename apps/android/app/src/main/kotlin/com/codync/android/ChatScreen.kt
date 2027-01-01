@@ -62,10 +62,12 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 
 /**
- * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header, if any, the [room] the row of tabs takes
- * under it, and what waits under its header ([notices]). A page over the tab's own has no room to keep; [under] is the bot it was opened from.
+ * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header, if any, the [room] the row of tabs
+ * takes under it, the [notices] its page begins with, and the [requests] over its box that wait for an answer. A page over the tab's own
+ * has no room to keep; [under] is the bot it was opened from.
  */
-internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room: Dp? = null, val under: String? = null, val notices: @Composable () -> Unit = {})
+internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room: Dp? = null, val under: String? = null,
+    val notices: @Composable () -> Unit = {}, val requests: @Composable () -> Unit = {})
 
 /** The place of a page's box: 8 over the [room] of the row of tabs, into which reaches what the box keeps under itself, or without a row over
  *  what the system keeps there; over a keyboard in either. */
@@ -94,9 +96,11 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
     // Its tab stays alive behind another one, where nobody reads it.
     val onScreen = LocalTabShown.current
     if (onScreen) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Chat))
-    DisposableEffect(onScreen) {
-        if (onScreen) store.showChat(bot.id)
-        onDispose { if (onScreen) store.hideChat(bot.id) }
+    // Nor is it read while the drawer covers it.
+    val read = onScreen && !LocalStandsAside.current
+    DisposableEffect(read) {
+        if (read) store.showChat(bot.id)
+        onDispose { if (read) store.hideChat(bot.id) }
     }
     val context = LocalContext.current
     // The bot's details sheet and the page it opens on.
@@ -115,14 +119,17 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
     val connect = remember { ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item }) }
     val startCall = rememberStartVoice(bot.id, state, store) { micDenied = true }
-    // "Talk to Codync" asked for a call here: taken even during a call, so it can't start one after it.
-    LaunchedEffect(state.callRequest) { if (store.takeCallRequest(bot.id) && state.voice == null) startCall() }
+    // "Talk to Codync" asked for a call here: taken even during a call, so it can't start one after it, and never behind another tab.
+    LaunchedEffect(state.callRequest, onScreen) { if (onScreen && store.takeCallRequest(bot.id) && state.voice == null) startCall() }
     ReadsInstalledSkills(state, store)
     // The view of all bots' work asked for this bot's details (a heading), or for one of its threads there (a row).
     LaunchedEffect(state.detailsRequest) { store.takeDetailsRequest(bot.id)?.let { if (bot.kind != "group") details = it } }
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    var composerHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    var noticesHeight by remember { mutableIntStateOf(0) }
+    var composerHeight by remember { mutableIntStateOf(0) }
+    val header = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + GLASS_HEADER_HEIGHT
+    // Where the chat begins: under the header and the notices there.
+    val top = header + with(density) { noticesHeight.toDp() }
     // The message the composer quotes, and the part of it the user selected (null: all of it), until it sends or this chat closes.
     var replyId by rememberSaveable(bot.id) { mutableStateOf<String?>(null) }
     var replyPart by rememberSaveable(bot.id) { mutableStateOf<String?>(null) }
@@ -175,14 +182,14 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
     }
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
-        ScrollEdge(Edge.Top, top + 84.dp)
+        ScrollEdge(Edge.Top, top + 34.dp)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
         if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
         ChatHeader(bot, state, store, tabs, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
-        Column(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-            tabs?.notices?.invoke()
+        Box(Modifier.padding(top = header).onSizeChanged { noticesHeight = it.height }) { tabs?.notices?.invoke() }
+        Column(Modifier.padding(top = top + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
             AnimatedVisibility(state.voice != null,
                 enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
                 state.voice?.let { CallBar(it, state, store) }
@@ -197,6 +204,7 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
         }
         // Measured with what is under it (a keyboard too), so the last message clears that as well.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs?.room)) {
+            tabs?.requests?.invoke()
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },
                 stop = { store.stopWork(bot.id, it.id) })
@@ -218,8 +226,8 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
             }
         }
     }) {
-        Transcript(bot, state, store, connect, PaddingValues(start = Space.s16, end = Space.s16, top = top + GLASS_HEADER_HEIGHT + Space.s10,
-            bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top + GLASS_HEADER_HEIGHT, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
+        Transcript(bot, state, store, connect, PaddingValues(start = Space.s16, end = Space.s16, top = top + Space.s10,
+            bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
             rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
             openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },

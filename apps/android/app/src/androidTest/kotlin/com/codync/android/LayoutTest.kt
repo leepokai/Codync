@@ -22,6 +22,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.codync.android.core.*
 import com.codync.android.design.Text
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -76,8 +78,8 @@ class LayoutTest {
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Choose your widget").assertIsDisplayed()
         snapshot("widget-gallery")
-        compose.onNodeWithContentDescription("Back").performClick()
-        // The page slides away on a spring, its previews with it.
+        compose.onNodeWithContentDescription("Close").performClick()
+        // The sheet slides away on a spring; until it's gone, its dim takes the next tap.
         repeat(50) { if (compose.onAllNodesWithText("Choose your widget").fetchSemanticsNodes().isNotEmpty()) compose.mainClock.advanceTimeBy(100) }
         compose.onNodeWithText("Choose your widget").assertDoesNotExist()
         compose.mainClock.autoAdvance = true
@@ -99,10 +101,18 @@ class LayoutTest {
             val live by accounts.state.collectAsState()
             Hosted { CodyncApp(app.copy(chats = live.chats, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage), mapOf(computer.id to state), accounts) }
         }
+        fun read() = compose.runOnIdle { requireNotNull(accounts.store(computer.id)).reading }
         // None was chosen yet: the list's first. Its own unread messages are in sight, so nothing has a dot.
         compose.onNode(chatTitle and hasText("Bot 1")).assertIsDisplayed()
+        assertEquals(listOf("bot-1"), read())
         val unread = hasContentDescription("Unread")
         compose.onNode(tab("Bots") and unread).assertDoesNotExist()
+        // The open list covers it: what comes then waits to be read.
+        compose.openBotList()
+        assertEquals(emptyList<String>(), read())
+        compose.onNodeWithTag("close-drawer").performClick()
+        compose.onNodeWithTag("close-drawer").assertDoesNotExist()
+        assertEquals(listOf("bot-1"), read())
         compose.onNode(tab("More")).performClick()
         compose.onNode(tab("Bots") and unread).assertIsDisplayed()
         compose.openBotList()
@@ -110,12 +120,15 @@ class LayoutTest {
         compose.onNodeWithTag("close-drawer").assertDoesNotExist()
         compose.onNode(tab("Bots")).assertIsSelected()
         compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        assertEquals(listOf("bot-3"), read())
         // Now the button to the list speaks for the first.
         compose.onNode(hasTestTag("open-drawer") and hasStateDescription("Unread")).assertIsDisplayed()
     }
 
     @Test fun aWideWindowHasTheListBesideThePage() = compose.withPreviewAccounts(computer) { accounts ->
-        val window = mutableStateOf(DpSize(900.dp, 1000.dp))
+        val wide = DpSize(900.dp, 1000.dp)
+        val window = mutableStateOf(wide)
+        val roster = mutableStateOf(starting)
         compose.runOnUiThread { accounts.showChats(emptyList()) }
         compose.setContent {
             // Which page shows is the account's.
@@ -123,7 +136,7 @@ class LayoutTest {
             DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(window.value)) {
                 Hosted {
                     CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage),
-                        mapOf(computer.id to starting), accounts)
+                        mapOf(computer.id to roster.value), accounts)
                 }
             }
         }
@@ -152,6 +165,13 @@ class LayoutTest {
         compose.runOnUiThread { window.value = DpSize(412.dp, 892.dp) }
         menu.assertIsDisplayed()
         lastRow.assertDoesNotExist()
+        // Before there is a bot the page says how to make the first, or the list beside it, never both.
+        val invitation = compose.onNodeWithText("No bots yet")
+        compose.onNode(tab("Bots")).performClick()
+        compose.runOnUiThread { roster.value = starting.copy(bots = emptyList()) }
+        invitation.assertIsDisplayed()
+        compose.runOnUiThread { window.value = wide }
+        invitation.assertIsDisplayed()
     }
 
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
@@ -320,6 +340,41 @@ class LayoutTest {
         wordsWent()
         startAnother()
         holds("")
+    }
+
+    @Test fun aNewThreadsWordsGoAlongToAnotherComputerWhereOthersWaited() {
+        val other = Computer("fixture-computer-00002", "Other computer", "fixture-2")
+        compose.withPreviewAccounts(computer, other) { accounts ->
+            val (here, there) = listOf(computer, other).map { requireNotNull(accounts.store(it.id)) }
+            fun draft(store: AppStore) = store.state.value.drafts[NEW_THREAD_DRAFT]?.text
+            runBlocking { for (store in listOf(here, there)) store.state.first { !it.loading } }
+            compose.runOnUiThread { there.editDraft(NEW_THREAD_DRAFT, "For the other one") }
+            compose.setContent {
+                val live by accounts.state.collectAsState()
+                val drafts = listOf(here, there).associate { store -> store.state.collectAsState().value.let { it.computer.id to it.drafts } }
+                Hosted {
+                    CodyncApp(app.copy(threads = live.threads, computers = listOf(computer, other)), mapOf(
+                        computer.id to starting.copy(drafts = drafts.getValue(computer.id)),
+                        other.id to starting.copy(computer = other, bots = listOf(Bot("bot-9", "Bot 9")), drafts = drafts.getValue(other.id))), accounts)
+                }
+            }
+            val box = compose.onNodeWithContentDescription("What should it work on?")
+            fun holds(words: String) = box.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(words)))
+            fun pick(bot: String) {
+                compose.onNodeWithTag("thread-who").performClick()
+                compose.onNodeWithText(bot).performClick()
+            }
+            compose.onNode(tab("Threads")).performClick()
+            box.performTextInput("Add a test")
+            pick("Bot 9")
+            holds("Add a test")
+            compose.runOnIdle { assertEquals("Add a test" to "For the other one", draft(there) to draft(here)) }
+            // The thread started there took them along.
+            compose.runOnUiThread { there.editDraft(NEW_THREAD_DRAFT, "") }
+            holds("")
+            pick("Bot 1")
+            holds("For the other one")
+        }
     }
 
     @Test fun aConversationGoesBackToTheThreadItWasOpenedFrom() = compose.withPreviewAccounts(computer) { accounts ->

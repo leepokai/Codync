@@ -1096,7 +1096,7 @@ mod tests {
         assert!(!ours(&Worktree { cwd: climbs.clone(), path: climbs, ..made.clone() }), "a path that leaves it");
         assert!(!ours(&Worktree { branch: "main".into(), ..made.clone() }), "a branch that isn't Codync's");
         assert!(!ours(&Worktree { branch: "codync/../main".into(), ..made.clone() }));
-        assert!(!ours(&Worktree { cwd: "/tmp".into(), ..made.clone() }), "a folder to work in outside it");
+        assert!(!ours(&Worktree { cwd: "/nowhere".into(), ..made.clone() }), "a folder to work in outside it");
         let leaves = format!("{}/../../../elsewhere", made.path);
         assert!(!ours(&Worktree { cwd: leaves, ..made }), "a folder to work in that climbs out of it");
         assert!(folder("../x", BOT).is_err(), "only ids become folder names");

@@ -85,9 +85,11 @@ with a provider finishes it first (`finish` with a completion on every client) a
 and dictated text as one message once the transcript is in; a failed transcription sends nothing and
 leaves the box. (On device, Send waits for the last words on the desktop and the iPhone; Android sends
 what was recognized so far, as its bar's stop does.)
-Starting a call or switching chats drops a dictation still recording or transcribing. The
-recording's length counts toward the provider's minutes this month. The island's mic stays
-on-device (its window doesn't reach the host).
+Starting a call or switching chats drops a dictation still recording or transcribing, as leaving
+the chat's page does on the phones; words already in the box stay. On the desktop it goes on
+behind another page (read in the code, not tried). The recording's length counts toward the
+provider's minutes this month. The island's mic stays on-device (its window doesn't reach the
+host).
 
 - Desktop (`views/chat/dictation.ts`, the model, tested with a stub platform; the helper,
   microphone and host wired in `dictation-platform.ts`; pieces in `dictation-pieces.ts`; menu in

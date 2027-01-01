@@ -1,6 +1,7 @@
 package com.codync.android
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -124,14 +127,15 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     var failure by remember { mutableStateOf<String?>(null) }
     var composerHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
+    val focus = LocalFocusManager.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // A chat's page: the button to the thread list over the stage, its top edge soft as the chat's.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
             ScrollEdge(Edge.Top, top + 56.dp)
             TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
             Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading?.invoke() }
-            Box(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4)) { tabs.notices() }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs.room)) {
+                tabs.requests()
                 BoxPillRow {
                     NewThreadWho(bot, offered, plains, choice, ::choose)
                     if (bot != null || plain != null) {
@@ -139,7 +143,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
                         NewThreadModel(box, store, shown) { choosingModel = true }
                     }
                 }
-                ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, placeholder = tr("What should it work on?"), ready = ready,
+                ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, accessory = {}, placeholder = tr("What should it work on?"), ready = ready,
                     typing = typing, typed = typed) { message, _ ->
                     failure = null
                     val setup = if (choice.botId == null) ThreadSetup.plain(agent.login, choice.cwd ?: box.plainThreadFolder, agent.model.id, agent.model.options, approval)
@@ -149,8 +153,9 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
                 failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s16), style = Type.caption, color = Palette.danger) }
             }
         }) {
-            NewThreadIntro(bot, plain, agent.login,
-                Modifier.fillMaxSize().padding(start = Space.s24, end = Space.s24, top = top + GLASS_HEADER_HEIGHT, bottom = with(density) { composerHeight.toDp() }))
+            // As a tap on a chat: the keyboard goes, which had the tabs' place.
+            NewThreadIntro(bot, plain, agent.login, Modifier.fillMaxSize().pointerInput(focus) { detectTapGestures { focus.clearFocus() } }
+                .padding(start = Space.s24, end = Space.s24, top = top + GLASS_HEADER_HEIGHT, bottom = with(density) { composerHeight.toDp() }))
         }
     CodyncSheet(choosingModel, { choosingModel = false }) {
         // With a bot: the thread's model on the agent and login its threads start on, which stay.

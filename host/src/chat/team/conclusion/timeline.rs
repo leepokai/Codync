@@ -81,7 +81,7 @@ mod tests {
     #[tokio::test]
     async fn a_conclusion_goes_by_its_homes_name_now_and_folds_when_it_is_long() {
         let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        let (a, b) = (bot("a", "Ada", "/nowhere"), bot("b", "Bo", "/nowhere"));
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).unwrap();
         }

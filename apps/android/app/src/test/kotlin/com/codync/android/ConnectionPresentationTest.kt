@@ -76,14 +76,12 @@ class ConnectionPresentationTest {
         assertEquals("Needs update", why(online.copy(hello = buildJsonObject { put("version", "2.0.0"); put("minApp", "2.0.0") })))
     }
 
-    @Test fun theBotListSaysSomethingOfAComputerOnlyWhileItCantBeReachedOrUsed() {
-        fun said(state: AppState, stale: Boolean = false) = state.trouble(stale) { "Yesterday" }
+    @Test fun theBotListLeavesOutOnlyThatAComputerIsOnline() {
+        fun said(state: AppState) = state.statusUnlessOnline { "Yesterday" }
         val ready = state(LinkState.Ready(HostRoute.Relay))
         assertNull(said(ready))
-        assertNull("asked for the first time", said(state(LinkState.Connecting)))
+        assertEquals("Connecting…", said(state(LinkState.Connecting)))
         assertEquals("Offline · seen Yesterday", said(state(LinkState.ComputerOffline(5))))
-        assertEquals("Older copy of this computer · Offline", said(state(LinkState.ComputerOffline(null)), stale = true))
-        assertEquals("Can't reach", said(state(LinkState.Failed("Connection closed."))))
         assertEquals("Needs update", said(ready.copy(hello = buildJsonObject { put("version", "2.0.0"); put("minApp", "2.0.0") })))
     }
 

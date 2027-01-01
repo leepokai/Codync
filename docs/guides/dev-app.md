@@ -37,7 +37,7 @@ Xcode configurations separate environment from optimization: `Debug` and `Releas
 
 ## Worktree sandboxes
 
-`npm run dev` in `apps/desktop` gives a worktree its own app, host, data folder and ports, so it never touches an installed Codync. [How to start, reach and stop one, phones included](dev-app/worktree-sandboxes.md). Its iPhone simulator is shut down once nobody uses it, and opened again by the next test: [idle simulators](dev-app/idle-simulators.md).
+`npm run dev` in `apps/desktop` gives a worktree its own app, host, data folder and ports, so it never touches an installed Codync. [How to start, reach and stop one, phones included](dev-app/worktree-sandboxes.md). Only so many iPhone simulators are open at once: one nobody uses is shut down, and the next test opens it again, or waits for a place: [idle simulators](dev-app/idle-simulators.md).
 
 ## Cleaning up leftovers
 

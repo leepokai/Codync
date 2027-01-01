@@ -1,0 +1,18 @@
+appId: com.pokai.Codync.ios.dev
+---
+# The same tabs with no keyboard.
+- extendedWaitUntil:
+    visible: "(Ask|Queue a message for) .*"
+    timeout: 60000
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: n1-threads
+- tapOn: "Bots(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: n2-bots
+- tapOn: "More(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: n3-more
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: n4-threads-again

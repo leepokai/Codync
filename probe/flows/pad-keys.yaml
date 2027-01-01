@@ -1,0 +1,21 @@
+appId: com.pokai.Codync.ios.dev
+---
+# An iPad: another tab while the keyboard is up, whose row of tabs is at the top and stays in reach.
+- extendedWaitUntil:
+    visible: "(Ask|Queue a message for) .*"
+    timeout: 60000
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k1-typing
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k2-threads
+- tapOn: "More(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k3-more
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k4-threads-again
+- tapOn: "Bots(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k5-bots-again

@@ -4545,5 +4545,8 @@
   "Next field": "Champ suivant",
   "{count} open": "Ouverts : {count}",
   "{online} of {count} online": "{online} sur {count} en ligne",
-  "No network yet": "Aucun réseau pour l’instant"
+  "No network yet": "Aucun réseau pour l’instant",
+  "Codync is still on version {version}": "Codync est toujours en version {version}",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "La mise à jour n'a pas été installée. Réessayez, ou téléchargez Codync à nouveau depuis codync.dev. Vos bots et vos discussions sont conservés.",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "Codync ne peut pas se mettre à jour à son emplacement actuel. Déplacez-le dans le dossier Applications, ouvrez-le depuis ce dossier et relancez la mise à jour."
 }

@@ -1,0 +1,24 @@
+appId: com.pokai.Codync.ios.dev
+---
+# The same tabs with no keyboard.
+- extendedWaitUntil: { visible: "Bots(, .*)?", timeout: 60000 }
+- runFlow:
+    when: { visible: { id: open-drawer } }
+    commands:
+      - tapOn: { id: open-drawer }
+      - waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Relay.*"
+- extendedWaitUntil: { visible: "(Ask|Queue a message for) .*", timeout: 70000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: n1-threads
+- tapOn: "Bots(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: n2-bots
+- tapOn: "More(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: n3-more
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: n4-threads-again

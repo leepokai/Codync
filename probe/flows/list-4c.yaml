@@ -1,0 +1,30 @@
+appId: com.pokai.Codync.ios.dev
+---
+# The story's third computer never finishes connecting, so which chat comes first is never known: one is picked.
+- tapOn:
+    id: open-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+# At the largest text the pinned ones fill the screen.
+- scrollUntilVisible: { element: "Relay.*", direction: DOWN, timeout: 30000, visibilityPercentage: 30 }
+- tapOn: "Relay.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: c1-chat
+- tapOn:
+    id: open-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: c2-list
+- swipe: { start: "40%,75%", end: "40%,35%", duration: 700 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: c3-list-down
+- swipe: { start: "40%,75%", end: "40%,35%", duration: 700 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: c4-list-end
+- tapOn:
+    id: close-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: c5-typing
+- inputText: "Fix the pace chart and the tests that go with it, then tell me which of the numbers on it changed and why"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: c6-typed

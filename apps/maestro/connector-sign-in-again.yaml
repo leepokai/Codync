@@ -3,7 +3,8 @@
 # the page that still waits for the browser and on the page opened again from the card. The desktop's half is the last
 # test of apps/desktop/e2e/connector-sign-in.spec.ts. Nobody signs in here. The phone must already be signed in and
 # paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`;
-# both need to be online, the host for the connectors catalog and GitHub's code. It makes its own bot:
+# both need to be online for the catalog and metadata. Phone CI supplies a fresh dummy code and example.org
+# (CODYNC_TEST_DEVICE_GRANT in ci-e2e-host.sh). Local runs use GitHub's real device flow. It makes its own bot:
 #   node tools/maestro-run.mjs --flows connector-sign-in-again.yaml
 # maestro-run: -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py"
 appId: com.pokai.Codync.ios.dev

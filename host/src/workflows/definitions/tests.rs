@@ -700,3 +700,27 @@ fn project_children_resolve_from_a_noncanonical_starter_folder() {
     let children = crate::workflows::composition::resolve(&db, &id, &cfg, "workflows/parent.js", src).unwrap();
     assert!(children.contains_key(".claude/workflows/check.js"));
 }
+
+#[test]
+fn a_codync_child_blocks_local_fallback_until_the_checkout_is_reviewed() {
+    let home = Home::new();
+    let db = home.open();
+    let project = Home::new();
+    let root = register_project(&db, &project);
+    let mut cfg = crate::chat::calls::context::tests::bot("dev", "Starter", &root);
+    cfg.projects = vec![root.clone()];
+    let file = ".codync/workflows/check.js";
+    fs::create_dir_all(project.0.join(".codync/workflows")).unwrap();
+    fs::write(project.0.join(file), "export const meta={name:'check'}\nreturn 1").unwrap();
+    store::create(&db, "check", None, Some("export const meta={name:'check'}\nreturn 2"), None).unwrap();
+    let named = "export const meta={name:'Parent'}\nreturn await workflow('check',args)";
+    let parent = store::create(&db, "Parent", None, Some(named), None).unwrap();
+    let resolve = |src| crate::workflows::composition::resolve(&db, &parent, &cfg, "workflows/parent.js", src);
+    assert!(resolve(named).is_err());
+    let preview = super::project::review(&db, &root, file, None).unwrap();
+    let approved = super::project::review(&db, &root, file, preview["digest"].as_str()).unwrap();
+    assert_eq!(serde_json::to_value(resolve(named).unwrap()).unwrap()["check"]["id"], approved["id"]);
+    let explicit =
+        "export const meta={name:'Parent'}\nreturn await workflow({scriptPath:'.codync/workflows/check.js'},args)";
+    assert_eq!(serde_json::to_value(resolve(explicit).unwrap()).unwrap()[file]["id"], approved["id"]);
+}

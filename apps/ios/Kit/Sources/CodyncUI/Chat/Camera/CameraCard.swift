@@ -39,6 +39,8 @@ struct CameraCard: View {
             camera.stop()
             let outcome: CameraOutcome = attached ? .attached : failure.map(CameraOutcome.failed) ?? .closed(at: camera.phase)
             Analytics.shared.capture(.composerCameraClosed(outcome, lens: camera.lens))
+            // Another page or tab covers it: its camera doesn't start again.
+            close()
         }
         .animation(Motion.fade, value: camera.phase)
         .animation(Motion.fade, value: failure)

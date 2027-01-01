@@ -28,10 +28,8 @@ internal fun List<AppState>.bot(chat: ShownChat): Bot? =
 internal fun List<AppState>.isGone(chat: ShownChat): Boolean =
     bot(chat) == null && none { it.computer.id == chat.computerId && it.answers && !it.rosterIsCurrent }
 
-/**
- * Those of the [shown] computers that wait for an update, their own or this app's. The chat on [own] says its own in the message box's
- * place, and that this app has to update is said once (iOS `AccountStore.outdated`).
- */
+/** Those of the [shown] computers that wait for an update, their own or this app's. The chat on [own] says its own in the message box's
+ *  place, and that this app has to update is said once (iOS `AccountStore.outdated`). */
 internal fun List<AppState>.outdated(shown: List<String>, own: String? = null): List<AppState> {
     val forApp = { state: AppState -> state.mismatch.let { it != null && it !is VersionMismatch.UpdateHost } }
     val said = any { it.computer.id == own && forApp(it) }
@@ -41,10 +39,8 @@ internal fun List<AppState>.outdated(shown: List<String>, own: String? = null): 
 /** A bot may still come where none shows: that of [own], or a computer's first ones. */
 internal fun List<AppState>.waitsForBots(own: ShownChat?): Boolean = own != null && !isGone(own) || any(AppState::awaitsBots)
 
-/**
- * The bot at the top of a list of the [shown] computers, a pinned one if there is any; with every bot hidden, the first of those.
- * Null while that isn't known, as a computer still sends its bots ([awaitsBots]; iOS `AccountStore.firstBot`).
- */
+/** The bot at the top of a list of the [shown] computers, a pinned one if there is any; with every bot hidden, the first of those.
+ *  Null while that isn't known, as a computer still sends its bots ([awaitsBots]; iOS `AccountStore.firstBot`). */
 internal fun List<AppState>.firstBot(shown: List<String>): ShownChat? {
     if (any(AppState::awaitsBots)) return null
     val listed = filter { it.computer.id in shown }

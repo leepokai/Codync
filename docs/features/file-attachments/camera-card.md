@@ -19,11 +19,9 @@ state and photo handoff in CodyncKit's `ComposerCamera.swift`; Android: `CameraC
 - Permission: choosing Camera asks the first time (iPhone `NSCameraUsageDescription`, Android `CAMERA` at runtime).
   Refused, the card says camera access is off and its **Camera settings** opens the app's settings; allowed there,
   Android starts the camera on return. A device with no camera says so.
-- Leaving its page closes it with no photo. On Android that is also a page another tab covers (`OnLeave` in
-  `BoxOrCamera`), as when a notification opens a bot's chat over a thread: Back is then the front tab's, and the message
-  box is there again when the thread shows. **Known gap** on iPhone, read in the code and not tried: a card another page
-  covered is still in the box's place after, its camera off (`CameraCapture.start()` does nothing after `stop()`), until
-  its own Back closes it.
+- Leaving its page closes it with no photo, also a page that another one or another tab covers (`OnLeave` in
+  `BoxOrCamera` on Android, `onDisappear` of the card on iPhone), as when a notification opens a bot's chat over a thread:
+  Back is then the front tab's, and the message box is there again when the thread shows.
 - Video isn't recorded.
 - Desktop and terminal: none. The desktop's + opens the file panel in one click, and a webcam photo there would add a
   menu step to the common path and a camera entitlement and usage description to the packaged app; a terminal can't

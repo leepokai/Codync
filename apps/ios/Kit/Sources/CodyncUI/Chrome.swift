@@ -205,6 +205,7 @@ public enum SheetStack: Sendable {
                 .environment(\.dismissModal, DismissModalAction { isPresented = false })
             }
         }
+        .closesBehind($isPresented)
     }
 }
 
@@ -259,6 +260,7 @@ public extension View {
             }
             .transaction(value: isPresented) { $0.disablesAnimations = true }
         }
+        .closesBehind($isPresented)
     }
 }
 

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,8 +45,11 @@ private sealed interface StackPage {
     val back = accounts::closeLinkedThread
     NavStack(stack, key = StackPage::key, pop = back) { top ->
         when (top) {
-            is StackPage.Thread -> ThreadPage(top, states, accounts, if (top.linked) ChatOnTabs({ GlassBackButton(back) }) else own,
-                last = place.task.takeIf { place.last == top.reference }, back)
+            // As on the Bots tab, it is read only in front of the stack.
+            is StackPage.Thread -> CompositionLocalProvider(LocalStandsAside provides (LocalStandsAside.current || top != stack.last())) {
+                ThreadPage(top, states, accounts, if (top.linked) ChatOnTabs({ GlassBackButton(back) }) else own,
+                    last = place.task.takeIf { place.last == top.reference }, back)
+            }
             StackPage.Without -> {
                 // As it goes it is still the page it was.
                 val without = lastOf(page.takeUnless { it is ThreadsPage.Thread })

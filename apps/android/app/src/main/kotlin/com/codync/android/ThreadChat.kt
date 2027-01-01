@@ -148,13 +148,13 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     }
     val answered = shown
     val pr = if (answered != null && answered.second == task.pr) answered.first.pr else task.pr
-    DisposableEffect(threadId) {
+    DisposableEffect(store, threadId) {
         threadId?.let(store::watchThread)
         onDispose { threadId?.let(store::closeThread) }
     }
     // Nor is it read while the drawer covers it.
     val read = onScreen && !LocalStandsAside.current
-    DisposableEffect(threadId, read) {
+    DisposableEffect(store, threadId, read) {
         if (threadId == null || !read) return@DisposableEffect onDispose {}
         store.showThread(threadId)
         onDispose { store.hideThread(threadId) }

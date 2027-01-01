@@ -82,7 +82,10 @@ public final class Drawer {
     private func rest(open: Bool) {
         let turns = open != isOpen
         isOpen = open
-        if open { isShown = true }
+        if open {
+            isShown = true
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        }
         withAnimation(Self.motion) {
             x = open ? width : 0
         } completion: { [self] in

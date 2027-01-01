@@ -151,6 +151,12 @@ pub fn resets_at(error: &anyhow::Error, now: i64) -> Option<i64> {
         .and_then(|ms| now.checked_add(ms))
 }
 
+/// Whether the login has credit left, only too little for what `error`'s request asked
+/// (`failure_words::is_unaffordable`).
+pub fn unaffordable(error: &anyhow::Error) -> bool {
+    error.chain().find_map(|cause| cause.downcast_ref::<RpcError>()).is_some_and(failure_words::is_unaffordable)
+}
+
 /// Why `error` moves the bot on, or `None` when it shouldn't (a stop, a refusal, a bug in the request).
 pub fn of(error: &anyhow::Error) -> Option<Reason> {
     // The user decides on its card whether the agent may trust the folder: no other agent takes over meanwhile

@@ -55,6 +55,7 @@ import com.codync.android.core.ScreenControl
 import com.codync.android.design.CodyncSheet
 import com.codync.android.design.CodyncTheme
 import com.codync.android.design.DialogAction
+import com.codync.android.design.KeyboardGesture
 import com.codync.android.design.LinkButton
 import com.codync.android.design.OverlayRoot
 import com.codync.android.design.PlainTextField
@@ -90,6 +91,8 @@ class KeyboardAwayTest {
     private var presses by mutableIntStateOf(0)
     /** Whether the app sees a keyboard. */
     private var shown = false
+    /** What was told of a keyboard that is still up. */
+    private val stayed = mutableListOf<KeyboardGesture>()
 
     private val view get() = (compose.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
 
@@ -124,7 +127,7 @@ class KeyboardAwayTest {
     private fun type(page: @Composable () -> Unit) {
         compose.setContent {
             CodyncTheme(false) {
-                OverlayRoot {
+                OverlayRoot(stayed::add) {
                     val up = WindowInsets.isImeVisible
                     SideEffect { shown = up }
                     Box(Modifier.size(1.dp).focusable())
@@ -246,4 +249,16 @@ class KeyboardAwayTest {
 
     private fun View.keyProxy(): KeyProxyField? =
         this as? KeyProxyField ?: (this as? ViewGroup)?.children?.firstNotNullOfOrNull { it.keyProxy() }
+
+    /** The failure `keyboard_stayed` counts. */
+    @Test fun `a keyboard still up a second later is told of, unless something was touched meanwhile`() {
+        typeInSheet()
+        compose.onNodeWithTag("ground").performTouchInput { swipeDown() }
+        compose.onNodeWithTag("button").performClick()
+        compose.mainClock.advanceTimeBy(1_100)
+        compose.runOnIdle { assertEquals(emptyList<KeyboardGesture>(), stayed) }
+        compose.onNodeWithTag("ground").performTouchInput { swipeDown() }
+        compose.mainClock.advanceTimeBy(1_100)
+        compose.runOnIdle { assertEquals(listOf(KeyboardGesture.Drag), stayed) }
+    }
 }

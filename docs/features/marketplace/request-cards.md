@@ -12,12 +12,15 @@ No app has a button that dismisses a card ([#1114](https://github.com/leepokai/C
 
 ## Completed without its card
 
-A request to connect a connector completes once that connector works, wherever the user set it up: in Extensions, on another device, in the bot's settings, or in a browser whose app was closed meanwhile (`over::connected`, after each of these). One to install a registry entry completes with what was installed from that entry, and one for Composio also with Composio [added by its URL](apps.md). Every bot that asked for it goes on.
+A request to connect a connector completes once that connector works, wherever the user set it up: in Extensions, on another device, on another bot's card, in the bot's settings, or in a browser whose app was closed meanwhile (`over::connected`, after each of these). One to install a registry entry completes with what was installed from that entry, and one for Composio also with Composio [added by its URL](apps.md). Every bot that asked for it goes on.
+
+Whoever installs a connector from the registry checks it next (`connectorVerify`), in the terminal UI too, and that check completes the cards. `installConnector` completes none by itself: the host's own check beside the app's would start the connector twice at once.
 
 It answers nothing the user didn't:
 
 - **Only a bot that has the connector on.** One that is off for the bot is turned on by its card's own Connect.
 - **Only a request to connect.** Whether a saved key or login is the one a bot asked for can't be told.
+- **Not as a connector's page opens**, though that starts it to list its tools (`connectorDetails`): the user may have come to remove it.
 - **Only after something the user did**, never from a timer or as the host starts: a bot that keeps asking for a connector it has would be sent on again and again.
 
 ## When a card goes
@@ -47,6 +50,7 @@ Connect on a connector that signs in opens the server's page in the browser, the
 
 - **Connect can be pressed again while the app waits** (iPhone, Android, desktop). That opens the page again, with a new code for GitHub, and the earlier wait ends without an error. The terminal UI always offers the sign-in.
 - **A sign-in the connector's server refused starts anew** (`connectSignsIn`, in every client). Such a connector still counts as signed in, so through 2.67.0 a card's Connect only checked it again, which failed each time: nobody could complete the card. **Reconnect** in Extensions always signed in again.
+- **In the terminal UI's Extensions, Connect opens the page too**, and checks a connector that has none (`connector_installed` in `host/src/tui/manage/replies.rs`). Through 2.67.0 it only installed and said Connected, so no card completed.
 - **On Android a new sign-in ends the one that still waits** (`endConnectorSignIn`), whichever page started it. Through 2.67.0 that one kept every other from starting for up to ten minutes, so Connect did nothing ([#1900](https://github.com/leepokai/Codync/issues/1900)).
 - **On Android the page opens in the browser itself** (`Browser.kt`), an agent's sign-in from its setup terminal too. As any link it could open in an app that takes the site's links, and GitHub's own app is [registered for all of github.com](https://github.com/.well-known/assetlinks.json). Whether that happened to #1900's reporter isn't known: it is tested with a stand-in for that app (`BrowserTest`), not with GitHub's.
 

@@ -70,7 +70,6 @@ internal data class MorePlace(val page: MorePage = MorePage.Cards, val computer:
             go(place.copy(computer = id))
         }
     }
-    val focus = LocalFocusManager.current
     val header: @Composable (MorePage) -> Unit = { page ->
         val named = state?.takeIf { page != MorePage.Cards || several }
         ListHeader(if (page == MorePage.Cards) leading else ({ GlassBackButton(back) }), tr(page.title),
@@ -86,7 +85,8 @@ internal data class MorePlace(val page: MorePage = MorePage.Cards, val computer:
         query = ""
         opened = false
     }
-    // A page that opens leaves the keyboard behind, one from a link too.
+    // A page that opens leaves the keyboard behind, one from a link too; a sheet does so itself.
+    val focus = LocalFocusManager.current
     LaunchedEffect(place.page) { if (place.page != MorePage.Cards) focus.clearFocus() }
     NavStack(listOf(MorePage.Cards, place.page).distinct(), key = { it }, pop = back, Modifier.fillMaxSize()) { page ->
         if (page.screen != null && LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(page.screen))
@@ -109,7 +109,6 @@ internal data class MorePlace(val page: MorePage = MorePage.Cards, val computer:
                             go(place.copy(page = it))
                         } else MoreResults(words, state, store, room, { found = it }, { kind ->
                             opened = true
-                            focus.clearFocus()
                             Analytics.capture(AnalyticsEvent.MoreSearched(kind))
                         }) { workflow ->
                             store.showWorkflow(workflow.id)

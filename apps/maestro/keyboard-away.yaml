@@ -1,0 +1,71 @@
+# A drag down or a tap on empty ground puts the keyboard away and leaves what was typed (docs/design/ui-conventions/phone-keyboard.md).
+# In a sheet the first drag is the keyboard's and the next one the sheet's; a button takes its first tap as ever. The phone must
+# already be signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes
+# its own bots there:
+#   node tools/maestro-run.mjs --flows keyboard-away.yaml
+appId: com.pokai.Codync.ios.dev
+tags:
+  - bot-settings
+onFlowComplete:
+  - runScript:
+      file: edit-group.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: edit-group.js
+- runFlow: subflows/bot-list.yaml
+
+- tapOn: "New"
+- tapOn: "New group chat"
+- tapOn: "Name your group"
+- runFlow: subflows/keyboard-up.yaml
+- inputText: "Sprint 12"
+- runFlow: subflows/keyboard-up.yaml
+- swipe:
+    start: "50%,20%"
+    end: "50%,45%"
+- runFlow: subflows/keyboard-gone.yaml
+- assertVisible: "Sprint 12"
+- takeScreenshot: keyboard-away-drag
+# One long enough to close the sheet is the keyboard's alone too. On the default iPhone simulator its first move is ten points,
+# just enough for a pan to begin and none that it counts.
+- tapOn: "Sprint 12"
+- runFlow: subflows/keyboard-up.yaml
+- swipe:
+    start: "50%,20%"
+    end: "50%,67%"
+- runFlow: subflows/keyboard-gone.yaml
+- assertVisible: "Sprint 12"
+- swipe:
+    start: "50%,20%"
+    end: "50%,85%"
+- extendedWaitUntil:
+    notVisible: "Sprint 12"
+    timeout: 10000
+
+- tapOn: "New"
+- tapOn: "New bot"
+- runFlow: subflows/keyboard-up.yaml
+- tapOn: "Blue"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: "Blue"
+          selected: true
+# Android says it of the swatch round the color.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          containsChild: "Blue"
+          checked: true
+- runFlow: subflows/keyboard-up.yaml
+# The page's margin, beside everything on it.
+- tapOn:
+    point: "2%,45%"
+- runFlow: subflows/keyboard-gone.yaml
+- assertVisible: "Create"
+- takeScreenshot: keyboard-away-tap

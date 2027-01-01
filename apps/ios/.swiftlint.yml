@@ -32,6 +32,12 @@ custom_rules:
     excluded: 'SystemDialogs\.swift$'
     message: "Confirm with .confirmation (the system action sheet) and tell with .notice (the system alert), both in CodyncUI/SystemDialogs.swift, which put the copy in the app's language. A dialog with a text field is .textPrompt."
     severity: error
+  own_window:
+    name: Window of its own
+    regex: '\bUIWindow\s*\('
+    match_kinds: [identifier, typeidentifier]
+    message: "Show it in the app's window (.codyncSheet, .confirmation, .textPrompt, an overlay): in a window of its own no drag or tap puts the keyboard away (putsKeyboardAway, CodyncKit Design/)."
+    severity: error
   hand_made_sheet_close:
     name: Hand-made Close
     # A Close drawn as an xmark IconButton; in a sheet it belongs in the system bar. The find bar's Close and the search

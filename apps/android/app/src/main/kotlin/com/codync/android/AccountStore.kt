@@ -100,7 +100,8 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
             val threads = withContext(Dispatchers.IO) { runCatching { local.threads() }.getOrDefault(KeptThreads()) }
             val lastNewThread = withContext(Dispatchers.IO) { runCatching { local.lastNewThread() }.getOrNull() }
             mutableState.update { AccountContext(contextId = local.referenceId, generation = it.generation + 1, account = it.account,
-                computers = computers, chats = listOfNotNull(lastBot), threads = threads.place, lastNewThread = lastNewThread, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, tasks = PushPreferences.tasks(getApplication()),
+                computers = computers, chats = listOfNotNull(lastBot), threads = threads.place, lastNewThread = lastNewThread, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared,
+                tasks = PushPreferences.tasks(getApplication()),
                 setupComplete = complete || computers.isNotEmpty() || Analytics.onboarded,
                 withoutAccount = userId == null && withoutAccountChosen,
                 error = if (rescan) SCAN_AGAIN else null) }

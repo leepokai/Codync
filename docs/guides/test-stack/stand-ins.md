@@ -25,6 +25,8 @@ The one stand-in kept there is `host/tests/fixtures/bin/devin`, for the Devin CL
 
 `e2e/many-models.spec.ts` gives a login profile 1,200 models: the model panel lists them all, and one whose settings weren't read in time is picked and answers.
 
+`e2e/stale-sign-in-cards.spec.ts` has a bot fall back to a login profile nobody signed in: that fallback's sign-in card is cancelled once the bot's own agent answers again, or once the fallback is taken off the bot's list. Moving a bot to a login profile that is signed in cancels the card its routine left, and the routine waits no more.
+
 `e2e/model-providers.spec.ts` has an API key login profile list models of two providers (`STAND_IN_PROVIDERS`): each provider heads its own, and the chip names the provider only where the name alone doesn't tell.
 
 `e2e/opencode-logins.spec.ts` signs three accounts in while another OpenCode is open. It brings its `opencode` itself, as the specs under *Stand-ins a spec brings* do (`host/tests/fixtures/sign_in_opencode.py`, in a home of the spec's own), and waits until the host finds it before it adds a login.

@@ -58,7 +58,7 @@ Registry-backed package connectors follow their upstream release. The host check
 
 ## A login that stops working
 
-A prompt the agent refuses for auth drops the bot's process. If that process was older than the turn, a new one tries the turn again. Refused on a process started for the turn, the chat gets a sign-in card and the login reads signed out, whatever the agent's own account check says, until it works again: [when that ends, and its limits](marketplace/stopped-login.md).
+A prompt the agent refuses for auth drops the bot's process. If that process was older than the turn, a new one tries the turn again. Refused on a process started for the turn, the chat gets a [sign-in card](marketplace/sign-in-cards.md) and the login reads signed out, whatever the agent's own account check says, until it works again: [when that ends, and its limits](marketplace/stopped-login.md).
 
 ## Codex usage
 

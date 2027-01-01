@@ -33,8 +33,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -264,12 +262,10 @@ private val LocalTabTaps = staticCompositionLocalOf<Flow<Unit>> { emptyFlow() }
     LaunchedEffect(taps, shown) { if (shown) taps.collectLatest { scroll() } }
 }
 
-/** One tab's content: visible and interactive only while selected; the other sits under it, deaf to touches. */
+/** One tab's content: visible only while selected; the others sit under it, where no touch gets through its empty ground. */
 private fun Modifier.tabLayer(selected: Boolean): Modifier = zIndex(if (selected) 1f else 0f)
     .graphicsLayer { alpha = if (selected) 1f else 0f }
-    .then(if (selected) Modifier else Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
-        awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
-    })
+    .then(if (selected) Modifier.keepsTaps() else Modifier.clearAndSetSemantics {})
 
 /** A tab's [dot] as the row draws it, said in the user's language; none when all is seen. */
 @Composable private fun tabDot(dot: NotificationDot?): TabDot? = dot?.let { TabDot(it.color, tr(it.label), it.accessibilityId) }

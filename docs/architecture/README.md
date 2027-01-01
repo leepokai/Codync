@@ -6,6 +6,7 @@ description: Read to find the page on how a part of Codync is built and which pa
 | When you | Read |
 |---|---|
 | Want the whole picture: clients, host, cloud, who owns which data | [Overview](overview.md) |
+| Decide whether to separate a Rust feature | [Rust crate boundaries](rust-crates.md) |
 | Look for a module, or for where a file belongs | [File structure](file-structure.md) |
 | Need how a bot's chat, threads, event box, seats, locks and reports fit together | [Conversation runtime](conversation-runtime.md#bots-threads-and-work), then [work](../features/work.md) |
 | Add or change text the host puts in an agent's prompt (notes, briefs, reports, tags) | [Prompt format](prompt-format.md) |

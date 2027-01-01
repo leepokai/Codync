@@ -45,7 +45,10 @@ import UIKit
         var body: some View {
             DrawerStage(drawer) {
                 Text(verbatim: "Bots").codyncSheet(isPresented: $place.opened) { Text(verbatim: "New bot") }
-            } threads: { Text(verbatim: "Threads") } page: { Text(verbatim: "Chat") }
+            } threads: { Text(verbatim: "Threads") } page: {
+                // As wide as the window leaves it, as every page of the app is: the stage measures itself by it.
+                Color.clear
+            }
         }
     }
 

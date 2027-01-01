@@ -33,9 +33,7 @@ internal val LocalCall = staticCompositionLocalOf<State<OngoingCall?>> { mutable
     val latest by rememberUpdatedState(states)
     return remember(accounts) { derivedStateOf {
         latest.firstNotNullOfOrNull { state ->
-            val voice = state.voice
-            val store = if (voice == null) null else accounts.store(state.computer.id)
-            if (voice == null || store == null) null else OngoingCall(voice, state.withoutRows(), store)
+            state.voice?.let { voice -> accounts.store(state.computer.id)?.let { OngoingCall(voice, state.withoutRows(), it) } }
         }
     } }
 }

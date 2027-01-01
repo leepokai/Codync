@@ -9,7 +9,7 @@ On both phones two gestures put the keyboard away wherever something is typed: o
 - **A drag down**, anywhere. What scrolls there scrolls with the same drag, but a sheet stays where it is and a dialog stays open: while something is typed the first drag is about the keyboard, and the next one closes the sheet.
 - **A tap on empty ground.** A button, a row, a link or another field takes its first tap as ever, and the keyboard stays up for it. A tap beside a dialog still closes it.
 
-What was typed stays, a word still being composed (Zhuyin, Pinyin) too.
+What was typed stays, a word still being composed (Zhuyin, Pinyin) too. With a hardware keyboard, and so none on the screen, both gestures do what they do while nothing is typed.
 
 | | Code | How |
 | --- | --- | --- |
@@ -24,6 +24,6 @@ Left out, because they see to their keyboard themselves:
 - **Typing on the remote screen or in the bot's browser**: a drag there is the computer's.
 - **A text longer than its box** (a routine's instructions past eight lines): a drag on it scrolls the text. Beside it, the drag puts the keyboard away.
 
-Such a view says so: on the iPhone `.keepsKeyboard(true)` on its `TextField(axis: .vertical)`, or the UIKit field itself in `KeyboardAway.leftOut`; on Android `Modifier.keepsKeyboard()`, or `KeepsKeyboard` where there is no field.
+Such a view says so: on the iPhone `.keepsKeyboard(true)` on its `TextField(axis: .vertical)`, or the UIKit field itself in `KeyboardAway.leftOut`; on Android `Modifier.keepsKeyboard()`, or `KeepsKeyboard` while an Android view has the focus (`CanvasInput`). A text longer than its box says so by itself, but for an Android field of its own: `Modifier.keepsKeyboardWhileScrolled`.
 
 `keyboard_stayed` counts a keyboard that is still up a second after one of the two ([events](../../reference/analytics-events.md)).

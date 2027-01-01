@@ -55,7 +55,7 @@ class ComputerRosterTest {
             compose.setContent {
                 Hosted {
                     var shown by remember { mutableStateOf("") }
-                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, rememberDrawer(), {}, {}, NewChats(null, null), { _, _ -> },
+                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, rememberDrawer(), null, {}, {}, NewChats(null, null), { _, _ -> },
                         shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
                 }
             }
@@ -86,7 +86,7 @@ class ComputerRosterTest {
     @Test fun aComputerLeftOutOfTheListDoesNotHoldBackTheFirstBot() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val connecting = AppState(linux, loading = false)
         assertTrue(connecting.awaitsBots)
-        compose.setContent { Hosted { BotListView(app, listOf(state(mac), connecting), accounts, rememberDrawer(), {}, {}, NewChats({}, null), { _, _ -> }, linux.id, {}, mutableMapOf(), true, {}, emptyList(), {}) } }
+        compose.setContent { Hosted { BotListView(app, listOf(state(mac), connecting), accounts, rememberDrawer(), null, {}, {}, NewChats({}, null), { _, _ -> }, linux.id, {}, mutableMapOf(), true, {}, emptyList(), {}) } }
         compose.onNodeWithText("No bots yet").assertIsDisplayed()
         compose.onNodeWithText("Create your first bot").assertIsDisplayed()
     }
@@ -99,7 +99,7 @@ class ComputerRosterTest {
         try {
             compose.setContent {
                 Hosted {
-                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, rememberDrawer(), {}, {}, NewChats(null, null),
+                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, rememberDrawer(), null, {}, {}, NewChats(null, null),
                         { _, _ -> }, "", {}, mutableMapOf(), false, {}, saved) { saved = it }
                 }
             }

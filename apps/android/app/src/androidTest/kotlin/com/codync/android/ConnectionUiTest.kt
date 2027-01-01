@@ -32,7 +32,7 @@ class ConnectionUiTest {
         var created = false
         compose.setContent {
             Hosted {
-                BotListView(app, listOf(state.value), accounts, rememberDrawer(), {}, {}, NewChats({ created = true }, null), { _, _ -> }, "", {}, mutableMapOf(), true, {}, emptyList(), {})
+                BotListView(app, listOf(state.value), accounts, rememberDrawer(), null, {}, {}, NewChats({ created = true }, null), { _, _ -> }, "", {}, mutableMapOf(), true, {}, emptyList(), {})
             }
         }
         compose.onNodeWithText("Saved bot").assertIsDisplayed()

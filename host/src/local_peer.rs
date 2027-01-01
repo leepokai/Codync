@@ -21,14 +21,13 @@ use std::time::{Duration, Instant};
 /// How long to look for a caller's end of its connection: it has been there since it called, unless it hung up.
 const LOOK: Duration = Duration::from_millis(250);
 
-/// Whether one of this user's programs made the connection `end` took, as far as the system tells: root's may call (an
-/// SSH server's far end), and may use any user's files anyway. Not once it is gone, since another program may have its
-/// address by then.
+/// Whether one of this user's programs made the connection `end` took, as far as the system tells: one of the system's
+/// may call for them (an SSH server's far end). Not once it is gone, since another program may have its address by then.
 pub(crate) async fn made_by_ours(end: &Socket) -> bool {
     let address = |address: io::Result<SockAddr>| address.ok().and_then(|address| address.as_socket());
     let (Some(near), Some(far)) = (address(end.local_addr()), address(end.peer_addr())) else { return false };
     let holder = Link::new(near, far).settled(LOOK).await;
-    matches!(holder, Holder::Ours | Holder::Root | Holder::Untold) && is_open(end)
+    matches!(holder, Holder::Ours | Holder::System | Holder::Untold) && is_open(end)
 }
 
 /// Whether the connection of `end`, which doesn't block, is still there.
@@ -43,9 +42,10 @@ fn is_open(end: &Socket) -> bool {
 pub(crate) enum Holder {
     /// A program of this user.
     Ours,
-    /// A program of root's, which may call or listen for any user here: an SSH server of its own, a container's port.
-    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "elsewhere it can't be told from another user's"))]
-    Root,
+    /// A program of the system's, which may call or listen for any user here: root's on Linux (an SSH server of its own,
+    /// a container's port), one among the services on Windows.
+    #[cfg_attr(target_os = "macos", expect(dead_code, reason = "there it can't be told from another user's"))]
+    System,
     /// Another user's program.
     Theirs,
     /// No program: none has taken the connection yet, or it is closed.

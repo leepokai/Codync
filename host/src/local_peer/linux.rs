@@ -44,7 +44,7 @@ fn of_socket(user: Option<u32>, inode: Option<u64>, accounts: &[u32]) -> Holder 
     match (user, inode) {
         (Some(ROOT), Some(0)) => Holder::Nobody,
         (Some(user), Some(_)) if accounts.contains(&user) => Holder::Ours,
-        (Some(ROOT), Some(_)) => Holder::Root,
+        (Some(ROOT), Some(_)) => Holder::System,
         (Some(_), Some(1..)) => Holder::Theirs,
         _ => Holder::Nobody,
     }
@@ -88,7 +88,7 @@ mod tests {
     #[test]
     fn the_table_tells_whose_program_took_a_connection() {
         assert_eq!(with(&line(ME, 7002)), Holder::Ours);
-        assert_eq!(with(&line(ROOT, 7002)), Holder::Root);
+        assert_eq!(with(&line(ROOT, 7002)), Holder::System);
         assert_eq!(with(&line(ME + 1, 7002)), Holder::Theirs);
         let mapped = "  1: 0000000000000000FFFF00000100007F:4B16 0000000000000000FFFF00000100007F:C350 01 \
                       00000000:00000000 00:00000000 00000000  1001        0 7002 1";

@@ -1,5 +1,5 @@
-//! A connection's far end on Windows: the system's tables of TCP connections name the process of each, and a process's
-//! token its user.
+//! A connection's far end on Windows: the system's tables of TCP connections name the process that made each socket, and
+//! a process's token its user. A process's number goes to no other one while a socket it made is open.
 
 use super::{Holder, Link, plain};
 use std::io;
@@ -11,13 +11,17 @@ use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::Security::{
     GetLengthSid, GetTokenInformation, TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TOKEN_USER, TokenIsAppContainer, TokenUser,
 };
-use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows_sys::Win32::System::RemoteDesktop::{WTS_CURRENT_SERVER_HANDLE, WTSEnumerateProcessesW, WTSFreeMemory};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 /// A user's security identifier.
 pub(super) type Sid = Vec<u8>;
+
+/// The session of the services, and of whoever signs in over SSH; those at the computer and over Remote Desktop have
+/// others.
+const SERVICES: u32 = 0;
 
 /// The user this program runs as.
 pub(super) fn own_user() -> io::Result<Sid> {
@@ -97,9 +101,8 @@ fn of_process(process: u32, accounts: &[Sid]) -> Holder {
     match user_of(process) {
         Ok(user) if accounts.contains(&user) => Holder::Ours,
         Err(_) if confined() => Holder::Untold,
-        // A program this user runs as administrator keeps its token from their other ones. It is in their sign-in
-        // session, where no other user's program is; session 0 is everyone's services.
-        Err(_) if session(process).is_some_and(|id| id != 0 && session(std::process::id()) == Some(id)) => Holder::Ours,
+        // What an administrator runs over SSH is among the services, and keeps its user from what they run elsewhere.
+        Err(_) if session(process) == Some(SERVICES) => Holder::System,
         Ok(_) | Err(_) => Holder::Theirs,
     }
 }
@@ -160,9 +163,34 @@ fn confined() -> bool {
     own_token().and_then(|token| read(&token, TokenIsAppContainer, &mut value)).is_ok() && value[0] != 0
 }
 
-/// The sign-in session `process` runs in.
+/// The sign-in session `process` runs in, which Windows tells anyone.
 fn session(process: u32) -> Option<u32> {
-    let mut session = 0;
-    // SAFETY: `session` is a place for the answer.
-    (unsafe { ProcessIdToSessionId(process, &raw mut session) } != 0).then_some(session)
+    let (mut list, mut count) = (std::ptr::null_mut(), 0);
+    // SAFETY: both are places for the answer.
+    if unsafe { WTSEnumerateProcessesW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &raw mut list, &raw mut count) } == 0 {
+        return None;
+    }
+    // SAFETY: the system wrote `count` entries at `list`.
+    let all = unsafe { std::slice::from_raw_parts(list, count as usize) };
+    let session = all.iter().find(|one| one.ProcessId == process).map(|one| one.SessionId);
+    // SAFETY: the system made the list for this call, and nothing uses it any more.
+    unsafe { WTSFreeMemory(list.cast()) };
+    session
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The number of the system's own process.
+    const SYSTEM: u32 = 4;
+
+    #[test]
+    fn a_service_that_keeps_its_user_back_is_told_from_another_users_program() {
+        let own = own_user().unwrap();
+        assert!(user_of(SYSTEM).is_err());
+        assert_eq!(of_process(SYSTEM, std::slice::from_ref(&own)), Holder::System);
+        assert_eq!(of_process(std::process::id(), &[own]), Holder::Ours);
+        assert_eq!(of_process(std::process::id(), &[]), Holder::Theirs);
+    }
 }

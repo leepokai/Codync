@@ -28,6 +28,7 @@ use crate::agent::fallback::failed::Failing;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
 use crate::analytics::{Carried, Retired};
+use crate::chat::memory::section;
 use crate::prompt::{self, NoteKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use codync_agent::acp;
@@ -37,8 +38,6 @@ use tokio::sync::mpsc;
 
 /// What a chat line carries of a handoff for the apps to unfold, in bytes (`carry::excerpt`).
 const LINE_CARRIED: usize = 8_000;
-/// Chat messages read for a recap or a catch-up.
-const READ: i64 = 120;
 /// What a thread's next agent hears when the one before failed in a turn it began by itself.
 // interface-text-ok: the agent reads it
 const OWN_TURN_NOTE: &str = "The work run in the background ended, and the agent before you stopped while answering it. Check what it left and finish the task; your last message is the report.";
@@ -567,7 +566,7 @@ impl Actor {
     /// The last entry of `chat`, this bot's main chat or its home's, when the user last started a new session: no agent
     /// hears what came before it.
     fn fresh(&self, chat: &str) -> i64 {
-        self.hub.store.kv_get(&park::fresh_key(chat)).and_then(|v| v.parse().ok()).unwrap_or(0)
+        section::boundary(&self.hub.store, chat).unwrap_or(i64::MAX)
     }
 
     /// The main chat's last entry when the main session last left the agent the bot is on.
@@ -615,15 +614,13 @@ impl Actor {
         if said.is_empty() && summary.is_none() && plan.is_none() && ledger.is_none() {
             return None;
         }
-        let readable = chat == self.base.id || chat == self.cfg.owner();
+        let bookmark = section::bookmark(&self.hub.store, &self.base, &entries);
         let recap = carry::Recap {
             from: &from,
             summary: summary.as_deref(),
             said: &said,
             plan: plan.as_deref(),
-            // An agent on its own (`BotConfig::plain`) has no search_history to read further back with, and a thread's
-            // side session can't read the thread's chat with its own.
-            bookmark: entries.last().filter(|_| !self.cfg.plain && readable).map(|e| e.id.as_str()),
+            bookmark: bookmark.as_deref(),
             ledger: ledger.as_ref(),
             room,
             change,
@@ -1028,11 +1025,6 @@ impl Actor {
     fn idle_relay(&mut self) {
         self.relay = Relay { recap: self.relay.recap.take(), home: self.relay.home.take(), ..Relay::default() };
     }
-}
-
-/// Whether the message `e` hasn't reached an agent: it waits in the queue, or was dropped from it.
-fn unheard(e: &Entry) -> bool {
-    e.kind == EntryKind::User.as_str() && matches!(e.data["status"].as_str(), Some("queued" | "cancelled" | "failed"))
 }
 
 #[cfg(test)]

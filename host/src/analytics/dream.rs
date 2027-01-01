@@ -67,6 +67,7 @@ pub fn refusal(error: &anyhow::Error) -> &'static str {
         ("changed since", "conflict"),
         // `search_history` from an id that isn't in the chats it reads; a thread's own were refused so before 2.65.0.
         ("no message ", "unknown_message"),
+        ("Handoff section unavailable", "section_unavailable"),
     ]
     .into_iter()
     .find_map(|(shape, code)| text.contains(shape).then_some(code))

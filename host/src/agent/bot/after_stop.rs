@@ -48,7 +48,7 @@ impl Actor {
     }
 
     /// The user's last Stop, when it holds in the turn's session.
-    fn turns_held_stop(&mut self) -> Option<&mut HeldStop> {
+    pub(super) fn turns_held_stop(&mut self) -> Option<&mut HeldStop> {
         self.held_stop.as_mut().filter(|stop| self.turn_session.as_ref() == Some(&stop.session))
     }
 

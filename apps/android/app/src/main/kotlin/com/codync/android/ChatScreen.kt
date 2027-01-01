@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -21,7 +22,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -71,10 +73,8 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
 
 /** The place of a page's box: 8 over the [room] of the row of tabs, into which reaches what the box keeps under itself, or without a row over
  *  what the system keeps there; over a keyboard in either. */
-@Composable internal fun Modifier.overTabs(room: Dp?): Modifier {
-    val end = room?.let { it - Space.s8 } ?: WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    return overKeyboard(end).padding(bottom = end)
-}
+@Composable internal fun Modifier.overTabs(room: Dp?): Modifier =
+    if (room == null) imePadding().navigationBarsPadding() else overKeyboard(room - Space.s8).padding(bottom = room - Space.s8)
 
 /**
  * One endless conversation with a bot or a group, as iOS `ChatView`: only deliberate messages
@@ -98,7 +98,7 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
     if (onScreen) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Chat))
     // Nor is it read while the drawer covers it.
     val read = onScreen && !LocalStandsAside.current
-    DisposableEffect(read) {
+    DisposableEffect(store, read) {
         if (read) store.showChat(bot.id)
         onDispose { if (read) store.hideChat(bot.id) }
     }
@@ -108,6 +108,7 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
     val openRoutine = { id: String -> details = DetailsRequest(routineId = id) }
     // The artifact open full size, over the chat and its details.
     var viewing by remember(bot.id) { mutableStateOf<OpenArtifact?>(null) }
+    LaunchedEffect(onScreen) { if (!onScreen) viewing = null }
     /** The voice call whose conversation is open (its line's entry id). */
     var callLine by remember(bot.id) { mutableStateOf<String?>(null) }
     // The approval card a needs-you task's row in the details led to, or the message a tapped quote quotes (an entry id),
@@ -203,7 +204,7 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
             }
         }
         // Measured with what is under it (a keyboard too), so the last message clears that as well.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs?.room)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(header).overTabs(tabs?.room)) {
             tabs?.requests?.invoke()
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },
@@ -217,7 +218,7 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
                 onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(), bot.isWorking),
-                restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } })
+                restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } }, modifier = Modifier.weight(1f, fill = false))
             if (mismatch == null && viewing == null && bot.conversation != null) {
                 // The side it was opened over, else the first that is a bot here.
                 val here = bot.members.filter { id -> state.bots.any { it.id == id } }
@@ -296,6 +297,7 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
 /** Find in the open conversation (iOS `FindBar`): the text, where the shown match stands, previous / next and close. */
 @Composable private fun FindBar(find: ConversationFind, matches: List<ConversationFind.Match>, type: (String) -> Unit,
     step: (Boolean) -> Unit, close: () -> Unit) {
+    BackHandler(LocalTabShown.current, close)
     Row(Modifier.padding(horizontal = Space.s12).fillMaxWidth().glass(Capsule()).padding(start = Space.s6, end = Space.s4, top = Space.s4, bottom = Space.s4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         SearchField(find.query, type, Modifier.weight(1f), "Find in conversation", autoFocus = true) { step(true) }

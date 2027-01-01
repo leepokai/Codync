@@ -62,9 +62,7 @@ onFlowComplete:
     env:
       STEP: added
 # Opened again (the app starts over), the form shows what was kept.
-- runFlow: subflows/start-app.yaml
-# The list settles first: a tap while it still loads can miss the row.
-- waitForAnimationToEnd
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"

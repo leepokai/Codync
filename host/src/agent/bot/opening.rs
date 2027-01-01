@@ -152,7 +152,8 @@ impl Actor {
                             conn.early.push_back(update);
                         }
                     }
-                    Some(Incoming::Notification { .. }) => {}
+                    // Neither is about a turn that runs: this one's prompt isn't out yet.
+                    Some(Incoming::Notification { .. } | Incoming::OwnTurn { .. }) => {}
                     // The request fails with it.
                     Some(Incoming::Closed { .. }) | None => listens = false,
                 },
@@ -210,10 +211,25 @@ impl Actor {
         }
     }
 
-    /// What the agent said while the start waited on its answers, heard as what it says with no turn running.
+    /// What the agent said while the start waited on its answers.
     async fn hear_early(&mut self) {
         while let Some(update) = self.conn.as_mut().and_then(|conn| conn.early.pop_front()) {
-            self.on_update_at_rest(update).await;
+            self.hear_before_prompt(Incoming::Update(update)).await;
+        }
+    }
+
+    /// What came in before the turn's prompt: a permission gets the answer it would have had a moment ago, and of the
+    /// chatter counts what does with no turn running. A turn the agent began by itself meanwhile goes on in this one.
+    pub(super) async fn hear_before_prompt(&mut self, inc: Incoming) {
+        match inc {
+            inc @ (Incoming::Request(_) | Incoming::Update(_))
+                if self.agent_turn.is_some() || self.goes_on_untold() =>
+            {
+                self.on_incoming(Some(inc)).await;
+            }
+            Incoming::Request(request) => self.answer_outside_turn(request).await,
+            Incoming::Update(update) => self.on_update_at_rest(update).await,
+            _ => {}
         }
     }
 

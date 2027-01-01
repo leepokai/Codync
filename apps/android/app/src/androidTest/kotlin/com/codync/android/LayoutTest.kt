@@ -78,7 +78,7 @@ class LayoutTest {
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Choose your widget").assertIsDisplayed()
         snapshot("widget-gallery")
-        compose.onNodeWithContentDescription("Close").performClick()
+        compose.closeSheet()
         // The sheet slides away on a spring; until it's gone, its dim takes the next tap.
         repeat(50) { if (compose.onAllNodesWithText("Choose your widget").fetchSemanticsNodes().isNotEmpty()) compose.mainClock.advanceTimeBy(100) }
         compose.onNodeWithText("Choose your widget").assertDoesNotExist()
@@ -303,6 +303,36 @@ class LayoutTest {
         thread.assertIsDisplayed()
     }
 
+    @Test fun aNewThreadSaysWhoItIsWithInTheMiddleOnlyWhereThatHasRoomWhole() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to starting), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        val intro = compose.onNodeWithText("New thread with Bot 1")
+        // What TalkBack finds in the page's bar instead.
+        val spoken = compose.onNodeWithContentDescription("New thread with Bot 1")
+        intro.assertIsDisplayed()
+        spoken.assertIsNotDisplayed()
+        // All but the box and the choices over it, as on a small phone.
+        keyboard(compose.activity.window.decorView.height * 7 / 10)
+        intro.assertIsNotDisplayed()
+        spoken.assertIsDisplayed()
+        compose.onNodeWithContentDescription("What should it work on?").assertIsDisplayed()
+        keyboard(0)
+        intro.assertIsDisplayed()
+        spoken.assertIsNotDisplayed()
+    }
+
+    @Test fun aLongNewThreadStaysUnderTheButtonToTheList() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to starting), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        keyboard(compose.activity.window.decorView.height * 6 / 10)
+        compose.onNodeWithContentDescription("What should it work on?").performTextInput((1..8).joinToString("\n") { "Line $it of what it should do" })
+        // The choices over the box end at that button, and the box keeps its row of buttons.
+        val list = compose.onNodeWithTag("open-drawer").getUnclippedBoundsInRoot()
+        val who = compose.onNodeWithTag("thread-who").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$who starts under $list", who.top >= list.bottom)
+        compose.onNodeWithContentDescription("Send").assertIsDisplayed()
+    }
+
     @Test fun aNewThreadsBoxIsEmptyOnceItsWordsWentWithTheThreadTheyStarted() = compose.withPreviewAccounts(computer) { accounts ->
         val store = requireNotNull(accounts.store(computer.id))
         val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
@@ -318,7 +348,8 @@ class LayoutTest {
             compose.waitForIdle()
             box.assertDoesNotExist()
         }
-        fun startAnother() = compose.onNodeWithContentDescription("New thread").performClick()
+        // The tab in front, tapped again.
+        fun startAnother() = compose.onNode(tab("Threads")).performClick()
         // The computer has them ([beginThread]).
         fun wordsWent() = compose.runOnUiThread { store.editDraft(NEW_THREAD_DRAFT, "") }
         compose.setContent {

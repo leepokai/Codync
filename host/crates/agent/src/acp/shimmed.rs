@@ -86,16 +86,23 @@ impl Numbers {
     fn read(&mut self, seq: u64, dispatched: Dispatched) {
         self.last = self.last.max(seq);
         match dispatched {
-            Dispatched::Queued => {
-                self.queued.push_back((seq > 0).then_some(seq));
-                if self.queued.len() > NUMBERED {
-                    self.queued.pop_front();
-                }
+            Dispatched::Queued => self.queue(seq),
+            Dispatched::OwnTurn => {
+                self.queue(seq);
+                self.queue(seq);
             }
             Dispatched::Answered(id) if seq > 0 => {
                 self.answered.insert(id, seq);
             }
             Dispatched::Answered(_) | Dispatched::None => {}
+        }
+    }
+
+    /// Line `seq` put a message in the inbox.
+    fn queue(&mut self, seq: u64) {
+        self.queued.push_back((seq > 0).then_some(seq));
+        if self.queued.len() > NUMBERED {
+            self.queued.pop_front();
         }
     }
 
@@ -226,7 +233,7 @@ impl Acp {
         let pending = Pending::default();
         let answer = adopt.filter(|id| hello.pending.contains(id)).map(|id| {
             let (tx, rx) = oneshot::channel();
-            pending.locked().insert(id, Waiter { answer: tx, compaction: None });
+            pending.locked().insert(id, Waiter { answer: tx, prompt: true, compaction: None });
             Answer { id, pending: pending.clone(), rx: Some(rx), _turn: None }
         });
         let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Shim(write)))));
@@ -447,6 +454,16 @@ mod tests {
         assert_eq!(numbers.taken(1), Some(6));
         assert_eq!(numbers.taken(0), None, "the close is no line");
         assert_eq!(numbers.handled(1, None), 6, "nothing after the last line holds it back");
+    }
+
+    #[test]
+    fn a_line_that_put_two_messages_in_the_inbox_is_handled_with_the_second() {
+        let mut numbers = Numbers::default();
+        numbers.read(5, Dispatched::Queued);
+        numbers.read(6, Dispatched::OwnTurn);
+        numbers.read(7, Dispatched::Queued);
+        let left = [3, 2, 1, 0].map(|unread| (numbers.taken(unread), numbers.handled(unread, None)));
+        assert_eq!(left, [(Some(5), 5), (Some(6), 5), (Some(6), 6), (Some(7), 7)]);
     }
 
     /// Consumed updates before a prompt's answer still advance `handled`, while the answer line itself stays unacked

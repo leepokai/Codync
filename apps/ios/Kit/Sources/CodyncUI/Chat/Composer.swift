@@ -142,7 +142,7 @@ struct Composer: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s6) {
+        BoxUnderLists {
             if !queued.isEmpty {
                 QueuedMessages(entries: queued)
                     .padding(.horizontal, Space.s16)
@@ -204,9 +204,11 @@ struct Composer: View {
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { add(urls) }
         }
+        .closesBehind($pickingFiles)
             .quietPresentation(shown: pickingPhotos) {
                 $0.photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
             }
+            .closesBehind($pickingPhotos)
             .onChange(of: photoItems) { _, items in
                 guard !items.isEmpty else { return }
                 photoItems = []
@@ -325,6 +327,7 @@ struct Composer: View {
                     .pastesImages(pasteTarget)
                     // Each command it names stands on a capsule where it acts (a skill anywhere).
                     .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
+                    .keepsCaretInView()
                     // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
                     .onSubmit(newline)
                     .padding(.horizontal, Space.s10)

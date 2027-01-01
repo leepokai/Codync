@@ -14,7 +14,7 @@ class DrawerTest {
     private val drawer = Drawer(CoroutineScope(EmptyCoroutineContext), still = true).apply { fit(402f, 354f) }
 
     @Test fun theListLeavesAStripOfThePageToCloseItBy() {
-        assertEquals(listOf(354.dp, 354.dp, 331.dp, 276.dp), listOf(412.dp, 1024.dp, 375.dp, 320.dp).map { Drawer.width(it) })
+        assertEquals(listOf(354.dp, 354.dp, 331.dp, 276.dp, 0.dp), listOf(412.dp, 1024.dp, 375.dp, 320.dp, 0.dp).map { Drawer.width(it) })
     }
 
     @Test fun aThrowDecidesWhereThePageRests() {

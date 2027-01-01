@@ -1,5 +1,6 @@
-import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import CodyncKit
 @testable import CodyncUI
 
@@ -55,8 +56,8 @@ import Testing
         #expect(await until { self.store.rosterIsCurrent && self.store.hello?.threadKeepDays != nil })
     }
 
-    func say(_ rev: Int, _ work: [String]) async {
-        await remote.emit(#"{"type":"bot","rev":\#(rev),"bot":{"id":"b1","name":"Ada","rev":\#(rev),"work":[\#(work.joined(separator: ","))]}}"#)
+    func say(_ rev: Int, _ work: [String], name: String = "Ada") async {
+        await remote.emit(#"{"type":"bot","rev":\#(rev),"bot":{"id":"b1","name":"\#(name)","rev":\#(rev),"work":[\#(work.joined(separator: ","))]}}"#)
         #expect(await until { self.store.bots["b1"]?.rev == Int64(rev) })
     }
 
@@ -73,6 +74,18 @@ import Testing
         let sent = Task { try await self.accounts.begin("Fix the login", as: NewThreadChoice(computerId: self.computer.id, botId: "b1"), on: self.store, setup: nil, wait: wait) }
         #expect(await until { self.store.composerDraft(for: BotStore.newThreadDraft).isEmpty })
         return sent
+    }
+}
+
+/// The tab's page for a new thread with the phone's bot.
+private struct NewThread: View {
+    let computer: ComputerID
+    @Environment(AccountStore.self) private var accounts
+
+    var body: some View {
+        NavigationStack {
+            NewThreadView(bots: accounts.item(computer, botId: "b1").map { [$0] } ?? [], plains: [], room: 0, typing: .constant(false))
+        }
     }
 }
 
@@ -227,6 +240,34 @@ private func task(_ id: String, _ status: String = "done", thread: Bool = true, 
         await phone.say(2, [task("t1"), task("t9", "working")])
         try await sent.value
         #expect(phone.page == "t1")
+    }
+
+    @Test func aNewThreadSaysWhoItIsWithInTheMiddleOnlyWhileThatHasRoomWhole() async throws {
+        let phone = Phone()
+        defer { phone.close() }
+        await phone.connect()
+        // What the keyboard of a small phone leaves of its page.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 476))
+        window.rootViewController = UIHostingController(rootView: NewThread(computer: phone.computer.id).environment(phone.accounts))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        var rev = 1
+        // How much of the page the bot's name stands in: all that changes as it gets another one.
+        func named() async throws -> CGRect {
+            var pages: [Picture] = []
+            for name in ["Ada", "Moss"] {
+                rev += 1
+                await phone.say(rev, [], name: name)
+                pages.append(await .settled(of: window))
+            }
+            return try #require(pages[0].difference(from: pages[1]))
+        }
+        let whole = try await named()
+        #expect(whole.height > 60, "its choice over the box, and the middle of the page")
+        phone.store.setComposerDraft((1...8).map(String.init).joined(separator: "\n"), for: BotStore.newThreadDraft)
+        #expect(try await named().height < 30, "the choice alone")
+        phone.store.setComposerDraft("", for: BotStore.newThreadDraft)
+        #expect(try await named() == whole)
     }
 
     @Test func theListsButtonSpeaksForTheThreadsThatDontShow() async throws {

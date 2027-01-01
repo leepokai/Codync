@@ -21,7 +21,7 @@ tags:
 - extendedWaitUntil:
     visible: ".*Current.*"
     timeout: 10000
-- assertNotVisible: "Switch account.*"
+- assertNotVisible: "Account"
 - assertVisible: "Close tab"
 - assertVisible: "Close the browser"
 - takeScreenshot: browser-session-details

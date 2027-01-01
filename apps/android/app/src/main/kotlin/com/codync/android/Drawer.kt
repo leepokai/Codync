@@ -133,8 +133,11 @@ import kotlinx.coroutines.launch
         /** What the list's bar needs. */
         val WIDTH = 354.dp
 
+        /** Narrower than this, as on a phone 320 wide, the bar has room for its title only without the account button's arrow. */
+        val TIGHT = 300.dp
+
         /** On a narrow [screen] less: the 44 left beside it close the drawer. */
-        fun width(screen: Dp): Dp = minOf(WIDTH, screen - 44.dp)
+        fun width(screen: Dp): Dp = (screen - 44.dp).coerceIn(0.dp, WIDTH)
 
         /** Whether a page as wide as a phone's is left beside the list. Not on a phone on its side, which is how it lies under the screen viewer. */
         fun stands(window: DpSize): Boolean = window.width - width(window.width) >= 390.dp && window.height >= 480.dp

@@ -1,6 +1,7 @@
 // Loaded into the running window by e2e/new-group-computers.spec.ts (through the dev server): the app's own New group chat
 // for three made-up computers, moved by hand as their hosts' events would. A sandbox has one computer, and no test can put
 // others to sleep or out of the account.
+import type { GroupCandidate } from '../src/shared/groups-across'
 import { normalizeBot, type GroupDraft } from '../src/shared/models'
 import type { Network, NetworkComputer } from '../src/shared/network'
 import { Sheet } from '../src/renderer/components/Overlay'
@@ -17,7 +18,8 @@ class MadeUp extends Observable {
   connection = { kind: 'online' }
   readonly hello = { groupsAcross: true }
   readonly cloudHosting = null
-  readonly groupBots = []
+  /** What it said of the bots of computers the app doesn't reach. */
+  groupBots: Partial<GroupCandidate>[] = []
   readonly computer: { id: string }
   readonly roster
   knownNetworks: Partial<Network>[]
@@ -48,16 +50,19 @@ let made: Made[] = []
 let computers: MadeUp[] = []
 
 /** The form over the window: Mini and Book in one network, each the user's own to the other, and Work in another one, or with
- * them where all are `together`. Mini and Book have a Scout each, and Mini can have another name. */
-export function mount({ together = false, mini = 'Mini' } = {}) {
+ * them where all are `together`. Mini and Book have a Scout each, and Mini can have another name. Both know a `studio` the
+ * app doesn't reach, if there is one, but only Mini said who is on it. */
+export function mount({ together = false, studio = false, mini = 'Mini' } = {}) {
   made = []
   const known = row(mini.toLowerCase())
-  const office = together ? [row('work')] : []
+  const editor = { id: 'editor', name: 'Editor', kind: 'codync' }
+  const beside = [...(together ? [row('work')] : []), ...(studio ? [row('studio', { agents: [editor] })] : [])]
   computers = [
-    new MadeUp(mini, 'home', { 'mini-scout': 'Scout', 'mini-writer': 'Writer' }, [row('book'), ...office]),
-    new MadeUp('Book', 'home', { 'book-scout': 'Scout', 'book-tests': 'Tests' }, [known, ...office]),
+    new MadeUp(mini, 'home', { 'mini-scout': 'Scout', 'mini-writer': 'Writer' }, [row('book'), ...beside]),
+    new MadeUp('Book', 'home', { 'book-scout': 'Scout', 'book-tests': 'Tests' }, [known, ...beside]),
     new MadeUp('Work', together ? 'home' : 'work', { 'work-deploy': 'Deploy' }, together ? [known, row('book')] : []),
   ]
+  if (studio) computers[0]!.groupBots = [{ id: 'editor@studio', name: 'Editor', computer: 'studio', online: true }]
   return mountOverlay(
     'e2e-new-group',
     <Sheet open onClose={() => {}} growsTo={window.innerHeight - 76}><NewGroupView stores={computers as unknown as BotStore[]} /></Sheet>,

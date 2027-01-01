@@ -59,18 +59,19 @@ test("the user's computers only a network knows are found once, and none of the 
   const mini = reached('1', [network('mini', [{ name: 'book' }, { name: 'desk' }, { name: 'friend', own: false }])])
   const book = reached('2', [network('book', [{ name: 'mini' }, { name: 'desk' }])])
   const others = otherComputers([mini, book])
-  assert.deepEqual(others.map(({ computer, knownTo, address }) => [computer.name, computer.live, knownTo, address]), [['desk', false, '1', 'desk']])
+  assert.deepEqual(others.map(({ computer, knownTo }) => [computer.name, computer.live, knownTo]), [['desk', false, [{ id: '1', address: 'desk' }, { id: '2', address: 'desk' }]]])
+  assert.deepEqual(otherComputers([{ ...mini, live: false }, book]), others, 'also while one that knows it is away')
 })
 
 // Who has to be asked follows from it: nobody tells mini of another computer's first bot.
 test('one that had no bot yet when mini last heard of it is found too', () => {
   const mini = reached('1', [network('mini', [{ name: 'desk', kind: 'claude-code' }])])
-  assert.deepEqual(otherComputers([mini]).map(({ computer, knownTo }) => [computer.name, knownTo]), [['desk', '1']])
+  assert.deepEqual(otherComputers([mini]).map(({ computer, knownTo }) => [computer.name, knownTo]), [['desk', [{ id: '1', address: 'desk' }]]])
 })
 
 test('one of several networks is part of what a computer calls another', () => {
   const mini = reached('1', [network('mini', [{ name: 'desk' }]), network('mini', [{ name: 'server' }], 'work')])
-  assert.deepEqual(otherComputers([mini]).map((o) => o.address), ['desk.home', 'server.work'])
+  assert.deepEqual(otherComputers([mini]).flatMap((o) => o.knownTo), [{ id: '1', address: 'desk.home' }, { id: '1', address: 'server.work' }])
 })
 
 test("one the app reaches that never said its networks may be the one another names, so none is listed", () => {

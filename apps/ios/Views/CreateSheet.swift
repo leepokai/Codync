@@ -2,12 +2,11 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// The sheet that makes a bot or a group chat, on one computer.
+/// The sheet that makes a bot, on the computer it has so far, or a group chat, whose bots decide that.
 struct NewTarget: Identifiable {
-    enum Kind { case bot, group }
+    enum Kind { case bot(on: ComputerID), group }
     let id = UUID()
     let kind: Kind
-    let computerId: ComputerID
 }
 
 private extension AccountStore {
@@ -26,13 +25,12 @@ extension AppStore {
     /// A new bot starts on the first computer online; the dialog's Computer row can move it.
     func newBot() {
         guard let store = onlineBotComputers.first ?? botComputers.first else { return }
-        creating = NewTarget(kind: .bot, computerId: store.computer.id)
+        creating = NewTarget(kind: .bot(on: store.computer.id))
     }
 
     /// A group chat is made on a computer that one of its bots is on, whichever computers are in sight.
     func newGroup() {
-        guard let store = onlineBotComputers.first else { return }
-        creating = NewTarget(kind: .group, computerId: store.computer.id)
+        if !onlineBotComputers.isEmpty { creating = NewTarget(kind: .group) }
     }
 }
 
@@ -49,22 +47,19 @@ private struct CreateSheet: ViewModifier {
         @Bindable var app = app
         content
             .codyncSheet(item: $app.creating) { target in
-                if let store = accounts.store(for: target.computerId) {
-                    Group {
-                        switch target.kind {
-                        case .bot:
-                            // A new bot can move to another computer until it's created: a new target
-                            // (same sheet) keeps the sheet on that computer while it slides away.
-                            NewBotView(computers: app.botComputers.map {
-                                           ($0.computer.id, $0.connection == .online ? $0.hostName : "\($0.hostName) (offline)")
-                                       },
-                                       computer: Binding(get: { target.computerId },
-                                                         set: { app.creating = NewTarget(kind: .bot, computerId: $0) }))
-                        case .group:
-                            NewGroupView(stores: app.botComputers)
-                        }
+                switch target.kind {
+                case let .bot(computer):
+                    if let store = accounts.store(for: computer) {
+                        // A new bot can move to another computer until it's created: a new target
+                        // (same sheet) keeps the sheet on that computer while it slides away.
+                        NewBotView(computers: app.botComputers.map {
+                                       ($0.computer.id, $0.connection == .online ? $0.hostName : "\($0.hostName) (offline)")
+                                   },
+                                   computer: Binding(get: { computer }, set: { app.creating = NewTarget(kind: .bot(on: $0)) }))
+                            .environment(store)
                     }
-                    .environment(store)
+                case .group:
+                    NewGroupView(stores: app.botComputers)
                 }
             }
             // Watched here, not in the sheet: the dialog closes as it selects, and a closing sheet sees no change.

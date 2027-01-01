@@ -9,7 +9,7 @@ import UIKit
     private let remote = FakeRemote(.ready(.relay))
     private let store: BotStore
     private let suite: String
-    private let window: UIWindow
+    let window: UIWindow
     private var rev: Int64 = 0
 
     init(bot status: String, screen: CGSize = CGSize(width: 390, height: 640)) async throws {

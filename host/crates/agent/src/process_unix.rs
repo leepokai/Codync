@@ -1,26 +1,10 @@
-//! A program's tree on Unix: the session it leads (`own_tree`) with every process group in it, and what `ps` lists.
+//! A program's tree on Unix: the session it leads (`own_tree`) with every process group in it.
 
-use super::process::{JobProcess, descendants, parse_ps};
+use super::process::{JobProcess, descendants};
+use super::process_table::{list_processes, listed};
 use anyhow::{Context, Result};
 use std::time::Duration;
 use tokio::process::Child;
-
-/// Lists every process on this computer, for [`listed`].
-fn ps() -> std::process::Command {
-    let mut ps = std::process::Command::new("ps");
-    ps.args(["-A", "-o", "pid=,ppid=,comm="]);
-    ps
-}
-
-/// Every process on this computer.
-pub async fn list_processes() -> Result<Vec<JobProcess>> {
-    listed(&tokio::process::Command::from(ps()).output().await?)
-}
-
-fn listed(output: &std::process::Output) -> Result<Vec<JobProcess>> {
-    anyhow::ensure!(output.status.success(), "ps failed");
-    Ok(parse_ps(&String::from_utf8_lossy(&output.stdout)))
-}
 
 /// `pid`'s session, or `None` once it's gone (a zombie's too, on macOS).
 pub fn session(pid: u32) -> Option<libc::pid_t> {
@@ -34,11 +18,7 @@ pub fn session(pid: u32) -> Option<libc::pid_t> {
 /// ended, a zombie included.
 #[cfg(target_os = "linux")]
 pub fn started(pid: u32) -> Option<String> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // The name, in parentheses, may hold spaces and parentheses; the state and the 19 fields to the start follow it.
-    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
-    let ended = matches!(fields.next()?, "Z" | "X");
-    fields.nth(18).filter(|_| !ended).map(str::to_owned)
+    super::process_table::Stat::of(pid).map(|stat| stat.start)
 }
 
 /// When `pid` started: what tells it from a later process with the same pid. `None` once it ended, a zombie included.
@@ -99,7 +79,7 @@ pub(crate) async fn end_session(leader: u32) {
 async fn listed_or(pid: u32) -> Vec<JobProcess> {
     list_processes().await.unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes");
-        vec![JobProcess { pid, parent: 0, name: String::new() }]
+        vec![JobProcess { pid, ..JobProcess::default() }]
     })
 }
 
@@ -226,7 +206,7 @@ impl Drop for Tree {
         }
         // Dropped without `Process::kill`: the rest of its session takes a listing, off this (maybe the runtime's) thread.
         let Some(session) = self.session.take() else { return };
-        let sweep = move || match ps().output().map_err(anyhow::Error::from).and_then(|output| listed(&output)) {
+        let sweep = move || match listed() {
             Ok(listed) => end_groups(session, &listed),
             Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't list a program's processes"),
         };

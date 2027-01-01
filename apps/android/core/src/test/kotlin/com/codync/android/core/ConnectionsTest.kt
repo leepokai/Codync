@@ -103,6 +103,23 @@ class ConnectionsTest {
         assertEquals(1, transport.submissions); assertEquals(0, transport.polls)
         assertFalse(session.state.value.connected); assertNotNull(session.state.value.error); session.close()
     }
+    @Test fun aRefusedSignInSaysWhyInTheComputersWords() = runTest {
+        val refused = HostError(400, "Set up Composio in Extensions first.")
+        fun failing(failure: IOException) = object : Transport() {
+            override suspend fun start(): ComposioConnect = throw failure
+        }
+        val session = AppConnectionSession(backgroundScope, failing(refused))
+        runCurrent(); assertEquals(refused.message, session.state.value.error); session.close()
+        // One that got no answer may still have started: the text says to look first.
+        val unheard = AppConnectionSession(backgroundScope, failing(IOException("Connection lost")))
+        runCurrent(); assertTrue(requireNotNull(unheard.state.value.error).startsWith("Couldn't start sign-in.")); unheard.close()
+        val key = object : Transport() {
+            override suspend fun submit(mode: String, fields: Map<String, String>) = throw refused
+        }.apply { plan = ComposioConnect("needsFields", mode = "KEY", fields = listOf(ComposioField("key", "Key", required = true))) }
+        val form = AppConnectionSession(backgroundScope, key)
+        runCurrent(); form.submit(mapOf("key" to "fixture")); runCurrent()
+        assertEquals(refused.message, form.state.value.error); form.close()
+    }
     @Test fun retiringAnAccountCancelsAnInFlightBrowserRead() = runTest {
         val pending = CompletableDeferred<ComposioConnectionState>()
         var cancelled = false

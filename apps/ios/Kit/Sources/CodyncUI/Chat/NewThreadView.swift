@@ -23,6 +23,9 @@ public struct NewThreadView: View {
     @State private var agent = ThreadPick(login: AgentLogin(backend: ""), model: ThreadSetup.Model(id: nil))
     @State private var approval: ThreadSetup.Approval?
     @State private var error: String?
+    /// Whether the intro has room, once that is known.
+    @State private var introFits: Bool?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(bots: [RosterItem], plains: [BotStore], room: CGFloat, typing: Binding<Bool>) {
         self.bots = bots
@@ -58,16 +61,24 @@ public struct NewThreadView: View {
     private var plain: BotStore? { choice?.botId == nil ? box : nil }
 
     public var body: some View {
-        intro
-            .padding(.horizontal, Space.s24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Color.clear
+            .overlay { intro }
+            .coordinateSpace(.named(Self.middle))
             .background(Palette.background)
             // As a tap on a chat: the keyboard goes, which had the tabs' place.
             .contentShape(Rectangle())
             .onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-            .overlay(alignment: .top) { CallBarSlot() }
-            .threadBar { EmptyView() }
+            .safeAreaInset(edge: .top, spacing: 0) { CallBarSlot() }
+            .threadBar {
+                // Unseen: VoiceOver finds the intro's words here while that has no room. Without a bot no pill says the agent's name.
+                Color.clear
+                    .frame(width: 120, height: 44)
+                    .accessibilityElement()
+                    .accessibilityLabel(words ?? "")
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityHidden(introFits != false || words == nil)
+            }
             // Words in the box are for whom it showed as they were typed.
             .onChange(of: box?.composerDraft(for: BotStore.newThreadDraft).isEmpty == false, initial: true) { _, typed in
                 if typed, accounts.newThread == nil { accounts.newThread = choice }
@@ -87,23 +98,40 @@ public struct NewThreadView: View {
             .tracked(.screenViewed(.newThread))
     }
 
-    /// Who it's with and "New thread with …", as the desktop's intro.
-    @ViewBuilder private var intro: some View {
+    /// What the bar and the box leave free.
+    private static let middle = "middle"
+
+    private var words: String? {
         let name = bot?.bot.name ?? plain?.backendName(agent.login.backend)
+        return name.map { L10n.tr("New thread with {name}").replacingOccurrences(of: "{name}", with: $0) }
+    }
+
+    /// Who it's with and "New thread with …", as the desktop's intro. It shows only while the whole of it has room: a small phone's
+    /// keyboard, a long message and large text can each take that.
+    private var intro: some View {
         VStack(spacing: Space.s14) {
             if let bot {
                 BotAvatar(bot: bot.bot, size: 72, animated: false)
             } else if let plain {
                 AgentIcon(registry: plain.agentRegistry(agent.login.backend), size: 56)
             }
-            if let name {
-                Text(L10n.tr("New thread with {name}").replacingOccurrences(of: "{name}", with: name))
+            if let words {
+                Text(words)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
             }
         }
+        .padding(.horizontal, Space.s24)
+        // Clear of the bar and of the box, too.
+        .padding(.vertical, Space.s8)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: Bool.self) { $0.size.height <= $0.bounds(of: .named(Self.middle))?.height ?? 0 } action: { fits in
+            // The page opens with it or without; what changes later fades.
+            withAnimation(introFits == nil ? nil : Motion.reduced(Motion.fade, reduceMotion)) { introFits = fits }
+        }
+        .opacity(introFits == true ? 1 : 0)
     }
 
     /// Its choices over the chat's composer, and why it didn't go.

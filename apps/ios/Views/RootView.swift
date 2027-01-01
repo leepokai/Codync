@@ -156,15 +156,15 @@ struct RootView: View {
         } page: {
             TabView(selection: Binding(get: { app.tab }, set: choose)) {
                 Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
-                    BotsTab(others: others, shown: shownComputers).toolbar(bar, for: .tabBar)
+                    BotsTab(others: others, shown: shownComputers).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .bots)
                 }
                 .tabDot(dots[.bots])
                 Tab(L10n.tr(AppTab.threads.title), systemImage: "checklist", value: AppTab.threads) {
-                    ThreadsTab(roster: threads).toolbar(bar, for: .tabBar)
+                    ThreadsTab(roster: threads).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .threads)
                 }
                 .tabDot(dots[.threads])
                 Tab(L10n.tr(AppTab.more.title), systemImage: "circle.grid.2x2", value: AppTab.more) {
-                    ExtensionsTab(others: others).toolbar(bar, for: .tabBar)
+                    ExtensionsTab(others: others).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .more)
                 }
                 .tabDot(dots[.more])
             }
@@ -222,13 +222,13 @@ struct RootView: View {
         }
     }
 
-    /// A tap on the tab in front: the chat's newest message, a new thread, or back to the cards.
+    /// A tap on the tab in front: the chat's newest message, a new thread, or the cards, from their start once they show.
     private func choose(_ tab: AppTab) {
         guard tab == app.tab else { return app.tab = tab }
         switch tab {
-        case .bots: app.chatReturns += 1
         case .threads: app.startThread(by: .tab)
-        case .more: app.extensions = []
+        case .more where !app.extensions.isEmpty: app.extensions = []
+        case .bots, .more: app.toStart[tab, default: 0] += 1
         }
     }
 

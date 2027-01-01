@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -263,8 +264,11 @@ private class RosterBlock(private val context: Context, val key: String, private
             } }
             // Only hidden bots: the Hidden section is the list.
             if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null && hiddenBots(it.bots).isEmpty() }) item("empty") {
+                // Only a shown computer's are waited for.
+                val waits = shown.any(AppState::awaitsBots)
+                if (!waits) LaunchedEffect(shownIds) { for (id in shownIds) accounts.store(id)?.listedEmpty() }
                 // Computers that turned this phone away count as none: the way on is in Computers.
-                EmptyRoster(create.bot, waits = states.any(AppState::awaitsBots), hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
+                EmptyRoster(create.bot, waits, hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
             }
             items(lines, key = ListLine::key) { line ->
                 when (line) {
@@ -314,9 +318,11 @@ private class RosterBlock(private val context: Context, val key: String, private
     toggle: () -> Unit) {
     val state = owner.state
     val id = state.computer.id
+    // Not synced while it needs an update or still sends them: "No bots yet" wouldn't be true; nor over its Hidden section.
+    val empty = state.mismatch == null && !state.awaitsBots && showsNoBots(state.bots)
+    LaunchedEffect(empty && !folded) { if (empty && !folded) owner.store.listedEmpty() }
     Column(reorderable(reorder, id)) {
-        // Not synced while it needs an update or still sends them: "No bots yet" wouldn't be true; nor over its Hidden section.
-        ComputerSection(state, empty = state.mismatch == null && !state.awaitsBots && showsNoBots(state.bots), folded = folded, stale = stale,
+        ComputerSection(state, empty, folded = folded, stale = stale,
             toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) }, drag = reorder.handle(id), dot = dot,
             reconnect = { headingTapped(ComputerHeadingTarget.Reconnect) { owner.store.reconnect() } }.takeIf { state.canReconnect })
         state.mismatch?.let { UpdateNeededCard(state, it, owner.store::requestHostUpdate, Modifier.padding(Space.s8)) }
@@ -596,17 +602,18 @@ internal fun messagePreview(text: String): String {
     }
 }
 
-/** The account capsule: who's signed in, opening the Account sheet. */
-@Composable internal fun AccountSwitcherButton(state: AccountContext, open: () -> Unit) {
+/** The account capsule: who's signed in, opening the Account sheet; in a [tight] bar without its arrow. */
+@Composable internal fun AccountSwitcherButton(state: AccountContext, open: () -> Unit, tight: Boolean = false) {
     val (source, pressed) = rememberPress()
     val account = state.account.current?.title ?: tr("Local pairing")
     val label = tr("Account")
     Row(Modifier.height(44.dp).glass(Capsule(), pressed = pressed)
         .clickable(source, null, role = Role.Button, onClick = open)
         .semantics { contentDescription = label; stateDescription = account }
-        .padding(start = Space.s8, end = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+        .padding(start = Space.s8, end = if (tight) Space.s8 else Space.s12),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         AccountAvatar(state, 30.dp)
-        Symbol("chevron.down", size = 21.dp, tint = Palette.secondary)
+        if (!tight) Symbol("chevron.down", size = 21.dp, tint = Palette.secondary)
     }
 }
 

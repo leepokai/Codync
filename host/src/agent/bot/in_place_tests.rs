@@ -1,8 +1,7 @@
 use super::*;
-use crate::agent::bot::Queued;
 use crate::agent::bot::queue::turbo_tests::{
     DoneTx, PROCESS_EXIT, a_rebase_can_come, compaction, compaction_notices, finish, fixture_dir, hears, left,
-    lists_compact, opens, prompts, rested, wait_for_prompts,
+    lists_compact, opens, prompts, rested, wait_for_prompts, writes,
 };
 use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
 use crate::chat::calls::context::tests::hub;
@@ -19,12 +18,6 @@ async fn starts(actor: &mut Actor, id: &str, kind: &str) {
 /// The agent says that its work `id` ended in `state`.
 async fn ends(actor: &mut Actor, id: &str, state: &str) {
     hears(actor, json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": id, "state": state})).await;
-}
-
-/// The user writes `text`, which waits in the queue for its turn.
-fn writes(actor: &mut Actor, text: &str) {
-    let lane = actor.lane.clone();
-    actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: text.into() });
 }
 
 /// The agent's last turn, and the last end of its work, are long enough ago that no turn of its own follows.

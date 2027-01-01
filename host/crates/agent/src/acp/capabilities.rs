@@ -98,6 +98,12 @@ impl Capabilities {
         matches!(self.name.as_deref(), Some("Kilo" | "deepseek-harness-acp"))
     }
 
+    /// `DeepSeek` Harness keeps a prompt that comes in a turn it began by itself for its next one, and sends each message
+    /// whole, so one may go out at any time. Not known of another agent that has such turns.
+    pub fn queues_prompts(&self) -> bool {
+        self.name.as_deref() == Some("deepseek-harness-acp")
+    }
+
     /// OpenCode ignores `session/cancel` outside a prompt. On `DeepSeek` Harness it can miss the gap between
     /// goal rounds. Close the session before reporting that the agent's own turn has stopped.
     pub fn stop_own_turn_by_closing(&self) -> bool {

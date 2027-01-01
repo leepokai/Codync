@@ -162,7 +162,7 @@ internal enum class AppTab { Bots, Threads, More }
             TabLayer(tab == AppTab.Bots, taps) {
                 BotsTab(chats, states, ChatOnTabs(listButton, room, notices = { NoticesOverChat(outdated, accounts) }, requests = requests), back, none = {
                     if (app.removedChat != null) RemovedComputerPage(listButton, barSpace)
-                    else NoChatPage(app, states, outdated, accounts, listButton, create, manage, barSpace)
+                    else NoChatPage(app, states, shownIds, outdated, accounts, listButton, create, manage, barSpace)
                 }, chat)
             }
             TabLayer(tab == AppTab.Threads, taps) {

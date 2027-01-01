@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -36,14 +37,15 @@ import com.codync.android.design.*
         val at = lastOf(chats.indexOf(page).takeIf { it >= 0 }) ?: 0
         val state = lastOf(states.firstOrNull { it.computer.id == page.computerId }?.takeIf { states.bot(page) != null })
         val under = chats.getOrNull(at - 1)?.takeIf { it.computerId == page.computerId }?.botId
-        if (state != null) chat(state.copy(selectedBot = page.botId), if (at == 0) own else ChatOnTabs({ GlassBackButton(back) }, under = under))
+        // Nor is a chat read under the page over it, or in the moment before the one a row opened takes its place.
+        if (state != null) CompositionLocalProvider(LocalStandsAside provides (LocalStandsAside.current || page != chats.last())) {
+            chat(state.copy(selectedBot = page.botId), if (at == 0) own else ChatOnTabs({ GlassBackButton(back) }, under = under))
+        }
     }
 }
 
-/**
- * The Bots tab's chats that can show. With none of its own, or once its bot is gone, it goes on with the first of the bots the drawer lists
- * ([listed], of the [shown] computers): here at once, in the account from then on (iOS `RootView`). None once its computer was removed.
- */
+/** The Bots tab's chats that can show. With none of its own, or once its bot is gone, it goes on with the first of the bots the drawer lists
+ *  ([listed], of the [shown] computers): here at once, in the account from then on (iOS `RootView`). None once its computer was removed. */
 @Composable internal fun botsTabChats(app: AccountContext, accounts: AccountStore, states: List<AppState>, listed: List<AppState>, shown: List<String>): List<ShownChat> {
     if (app.removedChat != null) return emptyList()
     val own = app.chats.firstOrNull()
@@ -63,10 +65,8 @@ import com.codync.android.design.*
     }
 }
 
-/**
- * [UpdateNotices] under a chat's header (iOS `NoticesOverChat`). The chat keeps most of the page: more of them scroll, and they give way
- * to a keyboard.
- */
+/** [UpdateNotices] under a chat's header (iOS `NoticesOverChat`). The chat keeps most of the page: more of them scroll, and they give
+ *  way to a keyboard. */
 @Composable internal fun NoticesOverChat(outdated: List<AppState>, accounts: AccountStore) {
     AnimatedVisibility(!keyboardUp(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
@@ -83,11 +83,9 @@ import com.codync.android.design.*
     TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
 }
 
-/**
- * The Bots tab before there is a bot: what its computers wait for ([outdated]: those the list shows that need an update), or how to make
- * the first one (iOS `NoChatPage`).
- */
-@Composable internal fun NoChatPage(app: AccountContext, states: List<AppState>, outdated: List<AppState>, accounts: AccountStore,
+/** The Bots tab before there is a bot: what its computers wait for ([outdated]: those the list shows that need an update), or how to
+ *  make the first one (iOS `NoChatPage`). */
+@Composable internal fun NoChatPage(app: AccountContext, states: List<AppState>, shown: List<String>, outdated: List<AppState>, accounts: AccountStore,
     leading: @Composable () -> Unit, create: NewChats, manage: () -> Unit, bottomInset: Dp) {
     if (LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Bots))
     val summary = connectionSummary(states)
@@ -95,7 +93,7 @@ import com.codync.android.design.*
         HeaderStage(bottomInset, { ListHeader(leading, tr("Bots"), TitleLine.Words(summary.filled(tr(summary.template)))) }) { room ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
                 UpdateNotices(outdated, accounts)
-                if (outdated.isEmpty()) EmptyRoster(create.bot, states.waitsForBots(app.chats.firstOrNull()), hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
+                if (outdated.isEmpty()) EmptyRoster(create.bot, states.waitsForBots(app.chats.firstOrNull(), shown), hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
             }
         }
         TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))

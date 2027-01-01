@@ -37,6 +37,18 @@ class RosterRefreshTest {
         }
     }
 
+    /** What counts as the bug of a list that didn't wait (`bot_list_empty_early`), however it came to say so. */
+    @Test fun `No bots yet was too early only when a bot the list shows was there by then`() {
+        val said = 1_000_000L
+        val old = Bot("old", "Old", createdAt = 1)
+        assertTrue(listedEmptyEarly(said, listOf(old)))
+        assertFalse("the list never said so", listedEmptyEarly(null, listOf(old)))
+        assertFalse("the first bot, made since", listedEmptyEarly(said, listOf(old.copy(createdAt = said + 1))))
+        assertFalse("the computer's clock is a little behind", listedEmptyEarly(said, listOf(old.copy(createdAt = said - 5_000))))
+        assertFalse("no row of the list", listedEmptyEarly(said, listOf(old.copy(kind = "group", conversation = BotConversation()))))
+        assertEquals("bot_list_empty_early", AnalyticsEvent.BotListEmptyEarly.name)
+    }
+
     @Test fun `a mirror that started over in the stream says why and when`() {
         assertEquals("""{"cause":"host_rewound","during":"stream"}""",
             JsonObject(AnalyticsEvent.MirrorStartedOver(MirrorReset.HostRewound, MirrorResetMoment.Stream).properties).toString())

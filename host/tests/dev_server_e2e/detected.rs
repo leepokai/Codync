@@ -32,40 +32,6 @@ async fn what_an_agent_leaves_running_shows_and_can_be_stopped() {
     assert!(error.contains("unknown dev server"), "{error}");
 }
 
-/// A `ps` that fails once a file named `broken` sits beside it, in a folder of its own to put first on a host's PATH.
-#[cfg(unix)]
-fn breakable_ps() -> PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-    let folder = std::env::temp_dir().join(format!("codync-ps-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&folder).expect("create the test folder");
-    let script = format!("#!/bin/sh\n[ -e '{}/broken' ] && exit 1\nexec /bin/ps \"$@\"\n", folder.display());
-    std::fs::write(folder.join("ps"), script).expect("write the test file");
-    std::fs::set_permissions(folder.join("ps"), std::fs::Permissions::from_mode(0o755))
-        .expect("make the script executable");
-    folder
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn stopping_what_an_agent_left_running_fails_while_its_processes_cant_be_read() {
-    let folder = breakable_ps();
-    let host = Host::start_with(&[(common::PATH_FIRST, folder.as_os_str())]).await;
-    let port = free_low_port();
-    let bot = agent_bot(&host, port).await;
-    host.reply(&bot, "run it").await;
-    let id = left_server(&host, &bot, port).await["id"].clone();
-
-    std::fs::write(folder.join("broken"), "").unwrap();
-    let refused = host.refused("devServerStop", json!({"botId": bot, "id": id})).await;
-    assert!(refused.contains("couldn't check the agent's processes"), "{refused}");
-    assert!(serves(port));
-    assert!(servers(&host, &bot).await.iter().any(|s| s["id"] == id), "it still shows");
-
-    std::fs::remove_file(folder.join("broken")).unwrap();
-    stop(&host, &bot, &id, port).await;
-    std::fs::remove_dir_all(&folder).unwrap();
-}
-
 /// A bot on Codex through Codync's own adapter: a Codex whose shell keeps its commands running (`codex_shell.py`, whose
 /// words its messages are).
 async fn codex_bot(host: &Host, name: &str) -> String {

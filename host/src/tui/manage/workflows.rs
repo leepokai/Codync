@@ -83,6 +83,7 @@ pub enum WorkflowPage {
 
 #[derive(Default)]
 pub struct WorkflowSheet {
+    pub files: Option<super::workflow_files::Files>,
     pub review: Option<super::workflow_review::Review>,
     pub list: WorkflowList,
     pub page: WorkflowPage,
@@ -210,6 +211,10 @@ impl App {
     }
 
     pub(in crate::tui) fn workflows_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+        if sheet.files.is_some() {
+            self.files_key(&mut sheet, k);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         if sheet.review.is_some() {
             self.review_key(&mut sheet, k);
             return Some(Overlay::Workflows(Box::new(sheet)));
@@ -257,6 +262,7 @@ impl App {
                     self.sheet("previewWorkflowRun", body, Reply::Workflow(WorkflowReply::Review(token)));
                 }
             }
+            WorkflowReply::Files(token) => self.file_answer(&token, v),
             WorkflowReply::Review(token) => {
                 for overlay in &mut self.overlays {
                     if let Overlay::Workflows(sheet) = overlay
@@ -350,6 +356,13 @@ impl App {
                 {
                     r.sending = false;
                 }
+                if let WorkflowReply::Files(token) = reply {
+                    let Some(files) = &mut sheet.files else { continue };
+                    if files.pending.as_ref() != Some(token) {
+                        continue;
+                    }
+                    files.pending = None;
+                }
                 if let WorkflowReply::Activity(_, sent) = reply {
                     let WorkflowPage::Run(page) = &mut sheet.page else { continue };
                     if page.requested.as_ref().is_none_or(|(_, _, when)| when != sent) {
@@ -371,6 +384,10 @@ impl App {
     }
 
     fn workflow_list_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+        if k.code == KeyCode::Char('f') && self.has_workflow_files() {
+            self.list_sources(&mut sheet);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         let n = sheet.list.items.as_ref().map_or(0, Vec::len);
         if let Some(id) = selected_id(&sheet).filter(|id| id.starts_with("claude:")) {
             match k.code {

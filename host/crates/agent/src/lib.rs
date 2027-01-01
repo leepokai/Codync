@@ -47,6 +47,8 @@ mod user_config;
 pub mod warming;
 
 #[cfg(unix)]
+mod process_table;
+#[cfg(unix)]
 mod process_unix;
 #[cfg(windows)]
 mod process_windows;

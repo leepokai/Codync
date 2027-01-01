@@ -66,7 +66,7 @@ in a slot of a fixed width keeps its size too: `.fixedTextSize()` before the `.f
 
 A width meant for words grows with them: iPhone `@ScaledMetric(relativeTo:)`, Android `Type.body.ems(8)`. Android hardly
 enlarges a text that is large already, so take the size of the text first and then times its count, never a font size
-as large as the width.
+as large as the width. A line's height there is `Type.body.line()`, for the same reason.
 
 ## What is checked
 

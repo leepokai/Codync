@@ -122,9 +122,10 @@ so the chat keeps showing that one. An option pressed on a choice card that wait
 *Send now* ([choice cards](../features/chat-messages.md#choice-cards)).
 
 A long queue stays bounded, so the chat keeps its room. The desktop's tray stops at about four and a half rows and the
-phones' scrolling area at 190 pt/dp. When the rows overflow, a caption above them shows the total and a down arrow
-while more rows are below. At the end only the total remains. The oldest row (next to go) stays in view except
-that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
+phones' scrolling area at 190 pt/dp, or sooner [on a small phone](#on-a-small-phone). When the rows overflow, a caption
+above them shows the total and a down arrow while more rows are below. At the end only the total remains. The oldest row
+(next to go) stays in view except that a message sent from that device scrolls to its new row. The terminal shows at most
+three rows and counts the rest.
 
 Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`
 (send the oldest now, or with none the answer a choice card waits with), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). On the terminal a host older than
@@ -154,11 +155,13 @@ like `recallQueued` and fills the box the same way.
 
 The phones' box grows with what is typed up to eight lines, then the words scroll in it. On Android it also stops at the
 lower end of the page's header, in a chat, in a thread and over an artifact: a small phone's keyboard leaves room for
-fewer lines. Where room is short, this gives way, in this order (`BoxRoom.kt`):
+fewer lines. A new thread's box doesn't (`NewThread.kt`): eight lines can cover most of that page's Back button. Where
+room is short, this gives way, in this order (`BoxRoom.kt`):
 
 1. the words, down to the line being typed;
-2. the queued messages over the box, down to one row, and that one too where a list needs its room;
-3. the `/` or the `@` list, down to two rows;
+2. the queued messages over the box, down to one row, and that one too where a list needs its room (in one frame, so the
+   chat shows there until the list has grown);
+3. the `/` or the `@` list, down to two rows, or to three in a `/` list with titles, which count as rows;
 4. only then the header, which the box goes on over. A screen too small for that too shows less of the list.
 
 The line being typed and the whole row of buttons always show. On a phone of 360 by 640 dp a keyboard of 312 dp leaves
@@ -167,6 +170,11 @@ half with what they do under their names, so that list goes on over the header. 
 `RowsToScroll`, which says how many it can do with; any other part keeps its whole height. Before it is laid out, every
 part is asked how high it must be, and one in a row how wide it would be with no end to its height: a `Layout` of our own
 in the box must give a size then too (`ChipLabel`).
+
+The iPhone keeps no such order: in its chat the queued messages, the list and the box share what lies between the header
+and the keyboard (the bottom `safeAreaInset` in `ChatView.swift`), so none covers the header. Two known limits, seen on an
+iPhone SE: an `@` typed after eight lines opens its list and leaves the line being typed out of sight, and at the largest
+text size queued messages push part of the row of buttons under the keyboard.
 
 ## Draft lifetime
 

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { api, attach, freezeHost, openPage, rosterRow, setPref, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, freezeHost, holdTask, openPage, rosterRow, setPref, withPrefs, workBot } from './sandbox.ts'
 
 // The page a thread starts from while its thread is on its way (docs/design/ui-conventions/new-thread.md#on-the-desktop):
 // the host is frozen after Send, so the answer comes when the test lets it.
@@ -106,6 +106,46 @@ test('a + while a new thread is on its way leaves its page: it says why the thre
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await openPage(page, 'Bots').catch(() => {})
     rmSync(gone, { recursive: true, force: true })
+    await browser.close()
+  }
+})
+
+// A workflow's chat starts its thread on a page of its own (WorkflowChat).
+test("while a workflow's first message is on its way, a + on the Threads page opens that page as ever", async () => {
+  const { browser, page } = await attach()
+  const ids = async () => (await api<{ workflows: { id: string }[] }>(page, 'workflows', {})).workflows.map((w) => w.id)
+  const before = new Set(await ids())
+  const restorePrefs = await withPrefs(page, { lastNewThread: null, threadsGroup: 'bot', foldedThreadSections: [], workflowChatOpen: true })
+  const name = `Beside a workflow e2e ${Date.now()}`
+  const start = page.locator('.new-thread')
+  const box = start.getByRole('textbox')
+  const heading = start.getByRole('heading', { name: `New thread with ${name}` })
+  let botId: string | undefined
+  let thaw: (() => void) | undefined
+  try {
+    botId = (await workBot(page, name)).id
+    await holdTask(page, botId, 'Already working')
+    await page.locator('.nav-rail [data-page="workflows"]').click()
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New workflow', exact: true }).click()
+    await start.locator('.thread-option[title="Choose a bot"]').click()
+    await page.getByRole('menuitemradio', { name, exact: true }).click()
+    await box.fill('Greet the team')
+    thaw = freezeHost()
+    await box.press('Enter')
+    await expect(start.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+    await openPage(page, 'Threads')
+    await expect(start).toBeVisible()
+    await expect(heading).toHaveCount(0)
+    const group = page.locator('aside.sidebar').getByRole('group', { name, exact: true })
+    await group.locator('.thread-section-toggle').hover()
+    await group.getByRole('button', { name: 'New thread', exact: true }).click()
+    await expect(heading).toBeVisible()
+  } finally {
+    thaw?.()
+    await restorePrefs()
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    for (const id of await ids().catch(() => [])) if (!before.has(id)) await api(page, 'deleteWorkflow', { id }).catch(() => {})
+    await openPage(page, 'Bots').catch(() => {})
     await browser.close()
   }
 })

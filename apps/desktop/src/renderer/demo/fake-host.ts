@@ -245,7 +245,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, sandbox: { support: 'full' }, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend, browser: { supported: true, setup: { state: 'ready' } },
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, groupsAcross: true, sandbox: { support: 'full' }, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend, browser: { supported: true, setup: { state: 'ready' } },
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '' },
@@ -350,6 +350,8 @@ export class FakeHost {
       }
       case 'createBot':
       case 'updateBot':
+        // Another computer's bot joins once it's allowed there, which takes a real one.
+        if (Array.isArray(b.remoteMembers) && b.remoteMembers.length) throw demoRefusal()
         return { bot: this.saveBot(b as unknown as BotDraft | GroupDraft) }
       case 'reorderBots': {
         ;(b.ids as string[]).forEach((id, position) => {

@@ -15,14 +15,22 @@ tags:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "New"
 - tapOn: "New group chat"
-- scrollUntilVisible:
-    element: "${ADA}"
-- tapOn: "${ADA}"
+- assertVisible: "Pick a bot first"
 - scrollUntilVisible:
     element: "${REX}"
     timeout: 30000
 - assertVisible: "laptop"
+# Rex alone: his computer is one the phone doesn't reach, so the group can't be made there.
 - tapOn: "${REX}"
+- scrollUntilVisible:
+    element: "Connect laptop to create the group."
+    direction: UP
+- scrollUntilVisible:
+    element: "${ADA}"
+- tapOn: "${ADA}"
+- scrollUntilVisible:
+    element: "The group works only while .* is on and awake."
+    direction: UP
 - scrollUntilVisible:
     element: "A bot on another computer takes part once you allow it there.*" # on Android one text with what follows
 - takeScreenshot: groups-across-new

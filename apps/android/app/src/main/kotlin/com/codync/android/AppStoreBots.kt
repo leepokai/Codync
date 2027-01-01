@@ -86,11 +86,13 @@ fun AppStore.saveSettings(draft: BotDraft, done: (String?) -> Unit) = action(set
     catch (error: Exception) { done(error.message ?: "Couldn't save the changes.") }
 }
 
-fun AppStore.saveGroup(draft: GroupDraft, onSaved: () -> Unit) = action("editor") {
+fun AppStore.saveGroup(draft: GroupDraft, failed: () -> Unit = {}, onSaved: () -> Unit) = action("editor") {
     val payload = draft.body(state.value.bots)
-    val active = ready()
-    val result = active.call(if (draft.id == null) "createBot" else "updateBot", payload)
-    val bot = HostClient.decode(result.jsonObject.getValue("bot").jsonObject)
+    val bot = try {
+        val result = ready().call(if (draft.id == null) "createBot" else "updateBot", payload)
+        HostClient.decode(result.jsonObject.getValue("bot").jsonObject)
+    } catch (cancelled: CancellationException) { throw cancelled }
+    catch (error: Exception) { failed(); throw error }
     withContext(Dispatchers.IO) { requireNotNull(database).receive(bot) }
     refresh()
     // A new bot or group opens its chat; an edit stays where it was made (iOS `BotEditorView.save`).

@@ -18,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
@@ -46,23 +48,28 @@ internal fun deleteMessage(bot: Bot, tr: (String) -> String): String = bot.owned
 
 /** The bots of other computers a group here can take in, asked for as its form opens. */
 @Composable internal fun rememberGroupCandidates(state: AppState, store: AppStore): List<RemoteBot> {
-    val offered by produceState(emptyList<RemoteBot>(), state.computer.id, state.groupsAcross) {
-        value = try { store.groupCandidates() } catch (error: CancellationException) { throw error }
-            // The form works without them; the link's own state says what is wrong.
-            catch (_: Exception) { emptyList() }
-    }
+    val offered by produceState(emptyList<RemoteBot>(), state.computer.id, state.groupsAcross) { value = store.offeredBots() }
     return offered
 }
+
+/** [groupCandidates] for a form, which works without them: the link's own state says what is wrong. */
+internal suspend fun AppStore.offeredBots(): List<RemoteBot> =
+    try { groupCandidates() } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() }
 
 /** "on laptop" beside a group's name: the computer that has it. */
 @Composable internal fun OnComputer(owner: GroupOwner) {
     Text(fill(tr("on {computer}"), "computer" to owner.computer), style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** Over the bots of a computer that a group can take in: its name, and who else reads the group then. */
-@Composable internal fun CandidatesHeading(computer: String, bots: List<RemoteBot>) {
+/**
+ * Over the bots of a computer that a group can take in: its name, who else reads the group then, and the [note] on them all
+ * while it is [away]. The note's room is kept all along, over the name, so that no row moves when the computer goes or comes back.
+ */
+@Composable internal fun CandidatesHeading(computer: String, cloud: Boolean, note: String? = null, away: Boolean = false) = Column {
+    if (note != null && !away) Text(note, Modifier.alpha(0f).clearAndSetSemantics {}, style = Type.caption)
     Text(computer, style = Type.footnote.medium, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    if (bots.any { it.cloud }) Text(tr("A cloud computer: its provider can read what is said in the group."), style = Type.caption, color = Palette.tertiary)
+    if (cloud) Text(tr("A cloud computer: its provider can read what is said in the group."), style = Type.caption, color = Palette.tertiary)
+    if (note != null && away) Text(note, style = Type.caption, color = Palette.tertiary)
 }
 
 /** A member or candidate: avatar, name (what it says of itself under it), and a trailing control. */
@@ -77,17 +84,21 @@ internal fun deleteMessage(bot: Bot, tr: (String) -> String): String = bot.owned
     }
 }
 
-/** A group's page, where it is made, changed or only read (iOS `GroupPage`): its [faces] over the groups of rows. */
-@Composable internal fun GroupPage(faces: @Composable () -> Unit, groups: @Composable ColumnScope.() -> Unit) =
+/** A group's page, where it is made, changed or only read (iOS `GroupPage`): its members' [faces] over the groups of rows. */
+@Composable internal fun GroupPage(faces: List<Bot>, groups: @Composable ColumnScope.() -> Unit) =
     CardForm(padding = PaddingValues(start = Space.s20, end = Space.s20, top = Space.s8, bottom = Space.s24)) {
-        Box(Modifier.align(Alignment.CenterHorizontally)) { faces() }
+        Box(Modifier.align(Alignment.CenterHorizontally)) { GroupAvatar(faces.map { it.avatarFace() }, 84.dp) }
         groups()
     }
 
-/** The bots a group has or can take in, over how they answer, and a [note] on the ones picked (iOS `MembersSection`). */
-@Composable internal fun MembersSection(note: String? = null, rows: CardRows.() -> Unit) {
-    val words = listOfNotNull(note, "The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.")
-    CardSection("Members", footer = words.map { tr(it) }.joinToString("\n\n"), modifier = Modifier.animateContentSize(Motion.layoutSize), rows = rows)
+/**
+ * The bots a group has or can take in, over how they answer (iOS `MembersSection`).
+ *
+ * @param notes what there is to say of the ones picked, and of those that can't be; [under] is where they stand.
+ */
+@Composable internal fun MembersSection(notes: List<String> = emptyList(), under: Modifier = Modifier, rows: CardRows.() -> Unit) {
+    val words = notes + tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.")
+    CardSection("Members", footer = words.joinToString("\n\n"), modifier = Modifier.animateContentSize(Motion.layoutSize), footerModifier = under, rows = rows)
 }
 
 /** Who is in [group], which another computer ([owner]) has: it is changed there (iOS `GroupElsewhereView`). */
@@ -96,7 +107,7 @@ internal fun deleteMessage(bot: Bot, tr: (String) -> String): String = bot.owned
     var confirmDelete by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader("Group chat")
-        GroupPage({ BotAvatar(group, state.bots, 84.dp) }) {
+        GroupPage(group.memberBots(state.bots)) {
             CardSection {
                 row { Text(group.name) }
                 row {

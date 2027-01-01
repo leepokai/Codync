@@ -177,6 +177,21 @@ textarea.field-box {
 .create-footer {
   padding: var(--space-12) var(--space-20) var(--space-20);
 }
+/* The computer, as tall as the menu of them where it is only said: the form over it never changes its height. */
+.create-home {
+  min-height: calc(1lh + 2 * var(--space-6));
+}
+/* A text that changes, in a box as tall as the longest of those it can be (`unseen`): all in one cell. */
+.steady-text {
+  display: grid;
+}
+.steady-text > * {
+  grid-area: 1 / 1;
+}
+/* What keeps its room while it isn't said. */
+.unseen {
+  visibility: hidden;
+}
 .import-sheet {
   width: 480px;
   min-height: 0;
@@ -276,6 +291,10 @@ textarea.field-box {
 }
 .group-choice:hover {
   background: var(--field);
+}
+/* A bot that can't join the picked ones. */
+.group-choice[aria-disabled='true'] .group-member {
+  opacity: 0.4;
 }
 .card-row:first-child > .group-choice {
   border-top-left-radius: var(--radius-l);

@@ -118,18 +118,22 @@ public struct ChoicePicker<ID: Hashable>: View {
     let options: [(id: ID, label: String)]
     /// A line under each option in the menu.
     var detail: ((ID) -> String)?
+    /// Whether an option can be picked now.
+    var isEnabled: (ID) -> Bool
 
-    public init(selection: Binding<ID>, options: [(id: ID, label: String)], detail: ((ID) -> String)? = nil) {
+    public init(selection: Binding<ID>, options: [(id: ID, label: String)], detail: ((ID) -> String)? = nil,
+                isEnabled: @escaping (ID) -> Bool = { _ in true }) {
         _selection = selection
         self.options = options
         self.detail = detail
+        self.isEnabled = isEnabled
     }
 
     public var body: some View {
         DropdownMenu {
             options.map { option in
                 MenuItem(option.label, selected: option.id == selection,
-                         detail: detail.map { L10n.tr($0(option.id)) }) { selection = option.id }
+                         detail: detail.map { L10n.tr($0(option.id)) }, enabled: isEnabled(option.id)) { selection = option.id }
             }
         } label: {
             HStack(spacing: Space.s6) {

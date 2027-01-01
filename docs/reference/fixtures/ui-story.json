@@ -22,6 +22,7 @@
     "maxThreadsLimit": 99,
     "botExport": true,
     "planThreads": true,
+    "groupsAcross": true,
     "sandbox": {
      "support": "full"
     },
@@ -274,24 +275,29 @@
           "role": "owner",
           "me": false,
           "online": true,
+          "own": true,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "pacer",
-            "name": "Pacer"
+            "name": "Pacer",
+            "kind": "codync"
            },
            {
             "id": "scout",
-            "name": "Scout"
+            "name": "Scout",
+            "kind": "codync"
            },
            {
             "id": "reviewer",
-            "name": "Reviewer"
+            "name": "Reviewer",
+            "kind": "codync"
            },
            {
             "id": "relay",
-            "name": "Relay"
+            "name": "Relay",
+            "kind": "codync"
            }
           ]
          },
@@ -300,16 +306,21 @@
           "role": "admin",
           "me": true,
           "online": true,
+          "own": false,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "tester",
-            "name": "Tester"
+            "name": "Tester",
+            "kind": "codync",
+            "bot": "tester"
            },
            {
             "id": "harbor",
-            "name": "Harbor"
+            "name": "Harbor",
+            "kind": "codync",
+            "bot": "harbor"
            }
           ]
          },
@@ -318,16 +329,19 @@
           "role": "member",
           "me": false,
           "online": false,
+          "own": true,
           "canRemove": true,
           "canPromote": true,
           "agents": [
            {
             "id": "builder",
-            "name": "Builder"
+            "name": "Builder",
+            "kind": "codync"
            },
            {
             "id": "bench",
-            "name": "Bench"
+            "name": "Bench",
+            "kind": "codync"
            }
           ]
          }
@@ -5435,6 +5449,34 @@
      }
     },
     {
+     "method": "groupBots",
+     "body": {},
+     "result": {
+      "bots": [
+       {
+        "id": "builder@build-box",
+        "name": "Builder",
+        "about": "Builds every branch",
+        "avatarColor": "orange",
+        "avatarShape": "hex",
+        "computer": "build-box",
+        "online": false,
+        "cloud": false
+       },
+       {
+        "id": "bench@build-box",
+        "name": "Bench",
+        "about": "Times what got slower",
+        "avatarColor": "green",
+        "avatarShape": "wedge",
+        "computer": "build-box",
+        "online": false,
+        "cloud": false
+       }
+      ]
+     }
+    },
+    {
      "method": "lastPlainThread",
      "body": {},
      "result": {
@@ -5637,24 +5679,29 @@
           "role": "owner",
           "me": false,
           "online": true,
+          "own": true,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "pacer",
-            "name": "Pacer"
+            "name": "Pacer",
+            "kind": "codync"
            },
            {
             "id": "scout",
-            "name": "Scout"
+            "name": "Scout",
+            "kind": "codync"
            },
            {
             "id": "reviewer",
-            "name": "Reviewer"
+            "name": "Reviewer",
+            "kind": "codync"
            },
            {
             "id": "relay",
-            "name": "Relay"
+            "name": "Relay",
+            "kind": "codync"
            }
           ]
          },
@@ -5663,16 +5710,21 @@
           "role": "admin",
           "me": true,
           "online": true,
+          "own": false,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "tester",
-            "name": "Tester"
+            "name": "Tester",
+            "kind": "codync",
+            "bot": "tester"
            },
            {
             "id": "harbor",
-            "name": "Harbor"
+            "name": "Harbor",
+            "kind": "codync",
+            "bot": "harbor"
            }
           ]
          },
@@ -5681,16 +5733,19 @@
           "role": "member",
           "me": false,
           "online": false,
+          "own": true,
           "canRemove": true,
           "canPromote": true,
           "agents": [
            {
             "id": "builder",
-            "name": "Builder"
+            "name": "Builder",
+            "kind": "codync"
            },
            {
             "id": "bench",
-            "name": "Bench"
+            "name": "Bench",
+            "kind": "codync"
            }
           ]
          }
@@ -10461,6 +10516,7 @@
     "maxThreadsLimit": 99,
     "botExport": true,
     "planThreads": true,
+    "groupsAcross": true,
     "sandbox": {
      "support": "full"
     },
@@ -10713,24 +10769,29 @@
           "role": "owner",
           "me": false,
           "online": true,
+          "own": true,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "pacer",
-            "name": "Pacer"
+            "name": "Pacer",
+            "kind": "codync"
            },
            {
             "id": "scout",
-            "name": "Scout"
+            "name": "Scout",
+            "kind": "codync"
            },
            {
             "id": "reviewer",
-            "name": "Reviewer"
+            "name": "Reviewer",
+            "kind": "codync"
            },
            {
             "id": "relay",
-            "name": "Relay"
+            "name": "Relay",
+            "kind": "codync"
            }
           ]
          },
@@ -10739,16 +10800,21 @@
           "role": "admin",
           "me": true,
           "online": true,
+          "own": false,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "tester",
-            "name": "Tester"
+            "name": "Tester",
+            "kind": "codync",
+            "bot": "tester"
            },
            {
             "id": "harbor",
-            "name": "Harbor"
+            "name": "Harbor",
+            "kind": "codync",
+            "bot": "harbor"
            }
           ]
          },
@@ -10757,16 +10823,19 @@
           "role": "member",
           "me": false,
           "online": false,
+          "own": true,
           "canRemove": true,
           "canPromote": true,
           "agents": [
            {
             "id": "builder",
-            "name": "Builder"
+            "name": "Builder",
+            "kind": "codync"
            },
            {
             "id": "bench",
-            "name": "Bench"
+            "name": "Bench",
+            "kind": "codync"
            }
           ]
          }
@@ -11850,6 +11919,34 @@
      }
     },
     {
+     "method": "groupBots",
+     "body": {},
+     "result": {
+      "bots": [
+       {
+        "id": "builder@build-box",
+        "name": "Builder",
+        "about": "Builds every branch",
+        "avatarColor": "orange",
+        "avatarShape": "hex",
+        "computer": "build-box",
+        "online": false,
+        "cloud": false
+       },
+       {
+        "id": "bench@build-box",
+        "name": "Bench",
+        "about": "Times what got slower",
+        "avatarColor": "green",
+        "avatarShape": "wedge",
+        "computer": "build-box",
+        "online": false,
+        "cloud": false
+       }
+      ]
+     }
+    },
+    {
      "method": "lastPlainThread",
      "body": {},
      "result": {
@@ -12052,24 +12149,29 @@
           "role": "owner",
           "me": false,
           "online": true,
+          "own": true,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "pacer",
-            "name": "Pacer"
+            "name": "Pacer",
+            "kind": "codync"
            },
            {
             "id": "scout",
-            "name": "Scout"
+            "name": "Scout",
+            "kind": "codync"
            },
            {
             "id": "reviewer",
-            "name": "Reviewer"
+            "name": "Reviewer",
+            "kind": "codync"
            },
            {
             "id": "relay",
-            "name": "Relay"
+            "name": "Relay",
+            "kind": "codync"
            }
           ]
          },
@@ -12078,16 +12180,21 @@
           "role": "admin",
           "me": true,
           "online": true,
+          "own": false,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "tester",
-            "name": "Tester"
+            "name": "Tester",
+            "kind": "codync",
+            "bot": "tester"
            },
            {
             "id": "harbor",
-            "name": "Harbor"
+            "name": "Harbor",
+            "kind": "codync",
+            "bot": "harbor"
            }
           ]
          },
@@ -12096,16 +12203,19 @@
           "role": "member",
           "me": false,
           "online": false,
+          "own": true,
           "canRemove": true,
           "canPromote": true,
           "agents": [
            {
             "id": "builder",
-            "name": "Builder"
+            "name": "Builder",
+            "kind": "codync"
            },
            {
             "id": "bench",
-            "name": "Bench"
+            "name": "Bench",
+            "kind": "codync"
            }
           ]
          }

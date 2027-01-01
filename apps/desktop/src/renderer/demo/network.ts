@@ -1,3 +1,4 @@
+import type { GroupCandidate } from '@shared/groups-across'
 import type { AccessGroup, AccessLevel, AccessRow, Network, NetworkComputer, NetworkRule, NetworkView } from '@shared/network'
 import { macBook, macMini, type DemoComputer } from './story'
 import { demoOnly } from './notice'
@@ -13,14 +14,20 @@ const MINI = 'mac-mini'
 
 /** The Linux box: in the network, not managed by the app, so only its row and bots show. */
 const linuxBox: NetworkComputer = {
-  name: 'build-box', role: 'member', me: false, online: false, canRemove: true, canPromote: true,
-  agents: [{ id: 'builder', name: 'Builder' }, { id: 'bench', name: 'Bench' }],
+  name: 'build-box', role: 'member', me: false, online: false, own: true, canRemove: true, canPromote: true,
+  agents: [{ id: 'builder', name: 'Builder', kind: 'codync' }, { id: 'bench', name: 'Bench', kind: 'codync' }],
 }
 
 const member = (c: DemoComputer, name: string, role: NetworkComputer['role']): NetworkComputer => ({
-  name, role, me: false, online: true, canRemove: role !== 'owner', canPromote: role === 'member',
-  agents: c.bots.filter((b) => b.kind !== 'group').map((b) => ({ id: b.id, name: b.name })),
+  name, role, me: false, online: true, own: true, canRemove: role !== 'owner', canPromote: role === 'member',
+  agents: c.bots.filter((b) => b.kind !== 'group').map((b) => ({ id: b.id, name: b.name, kind: 'codync' })),
 })
+
+/** The Linux box's bots as a group can take them in. */
+const candidates: GroupCandidate[] = [
+  { id: 'builder@build-box', name: 'Builder', about: 'Builds every branch', avatarColor: 'orange', avatarShape: 'hex' },
+  { id: 'bench@build-box', name: 'Bench', about: 'Times what got slower', avatarColor: 'green', avatarShape: 'wedge' },
+].map((bot) => ({ ...bot, computer: 'build-box', online: false, cloud: false }))
 
 /** What a computer's network page reads (`networkView`), and the calls that change it. */
 export class DemoNetwork {
@@ -31,7 +38,7 @@ export class DemoNetwork {
     const own = me === macBook
     const name = own ? BOOK : MINI
     const computersIn = [member(macBook, BOOK, 'owner'), member(macMini, MINI, 'admin'), linuxBox]
-      .map((c) => (c.name === name ? { ...c, me: true, canRemove: false, canPromote: false } : c))
+      .map((c) => (c.name === name ? { ...c, me: true, own: false, canRemove: false, canPromote: false, agents: c.agents.map((a) => ({ ...a, bot: a.id })) } : c))
     const rules: NetworkRule[] = own
       ? [
           { fromComputer: MINI, fromAgent: '*', toAgent: '*', access: 'allow' },
@@ -67,6 +74,8 @@ export class DemoNetwork {
         return this.view
       case 'networkPeers':
         return {}
+      case 'groupBots':
+        return { bots: candidates }
       case 'setNetworkRules':
         this.change(net.id, {
           rules: Array.isArray(b.rules) ? (b.rules as NetworkRule[]) : net.rules,

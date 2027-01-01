@@ -1,0 +1,41 @@
+import { fill } from '@shared/fill'
+import { barWords, type GroupBar, type GroupHome } from '@shared/group-home'
+import { ChoicePicker } from '../../components/Controls'
+import { Text } from '../../components/Text'
+import { useTr } from '../../lib/use-language'
+import { OnComputer } from './CreateSheet'
+import type { NewGroupOffer } from './new-group-offer'
+import './bots.css'
+
+/** The computer a new group is made on: one of those its bots are on, and a menu only where several of them can have it. */
+export function GroupHomeChoice({ home, picked, onChange }: { home: GroupHome; picked: boolean; onChange: (computer: string) => void }) {
+  const tr = useTr()
+  // With bots that can't share one, the line over it says why.
+  if (!home.computer) return picked ? null : <Text tone="tertiary">{tr('Pick a bot first')}</Text>
+  if (home.options.length < 2) return <OnComputer><Text lines={2}>{home.computer.name}</Text></OnComputer>
+  const options = home.options.map(({ id, name, live }) => ({ id, label: live ? name : fill(tr('{name} (offline)'), { name }), disabled: !live }))
+  return <OnComputer><ChoicePicker selection={home.computer.id} options={options} onChange={onChange} /></OnComputer>
+}
+
+/** What being made there means for the group, or why it can't be made. Its height never changes, so that no row moves. */
+export function GroupHomeNote({ offer, home }: { offer: NewGroupOffer; home: GroupHome }) {
+  const tr = useTr()
+  const works = (computer: string) => fill(tr('The group works only while {computer} is on and awake.'), { computer })
+  const connect = (computer: string, others: boolean) =>
+    fill(tr(others ? 'Connect {computer} to create the group, or choose another computer.' : 'Connect {computer} to create the group.'), { computer })
+  const { computer, options, bar } = home
+  const shown = computer ? (computer.live ? works(computer.name) : connect(computer.name, options.some((one) => one.live))) : bar && barWords(bar, tr)
+
+  // Everything it can say, of the computers and the bot with the longest names.
+  const longest = (names: string[]) => names.sort((a, b) => b.length - a.length)
+  const [one = '', other = ''] = longest(offer.places.map((place) => place.computer.name))
+  const [bot = ''] = longest(offer.places.flatMap((place) => place.bots.map((choice) => choice.face.name)))
+  const bars: GroupBar[] = [{ kind: 'update', computer: one }, { kind: 'apart', computer: one, other }, { kind: 'account', computer: one, other }, { kind: 'kept', computer: one, bot }]
+  const all = [works(one), connect(one, true), ...bars.map((each) => barWords(each, tr))]
+  return (
+    <div className="steady-text">
+      {all.map((text) => <Text key={text} as="div" size="caption" aria-hidden className="unseen">{text}</Text>)}
+      <Text as="div" size="caption" tone={shown && !computer?.live ? 'attention' : 'secondary'} role="status">{shown}</Text>
+    </div>
+  )
+}

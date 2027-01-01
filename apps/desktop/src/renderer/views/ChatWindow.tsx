@@ -37,6 +37,7 @@ import { ChatView } from './chat/ChatView'
 import { queueVoiceKey } from './chat/voice-shortcut-keys'
 import { NewBotView } from './bots/NewBotView'
 import { NewGroupView } from './bots/NewGroupView'
+import { NewGroupOffer } from './bots/new-group-offer'
 import { ImportBotsSheet } from './bots/ImportBotsView'
 import { BotEditorView } from './bots/BotEditorView'
 import { GroupEditorView } from './bots/GroupEditorView'
@@ -296,6 +297,8 @@ function ChatSplitView() {
   const shown = new Set(computerSelection(app.computers.map((c) => c.id), hidden).shown)
   const shownStores = stores.filter((s) => shown.has(s.computer.id))
   const onlineStores = shownStores.filter((s) => s.connection.kind === 'online' && !s.mismatch)
+  /** Whose bots a new group can have: also the ones of computers that are offline or left out of the lists. */
+  const groupStores = stores.filter((s) => !s.mismatch)
   const selectedStore = app.selectedStore
   const screenStore = app.screenComputer ? (app.store(app.screenComputer) ?? null) : null
   const createStore = creating ? app.store(creating.computerId) : null
@@ -381,8 +384,8 @@ function ChatSplitView() {
     if (newHome) setCreating({ kind, computerId: newHome.computer.id })
   }
   const toggleNewMenu = () => {
-    // So a new group's page opens with the bots of the other computers too, as tall as it needs to be.
-    if (!newMenu) newHome?.askGroupBots()
+    // So a new group's page opens with the bots of the computers only their networks know too, as tall as it needs to be.
+    if (!newMenu) new NewGroupOffer(groupStores).asks.forEach((store) => store.askGroupBots())
     setNewMenu((open) => !open)
   }
   const newChoice = creating ? computerChoice(onlineStores, creating.computerId, (computerId) => setCreating({ ...creating, computerId })) : null
@@ -782,12 +785,12 @@ function ChatSplitView() {
         ) : null}
       </Sheet>
       <Sheet open={creating !== null} onClose={() => setCreating(null)} growsTo={sheetHeight}>
-        {creating && createStore ? (
+        {creating?.kind === 'bot' && createStore ? (
           <StoreContext.Provider value={createStore}>
-            {/* A group's bots belong to its computer: another computer starts it over. */}
-            {creating.kind === 'bot' ? <NewBotView computer={newChoice} /> : <NewGroupView key={creating.computerId} computer={newChoice} />}
+            <NewBotView computer={newChoice} />
           </StoreContext.Provider>
         ) : null}
+        {creating?.kind === 'group' ? <NewGroupView stores={groupStores} /> : null}
       </Sheet>
       <ImportBotsSheet store={localOnline ? app.local : null} open={importing} onClose={() => setImporting(false)} maxHeight={sheetHeight} />
       <Sheet open={screenStore !== null} onClose={() => app.openScreen(null)} width={windowSize.width - 48} height={sheetHeight}>

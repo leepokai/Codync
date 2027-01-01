@@ -120,8 +120,9 @@ export function DropdownMenu({ items, children, className, style, title, disable
 /** Picks one value: the current choice in a pill with a chevron, opening a Codync menu. */
 export function ChoicePicker<T extends string | number>({ selection, options, onChange, fill, fits = false }: {
   selection: T
-  /** `leading`: a picture before the label, in the menu and on the picker (an agent's logo). */
-  options: { id: T; label: string; detail?: string; leading?: ReactNode }[]
+  /** `leading`: a picture before the label, in the menu and on the picker (an agent's logo). `disabled`: not to be
+   * picked now, the `detail` saying why. */
+  options: { id: T; label: string; detail?: string; leading?: ReactNode; disabled?: boolean }[]
   onChange: (id: T) => void
   fill?: string
   fits?: boolean
@@ -134,7 +135,7 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
       title={label}
       className={`choice-picker${fill ? '' : ' outlined'}${fits ? ' fits' : ''}`}
       style={{ background: fill }}
-      items={() => options.map((o) => ({ title: tr(o.label), detail: o.detail, leading: o.leading, selected: o.id === selection, action: () => onChange(o.id) }))}
+      items={() => options.map((o) => ({ title: tr(o.label), detail: o.detail, leading: o.leading, disabled: o.disabled, selected: o.id === selection, action: () => onChange(o.id) }))}
     >
       {chosen?.leading}
       <Text lines={2} grow className="choice-label">{label}</Text>

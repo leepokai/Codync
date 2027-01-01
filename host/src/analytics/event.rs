@@ -901,6 +901,8 @@ pub enum Event {
     /// A text of the desktop's window ran past the button or title it stands on.
     TextOverflow,
     BotDragRefused,
+    /// A new group chat on the desktop where several computers could have it: made, failed, or what stood in the way.
+    GroupPlaced,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
     BotUnhidden,
@@ -1431,6 +1433,7 @@ impl Event {
             Self::ApprovalOutcomeOverflow => "approval_outcome_overflow",
             Self::TextOverflow => "text_overflow",
             Self::BotDragRefused => "bot_drag_refused",
+            Self::GroupPlaced => "group_placed",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",
             Self::NotificationLevelSet => "notification_level_set",

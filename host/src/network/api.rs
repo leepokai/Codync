@@ -7,7 +7,7 @@ use super::{Slot, default_name, start_node, take_in};
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
-use codync_network::{Access, Connector, Node, Role, Rule};
+use codync_network::{Access, Agent, AgentKind, Connector, Node, Role, Rule};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -104,6 +104,16 @@ fn sessions(hub: &Hub) -> Vec<Value> {
         .collect()
 }
 
+/// What a computer offers under an address name. Of this one's bots, the id too: an app that reaches both computers of a
+/// group knows a bot by that, and the network by its address name.
+fn agent(hub: &Hub, mine: bool, agent: &Agent) -> Value {
+    let mut row = json!({"id": agent.id, "name": agent.name, "kind": agent.kind});
+    if mine && agent.kind == AgentKind::Codync {
+        row["bot"] = hub.network.bot_for(&agent.id).into();
+    }
+    row
+}
+
 fn network(hub: &Hub, slot: &Slot) -> Value {
     let node = &slot.node;
     let mine = node.role();
@@ -111,8 +121,7 @@ fn network(hub: &Hub, slot: &Slot) -> Value {
         .directory()
         .into_iter()
         .map(|p| {
-            let agents: Vec<Value> =
-                p.agents.iter().map(|a| json!({"id": a.id, "name": a.name, "kind": a.kind})).collect();
+            let agents: Vec<Value> = p.agents.iter().map(|a| agent(hub, p.me, a)).collect();
             let may = |rule: fn(Role, Role) -> bool| !p.me && mine.is_some_and(|me| rule(me, p.role));
             json!({
                 "name": p.name, "role": p.role, "me": p.me, "online": p.online, "agents": agents,

@@ -6,6 +6,7 @@ import com.codync.android.core.HostError
 import com.codync.android.core.PairingProblem
 import com.codync.android.core.VoiceFailureKind
 import com.codync.android.core.VoiceStuck
+import com.codync.android.design.KeyboardGesture
 import com.codync.android.design.LightGlassReason
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
@@ -267,5 +268,11 @@ class AnalyticsTest {
     @Test fun lightGlassSaysWhy() {
         val reasons = LightGlassReason.entries.map { JsonObject(AnalyticsEvent.GlassLightened(it).properties).toString() }
         assertEquals(listOf("""{"reason":"battery_saver"}""", """{"reason":"low_memory"}""", """{"reason":"slow_drawing"}"""), reasons)
+    }
+
+    @Test fun `a keyboard that stayed says what should have put it away`() {
+        assertEquals("keyboard_stayed", AnalyticsEvent.KeyboardStayed(KeyboardGesture.Tap).name)
+        val gestures = KeyboardGesture.entries.map { JsonObject(AnalyticsEvent.KeyboardStayed(it).properties).toString() }
+        assertEquals(listOf("""{"by":"tap"}""", """{"by":"drag"}"""), gestures)
     }
 }

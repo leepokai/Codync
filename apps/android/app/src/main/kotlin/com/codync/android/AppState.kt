@@ -74,10 +74,10 @@ data class AccountContext(
     val shareRecipients: List<ShareRecipient> = emptyList(),
     /** The Bots tab's chats: its own, the bot's used last, then what was opened over it. */
     val chats: List<ShownChat> = emptyList(),
-    /** The Bots tab's own chat when its computer was removed from this phone: the tab says so until it has another (iOS `selectionIsRemoved`). */
-    val removedChat: ShownChat? = null,
     /** Who the last thread started here was with, where it works and what it runs on (iOS `lastNewThread`). */
     val lastNewThread: NewThreadChoice? = null,
+    /** The Bots tab's own chat when its computer was removed from this phone: the tab says so until it has another (iOS `selectionIsRemoved`). */
+    val removedChat: ShownChat? = null,
     /** The computer the Usage sheet and widget show: the last one a chat was opened or sent on. */
     val lastComputerId: String? = null,
     val navigationRequest: Int = 0,

@@ -96,13 +96,14 @@ internal sealed interface TitleLine {
     content: @Composable (PaddingValues) -> Unit) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val gap = tabRowGap()
+    val room = gap + TAB_ROW_HEIGHT
     val page = Modifier.fillMaxSize().background(Palette.background)
-    GlassStage(if (search == null) page else page.overKeyboard(gap + TAB_ROW_HEIGHT), chrome = {
+    GlassStage(if (search == null) page else page.overKeyboard(room), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
         Box(Modifier.statusBarsPadding()) { header() }
         if (search != null) {
             TabRowGround(gap, Modifier.align(Alignment.BottomCenter))
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = gap + TAB_ROW_HEIGHT)) { search() }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = room)) { search() }
         }
     }) {
         // [bottomInset] already keeps the fade over the row of tabs free, in which the box stands.

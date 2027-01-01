@@ -99,7 +99,7 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
             val shared = withContext(Dispatchers.IO) { runCatching { local.shareRecipients() }.getOrDefault(emptyList()) }
             val lastNewThread = withContext(Dispatchers.IO) { runCatching { local.lastNewThread() }.getOrNull() }
             mutableState.update { AccountContext(contextId = local.referenceId, generation = it.generation + 1, account = it.account,
-                computers = computers, chats = listOfNotNull(lastBot), lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, lastNewThread = lastNewThread,
+                computers = computers, chats = listOfNotNull(lastBot), lastNewThread = lastNewThread, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared,
                 tasks = PushPreferences.tasks(getApplication()),
                 setupComplete = complete || computers.isNotEmpty() || Analytics.onboarded,
                 withoutAccount = userId == null && withoutAccountChosen,

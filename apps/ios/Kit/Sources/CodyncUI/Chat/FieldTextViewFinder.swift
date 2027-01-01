@@ -1,8 +1,28 @@
+import CodyncKit
+import SwiftUI
 import UIKit
 
-/// Finds the `UITextView` behind a SwiftUI `TextField(axis: .vertical)` it is the background of, once it's in a window
-/// and again after each update (SwiftUI may replace it). The hooks that reach the field's UIKit side use it
-/// (`pastesImages`, `commandCapsules`, `keepsCaretInView`).
+extension View {
+    /// Where it `keeps` the keyboard, no tap or drag beside this `TextField(axis: .vertical)` puts that away (`KeyboardAway`),
+    /// as in a chat, whose messages are read and scrolled while one is typed.
+    func keepsKeyboard(_ keeps: Bool) -> some View {
+        background { if keeps { KeptKeyboard().allowsHitTesting(false).accessibilityHidden(true) } }
+    }
+}
+
+private struct KeptKeyboard: UIViewRepresentable {
+    func makeUIView(context: Context) -> FieldTextViewFinder {
+        let view = FieldTextViewFinder()
+        view.found = { KeyboardAway.leftOut.add($0) }
+        return view
+    }
+
+    func updateUIView(_ view: FieldTextViewFinder, context: Context) { view.find() }
+}
+
+/// Finds the `UITextView` behind a SwiftUI `TextField(axis: .vertical)` it is the background of, once it has its place in
+/// a window and again after each update (SwiftUI may replace it). The hooks that reach the field's UIKit side use it
+/// (`pastesImages`, `commandCapsules`, `keepsCaretInView`, `keepsKeyboard`).
 final class FieldTextViewFinder: UIView {
     var found: ((UITextView) -> Void)?
     /// The text view found last; searched again only once it has left the window.
@@ -13,7 +33,7 @@ final class FieldTextViewFinder: UIView {
         find()
     }
 
-    /// Before the field has its place, its text view isn't there to be found.
+    /// It may reach the window before it has its size, where nothing is under it yet.
     override func layoutSubviews() {
         super.layoutSubviews()
         find()

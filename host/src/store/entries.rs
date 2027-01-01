@@ -551,15 +551,12 @@ impl Store {
         )
     }
 
-    /// Bot `bot`'s pending agent sign-in cards, whatever agent each waits on, in any chat (a room's included), but
-    /// not its background threads' (marked as the thread's task) nor one a rewind took. Read as each turn ends.
-    pub fn pending_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
+    /// Every pending agent sign-in card, in any chat, but one a rewind took. Read as each turn ends.
+    pub fn every_pending_sign_in(&self) -> Result<Vec<Entry>> {
         self.waiting_where(
             "json_extract(data, '$.connectionRequest.kind') = 'agent'
-               AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.botId') = ?1
-               AND json_extract(data, '$.thread.id') IS NULL",
-            [bot],
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'",
+            [],
         )
     }
 

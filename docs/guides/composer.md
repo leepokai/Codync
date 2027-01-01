@@ -239,8 +239,9 @@ the first takes the space, the second the whole command, out of the box and its 
 `command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
 
 `BoxRoomTest.kt` (Android, JVM) checks the order in which a small phone's parts give way, and `SmallPhoneBoxTest.kt`
-(instrumented) the real chat with a long `/` list, on a screen too small for it too, a long message, an `@` in one, queued
-messages and an `@` under them, and a thread with a `/` list over its model chip.
+(instrumented) the real boxes: a long message in a chat, in a thread and over an artifact; in a chat a long `/` list, on a
+screen too small for it too, an `@` in a long message, queued messages and an `@` under them; in a thread a `/` list over
+its model chip.
 
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must

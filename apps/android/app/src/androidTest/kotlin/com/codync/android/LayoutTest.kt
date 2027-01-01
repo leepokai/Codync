@@ -168,7 +168,9 @@ class LayoutTest {
         // Before there is a bot the page says how to make the first, or the list beside it, never both.
         val invitation = compose.onNodeWithText("No bots yet")
         compose.onNode(tab("Bots")).performClick()
-        compose.runOnUiThread { roster.value = starting.copy(bots = emptyList()) }
+        // Caught up (`rev`): until then the open chat's bot may yet come back, and the page waits for it.
+        val current = buildJsonObject { put("startThread", true); put("rev", 0) }
+        compose.runOnUiThread { roster.value = starting.copy(bots = emptyList(), hello = current) }
         invitation.assertIsDisplayed()
         compose.runOnUiThread { window.value = wide }
         invitation.assertIsDisplayed()

@@ -299,7 +299,7 @@ async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Resu
     let limit = usize::try_from(args["limit"].as_u64().unwrap_or(SEARCH_DEFAULT).clamp(1, SEARCH_MAX))?;
     let hub = hub.clone();
     if let Some(handle) = from.as_ref().filter(|s| s.starts_with(section::PREFIX)) {
-        if args.get("query").is_some() || args.get("where").is_some() {
+        if ["query", "where"].iter().any(|key| args[*key].as_str().is_some_and(|s| !s.trim().is_empty())) {
             bail!(section::UNAVAILABLE);
         }
         let actor = actor.clone();

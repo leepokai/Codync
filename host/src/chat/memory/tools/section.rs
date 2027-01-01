@@ -19,6 +19,12 @@ pub(crate) fn fresh_key(bot: &str) -> String {
 }
 
 pub(crate) fn boundary(store: &Store, bot: &str) -> Result<i64> {
+    read_boundary(store, bot).inspect_err(|error| {
+        tracing::warn!(error = format!("{error:#}"), "could not read the handoff reset marker");
+    })
+}
+
+fn read_boundary(store: &Store, bot: &str) -> Result<i64> {
     let seq = store.kv_read(&fresh_key(bot))?.map(|s| s.parse::<i64>()).transpose()?.unwrap_or(0);
     ensure!(seq >= 0, UNAVAILABLE);
     Ok(seq)
@@ -47,7 +53,13 @@ pub(crate) fn bookmark(store: &Store, actor: &BotConfig, rows: &[Entry]) -> Opti
     let reader = if actor.id == *chat {
         start
     } else {
-        let home = store.bot(chat).ok().flatten()?;
+        let home = store
+            .bot(chat)
+            .inspect_err(|error| {
+                tracing::warn!(error = format!("{error:#}"), "could not verify the handoff source");
+            })
+            .ok()
+            .flatten()?;
         if home.deleted || home.config.is_group() {
             return None;
         }
@@ -126,6 +138,8 @@ mod tests {
         assert_eq!(next["results"].as_array().unwrap().len(), 1);
         assert_eq!(next["results"][0]["text"], "one");
         assert_eq!(next["next"], Value::Null);
+        let empty = json!({"from":key,"query":"  ","where":null,"limit":2});
+        assert_eq!(search_history(&hub, &actor, &empty).await.unwrap(), page);
         for mixed in [json!({"from":key,"query":"two"}), json!({"from":key,"where":"here"})] {
             assert!(search_history(&hub, &actor, &mixed).await.is_err());
         }

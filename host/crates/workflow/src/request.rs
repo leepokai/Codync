@@ -83,7 +83,7 @@ impl Request {
     }
 }
 
-pub fn valid_name(name: &str) -> bool {
+fn valid_name(name: &str) -> bool {
     name.len() <= 80
         && name.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
@@ -91,9 +91,10 @@ pub fn valid_name(name: &str) -> bool {
 
 pub fn check_agent(r: &Request) -> Result<()> {
     ensure!(r.agent_type.as_deref().is_none_or(valid_name), "invalid workflow agent name");
-    ensure!(
-        r.disallowed_tools.len() <= 64 && r.disallowed_tools.iter().all(|s| valid_name(s)),
-        "use plain workflow tool names"
-    );
+    check_tools(&r.disallowed_tools)
+}
+
+pub fn check_tools(names: &[String]) -> Result<()> {
+    ensure!(names.len() <= 64 && names.iter().all(|s| valid_name(s)), "use plain workflow tool names");
     Ok(())
 }

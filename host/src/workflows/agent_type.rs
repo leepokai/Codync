@@ -51,10 +51,7 @@ fn parse(name: &str, text: &str) -> Result<Profile> {
         "check workflow agent name, description and prompt"
     );
     for names in [&p.tools, &p.disallowed_tools].into_iter().flatten() {
-        ensure!(
-            names.len() <= 64 && names.iter().all(|s| codync_workflow::request::valid_name(s)),
-            "use plain workflow tool names"
-        );
+        codync_workflow::request::check_tools(names)?;
     }
     prompt.clone_into(&mut p.prompt);
     Ok(p)

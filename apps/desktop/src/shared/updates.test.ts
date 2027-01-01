@@ -242,16 +242,42 @@ test('an app that opens as the release, or as any other version, says nothing ab
   }
 })
 
-test('where nothing tells whether the installer still runs, an old copy opened within two minutes is no failure yet', () => {
-  for (const platform of ['win32', 'linux'] as const) {
-    const beside = updaterFixture({ platform, prefs: { updateInstalling: asked } })
-    assert.deepEqual(beside.tracked, [], platform)
-    assert.deepEqual(beside.preferences.get('updateInstalling'), asked, platform)
+for (const platform of ['win32', 'linux'] as const) {
+  const failure = (manual: boolean) => ({ event: 'app_update_failed', stage: 'swap', error: 'other', manual })
+
+  test(`on ${platform}, where nothing tells whether the installer still runs, an old copy opened within two minutes waits as long before it says the release did not install`, async () => {
+    for (const chosen of [true, false]) {
+      const f = updaterFixture({ platform, prefs: { updateInstalling: asked, updateRelaunchInFront: chosen } })
+      assert.deepEqual([f.tracked, f.updates.state.error], [[], null])
+      f.advance(120_000)
+      await f.tick(120_000)
+      assert.deepEqual(f.tracked, [failure(chosen)])
+      assert.deepEqual([f.updates.state.availableVersion, f.updates.state.error, f.updates.state.notInstalled], [release.version, NOT_INSTALLED, chosen])
+    }
     const later = updaterFixture({ platform, prefs: { updateInstalling: { ...asked, at: asked.at - 60_000 } } })
-    assert.deepEqual(later.tracked, [{ event: 'app_update_failed', stage: 'swap', error: 'other', manual: false }], platform)
-    assert.equal(later.updates.state.error, NOT_INSTALLED, platform)
-  }
-})
+    assert.deepEqual(later.tracked, [failure(false)], 'opened after that, it says so at once')
+  })
+
+  test(`on ${platform} an old copy closed before that says so at its next start, also when a check failed meanwhile`, async () => {
+    const f = updaterFixture({ platform, prefs: { updateInstalling: asked, updateRelaunchInFront: true } })
+    await f.emit('error', new Error('network disconnected'))
+    const kept = Object.fromEntries(f.preferences)
+    const next = updaterFixture({ platform, prefs: { ...kept, updateInstalling: { ...kept.updateInstalling as object, at: asked.at - 60_000 } } })
+    assert.deepEqual(next.tracked, [failure(true)])
+    assert.equal(next.updates.state.notInstalled, true)
+  })
+
+  test(`on ${platform} an old copy that still waits never installs the release by itself, and goes on with a newer one`, async () => {
+    const f = updaterFixture({ platform, prefs: { updateInstalling: asked } })
+    await f.emit('update-available', release)
+    assert.equal(f.calls.download, 0)
+    await f.emit('update-available', { version: '2.11.4' })
+    assert.equal(f.calls.download, 1)
+    f.advance(120_000)
+    await f.tick(120_000)
+    assert.equal(f.updates.state.availableVersion, '2.11.4')
+  })
+}
 
 test('the app relaunched by a chosen restart opens its own bundle once to come forward', () => {
   const relaunched = updaterFixture({ prefs: { updateRelaunchInFront: true } })

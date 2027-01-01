@@ -28,7 +28,7 @@ const bundlePath = () => join(app.getPath('exe'), '../../..')
 
 /** How long another device's update request lasts: as long as that device shows it updating. */
 const REQUEST_WAIT = 10 * 60_000
-/** How long an install may take before an old copy that opens counts as its failure. */
+/** How long an install may take before an old copy that is open counts as its failure. */
 const INSTALL_WAIT = 120_000
 
 /** The install the app restarts or quits for: the release, the version that asked for it, and when. */
@@ -103,10 +103,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     this.afterInstall(chosen)
     // macOS relaunches the updated app from the background, behind the app in front, and ignores
     // `app.focus` there (cooperative activation); opening its own bundle brings it forward.
-    if (chosen) {
-      prefs.set('updateRelaunchInFront', false)
-      if (isMac) void shell.openPath(bundlePath())
-    }
+    if (chosen && isMac) void shell.openPath(bundlePath())
 
     if (macDev) {
       autoUpdater.setFeedURL({ provider: 'custom', updateProvider: MacDevProvider })
@@ -152,15 +149,19 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   /** The first start after an install: the version that asked for it, open again, means the release isn't in place. */
   private afterInstall(chosen: boolean) {
     const pending = pendingInstall()
-    if (!pending) return
-    // Only macOS tells whether its installer still runs (`yieldsToInstall`); elsewhere this may be an old copy opened beside it.
-    if (!isMac && openedMeanwhile(pending)) return
-    prefs.set('updateInstalling', undefined)
-    if (pending.from !== app.getVersion()) return
+    const failed = pending?.from === app.getVersion()
+    // Before the wait below, or this copy could close for the release by itself meanwhile.
+    if (failed) prefs.set('updateFailed', pending.version)
+    // Only macOS tells whether its installer still runs (`yieldsToInstall`); elsewhere this may be an old copy opened
+    // beside it. It says so once the installer has had its time, or at its next start when it closes before that.
+    if (failed && !isMac && openedMeanwhile(pending)) return void setTimeout(() => this.afterInstall(chosen), INSTALL_WAIT)
+    if (pending) prefs.set('updateInstalling', undefined)
+    if (chosen) prefs.set('updateRelaunchInFront', false)
+    if (!failed) return
     const why = swapFailure(pending.at)
     this.track({ event: 'app_update_failed', stage: 'swap', error: why, manual: chosen })
-    prefs.set('updateFailed', pending.version)
-    this.set({ availableVersion: pending.version, error: whatToDo(why), notInstalled: chosen })
+    // A check may have found a newer one during the wait.
+    this.set({ availableVersion: this.state.availableVersion ?? pending.version, error: whatToDo(why), notInstalled: chosen })
   }
 
   setAutoCheck(on: boolean) {
@@ -209,11 +210,12 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     this.lastError = error
     this.updateGeneration++
     this.requestedUntil = 0
-    prefs.set('updateRelaunchInFront', false)
-    prefs.set('updateInstalling', undefined)
     // A preparation still stopping the host restores it after stop completes.
     if (this.prepared) {
       this.prepared = false
+      // Only the install this start prepared: one from before it may still wait for its answer (`afterInstall`).
+      prefs.set('updateRelaunchInFront', false)
+      prefs.set('updateInstalling', undefined)
       this.host.resumeAfterCancelledUpdate()
     }
     const stage = this.failingStage()

@@ -171,9 +171,9 @@ The line being typed and the whole row of buttons always show, but on a screen s
 ([counted](../reference/analytics-events.md) as `message_box_cut`). On a phone of 360 by 640 dp a keyboard of 312 dp
 leaves 226 dp under the header: a box of one line takes 106 dp of them and leaves a list 114, two bots, or one command and a
 half with what they do under their names, so that list goes on over the header. A new list over the box puts its rows in
-`RowsToScroll`, which says how many it can do with; any other part keeps its whole height. Before it is laid out, every
-part is asked how high it must be, and one in a row how wide it would be with no end to its height: a `Layout` of our own
-in the box must give a size then too (`ChipLabel`).
+`RowsToScroll`, which says how many it can do with; any other part keeps its whole height. Every part is first asked how
+high it must be, and one in a row how wide at any height: a `Layout` of our own in the box must give a size then too
+(`ChipLabel`).
 
 On the iPhone the header is never reached: the box, the queued messages and the lists get what lies under it together,
 share it evenly and scroll in their parts (`BoxUnderLists.swift`). The box's part is never less than the line being
@@ -240,10 +240,10 @@ the first takes the space, the second the whole command, out of the box and its 
 `command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
 
 `BoxRoomTest.kt` (Android, JVM) checks the order in which a small phone's parts give way, and `SmallPhoneBoxTest.kt`
-(instrumented) the real boxes: a long message in a chat, in a thread and over an artifact; in a chat a long `/` list, on a
-screen too small for it too, an `@` in a long message, queued messages and an `@` under them; in a thread a `/` list over
-its model chip. On the iPhone `SmallPhoneBoxTests.swift` opens an `@` list over eight lines, and puts queued messages over
-the box at the largest text size.
+(instrumented) the real boxes: a long message in a chat, in a thread and over an artifact; in a chat a long `/` list, an `@`
+in a long message, and queued messages; in a thread a `/` list over its model chip. On the iPhone
+`SmallPhoneBoxTests.swift` opens an `@` list over eight lines, and puts queued messages over the box at the largest text
+size.
 
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must

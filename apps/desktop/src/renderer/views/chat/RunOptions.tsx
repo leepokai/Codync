@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { chatFallback, chatRun, fallbackPhrase, fallbackShort, sameLogin, seatRest, withBackend, type FallbackState, type Login } from '@shared/fallbacks'
 import { fill } from '@shared/fill'
 import { draftOf, type Backend, type Bot, type CompactionThreshold, type ModelPick, type Resting } from '@shared/models'
-import { threadFallback, type ThreadOptions, type WorkTask } from '@shared/work'
+import { sameModel, threadFallback, type ThreadOptions, type WorkTask } from '@shared/work'
 import { isPlan } from '@shared/plans'
 import { AgentIcon } from '../../components/AgentIcon'
 import { DropdownMenu } from '../../components/Controls'
@@ -193,5 +193,4 @@ const ownStatus = (line: string, actions: PickerStatus['actions']): PickerStatus
 /** What a thread runs on as its model panel picks it: the agent and login, and the model. */
 interface ThreadPick { login: Login; model: ModelPick }
 
-const samePick = (a: ThreadPick, b: ThreadPick) =>
-  sameLogin(a.login, b.login) && a.model.id === b.model.id && JSON.stringify(a.model.options) === JSON.stringify(b.model.options)
+const samePick = (a: ThreadPick, b: ThreadPick) => sameLogin(a.login, b.login) && sameModel(a.model, b.model)

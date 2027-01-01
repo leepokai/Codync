@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { defaultFolder, modePlace, offersPlace, sentSetup, threadFolders } from './thread-folders.ts'
+import type { ThreadSetup } from '../../../shared/work.ts'
+import { defaultFolder, keptSetup, modePlace, offersPlace, openedSetup, sentSetup, threadFolders } from './thread-folders.ts'
 
 test("a new thread's folders: the projects, the bot's own folder, then recent ones not listed; the default sends none", () => {
   const bot = { cwd: '/home', projects: ['/p/a', '/p/b'] }
@@ -16,7 +17,7 @@ test("a new thread's folders: the projects, the bot's own folder, then recent on
 })
 
 /** What the host reads. */
-const wire = (s: object) => JSON.parse(JSON.stringify(s)) as Record<string, unknown>
+const wire = (s: object) => JSON.parse(JSON.stringify(s)) as ThreadSetup
 
 test("a new thread names its place only in one of the bot's git projects, and shows the mode's until picked", () => {
   const bot = { cwd: '/home', projects: ['/p/git', '/p/plain'], projectGitRepos: [true, false] }
@@ -40,4 +41,19 @@ test("a thread in a folder on another computer sends that folder and its place, 
   const remote = { computer: 'vps', path: '/srv/app' }
   assert.deepEqual(sentSetup({ remote, place: 'worktree' }, { offered: true, plain: false, home: '/Users/u', hostChooses: false }), { remote, place: 'worktree' })
   assert.deepEqual(sentSetup({ remote }, { offered: true, plain: false, home: '/Users/u', hostChooses: false }), { remote })
+})
+
+test('the next new thread opens with what was picked for the last one, and follows its bot in the rest', () => {
+  const bot = { backend: 'claude', loginProfile: null, model: 'opus', modelOptions: { effort: 'high', speed: 'fast' }, worktreeMode: 'off' as const }
+  const sonnet = { id: 'sonnet', options: {} }
+  const next = (setup: ThreadSetup, now: typeof bot | null = bot) => wire(openedSetup(wire(keptSetup(setup, now && bot)), now))
+  assert.deepEqual(next({ cwd: '/p/x', place: 'worktree', model: sonnet }), { cwd: '/p/x', place: 'worktree', model: sonnet })
+  assert.deepEqual(next({ cwd: '/p/x', backend: 'claude', loginProfile: '', model: sonnet }), { cwd: '/p/x', model: sonnet }, "the bot's agent picked by name")
+  assert.deepEqual(next({ place: 'here', model: { id: 'opus', options: { speed: 'fast', effort: 'high' } } }), {}, 'all as the bot has it')
+  assert.deepEqual(next({ model: sonnet }, { ...bot, backend: 'codex' }), {}, 'a model of an agent the bot has left')
+  assert.deepEqual(next({ backend: 'codex', model: { id: 'gpt-5', options: {} }, approval: { mode: 'full' } }), {}, "another agent's, and permissions, were that thread's alone")
+  const remote = { computer: 'vps', path: '/srv/app' }
+  assert.deepEqual(next({ remote, place: 'here' }), { remote })
+  assert.deepEqual(next({ remote, place: 'worktree' }), { remote, place: 'worktree' })
+  assert.deepEqual(next({ cwd: '/p/x', backend: 'codex', model: sonnet }, null), { cwd: '/p/x' }, 'without a bot the computer keeps what it ran on')
 })

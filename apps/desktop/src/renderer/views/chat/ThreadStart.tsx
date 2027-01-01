@@ -28,7 +28,7 @@ import { ModelPicker } from '../bots/ModelPicker'
 import { readySeats } from '../bots/seats'
 import { Option } from './RunOptions'
 import { useModeMenu } from '../bots/mode-menu'
-import { defaultFolder, modePlace, offersPlace, sentSetup, threadFolders } from './thread-folders'
+import { defaultFolder, keptSetup, modePlace, offersPlace, sentSetup, threadFolders } from './thread-folders'
 import './chat.css'
 import './composer.css'
 import './chat-controls.css'
@@ -58,13 +58,16 @@ const PLAIN_APPROVAL = { mode: AUTO_MODE }
  * setup stays as it is. Sent, the thread is the one shown (`started`, with where its task is).
  * ponytail: the model menu lists every model without a search; the bot's settings have one if lists grow long.
  */
-export function ThreadStart({ bots, computers = [], of, choose, started, base, folder, heading, placeholder }: {
+export function ThreadStart({ bots, computers = [], of, last, choose, started, base, folder, heading, placeholder }: {
   bots: RosterItem[]
   /** The connected computers a thread without a bot may start on, one item each: picked in the Computer menu. */
   computers?: RosterItem[]
   of: ThreadWith
+  /** What it opens with where it opens as the last thread was; else all is the bot's own. */
+  last?: ThreadSetup
   choose: (ref: BotRef, plain?: boolean) => void
-  started: (ref: BotRef, taskId: string) => void
+  /** `setup`: what the next one may open with. */
+  started: (ref: BotRef, taskId: string, setup: ThreadSetup) => void
   /** What every thread started here carries besides the choices (a workflow it builds). */
   base?: ThreadSetup
   /** The folder it works in unless one is picked, when the computer chooses it (a workflow's own); its name. */
@@ -76,7 +79,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   const tr = useTr()
   const { store } = of
   const bot = of.bot?.plain ? null : of.bot
-  const [setup, setSetup] = useState<ThreadSetup>({})
+  const [setup, setSetup] = useState<ThreadSetup>(last ?? {})
   const change = (part: ThreadSetup) => setSetup((s) => ({ ...s, ...part }))
   // Without a bot it starts on what the last one did on this computer (while that can still run), unless the user picked.
   useEffect(() => {
@@ -181,7 +184,11 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
   // On another computer that computer makes the worktree; it starts there in the folder itself unless picked.
   const placeOn = !!bot && !folder && store.startsThreadsInPlace && (remote ? true : offersPlace(bot, setup.cwd ?? defaultFolder(bot)))
   const place = setup.place ?? (remote ? 'here' : modePlace(bot?.worktreeMode ?? null))
-  const places = (): MenuItem[] => PLACES.map((p) => ({ title: p.label, selected: p.id === place, action: () => change({ place: p.id }) }))
+  // Side by side is there only as the bot's own way, to come back to.
+  const places = (): MenuItem[] => [
+    ...(!remote && bot?.worktreeMode === 'sideBySide' ? [{ title: 'Side by side', detail: 'Its own worktree when another thread works here', selected: !place, action: () => change({ place: undefined }) }] : []),
+    ...PLACES.map((p) => ({ title: p.label, selected: p.id === place, action: () => change({ place: p.id }) })),
+  ]
 
   const send = (text: string, files: OutgoingFile[]) => {
     setFailed('')
@@ -191,7 +198,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
       { offered: placeOn, plain: !bot, home, hostChooses: !!folder || ownFolders },
     )
     return store.startThread(bot?.id ?? null, text, asked, files).then(
-      (s) => started({ computerId: of.ref.computerId, botId: s.botId }, s.taskId),
+      (s) => started({ computerId: of.ref.computerId, botId: s.botId }, s.taskId, keptSetup(setup, bot)),
       (error: unknown) => {
         setFailed(error instanceof Error ? error.message : String(error))
         throw error

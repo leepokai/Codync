@@ -17,6 +17,7 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat and under a thread, which have their own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
 - **A tap on the tab in front** goes back to its first page; there already, to the start of its list, or to the chat's newest message.
 - **On an iPad** the system's bar of tabs stays where it is, along the top with the tabs' names and dots, and there is no row at the bottom (`horizontalSizeClass` is `regular`; a narrow window beside another app has the row, as a phone). It gives way as the row does, but not to a keyboard.
+- **An iPhone never gets that bar.** A large one held sideways, which only the screen viewer allows, would count as wide too: `CodyncApp.swift` keeps every iPhone `compact`.
 - VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
 
 ## The drawer

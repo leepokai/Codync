@@ -133,7 +133,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
                         NewThreadModel(box, store, shown) { choosingModel = true }
                     }
                 }
-                ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, placeholder = tr("What should it work on?"), ready = ready) { message, _ ->
+                ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, accessory = {}, placeholder = tr("What should it work on?"), ready = ready) { message, _ ->
                     failure = null
                     val setup = if (choice.botId == null) ThreadSetup.plain(agent.login, choice.cwd ?: box.plainThreadFolder, agent.model.id, agent.model.options, approval)
                         else bot?.bot?.setup(choice, box.placesThreads)

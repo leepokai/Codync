@@ -29,7 +29,6 @@ onFlowComplete:
 - tapOn: "Settings"
 - assertNotVisible: "Summarize long chats.*"
 - tapOn: "Close details"
-- runFlow: subflows/open-box.yaml
 - tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
 - scrollUntilVisible:

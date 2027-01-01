@@ -10,28 +10,11 @@ the client.
 
 ## Contents
 
-- [The box](#the-box)
 - [Text and keyboard](#text-and-keyboard)
 - [Attachments](#attachments)
 - [Queued messages](#queued-messages)
 - [Draft lifetime](#draft-lifetime)
 - [Verification](#verification)
-
-## The box
-
-The desktop's box always has its two rows: the field, and under it the buttons. A phone's is as low as it can be:
-
-- **At rest one row**, 48 high with corners of 24: the +, the words, the microphone and Call. The placeholder stays one line.
-- **Tapped, or with words in it, two**, corners 22: the words over the buttons, which now also have the model it runs on
-  and the dictation engine. Four lines show at most, then they scroll. Left empty it is one row again; on Android Back
-  leaves it together with the keyboard. A tap anywhere in the box but on a button starts writing.
-- **A new thread's box is always one row** that grows with its words, as [its choices](../design/ui-conventions/new-thread.md)
-  stand over it. The one over an artifact always has two: it was opened to write in.
-- While it dictates and nothing is written yet, the dictation bar is the whole box, on every client.
-
-What the box shows only while it is written in stays in the view meanwhile, unseen and out of reach (`waits`): the sheet or
-menu it opened is still there once the keyboard has gone. A sheet takes the keyboard from what is under it on both phones
-(on Android `CodyncSheet` does it), or it would be half covered. `ComposerRows.swift` and `ComposerRows.kt` place the two rows.
 
 ## Text and keyboard
 
@@ -220,7 +203,7 @@ the first takes the space, the second the whole command, out of the box and its 
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must
 keep no room for Call. Android's also taps the capsule's end, over a layer that takes taps as the chat behind the box
-does, and the menu must open. Both check the box's one and two rows, and that a new thread's never gets a second.
+does, and the menu must open.
 
 The guard's own tests move its clock (`call-guard.test.ts`, `CallGuardTests.swift`, `CallGuardTest.kt`). On the real box,
 `StopBecomesCallTest.kt` (Android, instrumented) and the desktop's `e2e/stop-becomes-call.spec.ts` hold the button down

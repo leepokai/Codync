@@ -410,7 +410,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Screen: String, Sendable {
         case bots, state, chat, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen", ownBrowser = "own_browser"
-        case extensions, browserSessions = "browser_sessions"
+        case more, browserSessions = "browser_sessions"
         case library, artifact, network, thread, allWork = "all_work", threadUsage = "thread_usage"
         case workflows, workflow, workflowRun, workflowStep
     }

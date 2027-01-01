@@ -7,7 +7,7 @@ extension AppStore {
     func openShortcutLive(_ bot: ShortcutBotEntity) async throws {
         do {
             let (ref, store) = try await shortcutTarget(bot)
-            show(ref)
+            bringForward(ref)
             try await store.requestVoiceCall(to: ref.botId)
         } catch {
             throw ShortcutFailure.shown(error)
@@ -18,7 +18,7 @@ extension AppStore {
         do {
             let (ref, store) = try await shortcutTarget(bot)
             if openChat {
-                show(ref)
+                bringForward(ref)
             } else if UIApplication.shared.applicationState == .background {
                 // Only the target's pending send retains a connection while the app is backgrounded.
                 accounts.setActive(false)
@@ -41,14 +41,10 @@ extension AppStore {
         return (ref, store)
     }
 
-    private func show(_ ref: BotReference) {
+    /// The chat in front, with the app connected: the shortcut goes on in it.
+    private func bringForward(_ ref: BotReference) {
         for store in accounts.stores.values { store.screenRequest = nil }
-        account.showSwitcher = false
-        showComputers = false
-        showStatus = false
-        showUsage = false
-        tab = .bots
-        accounts.selection = ref
+        show(ref)
         accounts.setActive(true)
     }
 }

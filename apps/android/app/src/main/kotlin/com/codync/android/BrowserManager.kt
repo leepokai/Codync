@@ -36,7 +36,7 @@ private suspend fun AppStore.inspectBrowser(id: String): BrowserDetails =
 private data class BrowserPlace(val computer: String, val conversation: String)
 
 /**
- * Every computer's open browsers, a page of the Extensions tab (iOS `BrowserManager`): a card for each computer, and over
+ * Every computer's open browsers, a page of the More tab (iOS `BrowserManager`): a card for each computer, and over
  * them one browser's own page. [leave] goes back to the tab's cards.
  */
 @Composable internal fun BrowserManager(states: List<AppState>, accounts: AccountStore, bottomInset: Dp, leave: () -> Unit) {

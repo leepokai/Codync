@@ -69,7 +69,7 @@ export function MembersSection({ notes = [], ref, children }: { notes?: string[]
     <CardSection
       title="Members"
       footer={
-        <VStack gap={8}>
+        <VStack>
           <div ref={ref} className="members-notes" role="status">
             {notes.map((note) => <Text key={note} as="div" size="caption" tone="secondary">{note}</Text>)}
           </div>

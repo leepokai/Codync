@@ -298,6 +298,10 @@ textarea.field-box {
 .group-choice:hover {
   background: var(--field);
 }
+/* Each stands as far from the next as from what follows them all, and none takes no room. */
+.members-notes > * {
+  margin-bottom: var(--space-8);
+}
 /* A bot that can't join the picked ones. */
 .group-choice[aria-disabled='true'] .group-member {
   opacity: 0.4;

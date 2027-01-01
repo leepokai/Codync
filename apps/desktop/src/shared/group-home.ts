@@ -1,4 +1,3 @@
-import { fill } from './fill.ts'
 import type { Network } from './network.ts'
 
 // Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers.md#making-one).
@@ -121,17 +120,6 @@ export class GroupHomes {
     if (!picks.length || this.home([...picks, pick]).computer) return null
     const now = this.home(picks, chosen)
     return (now.computer && this.bar(pick, now.computer)) ?? now.bar ?? this.home([...picks, pick]).bar
-  }
-}
-
-/** What to do so that they can share a group, as the form says it. */
-export function barWords(bar: GroupBar, tr: (text: string) => string): string {
-  switch (bar.kind) {
-    case 'update': return fill(tr("Update Codync on {computer} first: its version can't share a group with other computers."), { computer: bar.computer })
-    case 'apart': return fill(tr("{computer} and {other} aren't in the same network. Set it up on a computer: Codync → Settings → Network"), { computer: bar.computer, other: bar.other })
-    case 'account': return fill(tr('Sign in to the same account on {computer} and {other}, and turn on Reach from anywhere on both.'), { computer: bar.computer, other: bar.other })
-    case 'away': return fill(tr('Connect {computer} to create the group.'), { computer: bar.computer })
-    case 'kept': return fill(tr("{bot} isn't offered to the network, so only a group on {computer} can have it."), { bot: bar.bot, computer: bar.computer })
   }
 }
 

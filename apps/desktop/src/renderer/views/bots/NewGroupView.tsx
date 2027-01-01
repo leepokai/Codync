@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { GroupBarrier } from '@shared/analytics'
 import { fill } from '@shared/fill'
-import { barWords } from '@shared/group-home'
 import { CardSection } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ToggleAction } from '../../components/Primitives'
@@ -14,7 +13,7 @@ import { CreateSheet, useCreation } from './CreateSheet'
 import { GroupHomeChoice, GroupHomeNote } from './GroupHomeChoice'
 import { CandidatesHeading, GroupNameField, GroupPage, MemberRow, MembersSection } from './GroupPage'
 import { NewGroupOffer, type Choice, type Place } from './new-group-offer'
-import { NewGroupPlan } from './new-group-plan'
+import { barWords, NewGroupPlan } from './new-group-plan'
 import './bots.css'
 
 /** A new group chat, in the look of the page it is changed on later: its name, and the bots of every computer as rows,

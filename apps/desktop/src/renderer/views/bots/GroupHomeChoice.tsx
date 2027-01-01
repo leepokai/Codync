@@ -1,10 +1,11 @@
 import { fill } from '@shared/fill'
-import { barWords, type GroupBar, type GroupHome } from '@shared/group-home'
+import type { GroupBar, GroupHome } from '@shared/group-home'
 import { ChoicePicker } from '../../components/Controls'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { OnComputer } from './CreateSheet'
 import type { NewGroupOffer } from './new-group-offer'
+import { barWords } from './new-group-plan'
 import './bots.css'
 
 /** The computer a new group is made on: one of those its bots are on, and a menu only where several of them can have it. */

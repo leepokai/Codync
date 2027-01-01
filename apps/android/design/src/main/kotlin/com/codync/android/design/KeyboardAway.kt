@@ -126,11 +126,5 @@ private suspend fun AwaitPointerEventScope.pageTakes() = awaitPointerEvent(Point
 /** A drag on a text that is longer than its box scrolls that, and leaves the keyboard up. */
 @Composable internal fun Modifier.keepsKeyboardWhileScrolled(scrolls: () -> Boolean): Modifier {
     val keeper = LocalKeyboardKeeper.current
-    val now by rememberUpdatedState(scrolls)
-    return pointerInput(keeper) {
-        awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false)
-            keeper.scrollsText = now()
-        }
-    }
+    return asFingerLands { keeper.scrollsText = scrolls() }
 }

@@ -38,6 +38,14 @@ private func hosts(_ items: [RosterItem]) -> (ComputerID) -> [String] {
     #expect(keys(moved) == ["A/a1", "B/b1", "B/b2", "A/a2"])
 }
 
+/// The open list keeps its rows while a message moves a bot on its computer.
+@Test func aStepPassesTheRowThatShowsNextToTheBot() throws {
+    let host = try [item("A", "c"), item("A", "a"), item("A", "b")]
+    let shown = [host[1].ref, host[2].ref, host[0].ref]
+    #expect(try keys(#require(MergedRoster.moving(host[1].ref, by: 1, in: host, shown: shown))) == ["A/b", "A/a", "A/c"])
+    #expect(MergedRoster.moving(host[1].ref, by: -1, in: host, shown: shown) == nil)
+}
+
 @Test func mergedRosterFollowsEachHostsOwnOrder() throws {
     let saved = ["A/a1", "B/b1", "A/a2", "B/b2"]
     let reordered = try [item("A", "a2"), item("A", "a1"), item("B", "b1"), item("B", "b2")]

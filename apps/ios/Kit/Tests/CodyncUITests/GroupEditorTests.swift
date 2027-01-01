@@ -84,7 +84,8 @@ import UIKit
         defer { form.close() }
         #expect(await !until(1) { form.window.firstTextView?.isFirstResponder == true })
         let field = try form.name()
-        field.insertText("Sprint")
+        // The line break goes once the form has taken the name in, so the Return after it is an edit of its own.
+        field.insertText("Sprint\n")
         #expect(await until { field.text == "Sprint" })
         field.insertText("\n")
         #expect(await until { !field.isFirstResponder })

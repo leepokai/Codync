@@ -5,11 +5,12 @@
 //! as before (`fallback::reason`).
 
 use super::Actor;
-use super::launch::select_model;
+use super::launch::{Asks, select_model};
+use super::opening::TurnedDown;
 use crate::agent::project_settings;
 use crate::store::BotConfig;
 use anyhow::Result;
-use codync_agent::acp::{self, Acp, Failure, FailureKind};
+use codync_agent::acp::{self, Failure, FailureKind};
 use serde_json::{Value, json};
 
 /// The model a session was put on.
@@ -20,25 +21,33 @@ pub(crate) enum Picked {
     /// The agent's default, the bot's `model` being one the agent no longer lists; `has_provider`: it lists others of
     /// that model's provider (`openai` of `openai/gpt-old`).
     AgentsDefault { refused: String, has_provider: bool },
+    /// The one the agent opened it on (`current`, where it says so): the agent asked before it switched to the bot's
+    /// `wanted` model, and the user turned that down.
+    Kept { wanted: String, current: Option<String> },
 }
 
 /// [`select_model`]; where `may_drop` and the agent refused the bot's model because it no longer lists it, the
-/// session stays on the agent's default model, without the refused model's options.
+/// session stays on the agent's default model, without the refused model's options. A model the user turned down
+/// leaves it on the one it opened on.
 pub(crate) async fn select_or_default(
-    acp: &Acp,
+    asks: &mut impl Asks,
     res: &Value,
     sid: &str,
     cfg: &BotConfig,
     may_drop: bool,
 ) -> Result<(Value, Picked)> {
-    match select_model(acp, res, sid, cfg).await {
+    match select_model(asks, res, sid, cfg).await {
         Ok(selected) => Ok((selected, Picked::Own)),
+        Err(error) if error.is::<TurnedDown>() => {
+            let wanted = cfg.model.clone().unwrap_or_default();
+            Ok((res.clone(), Picked::Kept { wanted, current: acp::models::current(res) }))
+        }
         Err(error) => {
             let Some(refused) = cfg.model.as_deref().filter(|m| may_drop && unlisted_refused(res, m, &error)) else {
                 return Err(error);
             };
             let default = BotConfig { model: None, model_options: std::collections::BTreeMap::new(), ..cfg.clone() };
-            let selected = select_model(acp, res, sid, &default).await?;
+            let selected = select_model(asks, res, sid, &default).await?;
             let has_provider = lists_provider_of(res, refused);
             Ok((selected, Picked::AgentsDefault { refused: refused.to_owned(), has_provider }))
         }
@@ -125,12 +134,32 @@ impl Actor {
         })
     }
 
-    /// The session opened on the agent's default for lack of `picked`'s refused model: the bot's stored model and its
+    /// Says in the chat when the session opened on another model than the bot's.
+    pub(super) async fn settle_picked(&mut self, picked: Picked) {
+        match picked {
+            Picked::Own => {}
+            Picked::AgentsDefault { refused, has_provider } => self.settle_refused(refused, has_provider).await,
+            Picked::Kept { wanted, current } => {
+                let text = match current {
+                    Some(current) => format!(
+                        "You turned down the switch to {wanted}, so this conversation stays on {current}. To stop being \
+                         asked, pick that one under Model."
+                    ),
+                    None => format!(
+                        "You turned down the switch to {wanted}, so this conversation stays on the model it was on. To \
+                         stop being asked, pick another under Model."
+                    ),
+                };
+                self.notice(&text, super::NoticeStyle::Info);
+            }
+        }
+    }
+
+    /// The session opened on the agent's default for lack of the `refused` model: the bot's stored model and its
     /// options are cleared, unless the user picked another meanwhile, and the chat says so, and where the model is when
     /// the bot's project sets it up. A thread's or group chat's model comes from its bot (or the user's pick for it),
     /// which gives it back, so only its session gives way.
-    pub(super) async fn settle_picked(&mut self, picked: Picked) {
-        let Picked::AgentsDefault { refused, has_provider } = picked else { return };
+    async fn settle_refused(&mut self, refused: String, has_provider: bool) {
         let clear = !self.cfg.is_thread() && self.clear_refused(&refused);
         let project = self.project_with(&refused, has_provider).await;
         crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, is_alias(&refused), project.is_some());

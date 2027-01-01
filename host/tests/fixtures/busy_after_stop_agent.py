@@ -1,9 +1,10 @@
 """ACP agent that, like Kimi Code 2.11.0, may count a stopped turn as still running: after a cancelled prompt with
 `LOSE`, every later prompt in the same process is refused as busy. A new process works again and reopens the session.
-Each start appends a line to `starts` in its folder, each new session one to `sessions`. A prompt with `DETACH` leaves a
-process running in a session of its own, like a dev server, which ends with the agent; one with `CHAIN` is answered, and
-the agent is busy after it with no stop. So it is after `/compact`, which it lists and answers before it has compacted.
-With a file `still-busy` in its folder a new process is busy from the start, and with `lost` it can't reopen a session."""
+Each start appends a line to `starts` in its folder, each new session one to `sessions`, each prompt with `LOSE` it
+takes one to `taken`. A prompt with `DETACH` leaves a process running in a session of its own, like a dev server, which
+ends with the agent; one with `CHAIN` is answered, and the agent is busy after it with no stop. So it is after
+`/compact`, which it lists and answers before it has compacted. With a file `still-busy` in its folder a new process is
+busy from the start, and with `lost` it can't reopen a session."""
 
 import json
 import os
@@ -55,6 +56,8 @@ for line in sys.stdin:
             send({"id": message["id"], "error": BUSY})
         elif "LOSE" in text:
             waiting = message["id"]
+            with open("taken", "a", encoding="utf-8") as taken:
+                taken.write("taken\n")
         else:
             busy = "CHAIN" in text or text == "/compact"
             if "DETACH" in text:

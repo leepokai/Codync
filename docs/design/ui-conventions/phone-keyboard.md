@@ -13,7 +13,7 @@ What was typed stays, a word still being composed (Zhuyin, Pinyin) too. With a h
 
 | | Code | How |
 | --- | --- | --- |
-| iPhone | `putsKeyboardAway` (`CodyncKit`'s `Design/KeyboardAway.swift`) at the root of the app and of the share sheet | Two gesture recognizers on the window, which has every sheet and dialog in it. Only what moves a sheet waits for the drag: the pan of the view round the sheet, and of its page while that is at its top. SwiftUI's buttons have gestures that come before the tap; a `UIControl`, such as a system bar's button, has none, so the tap leaves one that is enabled alone |
+| iPhone | `putsKeyboardAway` (`CodyncKit`'s `Design/KeyboardAway.swift`) at the root of the app and of the share sheet | Two gesture recognizers on the window, which has every sheet and dialog in it. Only what moves a sheet waits for the drag: the pan of the view round the sheet, and of its page while that is at its top. SwiftUI's buttons have gestures that come before the tap; a `UIControl`, such as a system bar's button, has none, so the tap leaves one that can be pressed alone (the title such a bar draws is a control too, with nothing to press) |
 | Android | `putsKeyboardAway` (`design/KeyboardAway.kt`) at the `OverlayRoot` | Hears each finger before the page does and takes nothing from it. `SheetFrame` and `ModalDim` ask the same `KeyboardKeeper` whether a drag is the keyboard's |
 
 A window of its own would not be heard, so lint refuses one: `own_window` in `apps/ios/.swiftlint.yml`, `androidx.compose.ui.window.*` in `apps/android/config/detekt.yml`.

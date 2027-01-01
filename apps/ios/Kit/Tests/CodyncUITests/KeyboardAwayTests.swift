@@ -35,12 +35,13 @@ private final class Finger: UITouch {
 /// A phone's page with something typed in its field.
 @MainActor private final class TypedPage {
     let window: UIWindow
-    let controller = UIViewController()
+    let controller: UIViewController
     let away = KeyboardAway()
     let field: UIView & UITextInput
 
-    init(field: UIView & UITextInput = UITextField(), keyboardUp: Bool = true) {
+    init(field: UIView & UITextInput = UITextField(), in controller: UIViewController = UIViewController(), keyboardUp: Bool = true) {
         self.field = field
+        self.controller = controller
         window = phoneWindow(controller)
         field.frame = CGRect(x: 20, y: 80, width: 350, height: 44)
         controller.view.addSubview(field)
@@ -109,16 +110,46 @@ private final class Finger: UITouch {
     }
 
     /// The ✓ of a half-height sheet: the sheet goes down with the keyboard, out from under the finger.
-    @Test func aTapOnAButtonOfASystemBarIsTheButtons() {
+    @Test func aTapOnAControlIsTheControls() {
         let page = TypedPage()
         defer { page.close() }
-        let button = UIButton(frame: CGRect(x: 320, y: 20, width: 44, height: 44)), symbol = UIView()
+        func shown(_ control: UIControl) -> UIControl {
+            page.controller.view.addSubview(control)
+            return control
+        }
+        let button = shown(UIButton(primaryAction: UIAction { _ in })), symbol = UIView()
         button.addSubview(symbol)
-        page.controller.view.addSubview(button)
         #expect(page.heard(on: button) == [.drag])
         #expect(page.heard(on: symbol) == [.drag], "what is in it is the button too")
+        let menu = UIButton()
+        menu.menu = UIMenu(children: [UIAction(title: "Rename") { _ in }])
+        menu.showsMenuAsPrimaryAction = true
+        #expect(page.heard(on: shown(menu)) == [.drag], "it opens a menu")
         button.isEnabled = false
         #expect(page.heard(on: button) == [.tap, .drag], "there is nothing to press")
+        #expect(page.heard(on: shown(UIControl())) == [.tap, .drag], "nobody hears it pressed")
+    }
+
+    /// The system's own bar, asked where a finger comes down: the ✓ SwiftUI puts there, and the title beside it, which the bar
+    /// draws as a control too.
+    @Test func inASystemBarOnlyTheButtonsKeepTheKeyboard() async throws {
+        let page = TypedPage(in: UIHostingController(rootView: NavigationStack {
+            Color.clear
+                .navigationTitle(Text(verbatim: "Choose workspace"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { IconButton("Save", systemImage: "checkmark") {}.environment(\.inSystemBar, true) }
+                }
+        }))
+        defer { page.close() }
+        page.field.frame.origin.y = 300
+        func heard(at x: (CGRect) -> CGFloat) -> [KeyboardGesture]? {
+            guard let bar = page.window.first(UINavigationBar.self) else { return nil }
+            let place = bar.convert(CGPoint(x: x(bar.bounds), y: bar.bounds.midY), to: page.window)
+            return page.window.hitTest(place, with: nil).map(page.heard)
+        }
+        #expect(await until { heard { $0.maxX - 38 } == [.drag] }, "the ✓")
+        #expect(heard { $0.midX } == [.tap, .drag], "the title")
     }
 
     /// A terminal doesn't say that something is typed in it: the keyboard's coming does.

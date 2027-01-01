@@ -1,4 +1,4 @@
-import type { ThreadGrouping } from '@shared/work'
+import type { ThreadGrouping, ThreadSetup } from '@shared/work'
 import { DEFAULT_PANEL, type PanelLayout } from '../../shared/panel-layout.ts'
 import type { AppLanguage } from '../../shared/l10n'
 import { useSyncExternalStore } from 'react'
@@ -6,6 +6,7 @@ import type { StarAsk } from './star-ask'
 import type { ActiveDays, KofiAsk } from './kofi-ask'
 import type { VoiceTap } from '../../shared/voice-shortcut'
 import type { AccessPage } from '../../shared/computer-access'
+import type { BotRef } from './bot-ref'
 
 /** A stored value, or the fallback when it's missing, unreadable or of another kind (a `null` where a string
  * belongs crashed the chat window). A `null` fallback takes any value. */
@@ -118,6 +119,8 @@ export const prefs = {
   openHiddenSections: pref<string[]>('openHiddenSections', []),
   /** Folded groups of the Threads list, by the group's key: on this device only. */
   foldedThreadSections: pref<string[]>('foldedThreadSections', []),
+  /** The last thread started on the Threads page, which the next opens as: who it was with and what was picked (`keptSetup`). On this device only. */
+  lastNewThread: pref<{ ref: BotRef; setup: ThreadSetup } | null>('lastNewThread', null),
   /** Folded computers of the Workflows list, by computer id: on this device only. */
   foldedWorkflowComputers: pref<string[]>('foldedWorkflowComputers', []),
   /** The workflow canvas's bottom bars (zoom and tools) are folded into one button: on this device only. */

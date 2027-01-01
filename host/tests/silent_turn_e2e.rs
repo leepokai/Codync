@@ -133,7 +133,8 @@ async fn a_thread_the_user_started_goes_on_with_the_next_agent_too() {
     assert_eq!(card["data"]["task"], task, "{card}");
     press(&host, &card, MOVE_ON).await;
     host.task(&bot, "the thread is done", |t| t["id"] == task && t["status"] == "done").await;
-    assert!(last_prompt(&host, &bot, "second").contains("count the walnuts"));
+    let prompt = last_prompt(&host, &bot, "second");
+    assert!(prompt.contains("count the walnuts") && prompt.contains("said nothing for a long time"), "{prompt}");
 }
 
 #[tokio::test]

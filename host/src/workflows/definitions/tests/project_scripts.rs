@@ -30,9 +30,11 @@ fn run(parent: &str, replies: Vec<(&str, Value)>) -> Value {
     let mut state = engine.slice(vec![]).unwrap();
     for (label, answer) in replies {
         assert_eq!(state.fatal, None, "{label}");
-        let agents: Vec<_> = state.fresh.iter().filter(|step| step.kind == "agent").collect();
-        assert_eq!(agents.len(), 1, "{label}: {:?}", state.output);
-        let step = agents[0];
+        let mut agents = state.fresh.iter().filter(|step| step.kind == "agent");
+        let Some(step) = agents.next() else {
+            panic!("missing {label}: {:?}", state.output);
+        };
+        assert!(agents.next().is_none(), "expected only {label}: {:?}", state.output);
         assert_eq!(step.label, label);
         state = engine
             .slice(vec![WorkerCall {

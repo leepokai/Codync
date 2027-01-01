@@ -130,10 +130,10 @@ pub(super) fn asked_again(hub: &Hub, card: &Entry) -> Result<()> {
 
 /// Whether requests `a` and `b` ask the user for the same thing, for the same bot.
 fn same(a: &Value, b: &Value) -> bool {
-    let of = ["kind", "botId", "registryName", "field", "location", "site", "toolkit"];
-    let id = |request: &Value| request["connectorId"].clone();
+    let (id, other) = (&a["connectorId"], &b["connectorId"]);
     // One to install a connector names only the registry's; installed since, it is asked for by its id.
-    of.iter().all(|key| a[*key] == b[*key]) && (id(a) == id(b) || id(a).is_null() || id(b).is_null())
+    (id == other || id.is_null() || other.is_null())
+        && ["kind", "botId", "registryName", "field", "location", "site", "toolkit"].iter().all(|key| a[key] == b[key])
 }
 
 /// `cancel_request`: bot `asker` takes back one of its own requests that still waits. Never a card of Codync's own (an

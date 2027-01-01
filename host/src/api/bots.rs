@@ -351,7 +351,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 // Its `maxThreads` may have made room.
                 work::dispatch(&hub, id);
                 let on = bot["connectors"].as_array().into_iter().flatten().filter_map(Value::as_str);
-                for new in on.filter(|id| !had.iter().any(|on| on == id)) {
+                for new in on.filter(|c| !had.iter().any(|old| old == c)) {
                     requests::connected(&hub, new, requests::Check::Due);
                 }
                 anyhow::Ok(bot)

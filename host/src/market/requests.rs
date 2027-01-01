@@ -177,12 +177,12 @@ async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
     Ok(())
 }
 
-/// Whether `request` is for connector `id`, which is what the registry entries that `are_it` install. One to install it
-/// names no connector until it is done, only the registry's entry.
-fn is_for(request: &Value, id: &str, are_it: impl Fn(&str) -> bool) -> bool {
+/// Whether `request` is for connector `id`. One to install it names no connector until it is done, only the registry's
+/// entry: `installs_it` says whether that entry is the connector's.
+fn is_for(request: &Value, id: &str, installs_it: impl Fn(&str) -> bool) -> bool {
     match request["connectorId"].as_str() {
         Some(connector) => connector == id,
-        None => request["registryName"].as_str().is_some_and(are_it),
+        None => request["registryName"].as_str().is_some_and(installs_it),
     }
 }
 
@@ -602,12 +602,12 @@ pub(super) mod tests {
         })
         .unwrap();
         let on = json!({"id":"bot","connectors":["fixture"]});
-        for (from, method, args) in [
-            ("Extensions, on for the bot", "connectorVerify", json!({"id":"fixture"})),
-            ("the bot's settings, where it was off", "updateBot", on.clone()),
+        let off = json!({"id":"bot","connectors":[]});
+        for (from, before, method, args) in [
+            ("Extensions, on for the bot", &on, "connectorVerify", json!({"id":"fixture"})),
+            ("the bot's settings, where it was off", &off, "updateBot", on.clone()),
         ] {
-            hub.update_bot(&if method == "updateBot" { json!({"id":"bot","connectors":[]}) } else { on.clone() })
-                .unwrap();
+            hub.update_bot(before).unwrap();
             let asked = json!({"connectorId":"fixture","reason":"Connect the test service"});
             let asked = call(&hub, "bot", "request_connection", &asked).await.unwrap();
             let id = asked["requestId"].as_str().unwrap();
@@ -632,7 +632,7 @@ pub(super) mod tests {
         let mut asked = Vec::new();
         for site in ["github.com", "gitlab.com", "github.com"] {
             let r = call(&hub, "bot", "request_login", &json!({"site":site,"reason":"Sign in"})).await.unwrap();
-            asked.push(hub.store.entry(r["requestId"].as_str().unwrap()).unwrap().id);
+            asked.push(r["requestId"].as_str().unwrap().to_owned());
         }
         let reads = asked.iter().map(|id| hub.store.entry(id).unwrap().data["connectionRequest"]["status"].clone());
         assert_eq!(reads.collect::<Vec<_>>(), ["cancelled", "pending", "pending"]);

@@ -21,6 +21,8 @@ struct Samples: View {
         ContentUnavailableView("Nothing here", systemImage: "tray")
         Toggle("On", isOn: $shown).toggleStyle(.switch)
         Text("system_navigation_bar").navigationTitle("Bots")
+        Text("page_under_the_tabs").navigationDestination(isPresented: $shown) { Text("Hi") }
+        Text("Ours").navigationDestination(isPresented: $shown) { Text("Hi").overTabRow() }
         List { Text("system_list") }
         BotList { Text("Not a List { of the system's") }
     }

@@ -16,14 +16,14 @@ tags:
 - runFlow: subflows/start-app.yaml
 # `when` doesn't wait: first let the spinner give way to one page or the other.
 - extendedWaitUntil:
-    visible: "(Connect a computer|Settings)"
+    visible: "(Connect a computer|Threads(, .*)?)"
     timeout: 20000
 - runFlow:
     when:
       visible: "Connect a computer"
     commands:
       - tapOn: "Skip"
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - runFlow:
     when:
       platform: iOS
@@ -56,7 +56,7 @@ tags:
           containsChild: "Show agent logos"
           checked: true
 - runFlow: subflows/start-app.yaml
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - runFlow:
     when:
       platform: iOS
@@ -96,7 +96,7 @@ tags:
 - tapOn: "Original picture"
 - assertVisible: "Original picture"
 - runFlow: subflows/start-app.yaml
-- tapOn: "Settings"
+- runFlow: subflows/settings.yaml
 - scrollUntilVisible:
     element: "Original picture"
 # Back to the default.

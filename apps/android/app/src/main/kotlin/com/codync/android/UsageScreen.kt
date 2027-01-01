@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 
 /**
- * One computer's usage, opened from the Settings tab's Usage card (iOS `UsageSheet` + `UsageView`): its name, what its agents
+ * One computer's usage, opened from Settings' Usage card or a link (iOS `UsageSheet` + `UsageView`): its name, what its agents
  * have used, and behind a button which agents show and in what order. Pull down to refresh.
  */
 @Composable fun UsageScreen(state: AppState?, refresh: (force: Boolean) -> Unit, reload: suspend () -> Unit,
@@ -115,7 +115,7 @@ import kotlinx.serialization.json.JsonObject
 }
 
 /**
- * The Settings tab's Usage card (iOS `UsageSummary`): each shown agent's tightest limit (the weekly one, most often)
+ * Settings' Usage card (iOS `UsageSummary`): each shown agent's tightest limit (the weekly one, most often)
  * as a bar, so how much is left shows without opening anything; a tap opens the whole Usage sheet.
  */
 @Composable internal fun UsageSummary(state: AppState) {

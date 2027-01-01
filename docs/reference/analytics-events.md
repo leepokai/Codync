@@ -563,7 +563,7 @@ host answers and sends it once the host is up.
 | `screen` | iOS / Android | Desktop | Terminal UI |
 |---|---|---|---|
 | `bots` | Bots tab | — (always shown) | — |
-| `extensions` | Extensions tab: its four cards | — | — |
+| `more` | More tab: its four cards | — | — |
 | `workflows` | Workflows, from its card | Workflows page | — |
 | `workflow` | a workflow's details | — | — |
 | `workflowEditor` | — | a workflow's graph | — |
@@ -580,8 +580,8 @@ host answers and sends it once the host is up.
 | `memory` | bot memory (Android: the Memory tab in bot details) | memory tab | memory overlay |
 | `routines` | routines (iPhone: a routine's editor, the list being part of bot details) | a routine's editor | the bot's Details page (its work, follow-ups and routines) |
 | `marketplace` | Extensions, from its card or a link | Extensions | Extensions overlay |
-| `settings` | Settings tab | settings | — |
-| `computers` | Computer management, from Manage computers or a link | computers & devices | — |
+| `settings` | Settings, from the account's sheet | settings | — |
+| `computers` | Computer management, from the account's sheet, Manage computers or a link | computers & devices | — |
 | `usage` | usage | usage | usage overlay |
 | `account` | account sheet | account panel | — |
 | `pairing` | pair a computer after setup (first run: `onboarding_step_viewed`) | pair a phone | pair overlay |

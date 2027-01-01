@@ -2,9 +2,9 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// The Settings tab: what belongs to this iPhone alone (appearance, language, the lead shortcuts call,
-/// notification permission, analytics, Start over). Each computer's own settings (voice chat, push, connection) are in
-/// Computer management (`ComputersView`).
+/// Settings, a page of the Account sheet: what belongs to this iPhone alone (appearance, language, the lead shortcuts
+/// call, notification permission, analytics, Start over). Each computer's own settings (voice chat, push, connection)
+/// are on the page beside it, Computer management (`ComputersView`).
 struct SettingsView: View {
     @Environment(AppStore.self) private var app
     @Environment(\.openURL) private var openURL
@@ -14,16 +14,17 @@ struct SettingsView: View {
     @AppStorage(IconBadge.enabledKey, store: SharedStore.defaults) private var iconBadge = false
     @State private var confirmStartOver = false
     @State private var aboutAnalytics = false
+    @State private var opened: Opened?
+
+    private enum Opened: Identifiable {
+        case state, usage
+        var id: Self { self }
+    }
 
     var body: some View {
         CardForm {
-            Text(L10n.tr("Settings"))
-                .font(.largeTitle.bold())
-                .foregroundStyle(Palette.text)
-                .accessibilityAddTraits(.isHeader)
-
             CardSection {
-                Button { app.showStatus = true } label: {
+                Button { opened = .state } label: {
                     RowLabel("Show status", systemImage: "rectangle.stack.fill", chevron: true)
                 }
                 .buttonStyle(.plain)
@@ -31,7 +32,7 @@ struct SettingsView: View {
 
             if let store = app.currentStore {
                 CardSection {
-                    Button { app.showUsage = true } label: { UsageSummary().environment(store) }
+                    Button { opened = .usage } label: { UsageSummary().environment(store) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("settings-usage")
                 }
@@ -103,8 +104,16 @@ struct SettingsView: View {
                       message: "Signs out of every account and forgets every computer on this iPhone, then shows the welcome again. Your computers keep their bots and chats; pair again to use them.") {
             [DialogAction("Start over", destructive: true) { Task { await app.startOver() } }]
         }
+        .page("Settings", pushed: true)
+        .tracked(.screenViewed(.settings))
+        .codyncSheet(item: $opened) { sheet in
+            switch sheet {
+            case .state: StateSheet()
+            case .usage: UsageSheet()
+            }
+        }
         .task { notificationsAllowed = await PushRegistrar.shared.isAllowed() }
-        // The tab stays alive: coming back from iOS Settings reads the permission again.
+        // Coming back from iOS Settings reads the permission again.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { notificationsAllowed = await PushRegistrar.shared.isAllowed() } }
         }

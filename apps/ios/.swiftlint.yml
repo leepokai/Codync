@@ -124,6 +124,13 @@ custom_rules:
     excluded: '/(BotListView|UsageView|FolderPicker|FolderPage|GroupPage)\.swift$'
     message: "Lay out rows with CardSection (CodyncKit Design/) in a ScrollView. A system List or Form is only for the native List screens in docs/design/ui-conventions.md, listed in this rule's excluded."
     severity: error
+  page_under_the_tabs:
+    name: Page under the tabs
+    # What these folders push lies on the More tab, under the row of tabs.
+    included: '/CodyncUI/(Browser|Marketplace|Workflows)/|/samples\.swift$'
+    regex: 'navigationDestination\([^{]*\{(?![^}]*\.overTabRow\(\))'
+    message: "Put .overTabRow() on the pushed page. A page pushed by another one doesn't get the room its first page leaves for the row of tabs, which then covers its last lines."
+    severity: error
   disable_without_reason:
     name: Disable without a reason
     # A swiftlint:disable (on its own line or after code) on a file's first line or under a line that isn't a comment.

@@ -1,7 +1,7 @@
 package com.codync.android.core
 
 /**
- * The line under a card's name on the Extensions page: what would make somebody open it (CodyncKit `ExtensionLine`), in the
+ * The line under a card's name on the More tab: what would make somebody open it (CodyncKit `ExtensionLine`), in the
  * app's language ([tr] in each of the four). With [needsYou], something behind the card waits for the user.
  */
 data class ExtensionLine(val text: String, val needsYou: Boolean = false) {

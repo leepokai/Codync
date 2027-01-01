@@ -14,8 +14,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.WorkflowRunDetail
 import com.codync.android.core.WorkflowStep
@@ -40,7 +39,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@Composable internal fun WorkflowRunsView(state: AppState, store: AppStore, id: String, back: () -> Unit, open: (String) -> Unit) {
+@Composable internal fun WorkflowRunsView(state: AppState, store: AppStore, id: String, bottomInset: Dp, back: () -> Unit, open: (String) -> Unit) {
     var runs by remember(id) { mutableStateOf<List<com.codync.android.core.WorkflowRunSummary>>(emptyList()) }
     var hasMore by remember(id) { mutableStateOf(false) }
     var error by remember(id) { mutableStateOf<String?>(null) }
@@ -62,7 +61,7 @@ import kotlinx.coroutines.launch
         catch (failure: Exception) { error = failure.message }
     }
     WorkflowScreen("Latest results", back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
+        WorkflowBody(bottomInset, Space.s8) {
             error?.let { Text(tr(it), style = Type.caption, color = Palette.danger) }
             for (run in runs) {
                 Column(Modifier.fillMaxWidth().plainButton { open(run.id) }.padding(vertical = Space.s8)) {
@@ -75,7 +74,7 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable internal fun WorkflowRunView(state: AppState, store: AppStore, workflowId: String, runId: String, back: () -> Unit) {
+@Composable internal fun WorkflowRunView(state: AppState, store: AppStore, workflowId: String, runId: String, bottomInset: Dp, back: () -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.WorkflowRun))
     var run by remember(runId) { mutableStateOf<WorkflowRunDetail?>(null) }
     var error by remember(runId) { mutableStateOf<String?>(null) }
@@ -97,7 +96,7 @@ import kotlinx.coroutines.launch
     val shown = run
     val title = if (shown?.source == "claude") "Claude Code" else tr("Run {number}").replace("{number}", (shown?.number ?: 0).toString())
     WorkflowScreen(title, back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+        WorkflowBody(bottomInset, Space.s16) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary)
             else {
@@ -157,7 +156,7 @@ import kotlinx.coroutines.launch
 }
 
 /** A step run on its own, outside any run (its push opens it): the step alone, its approval answered in place. */
-@Composable internal fun WorkflowStepView(state: AppState, store: AppStore, stepId: String, back: () -> Unit) {
+@Composable internal fun WorkflowStepView(state: AppState, store: AppStore, stepId: String, bottomInset: Dp, back: () -> Unit) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.WorkflowStep))
     var step by remember(stepId) { mutableStateOf<WorkflowStep?>(null) }
     var error by remember(stepId) { mutableStateOf<String?>(null) }
@@ -176,7 +175,7 @@ import kotlinx.coroutines.launch
     }
     val shown = step
     WorkflowScreen(shown?.shownTitle(translator()).orEmpty(), back) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(Space.s20), verticalArrangement = Arrangement.spacedBy(Space.s16)) {
+        WorkflowBody(bottomInset, Space.s16) {
             error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
             if (shown == null) { if (error == null) Text(tr("Loading…"), style = Type.body, color = Palette.secondary) }
             else {

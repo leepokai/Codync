@@ -44,7 +44,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | Bots opens on the last chat, with the bot list in the drawer | open | |
 | A thread's top right as it was before #1915 | built | #1945 |
 | Threads the same way: the last thread, its list in the drawer with ＋ over it | open | |
-| A new thread's three choices over the box: who, where (computer, folder, worktree), what | building | |
+| A new thread's three choices over the box: who, where (computer, folder, worktree), what | built | #1970 |
 | The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |
 | A call's bar on all three tabs, search over the whole screen, bots by status, the iPad's standing sidebar; what this replaces is taken out | open | |
 

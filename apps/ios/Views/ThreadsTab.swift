@@ -43,7 +43,7 @@ struct ThreadsTab: View {
                 }
             }
             .background(Palette.background)
-            .returnsToStart(app.toStart)
+            .returnsToStart(app.toStart[.threads, default: 0])
             .overTabRow()
             .threadChat(Bindable(app).thread, store: { accounts.store(for: $0.ref.computerId) }, openChat: openChat)
             // It becomes the thread's chat once sent.

@@ -307,7 +307,7 @@ struct BotListView: View {
             .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
-        .returnsToStart(app.toStart)
+        .returnsToStart(app.toStart[.bots, default: 0])
         // A plain List's top edge is the hard one (an opaque bar over a hairline): soft, like the chat's.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .scrollContentBackground(.hidden)

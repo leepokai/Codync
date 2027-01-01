@@ -105,7 +105,7 @@ class SmallPhoneBoxTest {
                     header = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + GLASS_HEADER_HEIGHT
                     Box(Modifier.size(360.dp, header + under).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
                         if (thread == null) ChatScreen(state, store, {})
-                        else ThreadChat(bot, thread.id, state, store, inDetails = false, openDetails = null, openArtifact = {}, openThread = {}, back = {})
+                        else ThreadChat(bot, thread.id, state, store, tabs = null, openDetails = null, openArtifact = {}, openThread = {}, back = {})
                     }
                 }
             }

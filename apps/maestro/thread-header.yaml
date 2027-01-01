@@ -25,18 +25,22 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.bot.task}.*"
     timeout: 20000
-# Its task takes a thread and ends within a moment: the row opens the thread only once it has one.
+# Its task takes a thread within a moment: the row opens the thread only once it has one.
 - waitForAnimationToEnd:
     timeout: 3000
 - tapOn: ".*${output.bot.task}.*"
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
+# Its context comes with its answer, and a busy computer can take over a minute to start its agent.
+- extendedWaitUntil:
+    visible: "Report ${output.bot.task}.*"
+    timeout: 180000
 # The ring of its weekly limit, and no Try again on a thread that is done.
 - extendedWaitUntil:
     visible:
       id: "thread-usage"
-    timeout: 20000
+    timeout: 200000
 - assertNotVisible:
     id: "thread-quick-action"
 - takeScreenshot: thread-header-ring

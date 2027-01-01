@@ -204,6 +204,7 @@ MAP = {
     "square.grid.2x2": "grid_view",
     "square.grid.3x3": "apps",
     "square.on.square": "content_copy",
+    "square.split.2x1": "view_column_2",
     "star": "star",
     "star.fill": "star+",
     "star.slash": "star/",  # Material has no struck-out star

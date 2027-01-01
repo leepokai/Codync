@@ -23,6 +23,8 @@ data class ThreadSetup(
     val approval: Approval? = null,
     /** A folder on another computer it works in (with a bot only; its thread still runs here, in the bot's folder). */
     val remote: RemoteFolder? = null,
+    /** With a bot, where in its git project; null: as the bot's worktree mode says. */
+    val place: ThreadPlace? = null,
 ) {
     /**
      * A model with its own settings (effort…): a thread's own, as it starts (`setup.model`) and after ([WorkTask.model],
@@ -78,6 +80,7 @@ data class ThreadSetup(
             })
         }
         remote?.let { put("remote", it.body()) }
+        place?.let { put("place", it.wire) }
     }
 
     companion object {
@@ -97,14 +100,15 @@ data class ThreadSetup(
                 Model.decode(fields["model"]), Approval.decode(fields["approval"]))
         }
 
-        /** A thread with a bot, changing from its setup only the folder (here, or [remote] on another computer) and model
+        /** A thread with a bot, changing from its setup only the folder (here, or [remote] on another computer), [place] and model
          *  picked (null: the bot's); null when it changes nothing. */
-        fun withBot(cwd: String?, model: Model?, remote: RemoteFolder? = null): ThreadSetup? =
-            if (cwd == null && model == null && remote == null) null else ThreadSetup(cwd = cwd.takeIf { remote == null }, model = model, remote = remote)
+        fun withBot(cwd: String?, model: Model?, remote: RemoteFolder? = null, place: ThreadPlace? = null): ThreadSetup? =
+            ThreadSetup(cwd = cwd.takeIf { remote == null }, model = model, remote = remote, place = place).takeIf { it != ThreadSetup() }
     }
 }
 
 /** What a thread runs on as its model chip picks it (iOS `ThreadPick`): the agent and login, and the model with its settings. */
+@Serializable
 data class ThreadPick(val login: Login, val model: ThreadSetup.Model) {
     companion object {
         /** The last thread without a bot's setup (`lastPlainThread`) as a pick (iOS `ThreadPick(last:)`); null without an agent. */

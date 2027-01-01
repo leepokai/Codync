@@ -82,7 +82,7 @@ As it was: two rows, 84 high, the words (up to eight lines in view) over ＋, th
 
 ## Threads
 
-A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread.
+A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread. How it is built: [a new thread](../../design/ui-conventions/new-thread.md).
 
 ## More
 

@@ -96,6 +96,8 @@ export class BotStore extends BotSync {
   /** A bot's other computers (`botComputers` and the calls that change them). */
   readonly remoteComputers = new RemoteComputerCalls((op) => this.withLink(op))
   readonly botExport = new BotExport(this)
+  /** How many threads started here are on their way: the computer hasn't answered yet. */
+  startingThreads = 0
 
   override retire() { this.fileDownloads.retire(); super.retire() }
 
@@ -426,11 +428,12 @@ export class BotStore extends BotSync {
    *  `text`, its task on `setup` where that differs from the bot's: where its task is, the bot's (or the box's) id
    *  and the task's. */
   async startThread(botId: string | null, text: string, setup: ThreadSetup = {}, files: OutgoingFile[] = []): Promise<{ botId: string; taskId: string }> {
+    this.startingThreads++
     // Its files go to the bot first (without one, to the computer's box of threads without a bot).
     const started = await this.withLink(async (c) => {
       const attachments = files.length ? await uploadFiles(c, botId ?? '', files) : undefined
       return c.call<{ botId: string; taskId: string }>('startThread', { ...(botId ? { botId } : {}), text: text.trim(), setup, ...(attachments ? { attachments } : {}) })
-    })
+    }).finally(() => { this.startingThreads-- })
     noteActiveDay()
     return started
   }

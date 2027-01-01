@@ -1,0 +1,101 @@
+package com.codync.android
+
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import com.codync.android.core.AgentCommand
+import com.codync.android.core.Bot
+import com.codync.android.core.Entry
+import com.codync.android.core.HostRoute
+import com.codync.android.core.LinkState
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * A chat's message box over the keyboard of a small phone (docs/guides/composer.md#on-a-small-phone): a page as wide as one of
+ * 360 by 640 dp and as high as its keyboard leaves it, in the place of that phone.
+ */
+class SmallPhoneBoxTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private var header = 0.dp
+
+    /** The list took all the room there was: the box under it showed neither what was typed nor its buttons. */
+    @Test fun aLongListOfCommandsLeavesTheBoxWhole() {
+        open(Bot("small", "Scout", agentCommands = (1..12).map { AgentCommand("check-$it", "What it checks") }), "/")
+        theBoxIsWhole()
+        for (command in listOf("Side question", "New session")) compose.onNodeWithContentDescription(command).assertIsDisplayed()
+    }
+
+    @Test fun aLongMessageStaysUnderTheHeader() {
+        open(Bot("small", "Scout"), LINES)
+        theBoxIsWhole()
+    }
+
+    @Test fun aMentionInALongMessageLeavesTheBoxWhole() {
+        val members = (1..8).map { Bot("member-$it", "Bot $it") }
+        open(Bot("small", "Ship room", kind = "group", members = members.map(Bot::id)), "$LINES @", members)
+        theBoxIsWhole()
+        for (member in members.take(2)) compose.onNodeWithContentDescription(member.name).assertIsDisplayed()
+    }
+
+    @Test fun messagesThatWaitLeaveTheBoxWhole() {
+        val waiting = (1..6L).map { Entry("queued-$it", it, "small", rev = it, kind = "user", data = buildJsonObject { put("text", "Then check number $it"); put("status", "queued") }) }
+        open(Bot("small", "Scout", status = "working"), "And the tests", entries = waiting)
+        theBoxIsWhole()
+        compose.onNodeWithText("Then check number 1").assertIsDisplayed()
+    }
+
+    private fun open(bot: Bot, draft: String, others: List<Bot> = emptyList(), entries: List<Entry> = emptyList()) {
+        val store = previewStore()
+        val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = others + bot, entries = entries,
+            historyEnd = mapOf(bot.id to HistoryEnd.Complete), drafts = mapOf(bot.id to ComposerDraft(bot.id, draft)),
+            connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct))
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                Hosted {
+                    header = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + GLASS_HEADER_HEIGHT
+                    Box(Modifier.size(360.dp, header + UNDER_HEADER).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
+                        ChatScreen(state, store, {})
+                    }
+                }
+            }
+        }
+    }
+
+    /** What is typed and the whole row of buttons show, all under the header. */
+    private fun theBoxIsWhole() {
+        val words = compose.onNode(hasSetTextAction()).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$words starts under the header, at $header", words.top >= header)
+        for (button in listOf("Add files", "Send")) {
+            val node = compose.onNodeWithContentDescription(button).assertIsDisplayed()
+            val bounds = node.getUnclippedBoundsInRoot()
+            assertEquals("$button is as tall as ever", BUTTON.value, bounds.height.value, 0.5f)
+            assertTrue("$button lies under the words", bounds.top >= words.bottom)
+            assertTrue("$button ends on the page", bounds.bottom <= header + UNDER_HEADER)
+        }
+    }
+
+    private companion object {
+        /** What a 312 dp keyboard leaves under the header of a phone 640 dp high with a status bar of 52. */
+        val UNDER_HEADER: Dp = 226.dp
+        val BUTTON = 34.dp
+        val LINES = (1..14).joinToString("\n") { "Line $it of what to check" }
+    }
+}

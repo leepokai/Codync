@@ -13,6 +13,7 @@ the client.
 - [Text and keyboard](#text-and-keyboard)
 - [Attachments](#attachments)
 - [Queued messages](#queued-messages)
+- [On a small phone](#on-a-small-phone)
 - [Draft lifetime](#draft-lifetime)
 - [Verification](#verification)
 
@@ -149,6 +150,21 @@ Right after a Stop, ↑ in the empty box of a bot's own chat with no queued mess
 interrupted (`recallStopped`, desktop and terminal): a [rewind](../features/rewind.md#up-after-a-stop) that answers
 like `recallQueued` and fills the box the same way.
 
+## On a small phone
+
+The phones' box grows with what is typed up to eight lines, then the words scroll in it. On Android it also stops at the
+lower end of the page's header, in a chat, in a thread and over an artifact: a small phone's keyboard leaves room for
+fewer lines. Where room is short, this gives way, in this order (`BoxRoom.kt`):
+
+1. the words, down to the line being typed;
+2. the queued messages over the box, down to one row;
+3. the `/` or the `@` list, down to two rows;
+4. only then the header, which the box goes on over. A screen too small for that too shows less of the list.
+
+The line being typed and the whole row of buttons always show. On a phone of 360 by 640 dp a keyboard of 312 dp leaves
+226 dp under the header: a box of one line takes 106 dp of them, which leaves a long list 114.
+A new part over the box that scrolls says what it can do with (`canDoWith`); any other keeps its whole height.
+
 ## Draft lifetime
 
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
@@ -207,6 +223,9 @@ and removing a capsule, undo, Shift-Return, sending and `/plan`'s capsule in the
 On the iPhone, `ComposerCapsuleTests.swift` puts the real box in a window and presses Backspace twice after `/new `:
 the first takes the space, the second the whole command, out of the box and its saved draft. On both phones the
 `command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
+
+`BoxRoomTest.kt` (Android, JVM) checks the order in which a small phone's parts give way, and `SmallPhoneBoxTest.kt`
+(instrumented) the real chat with a long `/` list, a long message, an `@` in one, and queued messages.
 
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must

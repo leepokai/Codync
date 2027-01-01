@@ -24,9 +24,10 @@ import com.codync.android.core.Bot
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
-/** A list above the box: hugs its rows, scrolls past 280 dp (iOS `ComposerList`). */
-@Composable private fun ComposerList(modifier: Modifier, rows: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
+/** A list above the box of [count] rows: hugs them, scrolls past 280 dp (iOS `ComposerList`), on a small phone past two rows. */
+@Composable private fun ComposerList(count: Int, modifier: Modifier, rows: @Composable () -> Unit) {
+    val least = (Type.subheadline.line() + Space.s10 * 2) * minOf(count, 2) + Space.s6 * 2
+    Column(modifier.fillMaxWidth().canDoWith(least).heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
         .padding(vertical = Space.s6)) { rows() }
 }
 
@@ -55,7 +56,7 @@ import com.kyant.shapes.RoundedRectangle
     pick: (SlashCommand) -> Unit, modifier: Modifier = Modifier) {
     val groups = SlashCommands.groups(commands)
     val translate = translator()
-    ComposerList(modifier) {
+    ComposerList(commands.size, modifier) {
         for ((agent, rows) in groups) {
             if (groups.size > 1 || agent != null) Text(agent?.let(agentName) ?: "Codync",
                 Modifier.fillMaxWidth().semantics { heading() }.padding(start = Space.s14, end = Space.s14, top = Space.s8, bottom = Space.s2),
@@ -69,7 +70,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /** The `@` list in a group: each member's face, name and description, or its address on another computer; tapping one mentions it (iOS `MentionList`). */
 @Composable internal fun MentionList(members: List<Bot>, bots: List<Bot>, mention: (Bot) -> Unit, modifier: Modifier = Modifier) {
-    ComposerList(modifier) {
+    ComposerList(members.size, modifier) {
         for (member in members) ComposerListRow(member.name, member.description.ifEmpty { member.id.takeIf { '@' in it }.orEmpty() }, { mention(member) }) {
             BotAvatar(member, bots, 18.dp)
         }

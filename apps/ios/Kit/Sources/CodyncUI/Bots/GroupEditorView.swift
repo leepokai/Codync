@@ -56,7 +56,7 @@ public struct GroupEditorView: View {
             }
             GroupPage(faces: everyone) {
                 Section {
-                    NameField(name: $name, prompt: defaultName)
+                    GroupNameField(name: $name, prompt: defaultName)
                     TextField(L10n.tr("What this group works on"), text: $about, axis: .vertical)
                         .font(.subheadline)
                         .foregroundStyle(Palette.secondary)
@@ -74,14 +74,13 @@ public struct GroupEditorView: View {
                 }
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: limits)
-            .scrollDismissesKeyboard(.interactively)
         }
         .task { offered = await model.groupCandidates() }
         .deleteBotConfirmation($confirmDelete) { dismiss() }
     }
 
     private var memberGroup: some View {
-        Section {
+        MembersSection {
             ForEach(picked) { bot in
                 MemberRow(bot: bot) { remove(bot) { toggle(bot.id) } }
             }
@@ -98,9 +97,7 @@ public struct GroupEditorView: View {
                     candidate(bot) { toggle(bot.id) }
                 }
                 ForEach(GroupCandidate.byComputer(elsewhere), id: \.computer) { computer, bots in
-                    VStack(alignment: .leading, spacing: Space.s2) { CandidatesHeading(computer: computer, bots: bots) }
-                        .listRowSeparator(.hidden, edges: .bottom)
-                        .listRowInsets(.bottom, 0)
+                    CandidatesHeading(computer: computer, bots: bots)
                     ForEach(bots) { one in
                         candidate(one.bot.face, line: one.online ? nil : RemoteMember.State.asking.line(on: computer)) {
                             toggle(one.bot)
@@ -112,14 +109,7 @@ public struct GroupEditorView: View {
                     addRow("plus") { Text(L10n.tr("Add Member")).foregroundStyle(Palette.text) }
                 }
             }
-        } header: {
-            SectionHeading("Members")
-        } footer: {
-            Text(L10n.tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."))
-                .font(.caption)
-                .foregroundStyle(Palette.secondary)
         }
-        .listRowInsets(.vertical, Space.s10)
     }
 
     private var limitGroup: some View {
@@ -201,28 +191,5 @@ public struct GroupEditorView: View {
             }
             saving = false
         }
-    }
-}
-
-/// A group's name, whole however long: the field wraps, but what it holds is one line, and Return ends the typing.
-private struct NameField: View {
-    @Binding var name: String
-    let prompt: String
-    @FocusState private var typing: Bool
-
-    var body: some View {
-        TextField(prompt, text: $name, axis: .vertical)
-            .foregroundStyle(Palette.text)
-            .submitLabel(.done)
-            .focused($typing)
-            .onChange(of: name) { old, new in
-                let line = OneLine.edited(old, to: new)
-                guard line != new else { return }
-                // After the edit's own update: a field in a list's row doesn't show what the name becomes within it.
-                Task {
-                    name = line ?? old
-                    if line == nil { typing = false }
-                }
-            }
     }
 }

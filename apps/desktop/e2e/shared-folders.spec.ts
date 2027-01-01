@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { api, attach, keepPrefs, openDetails, openPage, sandbox, setPref, workBot } from './sandbox.ts'
+import { api, attach, keepPrefs, openDetails, openPage, sandbox, setPref, withPrefs, workBot } from './sandbox.ts'
 
 // docs/features/work/filling-worktrees.md: a git project's Shared folders, a new thread's place, and a thread
 // without a bot in a folder of its own.
@@ -72,9 +72,10 @@ test("a git project's Shared folders are added and removed in bot settings and s
   }
 })
 
-test('a thread started in a New worktree has the shared folders linked and the .worktreeinclude files copied', async () => {
+test('a thread started in a New worktree has the shared folders linked and the .worktreeinclude files copied, and the next one opens as it was', async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
+  const restorePrefs = await withPrefs(page, { lastNewThread: null, threadsGroup: 'bot', foldedThreadSections: [] })
   const name = `New worktree e2e ${Date.now()}`
   const project = repo()
   let botId: string | undefined
@@ -103,7 +104,35 @@ test('a thread started in a New worktree has the shared folders linked and the .
     expect(existsSync(join(worktree, 'node_modules/pkg/index.js'))).toBe(true)
     // Git passes over the link, so the thread can't commit it.
     expect(execFileSync('git', ['-C', worktree, 'status', '--porcelain'], { encoding: 'utf8' })).not.toContain('node_modules')
+
+    const next = async () => {
+      await openPage(page, 'Threads')
+      await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+      await expect(start.getByRole('heading', { name: `New thread with ${name}` })).toBeVisible()
+      await expect(place).toContainText('New worktree')
+    }
+    await next()
+    await page.reload()
+    await next()
+    // The + of that very bot's group opens the page anew, as the bot is set up; the header's, as the last thread was again.
+    const group = page.locator('aside.sidebar').getByRole('group', { name, exact: true })
+    await group.locator('.thread-section-toggle').hover()
+    await group.getByRole('button', { name: 'New thread', exact: true }).click()
+    await expect(place).toContainText('Here')
+    await next()
+    // The bot it is with already, picked again, changes nothing.
+    await start.locator('.thread-option[title="Choose a bot"]').click()
+    await page.getByRole('menuitemradio', { name, exact: true }).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(place).toContainText('New worktree')
+    // Picked from the menu, a bot starts as it is set up.
+    await start.locator('.thread-option[title="Choose a bot"]').click()
+    await page.getByRole('menuitemradio', { name: 'No bot', exact: true }).click()
+    await start.locator('.thread-option[title="Choose a bot"]').click()
+    await page.getByRole('menuitemradio', { name, exact: true }).click()
+    await expect(place).toContainText('Here')
   } finally {
+    await restorePrefs()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await openPage(page, 'Bots').catch(() => {})
     rmSync(project, { recursive: true, force: true })

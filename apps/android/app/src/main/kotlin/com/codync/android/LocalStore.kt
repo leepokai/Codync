@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.codync.android.core.Computer
+import com.codync.android.core.NewThreadChoice
 import com.codync.android.core.NotificationLevel
 import com.codync.android.core.decodeComputers
 import com.codync.android.core.DeviceIdentity
@@ -165,6 +166,11 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
         ?.let { json.decodeFromString<List<ShareRecipient>>(it.readFully().toString(Charsets.UTF_8)) }.orEmpty()
     fun saveShareRecipients(recipients: List<ShareRecipient>) =
         write(AtomicFile(File(directory, "share-recipients.json")), json.encodeToString(recipients).toByteArray())
+
+    /** Who the last thread started here was with, where it works and what it runs on (iOS `lastNewThread`). */
+    fun lastNewThread(): NewThreadChoice? = AtomicFile(File(directory, "last-new-thread.json")).takeIf { it.baseFile.exists() }
+        ?.let { json.decodeFromString<NewThreadChoice>(it.readFully().toString(Charsets.UTF_8)) }
+    fun saveLastNewThread(choice: NewThreadChoice) = write(AtomicFile(File(directory, "last-new-thread.json")), json.encodeToString(choice).toByteArray())
 
     fun setupComplete(): Boolean = File(directory, "setup-complete").exists()
     fun hasIdentity(): Boolean = synchronized(identityLock) {

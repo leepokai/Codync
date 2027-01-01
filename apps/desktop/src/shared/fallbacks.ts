@@ -80,6 +80,11 @@ export function plainLogin(backends: Backend[], profiles: boolean): Login {
   return start ?? { backend: backends.find((b) => b.available)?.id ?? '', loginProfile: null }
 }
 
+/** What a thread with `bot` starts on until the user picks, as the host starts it (`fallback::threads`; the phones'
+ *  `threadsAgent`): with Thread settings on its threads' agent, else its own, each with its login and model. */
+export const threadsAgent = (bot: Pick<Bot, 'backend' | 'loginProfile' | 'model' | 'modelOptions' | 'threadAgent'>): Fallback =>
+  bot.threadAgent ?? { backend: bot.backend, loginProfile: bot.loginProfile ?? null, model: bot.model ?? null, modelOptions: bot.modelOptions }
+
 /** The logins of agent `backend` the chain (`taken`) doesn't have yet. A login it has comes again only on another model. */
 export function freeLogins(backend: Backend, taken: Login[]): (string | null)[] {
   return agentLogins(backend).filter((loginProfile) => !taken.some((t) => sameLogin(t, { backend: backend.id, loginProfile })))

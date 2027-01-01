@@ -3,7 +3,7 @@ import { app, clipboard, Menu, nativeImage, shell, Tray as ElectronTray } from '
 import type { TrayImage, TraySummary, TraySymbol, WindowCommand } from '../shared/ipc'
 import { prefs, type HostController } from './host-controller'
 import type { Updates } from './updates'
-import { updateAction } from '../shared/update-action'
+import { problemText, updateAction } from '../shared/update-action'
 import { usageRows, type UsageRow } from '../shared/tray-usage'
 import { setShowInDock, showInDock } from './dock'
 import { identity } from './environment'
@@ -234,7 +234,7 @@ export class Tray {
       items.push({ label: this.tr('Last checked {when}').replaceAll('{when}', when), enabled: false })
     }
     if (u.error) {
-      items.push({ label: this.tr(u.error), enabled: false })
+      items.push({ label: this.tr(problemText(u.error)), enabled: false })
       items.push({ label: this.tr('Retry installing update'), click: () => updates.check() })
     }
     return items

@@ -74,6 +74,8 @@ data class AccountContext(
     val shareRecipients: List<ShareRecipient> = emptyList(),
     /** The Bots tab's chats: its own, the bot's used last, then what was opened over it. */
     val chats: List<ShownChat> = emptyList(),
+    /** Who the last thread started here was with, where it works and what it runs on (iOS `lastNewThread`). */
+    val lastNewThread: NewThreadChoice? = null,
     /** The Bots tab's own chat when its computer was removed from this phone: the tab says so until it has another (iOS `selectionIsRemoved`). */
     val removedChat: ShownChat? = null,
     /** The computer the Usage sheet and widget show: the last one a chat was opened or sent on. */
@@ -215,9 +217,11 @@ data class AppState(
     internal val unlimitedThreads: Boolean get() = hello?.get("unlimitedThreads")?.jsonPrimitive?.booleanOrNull == true
     /** The most threads a bot may be set to (`hello.maxThreadsLimit`; 6 from a host before it). */
     internal val maxThreadsLimit: Int get() = hello?.get("maxThreadsLimit")?.jsonPrimitive?.intOrNull?.coerceIn(1, MAX_THREADS) ?: OLD_MAX_THREADS
-    /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */
-    /** A thread without a bot gets a folder of its own when none is sent (`hello.threadFolders`). */
-    internal val threadFolders: Boolean get() = hello?.get("threadFolders")?.jsonPrimitive?.booleanOrNull == true
+    /** The folder a thread without a bot works in when none is picked: null, one of its own that the computer makes
+     *  (`hello.threadFolders`); on an older host its home folder. */
+    internal val plainThreadFolder: String? get() = home.takeIf { it.isNotEmpty() && hello?.get("threadFolders")?.jsonPrimitive?.booleanOrNull != true }
+    /** A thread the user starts may name its place (`setup.place`, `hello.threadPlace`); false on older hosts. */
+    internal val placesThreads: Boolean get() = hello?.get("threadPlace")?.jsonPrimitive?.booleanOrNull == true
     /** A thread's work row names its model, which `setThreadModel` switches (`hello.threadModel`); false before hello or on older hosts. */
     internal val switchesThreadModels: Boolean get() = hello?.get("threadModel")?.jsonPrimitive?.booleanOrNull == true
     /** `setThreadModel` also switches a thread's agent and login (`hello.threadAgent`); false before hello or on older hosts. */
@@ -233,6 +237,7 @@ data class AppState(
     internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
     /** Whether a routine's run takes messages here, and can be renamed, like any thread (`hello.routineRunsTalk`). */
     internal val routineRunsTalk: Boolean get() = hello?.get("routineRunsTalk")?.jsonPrimitive?.booleanOrNull == true
+    /** The computer's home folder, which a folder on it shows as `~`; empty before its hello. */
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 
     /** Connection alone cannot make a cached roster current before event catch-up. */

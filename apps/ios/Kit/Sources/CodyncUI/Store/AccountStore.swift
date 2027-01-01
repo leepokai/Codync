@@ -52,8 +52,13 @@ public final class AccountStore {
                 cancelVoiceCallRequests()
                 keepLast()
             }
-            if let id = selection?.computerId { storage.lastComputerId = id }
+            if let id = selection?.computerId { UsageWidgets.select(id, in: storage) }
         }
+    }
+
+    /// Who the last thread started here was with and where it works.
+    var lastNewThread: NewThreadChoice? {
+        didSet { if !retired { storage.lastNewThread = lastNewThread } }
     }
 
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
@@ -104,6 +109,7 @@ public final class AccountStore {
         // Not through `selection`, which makes its computer the last active one.
         let last = storage.lastBot
         _selection = known.contains { $0.id == last?.computerId } ? last : nil
+        _lastNewThread = storage.lastNewThread
         for computer in saved { open(computer) }
         computerOrder.onChanged = { [weak self] in self?.refreshList() }
         cloudMachine?.onAccountChanged = { [weak self] removed in

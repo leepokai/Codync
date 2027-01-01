@@ -33,7 +33,7 @@ class LiveManagementTest {
             compose.openBotList()
             compose.onNodeWithContentDescription("New").performClick()
             compose.onNodeWithText("New group chat").performClick()
-            // The member tiles, over the list's rows behind the sheet: those share the bot's name, and the open chat's is selected too.
+            // The form's rows, over the list's rows behind the sheet: those share the bot's name, and the open chat's is selected too.
             fun tile(name: String) = compose.onAllNodes(hasContentDescription(name) and isSelectable()).onLast()
             tile(member.name).performScrollTo().performClick().assertIsSelected()
             tile(parent.name).performScrollTo().performClick().assertIsSelected()

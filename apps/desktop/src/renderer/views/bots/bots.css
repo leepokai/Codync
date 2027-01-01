@@ -146,9 +146,17 @@ textarea.field-box {
   border-radius: 50%;
 }
 
-/* New bot and new group chat (NewBotView): the face, a centered name, the choices, then the buttons. */
+/* New bot and new group chat (CreateSheet): the form, then the buttons. */
 .create-sheet {
   width: 400px;
+}
+/* As large as the group's editor, which it looks like, and taller for more bots, as far as the window goes. */
+.create-sheet.of-group {
+  width: 420px;
+  min-height: min(560px, var(--tallest));
+}
+.create-sheet.of-group .card-form {
+  flex: 1 1 auto;
 }
 .create-body {
   flex: 1 1 auto;
@@ -162,20 +170,9 @@ textarea.field-box {
   font-size: var(--text-title3);
   padding: var(--space-10) var(--space-12);
 }
-.create-members {
-  width: 100%;
-}
-.create-member {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-4);
-  width: 68px;
-  padding: var(--space-2) 0;
-  transition: transform var(--press);
-}
-.create-member-name {
-  max-width: 100%;
+.create-error {
+  padding: var(--space-8) var(--space-20);
+  text-align: center;
 }
 .create-footer {
   padding: var(--space-12) var(--space-20) var(--space-20);
@@ -248,69 +245,48 @@ textarea.field-box {
   font-weight: 600;
 }
 
-/* Group editor (Grok Bot's group details): identity on top, then a plain member list. */
-.group-scroll {
+/* A group's page (GroupPage): cards of rows, whose fields have no box of their own. */
+.group-field {
   flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.group-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-24);
-  padding: var(--space-8) var(--space-20) var(--space-24);
-}
-.group-identity {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-10);
-}
-.group-name,
-.group-about {
-  width: 100%;
-  text-align: center;
-  background: transparent;
-  color: var(--text);
-  resize: none;
+  min-width: 0;
   field-sizing: content;
 }
-.group-name {
-  font-size: var(--text-title);
-  font-weight: 600;
-  margin-top: var(--space-6);
+/* The name made of the bots picked stays on one line, so picking moves no row. What that has no room for fades out:
+   Chromium draws no "…" in a field that wraps. */
+.group-name::placeholder {
+  height: 1lh;
+  overflow: hidden;
+  word-break: break-all;
+  mask-image: linear-gradient(to left, transparent, #000 1em);
 }
 .group-about {
-  font-size: var(--text-body);
   color: var(--secondary);
-  line-height: 1.35;
 }
-.group-name::placeholder,
-.group-about::placeholder {
-  color: var(--tertiary);
+/* A face is a little higher than what stands in the other rows; the row is not. */
+.group-member {
+  margin: calc(-1 * var(--space-2)) 0;
 }
-.group-search {
-  margin: var(--space-6) 0;
-  background: var(--surface);
+/* Its glyph where the other rows' end. */
+.group-remove {
+  margin-right: calc(-1 * var(--space-8));
 }
-.group-note {
-  padding: var(--space-10) 0 0;
+/* A row that is a button: lit to the card's edges under the pointer. */
+.group-choice {
+  transition: background-color var(--hover), transform var(--press);
 }
-.group-delete {
-  align-self: flex-start;
-  font-size: var(--text-body);
-  font-weight: 400;
-  color: var(--danger);
+.group-choice:hover {
+  background: var(--field);
 }
-.group-section-title {
-  font-size: var(--text-body);
-  font-weight: 600;
-  color: var(--secondary);
-  padding-bottom: var(--space-4);
+.card-row:first-child > .group-choice {
+  border-top-left-radius: var(--radius-l);
+  border-top-right-radius: var(--radius-l);
 }
-.group-computer {
-  padding: var(--space-10) 0 var(--space-4);
+.card-row:last-child > .group-choice {
+  border-bottom-left-radius: var(--radius-l);
+  border-bottom-right-radius: var(--radius-l);
 }
+
+/* The members in a group's details (DetailsPanel). */
 .member-row {
   display: flex;
   align-items: center;

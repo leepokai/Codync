@@ -373,7 +373,9 @@ private extension CALayer {
 
 private extension UIView {
     var firstArtifactPage: ArtifactPage? { first(ArtifactPage.self) }
+}
 
+extension UIView {
     func first<Kind: UIView>(_ kind: Kind.Type) -> Kind? {
         (self as? Kind) ?? subviews.lazy.compactMap { $0.first(kind) }.first
     }

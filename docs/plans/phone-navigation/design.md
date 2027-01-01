@@ -82,11 +82,11 @@ As it was: two rows, 84 high, the words (up to eight lines in view) over ＋, th
 
 ## Threads
 
-A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread.
+A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread. How it is built: [a new thread](../../design/ui-conventions/new-thread.md).
 
 ## More
 
-Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [phone navigation](../../design/ui-conventions/phone-navigation.md#more). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
+Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [phone navigation](../../design/ui-conventions/phone-more.md). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
 
 ## Links and what opens them
 

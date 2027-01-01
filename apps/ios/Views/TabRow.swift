@@ -78,6 +78,7 @@ private struct WithTabRow: ViewModifier {
     let away: Bool
     let dots: [AppTab: NotificationDot]
     let choose: (AppTab) -> Void
+    @Environment(AppStore.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var width
     /// What the system keeps free at the end of the screen, a home indicator's until it is measured.
@@ -89,7 +90,7 @@ private struct WithTabRow: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.tabRowTop, width == .regular ? 0 : TabRow.top(over: kept))
-            .environment(\.keyboardIsUp, keyboardIsUp)
+            .onChange(of: keyboardIsUp) { app.keyboardIsUp = keyboardIsUp }
             .overlay {
                 let gone = width == .regular || away || keyboardIsUp
                 ZStack {

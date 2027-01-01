@@ -1,5 +1,5 @@
 ---
-description: Read when adding a phone screen, sheet or dialog with a text field, when the phones' keyboard stays up or goes when it shouldn't, or when a view sees to its keyboard itself.
+description: Read when adding a phone screen, sheet or dialog with a text field, when the phones' keyboard stays up or goes when it shouldn't, when a sheet or an iPad's tab starts over as the keyboard goes, or when a view sees to its keyboard itself.
 ---
 
 # The phones' keyboard
@@ -9,7 +9,9 @@ On both phones two gestures put the keyboard away wherever something is typed: o
 - **A drag down**, anywhere. What scrolls there scrolls with the same drag, but a sheet stays where it is and a dialog stays open: while something is typed the first drag is about the keyboard, and the next one closes the sheet.
 - **A tap on empty ground.** A button, a row, a link or another field takes its first tap as ever, and the keyboard stays up for it. A tap beside a dialog still closes it.
 
-A tab that comes in front of the one typed in puts it away as well, however it got there: a link, an alert, or on an iPad its row of tabs, which a keyboard leaves in reach (`Drawer.putKeyboardAway` on iPhone, `TabLayer` on Android).
+A tab that comes in front of the one typed in puts it away as well, however it got there: a link, an alert, or on an iPad its row of tabs, which a keyboard leaves in reach. iOS sees to that by itself, `TabLayer` on Android.
+
+**On iPhone and iPad nothing that changes with the keyboard goes into the environment** (`keyboard_in_environment` in `apps/ios/.swiftlint.yml`). It goes on to the tabs and to every sheet over a page, and SwiftUI gives them their state again in the middle of what made the keyboard go: an iPad's new tab stayed blank under a keyboard nobody typed on, and a key saved four sheets deep closed two of them (iOS 27.2). A page reads its room in a `GeometryReader` (`PageEnd.swift`), and the one view that waits for the keyboard reads `AppStore.keyboardIsUp`.
 
 What was typed stays, a word still being composed (Zhuyin, Pinyin) too. With a hardware keyboard, and so none on the screen, both gestures do what they do while nothing is typed.
 

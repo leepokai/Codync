@@ -1,6 +1,8 @@
 package com.codync.android
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,12 +10,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,12 +21,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentMode
 import com.codync.android.core.LinkState
@@ -40,21 +44,27 @@ import com.codync.android.core.pick
 import com.codync.android.core.setup
 import com.codync.android.design.*
 
-// A thread the user starts from the Threads tab (the desktop's `ThreadStart`): a chat nothing was said in yet, pushed
-// over the list, with who it's with in the middle, the chat's box at the end, and over that who it is with, where it works
+// The page a thread starts from, the Threads tab's while a new one stands in it (the desktop's `ThreadStart`, iOS `NewThreadView`): a
+// chat nothing was said in yet, with who it's with in the middle, the chat's box at the end, and over that who it is with, where it works
 // and what it runs on (NewThreadPills.kt), each as the last thread started here had it, so one can be sent without choosing.
 // With a bot the model is that of its threads until one is picked; the bot's own setup (permissions…) stays. Without a bot it
 // runs on the agent and model the panel picks (with its permission control), at first the last such thread's on that computer in
 // its mode, else in the agent's Auto mode. Text only: the phones don't send files with a new thread.
 
-/** The bots a thread can start with now (desktop `threadBots`): [roster]'s own bots, no group chats, on computers online that start threads. */
-internal fun threadBots(roster: List<WorkingBot>): List<WorkingBot> = roster.filter { of ->
-    !of.bot.plain && of.bot.kind != "group" && of.state.actualConnection is LinkState.Ready && of.state.startsThreads
+/** What a thread can start with: one of the [bots], or without a bot one of the computers [plains]. A computer out of reach counts too, so ＋
+ *  doesn't come and go with every connection. */
+internal class ThreadStarts(val bots: List<WorkingBot>, val plains: List<AppState>) {
+    val any: Boolean get() = bots.isNotEmpty() || plains.isNotEmpty()
 }
 
-/** Those of [shown] where a thread may start without a bot (desktop `plainStores`): online, with an agent ready. */
-@Composable internal fun plainComputers(shown: List<AppState>): List<AppState> =
-    shown.filter { it.actualConnection is LinkState.Ready && it.startsThreadsWithoutBot && readySeats(it, Login("")).isNotEmpty() }
+/** What starts a thread among the bots of [roster] (no group, nor the box without a bot; iOS `threadBots`) and the computers [shown]: of
+ *  those that start one without a bot, the connected ones alone where there are any (iOS `plainThreadStores`). */
+@Composable internal fun threadStarts(roster: List<WorkingBot>, shown: List<AppState>): ThreadStarts {
+    val able = shown.filter { it.startsThreadsWithoutBot && readySeats(it, Login("")).isNotEmpty() }
+    return ThreadStarts(roster.filter { !it.bot.plain && it.bot.kind != "group" && it.state.startsThreads }, able.filter { it.isConnected }.ifEmpty { able })
+}
+
+private val AppState.isConnected: Boolean get() = actualConnection is LinkState.Ready
 
 /** Claude Code where it's ready on [plain], else the first agent that is (the desktop's); no agent without one. */
 @Composable private fun defaultAgent(plain: AppState?): ThreadPick {
@@ -63,30 +73,33 @@ internal fun threadBots(roster: List<WorkingBot>): List<WorkingBot> = roster.fil
 }
 
 /** The draft a new thread is written in, one per computer (it stays when the bot changes). */
-private const val NEW_THREAD_DRAFT = "thread/new"
+internal const val NEW_THREAD_DRAFT = "thread/new"
 
 private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREAD_DRAFT]?.text.orEmpty()
 
 /**
- * The page a new thread starts from, with one of [bots] or without one on one of [plains], at first as the [last] was. Sent, [opened]
- * puts the new thread's chat in its place (null: it had no thread in time; a bot's details open instead). A failure shows under the
- * box and keeps the text.
+ * The page a new thread starts from, on the tab as [tabs] say, with what [starts] has, at first as the last one was. [states]: every
+ * computer. Sent, the thread takes the page's place ([beginThread]); a failure shows under the box and keeps the text. [typing]: the
+ * box is to take the keyboard, once; [typed] hears that it did.
  */
-@Composable internal fun NewThreadPage(bots: List<WorkingBot>, plains: List<AppState>, states: List<AppState>, last: NewThreadChoice?, accounts: AccountStore,
-    back: () -> Unit, opened: (ThreadRef?) -> Unit) {
-    // Who it is with and where it works, once the user picked; until then as the last one, while that can be.
-    var picked by remember { mutableStateOf<NewThreadChoice?>(null) }
+@Composable internal fun NewThreadPage(app: AccountContext, starts: ThreadStarts, states: List<AppState>, accounts: AccountStore, tabs: ChatOnTabs, typing: Boolean,
+    typed: () -> Unit) {
+    if (LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.NewThread))
+    val plains = starts.plains
+    // The bots it can be with now; with nothing connected yet the page opens as it will be.
+    val offered = starts.bots.filter { it.state.isConnected }
+    val able = if (offered.isEmpty() && plains.none { it.isConnected }) starts.bots else offered
+    // Who it is with and where it works, once something was picked or typed; until then as the last one, while that can be.
+    val picked = app.threads.picked
     val choice = picked?.takeIf { accounts.store(it.computerId) != null }
-        ?: NewThreadChoice.first(last, bots.map { it.on }, bots.firstOrNull { it.bot.lead }?.on, plains.map { it.computer.id })
+        ?: NewThreadChoice.first(app.lastNewThread, able.map { it.on }, able.firstOrNull { it.bot.lead }?.on, plains.map { it.computer.id })
     // The computer it starts on.
     val box = choice?.let { on -> states.firstOrNull { it.computer.id == on.computerId } }
     val store = choice?.let { accounts.store(it.computerId) }
-    // Nothing left to start a thread with.
-    LaunchedEffect(box == null || store == null) { if (box == null || store == null) back() }
     if (choice == null || box == null || store == null) return
     // Words in the box are for whom it showed as they were typed.
-    val typed = box.drafts[NEW_THREAD_DRAFT]?.text?.isNotEmpty() == true
-    LaunchedEffect(typed) { if (typed && picked == null) picked = choice }
+    val hasWords = box.drafts[NEW_THREAD_DRAFT]?.text?.isNotEmpty() == true
+    LaunchedEffect(hasWords) { if (hasWords && picked == null) accounts.pickNewThread(choice) }
     // On another computer the words in the box go along, and what was typed for that one waits here.
     fun choose(next: NewThreadChoice) {
         val other = accounts.store(next.computerId)
@@ -95,10 +108,10 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
             store.editDraft(NEW_THREAD_DRAFT, other.newThreadDraft)
             other.editDraft(NEW_THREAD_DRAFT, words)
         }
-        picked = next
+        accounts.pickNewThread(next)
     }
     // Null for no bot, or for one that went away with its computer.
-    val bot = bots.firstOrNull { it.on == choice.bot }
+    val bot = starts.bots.firstOrNull { it.on == choice.bot }
     val plain = box.takeIf { choice.botId == null }
     // Without a bot, what it runs on, and the mode the last one started in, while on its agent (null: the agent's Auto mode).
     // Another computer starts from its own.
@@ -117,38 +130,36 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     var choosingModel by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var composerHeight by remember { mutableIntStateOf(0) }
-    var left by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) { onDispose { left = true } }
-    val density = LocalDensity.current
+    val focus = LocalFocusManager.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    // A thread chat's page: glass Back over the stage, its top edge soft as the chat's.
+    // A chat's page: the button to the thread list over the stage, its top edge soft as the chat's.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
             ScrollEdge(Edge.Top, top + 56.dp)
-            Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { GlassBackButton(back) }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.imePadding().navigationBarsPadding()) {
+            TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
+            Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading() }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(top + GLASS_HEADER_HEIGHT)
+                .overTabs(tabs.room)) {
+                tabs.requests()
                 BoxPillRow {
-                    NewThreadWho(bots, plains, choice, ::choose)
+                    NewThreadWho(bot, offered, plains, choice, ::choose)
                     if (bot != null || plain != null) {
                         NewThreadWhere(plains, bot?.bot, box, store, choice, ::choose)
                         NewThreadModel(box, store, shown) { choosingModel = true }
                     }
                 }
-                ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, accessory = {}, placeholder = tr("What should it work on?"), ready = ready) { message, _ ->
+                ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, accessory = {}, placeholder = tr("What should it work on?"), ready = ready,
+                    modifier = Modifier.weight(1f, fill = false), typing = typing, typed = typed) { message, _ ->
                     failure = null
                     val setup = if (choice.botId == null) ThreadSetup.plain(agent.login, choice.cwd ?: box.plainThreadFolder, agent.model.id, agent.model.options, approval)
                         else bot?.bot?.setup(choice, box.placesThreads)
-                    store.startThread(choice.botId, message, setup?.body(), failed = { failure = it }) { ref ->
-                        accounts.noteNewThread(choice)
-                        // Left meanwhile: a draft written since on a page opened again stays, and nothing opens.
-                        if (store.newThreadDraft == message) store.editDraft(NEW_THREAD_DRAFT, "")
-                        if (!left) opened(ref)
-                    }
+                    accounts.beginThread(store, choice, message, setup?.body()) { failure = it }
                 }
-                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s12), style = Type.caption, color = Palette.danger) }
+                failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s16), style = Type.caption, color = Palette.danger) }
             }
         }) {
-            NewThreadIntro(bot, plain, agent.login,
-                Modifier.fillMaxSize().padding(start = Space.s24, end = Space.s24, top = top + GLASS_HEADER_HEIGHT, bottom = with(density) { composerHeight.toDp() }))
+            // As a tap on a chat: the keyboard goes, which had the tabs' place.
+            NewThreadIntro(bot, plain, agent.login, top + GLASS_HEADER_HEIGHT, composerHeight,
+                Modifier.fillMaxSize().pointerInput(focus) { detectTapGestures { focus.clearFocus() } })
         }
     CodyncSheet(choosingModel, { choosingModel = false }) {
         // With a bot: the thread's model on the agent and login its threads start on, which stay.
@@ -163,13 +174,38 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     }
 }
 
-/** Who it's with, in the page's middle: [bot], or without one the agent [login] runs on [plain]. */
-@Composable private fun NewThreadIntro(bot: WorkingBot?, plain: AppState?, login: Login, modifier: Modifier) {
+/**
+ * Who it's with: [bot], or without one the agent [login] runs on [plain]. In the middle between the page's bar, which ends at [bar], and the
+ * box ([box] pixels from the page's end, 0 before that was measured), and only while the whole of it has room there: a keyboard, a long
+ * message and large text can take that. TalkBack then finds its words in the bar: without a bot, no choice over the box says the agent's name.
+ */
+@Composable private fun NewThreadIntro(bot: WorkingBot?, plain: AppState?, login: Login, bar: Dp, box: Int, modifier: Modifier) {
     val name = bot?.bot?.name ?: plain?.let { backendName(it, login.backend) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s12, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (bot != null) BotAvatar(bot.bot, bot.state.bots, 72.dp)
-        else if (plain != null) AgentIcon(agentRegistry(plain, login.backend), 56.dp)
-        if (name != null) Text(fill(tr("New thread with {name}"), "name" to name), Modifier.semantics { heading() },
-            style = Type.title2.semibold, color = Palette.text, textAlign = TextAlign.Center)
+    val words = name?.let { fill(tr("New thread with {name}"), "name" to it) }
+    var fits by remember { mutableStateOf<Boolean?>(null) }
+    // It opens as it has room, and fades when that changes.
+    val seen = fits?.let { animateFloatAsState(if (it) 1f else 0f, Motion.fade(), label = "Intro").value }
+    Layout(listOf<@Composable () -> Unit>({
+        // Clear of the bar and of the box, too.
+        Column(Modifier.padding(horizontal = Space.s24, vertical = Space.s8), Arrangement.spacedBy(Space.s12), Alignment.CenterHorizontally) {
+            if (bot != null) BotAvatar(bot.bot, bot.state.bots, 72.dp)
+            else if (plain != null) AgentIcon(agentRegistry(plain, login.backend), 56.dp)
+            if (words != null) Text(words, Modifier.semantics { heading() }, style = Type.title2.semibold, color = Palette.text, textAlign = TextAlign.Center)
+        }
+    }, {
+        if (words != null) Box(Modifier.semantics { contentDescription = words; heading() })
+    }), modifier) { (intro, spoken), page ->
+        val whole = intro.single().measure(Constraints(maxWidth = page.maxWidth))
+        val room = page.maxHeight - bar.roundToPx() - box
+        val hasRoom = box > 0 && whole.height <= room
+        if (box > 0) fits = hasRoom
+        val alpha = seen ?: if (hasRoom) 1f else 0f
+        // Beside the button at the bar's start. The page has no width yet while a wide window first finds its place.
+        val start = (Space.s16 + HEADER_BUTTON + Space.s8).roundToPx()
+        val line = spoken.singleOrNull()?.measure(Constraints.fixed((page.maxWidth - 2 * start).coerceAtLeast(0), HEADER_BUTTON.roundToPx()))
+        layout(page.maxWidth, page.maxHeight) {
+            if (alpha > 0f) whole.placeWithLayer((page.maxWidth - whole.width) / 2, bar.roundToPx() + (room - whole.height) / 2) { this.alpha = alpha }
+            else line?.place(start, bar.roundToPx() - line.height)
+        }
     }
 }

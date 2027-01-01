@@ -26,8 +26,8 @@ import com.kyant.shapes.RoundedRectangle
 
 /** A list above the box: hugs its rows, scrolls past 280 dp (iOS `ComposerList`), on a small phone past the first [least] of them. */
 @Composable private fun ComposerList(modifier: Modifier, least: Int = 2, rows: @Composable () -> Unit) {
-    Box(modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
-        .padding(vertical = Space.s6)) { RowsToScroll(least, rows) }
+    RowsToScroll(least, modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
+        .padding(vertical = Space.s6), rows)
 }
 
 /** A row of a list above the box: its icon, name and what it is, beside it where it has room for a few words, else under

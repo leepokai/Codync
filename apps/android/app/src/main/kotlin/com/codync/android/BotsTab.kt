@@ -85,7 +85,7 @@ import com.codync.android.design.*
 
 /** The Bots tab before there is a bot: what its computers wait for ([outdated]: those the list shows that need an update), or how to
  *  make the first one (iOS `NoChatPage`). */
-@Composable internal fun NoChatPage(app: AccountContext, states: List<AppState>, outdated: List<AppState>, accounts: AccountStore,
+@Composable internal fun NoChatPage(app: AccountContext, states: List<AppState>, shown: List<String>, outdated: List<AppState>, accounts: AccountStore,
     leading: @Composable () -> Unit, create: NewChats, manage: () -> Unit, bottomInset: Dp) {
     if (LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Bots))
     val summary = connectionSummary(states)
@@ -93,7 +93,7 @@ import com.codync.android.design.*
         HeaderStage(bottomInset, { ListHeader(leading, tr("Bots"), TitleLine.Words(summary.filled(tr(summary.template)))) }) { room ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
                 UpdateNotices(outdated, accounts)
-                if (outdated.isEmpty()) EmptyRoster(create.bot, states.waitsForBots(app.chats.firstOrNull()), hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
+                if (outdated.isEmpty()) EmptyRoster(create.bot, states.waitsForBots(app.chats.firstOrNull(), shown), hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
             }
         }
         TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))

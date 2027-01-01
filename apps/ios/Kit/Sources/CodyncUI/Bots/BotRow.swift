@@ -18,7 +18,7 @@ public struct BotRow: View {
         self.chosen = chosen
     }
 
-    private let avatar: CGFloat = 34
+    private let avatar = drawerMark
 
     /// Original picture: the agent's picture is the face on every row, a hidden one included (a group's, its members'
     /// agents). Otherwise the character, with `agent`'s logo in the corner.

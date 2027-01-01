@@ -180,13 +180,16 @@ public final class AccountStore {
         storage.lastBot = selection
     }
 
-    /// A computer is sending its bots for the first time: which one leads the list isn't known yet.
-    public var awaitsBots: Bool { stores.values.contains(where: \.awaitsBots) }
+    /// A computer is sending its bots for the first time.
+    public var awaitsBots: Bool { awaitsBots(of: Set(stores.keys)) }
+
+    /// One of the computers in `shown` is: a list without a computer doesn't wait for it.
+    public func awaitsBots(of shown: Set<ComputerID>) -> Bool { stores.contains { shown.contains($0.key) && $0.value.awaitsBots } }
 
     /// The bot at the top of a list of the computers in `shown`, a pinned one if there is any; with every bot hidden, the
     /// first of those. Nil while it isn't known (`awaitsBots`).
     public func firstBot(of shown: Set<ComputerID>) -> BotReference? {
-        guard !awaitsBots else { return nil }
+        guard !awaitsBots(of: shown) else { return nil }
         let bots = roster(of: shown)
         let listed = computers.filter { shown.contains($0.id) }.compactMap { stores[$0.id] }
         return (bots.first(where: \.bot.pinned) ?? bots.first ?? HiddenRoster.items(listed, listed: listed, accountId: accountId).first)?.ref

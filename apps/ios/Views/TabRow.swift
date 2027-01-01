@@ -104,7 +104,14 @@ private struct WithTabRow: ViewModifier {
                 .ignoresSafeArea(edges: .bottom)
                 .animation(reduceMotion ? Motion.fade : Motion.layout, value: gone)
             }
-            .background { Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { covered = $0 } }
+            .background {
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { now in
+                    // A keyboard that goes by itself is measured as gone while it still slides out: the row's room, given back in one
+                    // go, would lift the page before it comes down. One that a finger pulls down is measured on its way.
+                    let back = TabRow.room(over: kept, covered: now) - TabRow.room(over: kept, covered: covered)
+                    withAnimation(back > Space.s16 ? Motion.layout : nil) { covered = now }
+                }
+            }
             .background {
                 Color.clear
                     .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { kept = $0 }

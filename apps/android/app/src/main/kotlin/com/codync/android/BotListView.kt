@@ -263,8 +263,11 @@ private class RosterBlock(private val context: Context, val key: String, private
             } }
             // Only hidden bots: the Hidden section is the list.
             if (shown.all { roster(it.bots).isEmpty() && it.mismatch == null && hiddenBots(it.bots).isEmpty() }) item("empty") {
+                // Only a shown computer's are waited for.
+                val waits = shown.any(AppState::awaitsBots)
+                if (!waits) LaunchedEffect(shownIds) { for (id in shownIds) accounts.store(id)?.listedEmpty() }
                 // Computers that turned this phone away count as none: the way on is in Computers.
-                EmptyRoster(create.bot, waits = states.any(AppState::awaitsBots), hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
+                EmptyRoster(create.bot, waits, hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
             }
             items(lines, key = ListLine::key) { line ->
                 when (line) {
@@ -314,9 +317,11 @@ private class RosterBlock(private val context: Context, val key: String, private
     toggle: () -> Unit) {
     val state = owner.state
     val id = state.computer.id
+    // Not synced while it needs an update or still sends them: "No bots yet" wouldn't be true; nor over its Hidden section.
+    val empty = state.mismatch == null && !state.awaitsBots && showsNoBots(state.bots)
+    LaunchedEffect(empty && !folded) { if (empty && !folded) owner.store.listedEmpty() }
     Column(reorderable(reorder, id)) {
-        // Not synced while it needs an update or still sends them: "No bots yet" wouldn't be true; nor over its Hidden section.
-        ComputerSection(state, empty = state.mismatch == null && !state.awaitsBots && showsNoBots(state.bots), folded = folded, stale = stale,
+        ComputerSection(state, empty, folded = folded, stale = stale,
             toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) }, drag = reorder.handle(id), dot = dot,
             reconnect = { headingTapped(ComputerHeadingTarget.Reconnect) { owner.store.reconnect() } }.takeIf { state.canReconnect })
         state.mismatch?.let { UpdateNeededCard(state, it, owner.store::requestHostUpdate, Modifier.padding(Space.s8)) }

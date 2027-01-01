@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -104,7 +105,8 @@ private fun Modifier.faint(state: AppState) = if (state.unreachable) graphicsLay
             place?.let { append("$it · ") }
             withStyle(id) { append(workflow.id.take(8)) }
         }, style = Type.footnote, color = Palette.secondary, maxLines = rowLines, overflow = TextOverflow.MiddleEllipsis)
-        WorkflowOutcome(workflow, rowLines)
+        // The dot says it already while it needs the user: TalkBack reads it once.
+        Box(if (workflow.needsYou) Modifier.clearAndSetSemantics {} else Modifier) { WorkflowOutcome(workflow, rowLines) }
     }, Modifier.faint(state), opensPage = true) {
         Box(Modifier.size(MARK).background(Palette.field, RoundedRectangle(Radius.tile(MARK))), contentAlignment = Alignment.Center) {
             Symbol("workflow", size = 19.dp, tint = Palette.text)

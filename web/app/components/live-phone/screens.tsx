@@ -138,7 +138,10 @@ function Now({ activity }: { activity: NonNullable<Chat["activity"]> }) {
 }
 
 /** One notification dot, no number: amber while a card waits, else the ink while unread. */
-const dotOf = (c: Chat) => (c.activity?.needs ? palette.warning : c.unread > 0 ? palette.accentFill : null);
+const dotOf = (c: Chat) => {
+  if (c.activity?.needs) return { color: palette.warning, label: "Needs you" };
+  return c.unread > 0 ? { color: palette.accentFill, label: "Unread" } : null;
+};
 
 /** The drawer's list (`DrawerHeader`, `BotRow`). Its rows keep their places while it is open. */
 export function Roster({ chats, chosen, open }: { chats: Chat[]; chosen: string; open: (id: string) => void }) {
@@ -181,9 +184,7 @@ export function Roster({ chats, chosen, open }: { chats: Chat[]; chosen: string;
                   </span>
                   {c.activity && <Now activity={c.activity} />}
                 </span>
-                {dot && (
-                  <span className="size-[10px] shrink-0 rounded-full" style={{ background: dot }} aria-label={dot === palette.warning ? "Needs you" : "Unread"} />
-                )}
+                {dot && <span className="size-[10px] shrink-0 rounded-full" style={{ background: dot.color }} aria-label={dot.label} />}
               </button>
             </li>
           );

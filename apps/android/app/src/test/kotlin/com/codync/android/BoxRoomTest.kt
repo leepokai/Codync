@@ -107,8 +107,8 @@ class BoxRoomTest {
     }
 
     /** Five rows that take [height] together and scroll. */
-    @Composable private fun Rows(tag: String, height: Dp, least: Int) = Box(Modifier.testTag(tag).fillMaxWidth().verticalScroll(rememberScrollState())) {
-        RowsToScroll(least) { repeat(5) { Box(Modifier.fillMaxWidth().height(height / 5)) } }
+    @Composable private fun Rows(tag: String, height: Dp, least: Int) = RowsToScroll(least, Modifier.testTag(tag).verticalScroll(rememberScrollState())) {
+        repeat(5) { Box(Modifier.fillMaxWidth().height(height / 5)) }
     }
 
     private fun bounds(part: String): DpRect = compose.onNodeWithTag(part).getUnclippedBoundsInRoot()

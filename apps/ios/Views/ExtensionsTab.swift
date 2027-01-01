@@ -111,6 +111,7 @@ struct ExtensionsTab: View {
 /// The cards: a name, one line that says what would make somebody open it, and its icon.
 private struct ExtensionCards: View {
     let open: (ExtensionsPage) -> Void
+    @Environment(AppStore.self) private var app
     @Environment(BotStore.self) private var store
     @Environment(AccountStore.self) private var accounts
     @Environment(\.horizontalSizeClass) private var width
@@ -122,20 +123,24 @@ private struct ExtensionCards: View {
         let online = store.connection == .online
         let columns = width == .regular ? 4 : textSize.isAccessibilitySize ? 1 : 2
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(spacing: Space.s12), count: columns), spacing: Space.s12) {
-                card("Workflows", .workflows, line(.workflows(store.workflows), known: !store.workflows.isEmpty)) {
-                    Image("workflow").resizable().frame(width: 28, height: 28)
+            VStack(spacing: 0) {
+                ListStart()
+                LazyVGrid(columns: Array(repeating: GridItem(spacing: Space.s12), count: columns), spacing: Space.s12) {
+                    card("Workflows", .workflows, line(.workflows(store.workflows), known: !store.workflows.isEmpty)) {
+                        Image("workflow").resizable().frame(width: 28, height: 28)
+                    }
+                    card("Browser", .browser, .browsers(openBrowsers)) { Image(systemName: "globe").font(.system(size: 27)) }
+                    card("Network", .network, line(.network(store.network), known: store.network != nil)) {
+                        Image.codyncNetwork.resizable().frame(width: 30, height: 30)
+                    }
+                    card("Extensions", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
+                        Image(systemName: "square.grid.2x2").font(.system(size: 27))
+                    }
                 }
-                card("Browser", .browser, .browsers(openBrowsers)) { Image(systemName: "globe").font(.system(size: 27)) }
-                card("Network", .network, line(.network(store.network), known: store.network != nil)) {
-                    Image.codyncNetwork.resizable().frame(width: 30, height: 30)
-                }
-                card("Extensions", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
-                    Image(systemName: "square.grid.2x2").font(.system(size: 27))
-                }
+                .padding(Space.s16)
             }
-            .padding(Space.s16)
         }
+        .returnsToStart(app.toStart[.more, default: 0])
         .scrollEdgeEffectStyle(.soft, for: .top)
         .task(id: online) {
             guard online else { return }

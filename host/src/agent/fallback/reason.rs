@@ -25,6 +25,8 @@ pub enum Reason {
     ProviderAuth,
     /// The agent couldn't be installed, didn't start, stopped answering, or exited.
     NotStarting,
+    /// It said nothing for so long that the user moved the turn on (`Actor::tend_silence`).
+    Silent,
     /// The agent doesn't have the step's model.
     ModelMissing,
     /// The step's model is known but the agent refused its configuration.
@@ -43,6 +45,7 @@ impl Reason {
             | Self::SignedOut
             | Self::ProviderAuth
             | Self::NotStarting
+            | Self::Silent
             | Self::ModelMissing
             | Self::OptionRefused
             | Self::ModeMissing => false,
@@ -53,7 +56,7 @@ impl Reason {
     /// sign-in server, signed out); the others only the agent's account explains (`went_offline`).
     pub fn may_be_network(self) -> bool {
         match self {
-            Self::Overloaded | Self::SignedOut | Self::NotStarting => true,
+            Self::Overloaded | Self::SignedOut | Self::NotStarting | Self::Silent => true,
             Self::UsageLimit
             | Self::OutOfCredits
             | Self::RateLimited
@@ -74,6 +77,7 @@ impl Reason {
             | Self::SignedOut
             | Self::ProviderAuth
             | Self::NotStarting
+            | Self::Silent
             | Self::ModelMissing
             | Self::OptionRefused
             | Self::ModeMissing => false,
@@ -90,6 +94,7 @@ impl Reason {
             Self::SignedOut => "Signed out",
             Self::ProviderAuth => "Provider refused",
             Self::NotStarting => "Couldn't start",
+            Self::Silent => "Can't answer",
             Self::OptionRefused => "Model option unavailable",
             Self::ModelMissing => "Model unavailable",
             Self::ModeMissing => "Mode unavailable",
@@ -106,6 +111,7 @@ impl Reason {
             Self::SignedOut => "is signed out",
             Self::ProviderAuth => "was refused by its model's provider",
             Self::NotStarting => "couldn't start",
+            Self::Silent => "said nothing for a long time",
             Self::OptionRefused => "refused a model option",
             Self::ModelMissing => "doesn't have this bot's model",
             Self::ModeMissing => "doesn't have this bot's mode",
@@ -169,6 +175,9 @@ pub fn of(error: &anyhow::Error) -> Option<Reason> {
         return Some(Reason::NotStarting);
     }
     for cause in error.chain() {
+        if cause.is::<crate::agent::bot::WentSilent>() {
+            return Some(Reason::Silent);
+        }
         if let Some(f) = cause.downcast_ref::<crate::agent::bot::StartFailure>() {
             return (f.kind == crate::agent::bot::StartKind::OptionRefused).then_some(Reason::OptionRefused);
         }
@@ -256,11 +265,13 @@ mod tests {
             SignedOut,
             ProviderAuth,
             NotStarting,
+            Silent,
             ModelMissing,
+            OptionRefused,
             ModeMissing,
         ];
         let network: Vec<Reason> = all.into_iter().filter(|r| r.may_be_network()).collect();
-        assert_eq!(network, [Overloaded, SignedOut, NotStarting], "an account's limit moves on even offline");
+        assert_eq!(network, [Overloaded, SignedOut, NotStarting, Silent], "an account's limit moves on even offline");
         let by_time: Vec<Reason> = all.into_iter().filter(|r| r.ends_by_time()).collect();
         assert_eq!(by_time, [UsageLimit, RateLimited, Overloaded]);
         let of_account: Vec<Reason> = all.into_iter().filter(|r| r.of_account()).collect();

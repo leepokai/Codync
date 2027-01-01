@@ -109,17 +109,21 @@ pub(super) struct Relay {
     /// Agents that can't run their step as set up (no such model: that step, `fallback::step_key`; no such mode: the
     /// login): skipped, and the turn moves on, without resting them.
     skipped: Vec<String>,
+    /// Agents the user had this turn leave, as nothing came from them (`silence`): it goes back to none of them.
+    given_up: Vec<String>,
     /// Agents this turn left signed out, in order, whose sign-in cards are in the chat. When no agent can answer, the
     /// first one's card holds the turn's messages, of those the user hasn't signed in to since (`forget_signed_in`).
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
+    /// The same, but on the agent the turn has (`resend_attempt`), also when one before it can answer again by now.
+    stays: bool,
     /// The turn's prompt went out to one of them ([`Actor::prompt_goes_out`]).
     sent: bool,
     /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
     restarted: bool,
-    /// This turn goes on from where it was stopped (`apply_mode`), so what is asked again is to go on, not its messages.
-    pub(super) goes_on: bool,
+    /// This turn goes on from where it was stopped, and why (`go_on`): what is asked again is to go on, not its messages.
+    pub(super) goes_on: Option<carry::Cut>,
     /// The session that agent has to reopen: without it the message fails, where any other session that can't be
     /// reopened gives way to a new one.
     pub(super) must_reopen: Option<String>,
@@ -171,6 +175,20 @@ struct Moved {
 }
 
 impl Relay {
+    /// What the turn before knew is forgotten: a new one starts, whose messages failed on the agents `tried` already.
+    fn new_turn(&mut self, tried: Vec<String>) {
+        self.tried = tried;
+        self.recovered = None;
+        self.given_up.clear();
+        self.failed.clear();
+        self.signed_out.clear();
+        self.stopped = None;
+        self.held = None;
+        self.sent = false;
+        self.restarted = false;
+        self.must_reopen = None;
+    }
+
     /// What this attempt alone knew is forgotten: a new attempt, or a hidden turn, starts.
     fn new_attempt(&mut self) {
         self.exhausted = false;
@@ -185,7 +203,7 @@ impl Relay {
         self.offline
     }
 
-    /// Keeps what an attempt `stopped` for another mode did, for the next agent to hear (`carry_in`).
+    /// Keeps what an attempt `stopped` to go on did, for the next agent to hear (`carry_in`).
     pub(super) fn note_stopped(&mut self, stopped: carry::Failed) {
         if stopped.done.is_some() {
             self.failed.push(stopped);
@@ -228,17 +246,18 @@ impl Actor {
         fallback::step_of(&self.base, &fallback::key_of(&self.cfg))
     }
 
-    /// Whether this turn passes over `key`, a login or a step on one (`fallback::step_key`), at `now`: it can't run as
-    /// set up, or failed this turn. One whose rest ended since (its limit reset, the user signed in to it) can take the
-    /// turn again, but only once, so the turn ends however often agents come back.
+    /// Whether this turn passes over `key`, a login or a step on one (`fallback::step_key`), at `now`: it is ruled out,
+    /// or failed this turn. One whose rest ended since (its limit reset, the user signed in to it) can take the turn
+    /// again, but only once, so the turn ends however often agents come back.
     fn passed(&self, key: &str, now: i64) -> bool {
         let failed = self.relay.tried.iter().filter(|tried| *tried == key).count();
-        self.cant_run(key) || failed > 1 || (failed == 1 && fallback::rests(&self.hub.store, key, now))
+        self.ruled_out(key) || failed > 1 || (failed == 1 && fallback::rests(&self.hub.store, key, now))
     }
 
-    /// Whether `key`'s agent can't run its step as set up (`Relay::skipped`).
-    fn cant_run(&self, key: &str) -> bool {
-        self.relay.skipped.iter().any(|skipped| skipped == key)
+    /// Whether this turn never goes to `key`'s agent, rested or not: it can't run its step as set up (`Relay::skipped`),
+    /// or the user gave it up (`Relay::given_up`).
+    fn ruled_out(&self, key: &str) -> bool {
+        self.relay.skipped.iter().chain(&self.relay.given_up).any(|out| out == key)
     }
 
     /// The first step, in order, that this turn doesn't pass over and that isn't resting. A signed-out agent rests too:
@@ -250,12 +269,7 @@ impl Actor {
     /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked to check what
     /// was left and report instead. It stays this turn, so what holds it (`turn_carried`) holds the next agent too.
     pub(super) fn relay_own_turn(&mut self, towards_goal: bool) {
-        self.relay.tried.clear();
-        self.relay.recovered = None;
-        self.relay.failed.clear();
-        self.relay.signed_out.clear();
-        self.relay.stopped = None;
-        self.relay.held = None;
+        self.relay.new_turn(Vec::new());
         self.relay.sent = true;
         self.relay.new_attempt();
         self.relay.line = None;
@@ -293,23 +307,18 @@ impl Actor {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: what they already failed on still counts (`passed`).
             let prior = tried::kept(&self.hub.store, &self.cfg.id, entries);
-            self.relay.recovered = prior.as_ref().and_then(|turn| turn.recover(&self.hub, lane));
-            self.relay.tried = prior.map(|turn| turn.tried).unwrap_or_default();
-            self.relay.failed.clear();
-            self.relay.signed_out.clear();
-            self.relay.stopped = None;
-            self.relay.held = None;
-            self.relay.sent = false;
-            self.relay.restarted = false;
-            self.relay.must_reopen = None;
+            let recovered = prior.as_ref().and_then(|turn| turn.recover(&self.hub, lane));
+            self.relay.new_turn(prior.map(|turn| turn.tried).unwrap_or_default());
+            self.relay.recovered = recovered;
         }
-        self.relay.goes_on = false;
+        self.relay.goes_on = None;
         self.relay.new_attempt();
         self.relay.line = None;
         self.relay.attempt = Some(Attempt::new(lane.clone(), entries.to_vec(), text.to_owned()));
         self.keep_turn();
         let now = now_ms();
-        let target = self.pick_step(now);
+        let stays = std::mem::take(&mut self.relay.stays);
+        let target = self.step().filter(|_| stays).unwrap_or_else(|| self.pick_step(now));
         self.left_signed_out_before(target, now);
         let from = self.cfg.clone();
         let was = self.step();
@@ -377,6 +386,23 @@ impl Actor {
             attempt.entries.push(entry_id.to_owned());
             attempt.text = format!("{}\n\n{text}", attempt.text);
             attempt.read = false;
+            self.keep_turn();
+        }
+    }
+
+    /// The message that joined the running turn last waits as its own again (`requeue_unheard`): whoever goes on with the
+    /// turn doesn't get it too.
+    pub(super) fn relay_left(&mut self, entry_id: &str, text: &str) {
+        let Some(attempt) = &mut self.relay.attempt else { return };
+        if attempt.entries.last().is_none_or(|last| last != entry_id) {
+            return;
+        }
+        attempt.entries.pop();
+        if let Some(before) = attempt.text.strip_suffix(text).and_then(|before| before.strip_suffix("\n\n")) {
+            attempt.text = before.to_owned();
+        }
+        // A turn that is over was let go already (`finish_turn`).
+        if self.kept_turn().is_some() {
             self.keep_turn();
         }
     }
@@ -470,7 +496,7 @@ impl Actor {
     }
 
     /// What the chat calls the agent `cfg` runs, a step of the bot's chain (`fallback::called`).
-    fn called(&self, cfg: &BotConfig) -> String {
+    pub(super) fn called(&self, cfg: &BotConfig) -> String {
         fallback::called(&self.hub.store, &self.base, cfg)
     }
 
@@ -727,13 +753,15 @@ impl Actor {
             let (passed, rest) = on.rest(reason, failed, now, |key| self.passed(key, now));
             if matches!(reason, Reason::ModelMissing | Reason::OptionRefused | Reason::ModeMissing) {
                 self.relay.skipped.push(passed.clone());
+            } else if reason == Reason::Silent {
+                self.relay.given_up.push(passed.clone());
             }
             self.relay.tried.push(passed);
             self.keep_turn();
             let Some(next) = self.next_step(now) else {
                 self.relay.exhausted = true;
                 self.forget_signed_in();
-                if fallback::first_step(&self.hub.store, &self.base, now, |key| self.cant_run(key)).is_some() {
+                if fallback::first_step(&self.hub.store, &self.base, now, |key| self.ruled_out(key)).is_some() {
                     crate::analytics::fallback_missed(&self.hub, &agent, crate::analytics::Missed::CameBack);
                 }
                 // No agent answers the turn's messages: they go out again once the first one left signed out is
@@ -830,8 +858,8 @@ impl Actor {
         self.close_attempt(true);
         self.retire(Retired::PromptRefused).await;
         self.relay.restarted = true;
-        if goes_on {
-            self.go_on(done_tx).await;
+        if let Some(cut) = goes_on {
+            self.go_on(cut, done_tx).await;
         } else {
             self.resend_attempt(done_tx).await;
         }
@@ -878,7 +906,7 @@ impl Actor {
         self.relay.attempt = None;
         self.relay.moved = None;
         self.relay.retrying = false;
-        self.relay.goes_on = false;
+        self.relay.goes_on = None;
         self.relay.new_attempt();
         self.relay.held = None;
     }
@@ -886,15 +914,26 @@ impl Actor {
     /// The turn, stopped for another mode, goes on in a new session of the same agent, as its own keeps the mode it
     /// began in: its messages go out again with what was already done.
     pub(super) async fn hand_to_new_session(&mut self, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
-        let stopped = self.stopped_for_new_mode();
+        let stopped = self.stopped_attempt(carry::Cut::NewMode);
         self.relay.failed.push(stopped);
         self.resend_attempt(done_tx).await
     }
 
-    /// What the attempt stopped for another mode did, read before it is closed (`so_far`).
-    pub(super) fn stopped_for_new_mode(&mut self) -> carry::Failed {
+    /// What the attempt stopped for `cut` did, read before it is closed (`so_far`).
+    pub(super) fn stopped_attempt(&mut self, cut: carry::Cut) -> carry::Failed {
         self.close_seg();
-        carry::Failed { agent: self.called(&self.cfg), cut: carry::Cut::NewMode, done: self.so_far() }
+        carry::Failed { agent: self.called(&self.cfg), cut, done: self.so_far() }
+    }
+
+    /// What the chat calls the agent that takes the running turn once this one fails for `reason`; `None` when none does.
+    pub(super) fn next_agent_after(&self, reason: Reason) -> Option<String> {
+        self.relay.attempt.as_ref()?;
+        let now = now_ms();
+        let on = Failing { hub: &self.hub, chain: &self.base, on: &self.cfg };
+        let failed = on.passes_over(reason, now, |key| self.passed(key, now));
+        let passed = |key: &str| key == failed || self.passed(key, now);
+        let next = fallback::first_step(&self.hub.store, &self.base, now, passed)?;
+        Some(self.called(&fallback::effective(&self.base, next)))
     }
 
     /// The running turn's messages go out again as they were, to the same agent: it did nothing with them yet. False
@@ -903,6 +942,7 @@ impl Actor {
         let Some(attempt) = self.relay.attempt.clone() else { return false };
         self.close_attempt(true);
         self.relay.retrying = true;
+        self.relay.stays = true;
         match self.start_turn(attempt.lane, &attempt.entries, &attempt.text, false, done_tx).await {
             Ok(()) if attempt.entries.is_empty() => self.turn_text = self.room_words(),
             Ok(()) => {}

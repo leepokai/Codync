@@ -4,7 +4,7 @@ description: Read before changing workflow script syntax, generated calls or the
 
 # Workflow script format
 
-At most 524,288 characters. `meta` is a literal object the host can read before the run: `name`, `description`, and optional `phases`. The body uses top-level `await` and `return`. The host provides `agent`, `parallel`, `pipeline`, `phase`, `log`, `args`, `approval`, `output`. The optional `args` field of `startWorkflowRun` and `run_workflow` holds a JSON value, including explicit null. It takes precedence over text input. Without it, `args.input` is the trigger payload.
+At most 524,288 characters. `meta` is a literal object the host can read before the run: `name`, `description`, and optional `phases`. The body uses top-level `await` and `return`. The host provides `agent`, `parallel`, `pipeline`, `phase`, `log`, `args`, `approval`, `output`, `budget`, and `workflow`. The optional `args` field of `startWorkflowRun` and `run_workflow` holds a JSON value, including explicit null. It takes precedence over text input. Without it, `args.input` is the trigger payload.
 
 ```javascript
 export const meta = { name: "Review", description: "", phases: ["Read", "Write"] }
@@ -15,11 +15,11 @@ await output({ target: "notify", text })
 return ""
 ```
 
-`agent` takes a prompt and options naming the bot. A failed optional agent returns `null` and keeps its error on the step. Generated scripts use `required: true`, so a failed step stops the run. Only required agent calls can become graph steps. A chat output uses `bot` too. Each pipeline stage receives the previous result, the original item and the index. At most 1,000 calls. `parallel` and `pipeline` take at most 4,096 items. The script size and time limits bound stages and phases. The host checks JSON Schema with `jsonschema`. Local references work. Network and file resolution are disabled. There are up to five attempts.
+`agent` takes a prompt and options naming the bot. A failed optional agent returns `null` and keeps its error on the step. Generated scripts use `required: true`, so a failed step stops the run. See [workflow execution](../features/workflows/execution.md) for worktree isolation, nested workflows and token budgets. Only required agent calls can become graph steps. A chat output uses `bot` too. Each pipeline stage receives the previous result, the original item and the index. At most 1,000 calls. `parallel` and `pipeline` take at most 4,096 items. The script size and time limits bound stages and phases. The host checks JSON Schema with `jsonschema`. Local references work. Network and file resolution are disabled. There are up to five attempts.
 
 Taken from dynamic workflows: the orchestration itself does not spend a model call; `meta` is a literal; an agent output can carry a schema; `parallel` is a barrier; `pipeline` advances each item as soon as its preceding stage finishes and returns results in input order; a replay returns a finished `agent()` from the cache. Judgment stays in the bot's prompt. Order, preconditions and the stop rule stay in the host.
 
-Not taken: renaming the trigger command, an orchestrator model turn, `Date.now`, `Math.random`, reading files, starting processes, network access, a `budget` object, `isolation: "worktree"`, and `workflow()` inside a script.
+Not taken: renaming the trigger command, an orchestrator model turn, `Date.now`, `Math.random`, reading files, starting processes, or network access.
 
 ## Upgrade
 

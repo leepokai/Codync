@@ -231,7 +231,7 @@ impl Actor {
     /// (with what it runs in the background), when nothing tying it to this process is lost. Whether it did; if not,
     /// the agent is stopped as before, and why is logged and reported (`turn_kept` `failed`).
     pub(super) async fn leave_running(&mut self) -> bool {
-        let stopped = (self.stop_requested || self.cancel_deadline.is_some()) && !self.stopped_for_mode;
+        let stopped = (self.stop_requested || self.cancel_deadline.is_some()) && self.stopped_to.is_none();
         if self.turn.is_some() && stopped {
             // What the user stopped (or a rewind did) ends with this host, whether its agent runs in a shim or not:
             // the next one doesn't resume it.

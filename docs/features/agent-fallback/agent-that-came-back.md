@@ -8,14 +8,17 @@ before the turn does: its time is up (its limit reset, a minute passed since an 
 agent, gives it a key or presses **Switch back** (which ends the head's rest), or another bot's turn on it ends well.
 When the agent working on the turn then fails too, the turn goes back to the one that came back.
 
-- **Only when the working agent fails.** It is never taken off a turn it can answer. The next agent is, as always, the
-  first step from the top that isn't resting (`Actor::next_step`), so one that came back goes before one further down
-  that the turn hasn't tried yet.
+- **Only when the working agent fails.** It is never taken off a turn it can answer, nor off one whose messages go out
+  to it again (`Relay::stays`): the user had it [started again](../chat-messages/silent-turns.md#the-ways-out), say, or
+  picked another mode. The next agent is, as always, the first step from the top that isn't resting
+  (`Actor::next_step`), so one that came back goes before one further down that the turn hasn't tried yet.
 - **Once more, never a third time.** `Relay::tried` holds an agent (its login, or one model on it) once for each time
   the turn failed on it (`Actor::passed`), across a host restart too. So a turn ends, however often its agents come back.
 - **One that never rested doesn't come back.** An agent that can't run its step as set up (no such model, option or
   mode) is passed over through `Relay::skipped`. A host restart forgets that list, so the turn it cut off may ask such
   an agent once more.
+- **Nor does one the user gave up on**: they moved the turn on from its card, as
+  [nothing had come from it](../chat-messages/silent-turns.md) (`Relay::given_up`, which a restart forgets too).
 - **Still signed out, it asks again.** Its first sign-in card is done by then, so a new one goes in the chat when it
   refuses the turn once more, also when another agent then answers (`Actor::left_signed_out`). A fallback that was signed
   out too leaves a card of its own, which holds nothing and [goes once an agent above that fallback

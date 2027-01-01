@@ -2006,14 +2006,6 @@ mod tests {
                 Event::AppUpdateFailed,
             ),
             (
-                json!({"event": "app_update_failed", "app": "desktop", "stage": "swap", "error": "not_run", "manual": true}),
-                Event::AppUpdateFailed,
-            ),
-            (
-                json!({"event": "app_update_failed", "app": "desktop", "stage": "swap", "error": "interrupted", "manual": false}),
-                Event::AppUpdateFailed,
-            ),
-            (
                 json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
                 Event::SetupTerminalFailed,
             ),
@@ -2182,6 +2174,30 @@ mod tests {
             let name = expected.as_object_mut().unwrap().remove("event").unwrap();
             assert_eq!(name, event.name(), "the catalog name");
             assert_eq!(read_json(&body), Some((event, expected)), "{body}");
+        }
+    }
+
+    /// All that `apps/desktop/src/shared/update-failure.ts` sends: one the host doesn't know is counted as `other`.
+    #[test]
+    fn a_failed_app_update_keeps_every_stage_and_reason() {
+        for stage in ["check", "download", "unpack", "prepare", "install", "swap"] {
+            for error in [
+                "network",
+                "read_only",
+                "permission",
+                "disk_full",
+                "signature",
+                "feed",
+                "app_running",
+                "not_run",
+                "interrupted",
+                "other",
+            ] {
+                let body = json!({"event": "app_update_failed", "stage": stage, "error": error, "manual": true});
+                let (event, properties) = read_json(&body).unwrap();
+                assert_eq!(event.name(), "app_update_failed");
+                assert_eq!(properties, json!({"app": "desktop", "stage": stage, "error": error, "manual": true}));
+            }
         }
     }
 

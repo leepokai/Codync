@@ -80,7 +80,8 @@ counts as having 3 seats.
 
 ## Every bot's work
 
-The phones' **Threads** tab and the desktop's Threads page list every bot's threads
+The drawer of the phones' **Threads** tab ([the tab](../../design/ui-conventions/phone-navigation.md#threads)) and the
+desktop's Threads page list every bot's threads
 ([threads open beside the user](../../design/ui-conventions.md#threads-open-beside-the-user)). In the terminal `E` from
 the roster opens the page of every bot with a live or waiting task or a plan not started yet: a heading per bot, in the
 roster's order, over its Threads rows and its numbered Event box rows, with the keys above. `↵` on a name opens that
@@ -143,7 +144,9 @@ How each client opens one and what its header holds: [conversation details](../.
   **Queued**, and in the tray over the box on the phones, as a chat's.
 - **A thread that takes no message** has no box and one quiet line where its result has another owner: *Read only:
   another bot's request*, or *a routine's run* on a host before `hello.routineRunsTalk`; **Stop** is beside it while it
-  runs. A thread that is gone has neither.
+  runs. A thread that is gone has neither. Known limit on the phones' **Threads** tab (read in the code): one dropped on
+  another device while the tab has it stays as it was last seen, its box too, until another one is opened
+  (Android `ThreadsPlace.page`, iPhone `ThreadChatView.current`).
 
 In the terminal the box takes the keys with `i` or `↵` and gives them back with `Esc`, so the page's letters type while
 it has them; `↵` sends, `⇧↵` or `^j` starts a new line, and what waits takes the chat's `S` (now), `D` (remove) and

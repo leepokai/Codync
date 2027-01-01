@@ -1,4 +1,5 @@
 import CodyncKit
+import SwiftUI
 
 /// The rows of a list that a finger is about to pick from, kept in their places: while the list is open, what only moves a
 /// row (a new message, another status) shows at its next opening, or the finger lands on the row that slid under it.
@@ -22,6 +23,31 @@ public struct HeldRows<Rows: PlacedRows, Arrangement: Equatable> {
     public func inPlace(_ now: Rows, as arrangement: Arrangement) -> Rows {
         guard let rows, arrangement == self.arrangement else { return now }
         return now.inPlaces(of: rows)
+    }
+}
+
+public extension View {
+    /// Lets the rows of a list that stays on the screen catch up (`hold`) whenever nobody has touched the app for 10 seconds.
+    func catchesUp(while isShown: Bool, after rest: TimeInterval = 10, _ hold: @escaping () -> Void) -> some View {
+        modifier(CatchesUp(isShown: isShown, rest: rest, hold: hold))
+    }
+}
+
+private struct CatchesUp: ViewModifier {
+    let isShown: Bool
+    let rest: TimeInterval
+    let hold: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Goes up each time nobody touched the app for that long.
+    @State private var rests = 0
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: isShown) {
+                while isShown, await Touches.rested(for: rest) { rests += 1 }
+            }
+            // Out here: the task keeps the `hold` it began with, and that one the rows the list was handed by then.
+            .onChange(of: rests) { withAnimation(Motion.reduced(Motion.layout, reduceMotion), hold) }
     }
 }
 

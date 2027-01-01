@@ -274,8 +274,8 @@ private final class Finger: UITouch {
         #expect(await until { window.gestureRecognizers?.filter { $0.delegate is KeyboardAway }.count == 2 })
     }
 
-    /// A chat is read and scrolled while a message is typed; an artifact has its page's height back.
-    @Test func aChatsMessageBoxKeepsItsKeyboardAndAnArtifactsDoesNot() async throws {
+    /// A chat is read and scrolled while a message is typed; an artifact has its page's height back, and a new thread has nothing to read.
+    @Test func onlyAChatsMessageBoxKeepsItsKeyboard() async throws {
         let (storage, suite) = context()
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in FakeRemote(.ready(.relay)) }
@@ -291,9 +291,13 @@ private final class Finger: UITouch {
 
         let artifact = Artifact(id: "a1", botId: "b1", title: "Weekly report", size: 1, sha256: "", createdAt: 1, updatedAt: 1, entryId: "e9")
         let message = try await field(of: ArtifactMessage(botId: "b1", artifact: artifact, drafted: true))
+        let start = ComposerStart(draftKey: BotStore.newThreadDraft, ready: true, takesKeyboard: .constant(false)) { _ in }
+        let newThread = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil), start: start))
         let chat = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil)))
         #expect(await until { KeyboardAway.leftOut.contains(chat) })
-        #expect(!KeyboardAway.leftOut.contains(message), "shown first, so it would be left out by now")
+        for other in [message, newThread] {
+            #expect(!KeyboardAway.leftOut.contains(other), "shown first, so it would be left out by now")
+        }
     }
 
     /// A hook in the window before it has its place looks for the field where the field isn't. Nothing about the one that

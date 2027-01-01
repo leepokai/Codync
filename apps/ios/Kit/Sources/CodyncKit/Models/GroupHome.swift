@@ -76,13 +76,12 @@ public struct GroupHomes: Sendable {
 
     /// Where a group with `picks` is made, the user having `chosen` a computer or not.
     public func home(_ picks: [Pick], chosen: Computer.ID? = nil) -> Home {
-        let all = picks.reduce(into: [Computer.ID]()) { ids, pick in
-            if !ids.contains(pick.computer) { ids.append(pick.computer) }
-        }.compactMap(computer)
+        var seen = Set<Computer.ID>()
+        let all = picks.map(\.computer).filter { seen.insert($0).inserted }.compactMap(computer)
         let options = all.filter { home in picks.allSatisfy { bar($0, on: home) == nil } }
         let computer = options.first { $0.id == chosen } ?? options.first(where: \.live) ?? options.first
         guard computer == nil, let first = all.first else { return Home(options: options, computer: computer, bar: nil) }
-        return Home(options: [], computer: nil, bar: firstBar(of: picks, on: first))
+        return Home(options: [], computer: nil, bar: picks.lazy.compactMap { bar($0, on: first) }.first)
     }
 
     /// Why `pick` can't join `picks`; nil while it can.
@@ -102,13 +101,6 @@ public struct GroupHomes: Sendable {
     }
 
     private func computer(_ id: Computer.ID) -> Computer? { computers.first { $0.id == id } }
-
-    private func firstBar(of picks: [Pick], on home: Computer) -> Bar? {
-        for pick in picks {
-            if let bar = bar(pick, on: home) { return bar }
-        }
-        return nil
-    }
 
     /// Why a group on `home` can't have `pick`.
     private func bar(_ pick: Pick, on home: Computer) -> Bar? {

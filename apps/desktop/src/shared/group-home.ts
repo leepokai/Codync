@@ -69,7 +69,7 @@ const GRAVEST: GroupBar['kind'][] = ['update', 'apart', 'account']
 /** Why `computer` and `other` can't share a group; null while they can, or while neither can be asked. */
 function between(computer: GroupComputer, other: GroupComputer): GroupBar | null {
   const said = [says(computer, other), says(other, computer)].filter((bar) => bar !== null)
-  return GRAVEST.map((kind) => said.find((bar) => bar.kind === kind)).find((bar) => bar !== undefined) ?? null
+  return said.sort((a, b) => GRAVEST.indexOf(a.kind) - GRAVEST.indexOf(b.kind))[0] ?? null
 }
 
 export class GroupHomes {
@@ -117,9 +117,11 @@ export class GroupHomes {
 
   /** Why `pick` can't join `picks`; null while it can. */
   barred(pick: GroupPick, picks: GroupPick[], chosen: string | null = null): GroupBar | null {
-    if (!picks.length || this.home([...picks, pick]).computer) return null
+    if (!picks.length) return null
+    const both = this.home([...picks, pick])
+    if (both.computer) return null
     const now = this.home(picks, chosen)
-    return (now.computer && this.bar(pick, now.computer)) ?? now.bar ?? this.home([...picks, pick]).bar
+    return (now.computer && this.bar(pick, now.computer)) ?? now.bar ?? both.bar
   }
 }
 

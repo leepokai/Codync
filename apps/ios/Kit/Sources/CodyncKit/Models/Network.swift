@@ -119,6 +119,14 @@ public struct NetworkView: Codable, Hashable, Sendable {
         /// What a computer no rule matches gets; hosts before 2.49.0 send none and let it in at allow.
         public var defaultAccess: Rule.Access?
 
+        /// It as this device keeps it for while the computer is away: with that computer's own row alone.
+        public var kept: Network {
+            var network = self
+            network.computers = computers?.filter(\.me)
+            network.rules = nil
+            return network
+        }
+
         /// The rules' footer, translated: what decides, and what a computer no rule matches gets.
         /// `listed`: the default has a row of its own, which says it.
         public func rulesFooter(listed: Bool) -> String {

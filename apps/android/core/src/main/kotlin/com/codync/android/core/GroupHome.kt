@@ -92,16 +92,15 @@ class GroupHomes(private val computers: List<GroupComputer>) {
     }
 
     /** What [computer] has against [other]; nothing while it can't be asked. */
-    private fun says(computer: GroupComputer, other: GroupComputer): GroupBar? {
-        val known = listed(other, computer)
-        return when {
-            !computer.live -> null
-            !computer.takes -> GroupBar.Update(computer.name)
-            // In no network at all, it shares none with one nobody has heard from either.
-            other.networks == null && !computer.networks.isNullOrEmpty() -> null
-            known == null -> GroupBar.Apart(computer.name, other.name)
-            !known.computer.own -> GroupBar.Account(computer.name, other.name)
-            else -> null
+    private fun says(computer: GroupComputer, other: GroupComputer): GroupBar? = when {
+        !computer.live -> null
+        !computer.takes -> GroupBar.Update(computer.name)
+        // In no network at all, it shares none with one nobody has heard from either.
+        other.networks == null && !computer.networks.isNullOrEmpty() -> null
+        else -> when (listed(other, computer)?.computer?.own) {
+            null -> GroupBar.Apart(computer.name, other.name)
+            false -> GroupBar.Account(computer.name, other.name)
+            true -> null
         }
     }
 

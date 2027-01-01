@@ -79,7 +79,7 @@ extension BotStore {
         let elsewhere = groupsElsewhere
         // Saved partway through a refetch, the cache says so: the next launch begins it again.
         let stamp = refetched == nil ? cacheStamp ?? "" : ""
-        let (hostId, rev, icons, botThreadStatus, olderThreads, networks) = (hostId, rev, icons, knownBotThreadStatus, olderThreads.shown, ownNetworks)
+        let (hostId, rev, icons, botThreadStatus, olderThreads, networks) = (hostId, rev, icons, knownBotThreadStatus, olderThreads.shown, knownNetworks?.map(\.kept))
         let url = cacheURL
         BackgroundWrite.enqueue("Save chats") {
             let cache = Cache(stamp: stamp, hostId: hostId, rev: rev, bots: cachedBots, entries: Self.kept(entries, elsewhere: elsewhere), icons: icons,

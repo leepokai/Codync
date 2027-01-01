@@ -66,7 +66,7 @@ internal fun threadBots(roster: List<WorkingBot>): List<WorkingBot> = roster.fil
 }
 
 /** The draft a new thread is written in, one per computer (it stays when the bot changes). */
-private const val NEW_THREAD_DRAFT = "thread/new"
+internal const val NEW_THREAD_DRAFT = "thread/new"
 
 private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREAD_DRAFT]?.text.orEmpty()
 

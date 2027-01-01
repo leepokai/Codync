@@ -28,8 +28,9 @@ endpoint as a custom connector with `x-consumer-api-key: ck_…`.
 - The card for the connector is an ordinary connection or secret request, so every client can complete it. Its text is
   the bot's own reason, and the bot is told to connect the app once it is resumed.
 - Whether the session has the tools is what it opened with (`market::told::has_tools`). One without them restarts with
-  them as after a completed card ([changes in a session](../context-and-memory/changes-in-a-session.md)), once per
-  session: one that still has none gets the card, so a chat never goes round by itself.
+  them as after a completed card ([changes in a session](../context-and-memory/changes-in-a-session.md)), once until the
+  tools come: a turn that came for them and has none either gets the card, so a chat never goes round by itself. That
+  goes by the chat (`market::told::ask`), never by its session: an agent that can't reopen one is in a new one by then.
 - A thread uses its bot's connectors, so the bot's list decides, and a completed card turns the connector on for the bot.
   Its task ends with the turn that asked, and a completed card takes it up again (`work::resume`, for every
   [request card](../connector-credentials.md#conversation-requests)), at once and past

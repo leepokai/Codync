@@ -10,6 +10,7 @@ use super::Connector;
 use crate::prompt::PatchKind;
 use crate::remote_work::notice::Due;
 use crate::store::Store;
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 /// Where a connector stands for a session.
@@ -36,6 +37,10 @@ fn opened_key(bot: &str, session: &str) -> String {
 
 fn heard_key(bot: &str, session: &str) -> String {
     format!("connectors.heard.{bot}.{session}")
+}
+
+fn asked_key(bot: &str, id: &str) -> String {
+    format!("connectors.asked.{bot}.{id}")
 }
 
 /// The bot's connectors among `enabled` (none for a session that gets no connectors), each with what `state` says
@@ -93,6 +98,9 @@ pub fn opened(store: &Store, bot: &str, session: &str, enabled: &[String], sent:
     });
     write(store, &opened_key(bot, session), &known);
     write(store, &heard_key(bot, session), &known);
+    for k in known.iter().filter(|k| k.state == State::On) {
+        drop_key(store, &asked_key(bot, &k.id));
+    }
 }
 
 /// Whether session `session` of `bot` opened with the tools of connector `id`. One with no record (opened before this
@@ -100,6 +108,18 @@ pub fn opened(store: &Store, bot: &str, session: &str, enabled: &[String], sent:
 pub(super) fn has_tools(store: &Store, bot: &str, session: &str, id: &str) -> bool {
     let opened = read(store, &opened_key(bot, session));
     opened.is_none_or(|opened| opened.iter().any(|k| k.id == id && k.state == State::On))
+}
+
+/// What `bot` asks for the tools of connector `id` under: the same until a session opens with them ([`opened`]). Not the
+/// session it asks in, since an agent that can't reopen one is in a new one after each restart.
+pub(super) fn ask(store: &Store, bot: &str, id: &str) -> Result<String> {
+    let key = asked_key(bot, id);
+    if let Some(ask) = store.kv_get(&key) {
+        return Ok(ask);
+    }
+    let ask = uuid::Uuid::new_v4().to_string();
+    store.kv_set(&key, &ask)?;
+    Ok(ask)
 }
 
 /// The warm patch session `session` is owed, if its connectors changed since it heard of them. A session with no
@@ -124,9 +144,13 @@ pub fn due(store: &Store, bot: &str, session: &str, enabled: &[String]) -> Optio
 /// connectors until it does ([`opened`]).
 pub fn forget(store: &Store, bot: &str, session: &str) {
     for key in [opened_key(bot, session), heard_key(bot, session)] {
-        if let Err(error) = store.kv_delete(&key) {
-            tracing::warn!(error = format!("{error:#}"), "couldn't forget what a session knew of its connectors");
-        }
+        drop_key(store, &key);
+    }
+}
+
+fn drop_key(store: &Store, key: &str) {
+    if let Err(error) = store.kv_delete(key) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't forget what a session knew of its connectors");
     }
 }
 

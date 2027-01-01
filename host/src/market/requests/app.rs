@@ -63,12 +63,13 @@ pub(super) async fn request(hub: &Hub, bot: &str, asker: &str, args: &Value) -> 
 
 /// Sends `chat`'s bot to the tools of Composio's connector `c`, which works for it. A session that opened without them
 /// (Composio was connected since) gets them now, on every agent: the agent restarts into it before the chat's next
-/// turn, which starts by itself, once. None when that turn came without them too: the user looks at the connector.
+/// turn, which starts by itself, once. None when that turn came without them too, in whichever session the agent is by
+/// then: the user looks at the connector.
 fn tools(hub: &Hub, chat: &str, c: &Connector, toolkit: &str) -> Result<Option<Value>> {
     let running = hub.runtime(chat);
-    let without = running.session.filter(|session| !told::has_tools(&hub.store, chat, session, &c.id));
-    let (status, next) = if let Some(session) = without {
-        let id = ack_id(&format!("{chat}-{session}-{}", c.id));
+    let without = running.session.is_some_and(|session| !told::has_tools(&hub.store, chat, &session, &c.id));
+    let (status, next) = if without {
+        let id = ack_id(&told::ask(&hub.store, chat, &c.id)?);
         let lane = running.lane.unwrap_or_else(|| Lane::main(chat));
         if let Some(go_on) = go_on(hub, &id, lane, NoteKind::Connection, &set_up(&c.name))? {
             hub.send_cmd(chat, Cmd::RefreshTools(Refresh::Asked))?;
@@ -256,8 +257,12 @@ mod tests {
 
     /// A turn of `chat` runs in a session that opened with the tools of `connectors`.
     fn turn_with(hub: &Hub, chat: &str, connectors: &[String]) {
-        told::opened(&hub.store, chat, "s", connectors, connectors);
-        hub.set_runtime(chat, |r| r.session = Some("s".into()));
+        turn_in(hub, chat, "s", connectors);
+    }
+
+    fn turn_in(hub: &Hub, chat: &str, session: &str, connectors: &[String]) {
+        told::opened(&hub.store, chat, session, connectors, connectors);
+        hub.set_runtime(chat, |r| r.session = Some(session.into()));
     }
 
     /// Composio was connected in Extensions while the chat went on, whose session gets no tools as it runs.
@@ -298,6 +303,43 @@ mod tests {
 
         turn_with(&hub, "bot", &on);
         assert_eq!(ask("gmail").await["status"], "ready", "opened again with them");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An agent that can't reopen a session is in a new one after each restart. Each of them went on once for the
+    /// tools, so while they stayed away the chat went round by itself and the user was never asked.
+    #[tokio::test]
+    async fn a_chat_whose_new_sessions_get_no_composio_tools_either_asks_the_user() {
+        let (hub, dir) = requests::tests::fixture();
+        let on = ["fixture".to_owned()];
+        update_connectors(&hub.store, |all| {
+            all[0].registry_name = Some(composio::REGISTRY_NAME.into());
+            Ok(())
+        })
+        .expect("installed");
+        hub.update_bot(&json!({"id": "bot", "connectors": on})).expect("on for the bot");
+        let mut commands = hub.attach_bot_for_test("bot");
+        let mut ask_in = async |session: &str, connectors: &[String]| {
+            turn_in(&hub, "bot", session, connectors);
+            let args = json!({"toolkit": "gmail", "reason": "Connect Gmail to send the report"});
+            let asked = requests::call(&hub, "bot", "request_app", &args).await.expect("asked");
+            let mut goes_on = false;
+            while let Ok(cmd) = commands.try_recv() {
+                if let Cmd::Send { entry_id, .. } = cmd {
+                    let mut taken = hub.store.entry(&entry_id).expect("the message it goes on with").data;
+                    taken["status"] = "sent".into();
+                    hub.set_entry(&entry_id, &taken).expect("its next turn begins");
+                    goes_on = true;
+                }
+            }
+            (asked["status"].as_str().expect("status").to_owned(), goes_on)
+        };
+        let answer = |status: &str, goes_on: bool| (status.to_owned(), goes_on);
+        assert_eq!(ask_in("s1", &[]).await, answer("readyNextTurn", true));
+        assert_eq!(ask_in("s2", &[]).await, answer("waitingForUser", false));
+        assert_eq!(ask_in("s3", &on).await, answer("ready", false));
+        assert_eq!(ask_in("s3", &[]).await, answer("readyNextTurn", true), "turned off and on again since");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

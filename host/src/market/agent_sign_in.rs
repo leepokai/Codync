@@ -1,8 +1,13 @@
 //! The card that asks the user to sign in to a bot's own agent (Claude Code…): posted when a
 //! new bot's agent isn't signed in, or when a turn fails for that reason (also when a fallback agent
-//! takes the turn over, then holding no message), and completed once it is.
+//! takes the turn over, then holding no message), and completed once it is, or cancelled once nobody needs it
+//! ([`unneeded`]).
 //! Only agents Codync knows by name (`backends::HARNESSES`) get one; others show the agent's error.
-use super::requests::{MAX_AGE, RequestKind, RequestStatus};
+mod unneeded;
+
+pub use unneeded::{agent_changed, watch};
+
+use super::requests::{self, MAX_AGE, RequestKind, RequestStatus};
 use crate::{
     LockExt,
     agent::{
@@ -13,7 +18,7 @@ use crate::{
     analytics::{self, Event},
     chat::work::TaskMark,
     hub::Hub,
-    store::{BotConfig, EntryKind, Lane, now_ms},
+    store::{BotConfig, EntryKind, Lane, Store, now_ms},
 };
 use anyhow::{Result, anyhow};
 use codync_agent::backends;
@@ -97,54 +102,6 @@ fn still_on(hub: &Hub, bot: &str, login: &Login) -> bool {
     hub.store.bot(bot).ok().flatten().is_some_and(|row| !row.deleted && Login::of(&hub.store, &row.config) == *login)
 }
 
-/// Bot `before` became `after`: when its own agent or login changed, the sign-in cards that wait on another login are
-/// cancelled, since the bot no longer runs on it (#1118). Gives back the messages they held, for the caller to send
-/// again once the bot's actor runs on `after` ([`send_again`]); its fallbacks post their own card when one needs
-/// signing in.
-#[must_use = "the messages the cancelled cards held go out again once the actor has the new config"]
-pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<String> {
-    let own = Login::of(&hub.store, after);
-    if Login::of(&hub.store, before) == own {
-        return Vec::new();
-    }
-    cancel_others(hub, &after.id, &own, |_| true, "switched").unwrap_or_else(|error| {
-        tracing::warn!(bot = %after.id, error = format!("{error:#}"), "couldn't cancel the sign-in cards");
-        Vec::new()
-    })
-}
-
-/// Cancels bot `bot`'s pending sign-in cards for logins other than `own` that `stale` picks, reporting each at `stage`,
-/// and gives back the messages they held.
-fn cancel_others(
-    hub: &Hub,
-    bot: &str,
-    own: &Login,
-    stale: impl Fn(&crate::store::Entry) -> bool,
-    stage: &str,
-) -> Result<Vec<String>> {
-    let _guard = SIGN_IN.locked();
-    let mut held = Vec::new();
-    for card in hub.store.pending_sign_ins_of(bot)? {
-        let request = &card.data["connectionRequest"];
-        let on = Login {
-            backend: request["backend"].as_str().unwrap_or_default().to_owned(),
-            profile: request["loginProfile"].as_str().map(str::to_owned),
-        };
-        if on == *own || !stale(&card) {
-            continue;
-        }
-        let mut data = card.data.clone();
-        data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
-        hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not cancel the sign-in request"))?;
-        let props =
-            serde_json::Map::from_iter([("agent".to_owned(), json!(on.backend)), ("stage".to_owned(), json!(stage))]);
-        analytics::capture(hub, Event::StaleSignInCard, props);
-        let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
-        held.extend(ids.iter().filter_map(Value::as_str).map(str::to_owned));
-    }
-    Ok(held)
-}
-
 /// What the agent's own check says about the sign-in of `login_profile`, or of the computer's own login (`None`:
 /// can't tell).
 #[cfg(not(test))]
@@ -226,16 +183,8 @@ fn post(
     };
     if let Some(card) = hub.store.pending_sign_ins(backend)?.into_iter().find(mine) {
         let mut data = card.data.clone();
-        let mut ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
-        let held = ids.len();
-        for id in entries {
-            if !ids.iter().any(|v| v == id.as_str()) {
-                ids.push(json!(id));
-            }
-        }
-        if ids.len() > held {
+        if requests::hold(&mut data, entries) {
             data["text"] = HOLDING.into();
-            data["connectionRequest"]["entryIds"] = Value::Array(ids);
         }
         // A thread's card is the task's it works on now (the next task joins the thread).
         if let Some(task) = task {
@@ -266,7 +215,7 @@ fn post(
 /// user signed in outside Codync, or since the host started): its cards complete.
 pub fn answered(hub: &Hub, cfg: &BotConfig) {
     let backend = cfg.backend.as_str();
-    left_behind(hub, cfg);
+    unneeded::answered(hub, cfg);
     if backends::harness(backend).is_none() {
         // Routines waiting for this agent run again: one Codync can't sign in to waits only for its install.
         hub.routines.agent_ready(&hub.store, backend, None, crate::routines::setup::Via::Answered);
@@ -289,22 +238,6 @@ pub fn answered(hub: &Hub, cfg: &BotConfig) {
     };
     if news && let Err(error) = signed_in(hub, backend, profile) {
         tracing::warn!(backend, error = format!("{error:#}"), "couldn't complete the sign-in cards");
-    }
-}
-
-/// `cfg` answered as its bot's own agent, yet a card asking to sign in before the first message waits on another
-/// login: one the bot was moved off before Codync cancelled such cards (#1118). It is cancelled now.
-fn left_behind(hub: &Hub, cfg: &BotConfig) {
-    let own = Login::of(&hub.store, cfg);
-    if !still_on(hub, &cfg.id, &own) {
-        // A fallback answered: the bot's own agent may still need the user.
-        return;
-    }
-    // The bot's actor already runs on `own`: what the cards held goes to it now.
-    let sent = cancel_others(hub, &cfg.id, &own, |card| card.data["text"] == BEFORE_FIRST, "answered")
-        .and_then(|held| send_again(hub, held.iter().map(String::as_str)));
-    if let Err(error) = sent {
-        tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't cancel the sign-in cards");
     }
 }
 
@@ -370,9 +303,8 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Resul
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
         hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not complete the sign-in request"))?;
-        let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
         // One card's messages that can't go out don't keep the next card's from going.
-        if let Err(error) = send_again(hub, ids.iter().filter_map(Value::as_str)) {
+        if let Err(error) = send_again(hub, requests::held(&card)) {
             tracing::warn!(card = card.id, error = format!("{error:#}"), "couldn't send held messages again");
         }
     }
@@ -392,28 +324,33 @@ pub async fn sign_in_account(hub: &Hub, id: &str) -> Result<Value> {
     check_login_profile(hub, id).await
 }
 
-/// The messages `ids` that couldn't be answered go out again, each to the chat it was written in: a bot's own, or
-/// a background thread's (its task's message, while the thread still works on that task, however long it waited). A
-/// bot's own message older than a day doesn't, nor one the user took back (a rewind), nor one whose chat is gone.
+/// The messages `ids` that couldn't be answered go out again, each to the chat it was written in, those that still do
+/// ([`goes_out`]).
 pub fn send_again<'a>(hub: &Hub, ids: impl IntoIterator<Item = &'a str>) -> Result<()> {
-    for mut entry in ids.into_iter().filter_map(|id| hub.store.entry(id)).filter(|e| e.data["removed"] != true) {
-        let Some(bot) = hub.store.bot(&entry.bot_id)?.filter(|b| !b.deleted) else { continue };
-        let goes = if bot.config.is_thread() {
-            // A thread whose task was stopped, or went back to the box, has nothing to answer it in.
-            crate::chat::work::card_task(&hub.store, &bot.config).is_some()
-        } else {
-            now_ms() - entry.created_at <= MAX_AGE
-        };
-        if !goes {
-            continue;
-        }
-        let prompt = crate::chat::prompt::of_entry(hub, &bot.config, &entry);
+    for id in ids {
+        let Some((mut entry, bot)) = goes_out(&hub.store, id)? else { continue };
+        let prompt = crate::chat::prompt::of_entry(hub, &bot, &entry);
         entry.data["status"] = "queued".into();
         hub.set_entry(&entry.id, &entry.data);
         let lane = Lane::main(&entry.bot_id);
-        hub.send_cmd(&bot.config.id, Cmd::Send { lane, entry_id: entry.id, text: prompt })?;
+        hub.send_cmd(&bot.id, Cmd::Send { lane, entry_id: entry.id, text: prompt })?;
     }
     Ok(())
+}
+
+/// Held message `id` and whose chat it was written in, while it still goes out again: a bot's own, or a background
+/// thread's (its task's message, while the thread still works on that task, however long it waited). A bot's own message
+/// older than a day doesn't, nor one the user took back (a rewind), nor one whose chat is gone.
+fn goes_out(store: &Store, id: &str) -> Result<Option<(crate::store::Entry, BotConfig)>> {
+    let Some(entry) = store.entry(id).filter(|e| e.data["removed"] != true) else { return Ok(None) };
+    let Some(bot) = store.bot(&entry.bot_id)?.filter(|b| !b.deleted).map(|row| row.config) else { return Ok(None) };
+    let goes = if bot.is_thread() {
+        // A thread whose task was stopped, or went back to the box, has nothing to answer it in.
+        crate::chat::work::card_task(store, &bot).is_some()
+    } else {
+        now_ms() - entry.created_at <= MAX_AGE
+    };
+    Ok(goes.then_some((entry, bot)))
 }
 
 #[cfg(test)]
@@ -431,7 +368,7 @@ mod tests {
     }
 
     /// The computer's own login of agent `backend`.
-    fn own(backend: &str) -> Login {
+    pub(super) fn own(backend: &str) -> Login {
         Login { backend: backend.to_owned(), profile: None }
     }
 
@@ -523,10 +460,7 @@ mod tests {
         until("the card", || !cards(&hub, "cline", &bot).is_empty()).await;
         let card = cards(&hub, "cline", &bot)[0].id.clone();
         // A background thread's card in the bot's chat waits on the thread's own agent.
-        let request = json!({"kind": RequestKind::Agent, "status": RequestStatus::Pending, "title": "Cline",
-            "botId": bot, "backend": "cline", "entryIds": []});
-        let data = json!({"text": NEEDED, "connectionRequest": request, "thread": {"id": "thread-1"}});
-        hub.add_entry(&Lane::main(&bot), EntryKind::Notice, 1, &data).unwrap();
+        thread_card(&hub, &bot, "thread-1", "cline");
         hub.update_bot(&json!({"id": bot, "name": "renamed"})).unwrap();
         assert_eq!(cards(&hub, "cline", &bot).len(), 2, "a change that keeps its agent keeps its cards");
         // The message box's agent pick (#1118): the agent it left goes first of its fallbacks.
@@ -615,6 +549,85 @@ mod tests {
         assert_eq!(cards(&hub, "devin", &bot).len(), 1, "a card holding a message stays");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A card of thread `thread` of `bot`, at work on agent `backend` until another of the bot's threads is.
+    pub(super) fn thread_card(hub: &Hub, bot: &str, thread: &str, backend: &str) {
+        let cfg =
+            json!({"id": thread, "name": "bot", "backend": backend, "cwd": std::env::temp_dir(), "threadOf": bot});
+        let cfg: BotConfig = serde_json::from_value(cfg).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
+        crate::chat::work::put_working_for_test(&hub.store, bot, thread);
+        let task = crate::chat::work::mark(&hub.store, &cfg);
+        invite(hub, bot, &Lane::main(bot), &own(backend), &[], task.as_ref()).unwrap();
+    }
+
+    /// The cards a routine's runs left stayed once its bot ran another agent, and it needed the user for good (#1861).
+    #[tokio::test]
+    async fn a_finished_threads_card_goes_with_the_agent_its_bot_moves_off() {
+        let (hub, dir) = fixture();
+        let bot = create(&hub, "auggie");
+        hub.update_bot(&json!({"id": bot, "threadAgent": {"backend": "cline"}})).unwrap();
+        for thread in ["thread-over", "thread-waits"] {
+            thread_card(&hub, &bot, thread, "cline");
+        }
+        let waiting = || {
+            let cards = cards(&hub, "cline", &bot);
+            cards.iter().map(|c| c.data["thread"]["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+        };
+        hub.update_bot(&json!({"id": bot, "name": "renamed"})).unwrap();
+        assert_eq!(waiting(), ["thread-over", "thread-waits"], "the bot's next thread runs on cline");
+        hub.update_bot(&json!({"id": bot, "threadAgent": null})).unwrap();
+        assert_eq!(waiting(), ["thread-waits"], "only the thread still at work needs it");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A fallback found signed out while the agent above it was signed out too: its card stayed after that one worked
+    /// again, and after the user took the fallback away (#1900).
+    #[tokio::test]
+    async fn a_fallbacks_card_goes_once_an_agent_above_it_answers_or_the_bot_drops_it() {
+        let (hub, dir) = fixture();
+        let lane = Lane::main("bot");
+        hub.update_bot(&json!({"id": "bot", "fallbacks": [{"backend": "cline"}, {"backend": "devin"}]})).unwrap();
+        let config = hub.store.bot("bot").unwrap().unwrap().config;
+        invite(&hub, "bot", &lane, &own("cline"), &[], None).unwrap();
+        answered(&hub, &crate::agent::fallback::effective(&config, 2));
+        assert_eq!(cards(&hub, "cline", "bot").len(), 1, "the agent below it took the turn, which cline would have");
+        answered(&hub, &config);
+        assert!(cards(&hub, "cline", "bot").is_empty(), "the bot's own agent answers again");
+        // One that holds a message stays until that goes out: to the agents left, once the bot drops the fallback.
+        let held = message(&hub, &lane, "echo-6");
+        invite(&hub, "bot", &lane, &own("cline"), &[held], None).unwrap();
+        answered(&hub, &config);
+        assert_eq!(cards(&hub, "cline", "bot").len(), 1);
+        hub.update_bot(&json!({"id": "bot", "fallbacks": [{"backend": "devin"}]})).unwrap();
+        assert!(cards(&hub, "cline", "bot").is_empty());
+        let prompts = dir.join("prompts.jsonl");
+        until("the held message to go out", || std::fs::read_to_string(&prompts).is_ok_and(|p| p.contains("echo-6")))
+            .await;
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Cards that were stuck before Codync let them go have no change or answer left to wait for (#1861).
+    #[tokio::test]
+    async fn cards_an_older_version_left_go_as_the_host_starts() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot = json!({"id": "bot", "name": "bot", "backend": "auggie", "cwd": std::env::temp_dir(),
+            "fallbacks": [{"backend": "devin"}]});
+        hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+        // Its thread ended, and the bot was moved off cline; its own agent waits for the user, and its fallback is behind it.
+        thread_card(&hub, "bot", "thread-gone", "cline");
+        hub.store.delete_bot("thread-gone").unwrap();
+        for backend in ["auggie", "devin"] {
+            invite(&hub, "bot", &Lane::main("bot"), &own(backend), &[], None).unwrap();
+        }
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 3);
+        hub.start().unwrap();
+        until("the cards nobody waits for to go", || hub.store.badge("bot", i64::MAX).waiting == 1).await;
+        assert_eq!(cards(&hub, "auggie", "bot").len(), 1, "the bot's own agent still needs the user");
+        hub.shutdown().await;
     }
 
     #[tokio::test]

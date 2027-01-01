@@ -1,9 +1,9 @@
 //! The graph a workflow saves, and the enums on the wire.
 //!
-//! Unit variants are a bare camelCase string. A schedule reuses `routines::Trigger`,
+//! Unit variants are a bare camelCase string. A schedule reuses `codync_schedule::Trigger`,
 //! which is already tagged with `type`.
 
-use crate::routines::Trigger;
+use codync_schedule::Trigger;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

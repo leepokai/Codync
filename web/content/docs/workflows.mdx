@@ -23,15 +23,18 @@ output previews out of these records. Deleting the bot also deletes its records.
 ## Call another workflow
 
 Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.
-Codync looks in the project first, then on this computer. Give each workflow a distinct name.
+Codync looks in the project first. If it finds only an unreviewed `review.js` there, it asks you to review
+the file before it can run and won’t run a local workflow of the same name.
+If both project folders contain `review.js`, choose the file you approved by its path,
+for example `await workflow({ scriptPath: ".codync/workflows/review.js" }, {})`.
 The called workflow shares the caller’s run and token limit. It can’t call a third workflow.
 Changing a project branch or a called script requires a new review before the next run.
 
-## Existing Claude workflows
+## Existing project workflows
 
-The local host can open an existing `.claude/workflows/*.js` file after you review its contents.
+The local host can open an existing `.claude/workflows/*.js` or `.codync/workflows/*.js` file after you review its contents.
 Choose **Files** on the local desktop or press **f** in the terminal workflow list. Codync leaves these files in the project. Edit them there.
-Removing an approved workflow from Codync leaves the original file in place. Each computer keeps its own
+Removing a read-only reference from Codync leaves the original file in place. A workflow you linked on this computer stays editable and appears only once. Each computer keeps its own
 triggers and history. Changes to the script require another review before the next run.
 
 ## Move a workflow into a project

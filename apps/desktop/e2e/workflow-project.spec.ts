@@ -132,3 +132,52 @@ test('an older host asks for an update without reporting an empty workflow list'
     await browser.close()
   }
 })
+
+test('reviewing a project script checks the selected file again before it is added', async () => {
+  const { browser, page } = await attach()
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'workflow-files-')))
+  const title = basename(root)
+  const file = join(root, '.codync', 'workflows', 'review.js')
+  const other = join(root, '.claude', 'workflows', 'review.js')
+  const script = `export const meta = {name: "${title}"}\nreturn "first"`
+  const changed = script.replace('first', 'second')
+  let botId = ''
+  const listed = async () => (await api<{ workflows: { id: string; title: string }[] }>(page, 'workflows', {})).workflows.find(w => w.title === title)
+  try {
+    for (const folder of ['.codync', '.claude']) mkdirSync(join(root, folder, 'workflows'), { recursive: true })
+    writeFileSync(file, script)
+    writeFileSync(other, script.replace(title, 'Other workflow'))
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name: title, backend: 'custom', command: fixtureCommand(resolve(__dirname, '../../../host/tests/fixtures/mode_agent.py')),
+      projects: [root], connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await page.locator('.nav-rail [data-page="workflows"]').click()
+    const dialog = page.locator('.workflow-review')
+    const open = async () => {
+      await page.locator('aside.sidebar').getByRole('button', { name: 'Files', exact: true }).click({ timeout: 10000 })
+      await expect(dialog.getByText(other, { exact: true })).toBeVisible()
+      await dialog.getByText(file, { exact: true }).click({ timeout: 10000 })
+    }
+    await open()
+    await expect(dialog.getByLabel('Script')).toHaveValue(script)
+    writeFileSync(file, changed)
+    await dialog.getByRole('button', { name: 'Approve' }).click()
+    await expect(dialog.getByText('This workflow was edited somewhere else')).toBeVisible()
+    expect(await listed()).toBeUndefined()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await open()
+    await expect(dialog.getByLabel('Script')).toHaveValue(changed)
+    await dialog.getByRole('button', { name: 'Approve' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(listed).toBeDefined()
+    await expect(page.locator('aside.sidebar button.thread-row', { hasText: title })).toHaveCount(1)
+    expect(readFileSync(file, 'utf8')).toBe(changed)
+  } finally {
+    const workflow = await listed()
+    if (workflow) await api(page, 'deleteWorkflow', { id: workflow.id })
+    if (botId) await api(page, 'deleteBot', { botId })
+    await browser.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})

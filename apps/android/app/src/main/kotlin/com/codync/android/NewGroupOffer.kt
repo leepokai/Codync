@@ -36,7 +36,7 @@ internal class NewGroupOffer(states: List<AppState>, asked: Map<String, List<Rem
     val places: List<Place>
     val homes: GroupHomes
 
-    /** Who has to be asked for the bots of computers the app doesn't reach. */
+    /** Who can be asked now for the bots of computers the app doesn't reach. */
     val asks: List<String>
 
     init {
@@ -44,12 +44,14 @@ internal class NewGroupOffer(states: List<AppState>, asked: Map<String, List<Rem
         // One that never connected shows no bots of its own yet, so nobody could be listed twice.
         val others = otherGroupComputers(states.zip(reached).filter { (state, computer) -> state.bots.isNotEmpty() || computer.networks != null }.map { it.second })
         homes = GroupHomes(reached + others.map { it.computer })
-        asks = others.map { it.knownTo }.distinct()
+        asks = reached.filter { one -> one.live && others.any { one.id in it.knownTo } }.map { it.id }
         places = states.zip(reached) { state, computer ->
             Place(computer, state.cloudHosting != null, computer.live,
                 roster(state.bots).filter { it.kind != "group" }.map { Choice(GroupPick(computer.id, it.id, it.name), it) })
         } + others.map { other ->
-            val bots = asked[other.knownTo].orEmpty().filter { it.computer == other.address }
+            // As the first that knows them said, also once that one is away.
+            val said = other.knownTo.map { (by, address) -> asked[by].orEmpty().filter { it.computer == address } }
+            val bots = said.firstOrNull { it.isNotEmpty() }.orEmpty()
             Place(other.computer, bots.any { it.cloud }, bots.any { it.online },
                 bots.map { Choice(GroupPick(other.computer.id, it.id.substringBefore('@'), it.face.name, named = true), it.face) })
         }
@@ -76,7 +78,7 @@ private val AppState.groupComputer: GroupComputer get() {
     val asked = remember { mutableStateMapOf<String, List<RemoteBot>>() }
     val offer = NewGroupOffer(computers.map { it.first }, asked)
     for ((state, store) in computers) if (state.computer.id in offer.asks) key(state.computer.id) {
-        LaunchedEffect(Unit) { asked[state.computer.id] = store.offeredBots() }
+        LaunchedEffect(Unit) { store.offeredBots()?.let { asked[state.computer.id] = it } }
     }
     return offer
 }

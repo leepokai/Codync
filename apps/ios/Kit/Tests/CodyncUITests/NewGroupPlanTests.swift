@@ -90,6 +90,23 @@ import UIKit
         #expect(asleep.home.computer?.live == false && asleep.barriers == [.offline])
     }
 
+    /// It would take its rows with it, and what is picked there.
+    @Test func theBotsOfAComputerOnlyOthersKnowStayWhileOneOfTheseIsAway() async throws {
+        let all = await [Reached("mini", others: [("book", true), ("desk", true)]), Reached("book", others: [("mini", true), ("desk", true)])]
+        defer { all.forEach { $0.retire() } }
+        let ids = all.map(\.store.computer.id)
+        let scout = try JSONDecoder().decode(GroupCandidate.self, from: Data(#"{"id":"scout@desk","name":"Scout","computer":"desk","online":true}"#.utf8))
+        func offer(_ said: [GroupCandidate] = [scout]) -> NewGroupOffer { NewGroupOffer(stores: all.map(\.store), asked: [ids[0]: said]) }
+        #expect(offer().asks == ids, "either can say who is there")
+        let desk = try #require(offer().places.last?.bots.first?.id)
+        #expect(offer([]).choices([desk]).isEmpty, "nobody said it")
+
+        await all[0].sleep()
+        #expect(offer().places.map(\.computer.name) == ["mini", "book", "desk"])
+        #expect(offer().choices([desk]).map(\.id) == [desk])
+        #expect(offer().asks == [ids[1]], "who is away can't be asked")
+    }
+
     /// Its name gets a line under it then.
     @Test(arguments: [DynamicTypeSize.large, .accessibility5]) func noRowMovesAsAComputerFallsAsleep(size: DynamicTypeSize) async throws {
         let all = await [Reached("mini", others: [("book", true)]), Reached("book", others: [("mini", true)])]

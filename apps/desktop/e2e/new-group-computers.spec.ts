@@ -7,15 +7,15 @@ const fixture = e2eModule('new-group-fixture.tsx')
 type Fixture = typeof import('./new-group-fixture.tsx')
 
 /** The form for Mini, Book (one network) and Work (another, unless they are `together`), which `run` gets; gone once it is over.
- * `mini`: another name for Mini. */
-async function newGroup(run: (form: Locator, page: Page) => Promise<void>, { together = false, language = 'en', mini = 'Mini' } = {}) {
+ * `mini`: another name for Mini. `studio`: with a fourth one that the app doesn't reach. */
+async function newGroup(run: (form: Locator, page: Page) => Promise<void>, { together = false, studio = false, language = 'en', mini = 'Mini' } = {}) {
   const { browser, page } = await attach()
   const restore = await withPrefs(page, { appLanguage: language })
   try {
     await page.evaluate(async ([path, made]) => {
       const { mount } = await import(path) as Fixture
       ;(window as unknown as { unmountNewGroup: () => void }).unmountNewGroup = mount(made)
-    }, [fixture, { together, mini }] as const)
+    }, [fixture, { together, studio, mini }] as const)
     const form = page.locator('.create-sheet')
     await animationsDone(form)
     await run(form, page)
@@ -169,4 +169,19 @@ test('a computer that falls asleep or stops knowing the other unpicks nothing an
     await expect(create(form)).toBeEnabled()
     await stays()
   })
+})
+
+test('the bots of a computer only others know stay, and stay picked, while the one that told of them is away', async () => {
+  await newGroup(async (form, page) => {
+    const editor = bot(form, 'Editor', 'studio')
+    await bot(form, 'Scout', 'Book').click()
+    await editor.click()
+    const before = await places(form)
+    await move(page, 'Mini', { asleep: true })
+    await expect(form.getByText('Asked once Mini is back'), 'the form has heard of it').toBeVisible()
+    await expect(editor).toHaveAttribute('aria-pressed', 'true')
+    expect(await places(form), 'no row moved').toEqual(before)
+    await create(form).click()
+    await expect.poll(() => asked(page)).toEqual([{ on: 'book', name: 'Scout, Editor', members: ['book-scout'], remoteMembers: [{ id: 'editor@studio.home' }] }])
+  }, { studio: true })
 })

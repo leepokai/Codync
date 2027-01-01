@@ -48,13 +48,13 @@ internal fun deleteMessage(bot: Bot, tr: (String) -> String): String = bot.owned
 
 /** The bots of other computers a group here can take in, asked for as its form opens. */
 @Composable internal fun rememberGroupCandidates(state: AppState, store: AppStore): List<RemoteBot> {
-    val offered by produceState(emptyList<RemoteBot>(), state.computer.id, state.groupsAcross) { value = store.offeredBots() }
+    val offered by produceState(emptyList<RemoteBot>(), state.computer.id, state.groupsAcross) { value = store.offeredBots().orEmpty() }
     return offered
 }
 
-/** [groupCandidates] for a form, which works without them: the link's own state says what is wrong. */
-internal suspend fun AppStore.offeredBots(): List<RemoteBot> =
-    try { groupCandidates() } catch (error: CancellationException) { throw error } catch (_: Exception) { emptyList() }
+/** [groupCandidates] for a form, which works without them (null): the link's own state says what is wrong. */
+internal suspend fun AppStore.offeredBots(): List<RemoteBot>? =
+    try { groupCandidates() } catch (error: CancellationException) { throw error } catch (_: Exception) { null }
 
 /** "on laptop" beside a group's name: the computer that has it. */
 @Composable internal fun OnComputer(owner: GroupOwner) {

@@ -132,9 +132,9 @@ export class GroupHomes {
 /** A computer of the user's that only the networks of the ones the app reaches know. */
 export interface OtherComputer {
   computer: GroupComputer
-  /** Who was asked for its bots, and what that one calls it (`desk`, or `desk.home` in one of several networks). */
-  knownTo: string
-  address: string
+  /** Who names it, and what each calls it (`desk`, or `desk.home` in one of several networks): any of them can say who its
+   * bots are. */
+  knownTo: { id: string; address: string }[]
 }
 
 /** The ones the networks of the `reached` computers name beside them. None while one of `reached` never said its own name
@@ -142,16 +142,17 @@ export interface OtherComputer {
 export function otherComputers(reached: GroupComputer[]): OtherComputer[] {
   if (reached.some((c) => !c.networks)) return []
   const place = (key: string | undefined, name: string) => key && JSON.stringify([key, name])
-  const known = new Set(reached.flatMap((c) => c.networks!.map((n) => place(n.key, n.computer))))
-  return reached.filter((c) => c.live && c.takes).flatMap((asked) =>
-    asked.networks!.flatMap((network) => network.computers.flatMap((row): OtherComputer[] => {
+  const own = new Set(reached.flatMap((c) => c.networks!.map((n) => place(n.key, n.computer))))
+  const named = reached.filter((c) => c.takes).flatMap((by) =>
+    by.networks!.flatMap((network) => network.computers.flatMap((row): OtherComputer[] => {
       const at = place(network.key, row.name)
-      if (row.me || !row.own || !at || known.has(at)) return []
-      known.add(at)
+      if (row.me || !row.own || !at || own.has(at)) return []
       return [{
         computer: { id: at, name: row.name, live: false, takes: true, networks: [{ key: network.key, name: network.name, computer: row.name, computers: [] }] },
-        knownTo: asked.id,
-        address: asked.networks!.length > 1 ? `${row.name}.${network.name}` : row.name,
+        knownTo: [{ id: by.id, address: by.networks!.length > 1 ? `${row.name}.${network.name}` : row.name }],
       }]
     })))
+  const others = new Map<string, OtherComputer>()
+  for (const { computer, knownTo } of named) others.set(computer.id, { computer, knownTo: [...(others.get(computer.id)?.knownTo ?? []), ...knownTo] })
+  return [...others.values()]
 }

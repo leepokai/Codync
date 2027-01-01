@@ -72,6 +72,19 @@ class NewGroupPlanTest {
         assertEquals(listOf("mini"), NewGroupOffer(listOf(reached("mini", listOf("desk"))), emptyMap()).asks)
     }
 
+    /** It would take its rows with it, and what is picked there. */
+    @Test fun theBotsOfAComputerOnlyOthersKnowStayWhileOneOfTheseIsAway() {
+        fun offer(asleep: Boolean, said: List<RemoteBot> = listOf(RemoteBot("scout@desk", "Scout"))) = NewGroupOffer(
+            listOf(reached("mini", listOf("book", "desk"), asleep = asleep), reached("book", listOf("mini", "desk"))), mapOf("mini" to said))
+        assertEquals("either can say who is there", listOf("mini", "book"), offer(asleep = false).asks)
+        val desk = offer(asleep = false).places.last().bots.single().key
+        assertEquals("nobody said it", 0, offer(asleep = false, said = emptyList()).choices(listOf(desk)).size)
+
+        assertEquals(listOf("mini", "book", "desk"), offer(asleep = true).places.map { it.computer.name })
+        assertEquals(listOf(desk), offer(asleep = true).choices(listOf(desk)).map { it.key })
+        assertEquals("who is away can't be asked", listOf("book"), offer(asleep = true).asks)
+    }
+
     @Test fun aComputerThatIsAwayIsNotCalledAStranger() {
         val all = listOf(reached("mini", listOf("book")), reached("book", listOf("mini"), asleep = true))
         val both = plan(all, "book", "mini")

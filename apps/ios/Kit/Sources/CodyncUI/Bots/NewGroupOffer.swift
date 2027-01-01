@@ -28,7 +28,7 @@ struct NewGroupOffer {
 
     let places: [Place]
     let homes: GroupHomes
-    /// Who has to be asked for the bots of computers the app doesn't reach.
+    /// Who can be asked now for the bots of computers the app doesn't reach.
     let asks: [ComputerID]
 
     /// `asked` is what each computer said of the others' bots (`groupBots`).
@@ -37,15 +37,15 @@ struct NewGroupOffer {
         // One that never connected shows no bots of its own yet, so nobody could be listed twice.
         let others = GroupHomes.Computer.others(zip(stores, reached).filter { !$0.roster.isEmpty || $1.networks != nil }.map(\.1))
         homes = GroupHomes(reached + others.map(\.computer))
-        asks = others.reduce(into: []) { ids, other in
-            if !ids.contains(other.knownTo) { ids.append(other.knownTo) }
-        }
+        asks = reached.filter { one in one.live && others.contains { $0.knownTo.contains { $0.id == one.id } } }.map(\.id)
         places = zip(stores, reached).map { store, computer in
             let bots = store.roster.filter { !$0.isGroup }
             return Place(computer: computer, cloud: store.cloudHosting != nil, online: computer.live,
                          bots: bots.map { Choice(pick: .init(computer: computer.id, bot: $0.id, name: $0.name), face: $0) })
         } + others.map { other in
-            let bots = (asked[other.knownTo] ?? []).filter { $0.bot.computer == other.address }
+            // As the first that knows them said, also once that one is away.
+            let said = other.knownTo.map { by in (asked[by.id] ?? []).filter { $0.bot.computer == by.address } }
+            let bots = said.first { !$0.isEmpty } ?? []
             return Place(computer: other.computer, cloud: bots.contains(where: \.cloud), online: bots.contains(where: \.online), bots: bots.map { one in
                 let name = String(one.id.prefix { $0 != "@" })
                 return Choice(pick: .init(computer: other.computer.id, bot: name, name: one.bot.face.name, named: true), face: one.bot.face)

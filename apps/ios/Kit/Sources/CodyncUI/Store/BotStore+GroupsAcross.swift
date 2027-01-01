@@ -47,15 +47,15 @@ extension BotStore {
     /// The networks this computer is in, as it last said; nil where it never did.
     var knownNetworks: [NetworkView.Network]? { network?.networks ?? keptNetworks }
 
-    /// The bots of the user's other computers that a group here can take in. None on a computer that takes none, or while
-    /// it doesn't say.
-    func groupCandidates() async -> [GroupCandidate] {
-        guard hello?.groupsAcross == true, let client else { return [] }
+    /// The bots of the user's other computers that a group here can take in: none on a computer that takes none, and nil
+    /// while it doesn't say.
+    func groupCandidates() async -> [GroupCandidate]? {
+        guard hello?.groupsAcross == true else { return [] }
         do {
-            return try await client.groupBots()
+            return try await client?.groupBots()
         } catch {
             log.error("groupBots failed: \(error.localizedDescription)")
-            return []
+            return nil
         }
     }
 }

@@ -75,7 +75,7 @@ public struct GroupEditorView: View {
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: limits)
         }
-        .task { offered = await model.groupCandidates() }
+        .task { offered = await model.groupCandidates() ?? [] }
         .deleteBotConfirmation($confirmDelete) { dismiss() }
     }
 

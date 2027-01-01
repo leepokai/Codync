@@ -61,7 +61,9 @@ public struct NewGroupView: View {
         }
     }
 
-    private func ask(_ store: BotStore) async { asked[store.computer.id] = await store.groupCandidates() }
+    private func ask(_ store: BotStore) async {
+        if let said = await store.groupCandidates() { asked[store.computer.id] = said }
+    }
 
     private func toggle(_ bot: NewGroupOffer.Choice.ID) {
         Motion.animate {

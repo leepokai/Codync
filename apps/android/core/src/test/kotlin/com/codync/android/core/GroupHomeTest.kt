@@ -48,6 +48,33 @@ class GroupHomeTest {
         for (case in WireJson.decodeFromJsonElement<List<Case>>(table.getValue("cases"))) check(case)
     }
 
+    /** A computer the app reaches, called [me] in each of [networks], which name others of the user's beside it. */
+    private fun reached(id: String, me: String, vararg networks: Pair<String, List<NetworkComputer>>, live: Boolean = true) =
+        GroupComputer(id, me, live, takes = true, networks = networks.map { (name, others) ->
+            NetworkInfo(id = name, name = name, key = "k-$name", computer = me, computers = listOf(NetworkComputer(me, me = true)) + others)
+        })
+
+    private fun other(name: String, own: Boolean = true) = NetworkComputer(name, own = own, agents = listOf(NetworkAgent("one", "One", kind = "codync")))
+
+    @Test fun `the user's computers only a network knows are found once, and none of the app's own`() {
+        val mini = reached("1", "mini", "home" to listOf(other("book"), other("desk"), other("friend", own = false)))
+        val book = reached("2", "book", "home" to listOf(other("mini"), other("desk")))
+        val desk = otherGroupComputers(listOf(mini, book)).single()
+        assertEquals("desk" to false, desk.computer.name to desk.computer.live)
+        assertEquals(mapOf("1" to "desk", "2" to "desk"), desk.knownTo)
+        assertEquals("also while one that knows it is away", desk.computer, otherGroupComputers(listOf(mini.copy(live = false), book)).single().computer)
+    }
+
+    @Test fun `one of several networks is part of what a computer calls another`() {
+        val mini = reached("1", "mini", "home" to listOf(other("desk")), "work" to listOf(other("server")))
+        assertEquals(listOf("desk.home", "server.work"), otherGroupComputers(listOf(mini)).map { it.knownTo["1"] })
+    }
+
+    @Test fun `none is listed while one the app reaches never said its networks`() {
+        val silent = GroupComputer("2", "book", live = false, takes = true, networks = null)
+        assertEquals(0, otherGroupComputers(listOf(reached("1", "mini", "home" to listOf(other("desk"))), silent)).size)
+    }
+
     private fun check(case: Case) {
         val homes = GroupHomes(case.of.map(::computer))
         val picks = case.picks.map(::pick)

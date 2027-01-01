@@ -1,0 +1,168 @@
+# A probe, never merged: what the Threads tab keeps over a new start of the app (SharedStore's lastThread, startsThread and
+# newThread), and what gives way to what on it.
+#   node tools/maestro-run.mjs --flows probe-threads-kept.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" -e PROJECT_DIR="$PROJECT_DIR"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - thread-folder-model
+onFlowComplete:
+  - runScript:
+      file: thread-folder-model.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: thread-folder-model.js
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+# The + in the open list: a new thread with the keyboard.
+- tapOn: "New thread"
+- runFlow: subflows/keyboard-up.yaml
+- takeScreenshot: probe-plus-brings-keyboard
+- tapOn: "Choose a bot"
+- tapOn: ${output.bot.name}
+- tapOn:
+    id: "thread-folder"
+- assertVisible: "Browse other folders"
+- tapOn: "Own folder"
+- waitForAnimationToEnd
+- swipe:
+    from:
+      id: "thread-folder"
+    direction: LEFT
+- waitForAnimationToEnd
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+- tapOn: "Search"
+- inputText: "e2e-kept"
+- tapOn: "(?-i).*Model ID"
+- runFlow: subflows/model-panel-close.yaml
+- runFlow: subflows/new-thread-empty.yaml
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.message}
+- waitForAnimationToEnd:
+    timeout: 3000
+# Started again, the words are there with whom and where.
+- runFlow: subflows/start-app.yaml
+- extendedWaitUntil:
+    visible: "Threads(, .*)?"
+    timeout: 60000
+- runFlow: subflows/past-splash.yaml
+- tapOn:
+    text: "Threads(, .*)?"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: ${output.bot.message}
+    timeout: 20000
+- extendedWaitUntil:
+    visible:
+      id: "thread-who"
+      text: ${output.bot.name}
+    timeout: 40000
+- assertVisible:
+    id: "thread-folder"
+    text: ".*Own folder"
+- takeScreenshot: probe-words-kept
+# Sent, it goes as it was picked before the start: in the bot's own folder, on the model typed.
+- tapOn: ${output.bot.message}
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: thread-folder-model.js
+    env:
+      STEP: started
+      MODEL: e2e-kept
+# A thread's own page keeps its top right: no + there.
+- assertVisible:
+    id: "thread-more"
+- assertNotVisible: "New thread"
+# Left for another tab and back, the thread is there.
+- runFlow:
+    when:
+      visible:
+        id: "delete"
+    commands:
+      - tapOn:
+          point: "50%,30%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-bots"
+    timeout: 10000
+- tapOn:
+    id: "tab-bots"
+- extendedWaitUntil:
+    notVisible: "Message this thread"
+    timeout: 10000
+- tapOn:
+    id: "tab-threads"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+# And after a new start of the app.
+- runFlow: subflows/start-app.yaml
+- extendedWaitUntil:
+    visible: "Threads(, .*)?"
+    timeout: 60000
+- runFlow: subflows/past-splash.yaml
+- tapOn:
+    text: "Threads(, .*)?"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 20000
+- assertVisible: ".*${output.bot.message}.*"
+- takeScreenshot: probe-thread-kept
+# A swipe to the right on the tab's first page opens the list.
+- swipe:
+    start: "35%,45%"
+    end: "90%,47%"
+    duration: 300
+- extendedWaitUntil:
+    visible:
+      id: "close-drawer"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: ".*${output.bot.message}.*"
+    timeout: 20000
+- takeScreenshot: probe-swipe-opens-list
+- runFlow: subflows/close-drawer.yaml
+# The tab tapped again gives a new one without the keyboard; left without a word, that gives way to the last thread.
+- tapOn:
+    id: "tab-threads"
+- extendedWaitUntil:
+    visible: "What should it work on\\?"
+    timeout: 10000
+- assertVisible:
+    id: "tab-more"
+- takeScreenshot: probe-tab-new-thread
+- tapOn:
+    id: "tab-bots"
+- waitForAnimationToEnd:
+    timeout: 2000
+- tapOn:
+    id: "tab-threads"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 10000
+# Deleted while the app was closed, its place goes to a new thread.
+- stopApp
+- runScript:
+    file: thread-folder-model.js
+    env:
+      CLEANUP: "true"
+- evalScript: ${output.bot = null}
+- runFlow: subflows/start-app.yaml
+- extendedWaitUntil:
+    visible: "Threads(, .*)?"
+    timeout: 60000
+- runFlow: subflows/past-splash.yaml
+- tapOn:
+    text: "Threads(, .*)?"
+    waitToSettleTimeoutMs: 300
+- extendedWaitUntil:
+    visible: "What should it work on\\?"
+    timeout: 30000
+- takeScreenshot: probe-gone-gives-new

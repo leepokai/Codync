@@ -1,0 +1,63 @@
+# A probe, never merged: the tab's thread dropped from a page opened over it. A plan links the thread started from it, which
+# links the plan again: dropped there, the plan under both goes, a new thread has its place, and the row of tabs is back.
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - plans
+onFlowComplete:
+  - runScript:
+      file: plan-thread.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: plan-thread.js
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- extendedWaitUntil:
+    visible: ".*${output.bot.topic}.*"
+    timeout: 20000
+- tapOn: ".*${output.bot.topic}.*"
+- extendedWaitUntil:
+    visible: "Planning · read only"
+    timeout: 10000
+- assertVisible:
+    id: "tab-more"
+- tapOn: "Start working"
+- extendedWaitUntil:
+    visible: "Working · Fix the login"
+    timeout: 20000
+- tapOn: "Working · Fix the login"
+- extendedWaitUntil:
+    visible: "From plan · ${output.bot.topic} · v1"
+    timeout: 10000
+- assertNotVisible:
+    id: "tab-more"
+- tapOn: "From plan · ${output.bot.topic} · v1"
+- extendedWaitUntil:
+    visible: "Planning · read only"
+    timeout: 10000
+- assertNotVisible:
+    id: "tab-more"
+- takeScreenshot: probe-dropped-page-over-it
+- tapOn:
+    id: "thread-more"
+- tapOn: "Drop"
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+    timeout: 20000
+- assertNotVisible: "Planning · read only"
+- assertVisible: "What should it work on\\?"
+- takeScreenshot: probe-dropped-gives-new
+# The row is no picture: it changes tabs.
+- tapOn:
+    id: "tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "card-workflows"
+    timeout: 20000
+- tapOn:
+    id: "tab-threads"
+- extendedWaitUntil:
+    visible: "What should it work on\\?"
+    timeout: 10000

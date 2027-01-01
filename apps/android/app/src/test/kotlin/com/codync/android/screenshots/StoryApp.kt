@@ -384,57 +384,69 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
 
     /** One-off: with the keyboard up in each field that shows, what a drag down and a tap beside it do. */
     fun walkKeyboard(name: String) {
-        val lines = (0 until fields().size).map { i ->
-            val config = fields()[i].config
-            val label = (config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
-                listOfNotNull(config.getOrNull(SemanticsProperties.EditableText)?.text)).filter { it.isNotBlank() }.joinToString(" / ").replace("\n", " ").take(60)
-            val results = listOf("drag at the edge", "drag in the middle", "tap").map { how -> "$how: ${gesture(i, how)}" }
+        val names = fields().map(::called)
+        val lines = names.withIndex().filterNot { (_, label) -> CHAT_BOX.containsMatchIn(label) }.map { (i, label) ->
+            val nth = names.take(i).count { it == label }
+            val results = listOf("drag edge", "drag middle", "tap").map { how ->
+                val said = try { gesture(label, nth, how) } catch (e: Throwable) { "ERROR ${e.javaClass.simpleName} ${e.message?.replace("\n", " ")?.take(90)}" }
+                "$how: $said"
+            }
             "KEYBOARD|$name|$label|${results.joinToString("|")}"
         }
-        if (lines.isNotEmpty()) throw AssertionError(lines.joinToString("\n", "\n") + System.getProperty("walk").orEmpty())
+        if (lines.isNotEmpty()) throw AssertionError(lines.joinToString("\n", "\n"))
     }
 
     private fun fields() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
-    private fun typesIn(i: Int) = fields().getOrNull(i)?.config?.getOrNull(SemanticsProperties.Focused) == true
+    private fun called(node: androidx.compose.ui.semantics.SemanticsNode): String {
+        val config = node.config
+        return (config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            listOfNotNull(config.getOrNull(SemanticsProperties.EditableText)?.text)).filter { it.isNotBlank() }.distinct().joinToString(" / ").replace("\n", " ").take(50)
+    }
+    private fun at(label: String, nth: Int) = fields().withIndex().filter { called(it.value) == label }.getOrNull(nth)?.index
+    private fun typesIn(label: String, nth: Int) = at(label, nth)?.let { fields()[it].config.getOrNull(SemanticsProperties.Focused) } == true
 
-    private fun gesture(i: Int, how: String): String {
-        for ((n, at) in listOf(0.5f, 0.35f, 0.65f, 0.2f, 0.85f).withIndex()) {
-            if (fields().size <= i) return "PAGE LEFT"
-            val field = compose.onAllNodes(hasSetTextAction())[i]
-            if (!typesIn(i)) { field.performTouchInput { click() }; settle() }
-            if (fields().size <= i) return "PAGE LEFT by the tap on the field"
-            if (!typesIn(i)) {
+    /** The app's own root: a cursor's handle is another, in a little window of its own. */
+    private fun root(): SemanticsNodeInteraction {
+        val roots = compose.onAllNodes(androidx.compose.ui.test.isRoot())
+        val sizes = roots.fetchSemanticsNodes().map { it.size.height }
+        return roots[sizes.indexOf(sizes.max())]
+    }
+
+    private fun gesture(label: String, nth: Int, how: String): String {
+        for ((n, height) in listOf(0.5f, 0.35f, 0.65f, 0.2f, 0.85f).withIndex()) {
+            val i = at(label, nth) ?: return "PAGE LEFT"
+            if (!typesIn(label, nth)) {
                 try { compose.onAllNodes(hasSetTextAction())[i].performSemanticsAction(SemanticsActions.RequestFocus) }
-                catch (gone: AssertionError) { return "no longer there: ${gone.message?.take(80)}" }
+                catch (gone: AssertionError) { return "no longer there: ${gone.message?.take(60)}" }
                 settle()
             }
-            if (!typesIn(i)) return "takes no focus"
+            if (at(label, nth) == null) return "PAGE LEFT by the focus"
+            if (!typesIn(label, nth)) return "takes no focus"
             ime(true)
-            compose.onRoot().performTouchInput {
+            root().performTouchInput {
                 val top = 100.dp.toPx()
-                val bottom = height - KEYBOARD.dp.toPx()
-                val x = if (how == "drag in the middle") width / 2f else 6.dp.toPx()
-                if (how == "tap") click(androidx.compose.ui.geometry.Offset(x, top + (bottom - top) * at))
+                val bottom = this.height - KEYBOARD.dp.toPx()
+                val x = if (how == "drag middle") width / 2f else 6.dp.toPx()
+                if (how == "tap") click(androidx.compose.ui.geometry.Offset(x, top + (bottom - top) * height))
                 else {
-                    val y = top + (bottom - top) * at * 0.6f
+                    val y = top + (bottom - top) * height * 0.6f
                     swipe(androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Offset(x, y + 180.dp.toPx()), 120)
                 }
             }
             settle()
-            val left = fields().size <= i
-            val away = !typesIn(i)
-            if (how == "tap" && !away) System.setProperty("walk", System.getProperty("walk").orEmpty() + "\nWALKSTAYS focused: " + compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().map { it.config.toString().take(160) } +
-                " touch mode: " + (compose.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view.isInTouchMode)
+            val left = at(label, nth) == null
+            val away = !typesIn(label, nth)
             ime(false)
-            if (left) return "PAGE LEFT at $n"
-            if (away) return if (n == 0) "away" else "away at $n"
+            val tries = if (n == 0) "" else " at $n"
+            if (left) return "PAGE LEFT$tries"
+            if (away) return "away$tries"
         }
         return "STAYS"
     }
 
     private fun ime(up: Boolean) {
         compose.runOnUiThread {
-            val view = (compose.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+            val view = (root().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
             val density = view.resources.displayMetrics.density
             ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder()
                 .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (STATUS_BAR * density).toInt(), 0, 0))
@@ -476,3 +488,6 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         val OUT: String = requireNotNull(System.getProperty("codync.uiScreenshots"))
     }
 }
+
+/** One-off: the message box of a chat or a thread, which is left out. */
+private val CHAT_BOX = Regex("^(Ask |Queue a message|Message ·|Message this thread|Reply…|What should it work on|[@/]$)")

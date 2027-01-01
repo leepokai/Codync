@@ -95,7 +95,6 @@ private suspend fun AwaitPointerEventScope.keyboardGesture(down: PointerInputCha
         val finger = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return null
         if (!finger.pressed) {
             val lifted = awaitPointerEvent(PointerEventPass.Final)
-            System.setProperty("walk", System.getProperty("walk").orEmpty() + "\nWALKTAP at ${down.position} taken=$taken lifted=${lifted.changes.any { it.isConsumed }}")
             return KeyboardGesture.Tap.takeUnless { taken || lifted.changes.any { it.isConsumed } }
         }
         val moved = finger.position - down.position

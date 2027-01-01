@@ -4,13 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,12 +33,15 @@ import com.codync.android.core.AgentMode
 import com.codync.android.core.LinkState
 import com.codync.android.core.Login
 import com.codync.android.core.NewThreadChoice
+import com.codync.android.core.RemoteFolder
 import com.codync.android.core.ThreadPick
 import com.codync.android.core.ThreadSetup
+import com.codync.android.core.choosing
 import com.codync.android.core.fill
 import com.codync.android.core.pick
 import com.codync.android.core.setup
 import com.codync.android.design.*
+import kotlinx.coroutines.CancellationException
 
 // A thread the user starts from the Threads tab (the desktop's `ThreadStart`): a chat nothing was said in yet, pushed
 // over the list, with who it's with in the middle, the chat's box at the end, and over that who it is with, where it works
@@ -113,7 +116,9 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
         if (agent == initial) { agent = ran; approval = setup.approval }
     }
     val shown = bot?.bot?.pick(choice) ?: agent
-    val ready = (bot != null || plain != null && agent.login.backend.isNotEmpty()) && startThreadKey(choice.botId) !in box.busy
+    // On its way it goes as it was sent, so its choices can't change.
+    val starting = startThreadKey(choice.botId) in box.busy
+    val ready = (bot != null || plain != null && agent.login.backend.isNotEmpty()) && !starting
     var choosingModel by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var composerHeight by remember { mutableIntStateOf(0) }
@@ -127,10 +132,10 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
             Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { GlassBackButton(back) }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.imePadding().navigationBarsPadding()) {
                 BoxPillRow {
-                    NewThreadWho(bots, plains, choice, ::choose)
+                    NewThreadWho(bots, plains, choice, !starting, ::choose)
                     if (bot != null || plain != null) {
-                        NewThreadWhere(plains, bot?.bot, box, store, choice, ::choose)
-                        NewThreadModel(box, store, shown) { choosingModel = true }
+                        NewThreadWhere(plains, bot?.bot, box, store, choice, !starting, ::choose)
+                        NewThreadModel(box, store, shown, !starting) { choosingModel = true }
                     }
                 }
                 ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, accessory = {}, placeholder = tr("What should it work on?"), ready = ready) { message, _ ->
@@ -153,13 +158,38 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     CodyncSheet(choosingModel, { choosingModel = false }) {
         // With a bot: the thread's model on the agent and login its threads start on, which stay.
         if (bot != null) ModelPanel(box, store, backend = shown.login.backend, loginProfile = shown.login.loginProfile, model = shown.model.id,
-            options = shown.model.options, choose = { id, options -> choose(choice.copy(model = ThreadPick(shown.login, ThreadSetup.Model.of(id, options)))) },
+            options = shown.model.options, choose = { id, options -> choose(bot.bot.choosing(ThreadSetup.Model.of(id, options), choice)) },
             fast = null, setFast = null, bot = null, seats = readySeats(box, shown.login).filter { it.login == shown.login })
         else if (plain != null) ModelPanel(box, store, backend = agent.login.backend, loginProfile = agent.login.loginProfile, model = agent.model.id,
             options = agent.model.options, choose = { id, options -> agent = agent.copy(model = ThreadSetup.Model.of(id, options)) },
             fast = null, setFast = null, bot = null, seats = readySeats(box, agent.login), mode = approval.let { if (it == null) AgentMode.AUTO else it.mode },
             setMode = { approval = ThreadSetup.Approval(it) },
             pickSeat = { if (it.backend != agent.login.backend) approval = null; agent = ThreadPick(it, ThreadSetup.Model()) })
+    }
+}
+
+/**
+ * Browse other folders for a new thread: with a bot, its computers on top (its own, then the other computers that let it
+ * work in their files, which its `botComputers` lists), then the folders of the one picked. [pickHere] takes a folder
+ * on [target], [pickRemote] one on another computer.
+ */
+@Composable internal fun ThreadFolderPicker(target: AppState, store: AppStore, botId: String?, start: String?, pickedComputer: String?,
+    pickHere: (String) -> Unit, pickRemote: (RemoteFolder) -> Unit) {
+    var others by remember(botId) { mutableStateOf(emptyList<String>()) }
+    var on by remember(botId) { mutableStateOf(pickedComputer) }
+    val online = target.actualConnection is LinkState.Ready
+    // None without a bot, on a host without them, or when they can't be read: then only this computer's folders show.
+    LaunchedEffect(botId, online) {
+        if (botId == null || !online) return@LaunchedEffect
+        try { others = store.botComputers(botId).folderComputers.map { it.computer } }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Exception) { android.util.Log.i("Codync", "Other computers failed: ${failure.message}") }
+    }
+    val row: (@Composable () -> Unit)? = if (others.isEmpty()) null else ({ ComputerChooser(target.hostName, others, on) { on = it } })
+    val remoteOn = on?.takeIf { it in others }
+    if (remoteOn == null || botId == null || row == null) FolderPicker(start, online, target.hostName, store::listDirs, store::selectWorkspace, row, pickHere)
+    else RemoteFolderPicker(remoteOn, online, { path -> store.remoteBrowse(botId, remoteOn, path) }, row) { path ->
+        pickRemote(RemoteFolder(remoteOn, path))
     }
 }
 

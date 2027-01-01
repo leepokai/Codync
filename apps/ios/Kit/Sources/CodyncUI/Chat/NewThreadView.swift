@@ -28,6 +28,8 @@ public struct NewThreadView: View {
     @State private var error: String?
     /// The thread it started, shown in this page's place.
     @State private var started: ThreadTarget?
+    /// The thread is on its way: it goes as it was sent, so its choices can't change.
+    @State private var sending = false
 
     /// One draft per computer for the new thread, whoever it's with.
     private static let draftKey = "thread/new"
@@ -120,6 +122,7 @@ public struct NewThreadView: View {
                         NewThreadModel(box: box, shown: botRunsOn ?? agent) { modelPanel(on: box) }
                     }
                 }
+                .disabled(sending)
                 Composer(botId: choice.botId ?? "", replyingTo: .constant(nil),
                          start: ComposerStart(draftKey: Self.draftKey, ready: bot != nil || (plain != nil && !agent.login.backend.isEmpty), send: send))
                     .environment(box)
@@ -137,13 +140,7 @@ public struct NewThreadView: View {
 
     /// Starts it as `next` says. On another computer the words in the box go along, and what was typed for that one waits here.
     private func choose(_ next: NewThreadChoice) {
-        if let box, let other = accounts.store(for: next.computerId), other !== box {
-            let words = box.composerDraft(for: Self.draftKey)
-            if !words.isEmpty {
-                box.setComposerDraft(other.composerDraft(for: Self.draftKey), for: Self.draftKey)
-                other.setComposerDraft(words, for: Self.draftKey)
-            }
-        }
+        if let box, let other = accounts.store(for: next.computerId), other !== box { box.moveComposerDraft(Self.draftKey, to: other) }
         picked = next
     }
 
@@ -170,9 +167,7 @@ public struct NewThreadView: View {
     /// result and not from what the panel was drawn with.
     private var botModel: Binding<ThreadSetup.Model> {
         Binding(get: { botRunsOn?.model ?? ThreadSetup.Model(id: nil) }, set: { model in
-            guard var next = choice, let login = botRunsOn?.login else { return }
-            next.model = ThreadPick(login: login, model: model)
-            choose(next)
+            if let choice, let bot { choose(bot.bot.choosing(model, in: choice)) }
         })
     }
 
@@ -183,6 +178,8 @@ public struct NewThreadView: View {
             ? .plain(agent.login, home: choice.cwd ?? box.plainThreadFolder, model: agent.model.id, options: agent.model.options, approval: approval)
             : bot?.bot.setup(for: choice, takesPlace: box.placesThreads)
         error = nil
+        sending = true
+        defer { sending = false }
         let botId: String, taskId: String
         do {
             (botId, taskId) = try await box.startThread(botId: choice.botId, text: text, setup: setup)
@@ -191,7 +188,7 @@ public struct NewThreadView: View {
             return false
         }
         accounts.lastNewThread = choice
-        box.setComposerDraft("", for: Self.draftKey)
+        box.clearComposerDraft(Self.draftKey, sent: text)
         let task = await box.threadStarted(botId: botId, taskId: taskId)
         guard !Task.isCancelled, let item = accounts.item(box.computer.id, botId: botId) else { return true }
         if let task {

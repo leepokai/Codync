@@ -62,6 +62,15 @@ public extension Bot {
         return choice.model.flatMap { $0.login == own.login ? $0 : nil } ?? own
     }
 
+    /// `choice` with `model` picked; the one the bot's threads start on is none, and stays the bot's to say.
+    func choosing(_ model: ThreadSetup.Model, in choice: NewThreadChoice) -> NewThreadChoice {
+        var next = choice
+        next.model = nil
+        let own = pick(for: next)
+        if model != own.model { next.model = ThreadPick(login: own.login, model: model) }
+        return next
+    }
+
     /// What it sends in place of the bot's setup; its place only to a computer that `takesPlace`, where one is offered.
     func setup(for choice: NewThreadChoice, takesPlace: Bool) -> ThreadSetup? {
         let model = pick(for: choice).model

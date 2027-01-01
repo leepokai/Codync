@@ -2,7 +2,6 @@ package com.codync.android
 
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,9 +12,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
-import com.codync.android.core.LinkState
 import com.codync.android.core.NewThreadChoice
-import com.codync.android.core.RemoteFolder
 import com.codync.android.core.ThreadPick
 import com.codync.android.core.ThreadPlace
 import com.codync.android.core.WorktreeMode
@@ -24,7 +21,6 @@ import com.codync.android.core.offersPlace
 import com.codync.android.core.place
 import com.codync.android.core.threadFolder
 import com.codync.android.design.*
-import kotlinx.coroutines.CancellationException
 
 // The three choices over a new thread's box (iOS `NewThreadPills`): who it is with, where it works and what it runs on.
 
@@ -32,12 +28,12 @@ import kotlinx.coroutines.CancellationException
  * Who a new thread is with: the [bots], under their computer's name once they are on several, then No bot where one of [plains]
  * can start one so. Another one starts from its own folder, place and model.
  */
-@Composable internal fun NewThreadWho(bots: List<WorkingBot>, plains: List<AppState>, choice: NewThreadChoice, choose: (NewThreadChoice) -> Unit) {
+@Composable internal fun NewThreadWho(bots: List<WorkingBot>, plains: List<AppState>, choice: NewThreadChoice, enabled: Boolean, choose: (NewThreadChoice) -> Unit) {
     val bot = bots.firstOrNull { it.on == choice.bot }
     val none = tr("No bot")
     val said = bot?.bot?.name ?: none.takeIf { choice.botId == null }
     DropdownMenu({ whoRows(bots, plains, choice, choose) },
-        Modifier.testTag("thread-who").semantics { said?.let { stateDescription = it } }, label = tr("Choose a bot")) {
+        Modifier.testTag("thread-who").semantics { said?.let { stateDescription = it } }, enabled, tr("Choose a bot")) {
         BoxPillLabel {
             if (bot != null) BotAvatar(bot.bot, bot.state.bots, 18.dp, animated = false)
             else if (choice.botId == null) Symbol("app.dashed", size = 16.dp, tint = Palette.secondary)
@@ -68,7 +64,8 @@ private fun whoRows(bots: List<WorkingBot>, plains: List<AppState>, choice: NewT
  * folder (the bot's projects and its own, or one of the thread's own), any other through the picker; and in a git project of the bot
  * whether it gets a worktree.
  */
-@Composable internal fun NewThreadWhere(plains: List<AppState>, bot: Bot?, box: AppState, store: AppStore, choice: NewThreadChoice, choose: (NewThreadChoice) -> Unit) {
+@Composable internal fun NewThreadWhere(plains: List<AppState>, bot: Bot?, box: AppState, store: AppStore, choice: NewThreadChoice, enabled: Boolean,
+    choose: (NewThreadChoice) -> Unit) {
     var browsing by remember { mutableStateOf(false) }
     val own = tr("Own folder")
     fun name(path: String?): String = if (path == null || bot != null && bot.managedWorkspace && path == bot.cwd) own else folderName(path)
@@ -77,8 +74,8 @@ private fun whoRows(bots: List<WorkingBot>, plains: List<AppState>, choice: NewT
     // A folder on another computer reads `vps:app`, its computer before it.
     val title = choice.remote?.let { it.computer + ":" + folderName(it.path) } ?: name(picked)
     fun work(path: String?) = choose(choice.copy(cwd = path.takeUnless { it == fallback }, remote = null))
-    // Without a bot: the computers that can start one so.
-    val computers = if (bot != null || plains.size < 2) emptyList() else plains.map { state ->
+    // Without a bot: the computers that can start one so, while there is another than [box]'s (which may have gone away).
+    val computers = if (bot != null || plains.none { it.computer.id != box.computer.id }) emptyList() else plains.map { state ->
         val on = state.computer.id == box.computer.id
         MenuItem(state.hostName, icon = computerSymbol(state.hello?.text("device")), selected = on, verbatim = true) { if (!on) choose(NewThreadChoice(state.computer.id)) }
     }
@@ -91,7 +88,7 @@ private fun whoRows(bots: List<WorkingBot>, plains: List<AppState>, choice: NewT
     val places = if (bot == null || !box.placesThreads || !bot.offersPlace(choice)) emptyList() else placeRows(bot, choice, choose)
     val inWorktree = places.isNotEmpty() && bot?.place(choice) == ThreadPlace.Worktree
     val said = listOfNotNull(box.hostName, title, tr("New worktree").takeIf { inWorktree }).joinToString(", ")
-    DropdownMenu({ computers + folders + places }, Modifier.testTag("thread-folder").semantics { stateDescription = said }, label = tr("Workspace")) {
+    DropdownMenu({ computers + folders + places }, Modifier.testTag("thread-folder").semantics { stateDescription = said }, enabled, tr("Workspace")) {
         BoxPillLabel {
             Symbol(if (choice.remote == null) "folder" else "network", size = 16.dp, tint = Palette.secondary)
             // A folder's name keeps to a few words; the app's own ("Own folder") shows whole.
@@ -122,35 +119,10 @@ private fun placeRows(bot: Bot, choice: NewThreadChoice, choose: (NewThreadChoic
 }
 
 /** What a new thread runs on: its agent's logo and the model, which open the model panel ([open]). */
-@Composable internal fun NewThreadModel(box: AppState, store: AppStore, shown: ThreadPick, open: () -> Unit) {
+@Composable internal fun NewThreadModel(box: AppState, store: AppStore, shown: ThreadPick, enabled: Boolean, open: () -> Unit) {
     val name = modelChipName(box, store, shown.login, shown.model) ?: tr("Default")
-    BoxPill(tr("Model"), Modifier.semantics { stateDescription = name }, open) {
+    BoxPill(tr("Model"), Modifier.semantics { stateDescription = name }, open, enabled) {
         AgentIcon(agentRegistry(box, shown.login.backend), 16.dp)
         Text(name, style = Type.subheadline, color = Palette.text, maxLines = 1)
-    }
-}
-
-/**
- * Browse other folders for a new thread: with a bot, its computers on top (its own, then the other computers that let it
- * work in their files, which its `botComputers` lists), then the folders of the one picked. [pickHere] takes a folder
- * on [box]'s computer, [pickRemote] one on another.
- */
-@Composable private fun ThreadFolderPicker(box: AppState, store: AppStore, botId: String?, start: String?, pickedComputer: String?,
-    pickHere: (String) -> Unit, pickRemote: (RemoteFolder) -> Unit) {
-    var others by remember(botId) { mutableStateOf(emptyList<String>()) }
-    var on by remember(botId) { mutableStateOf(pickedComputer) }
-    val online = box.actualConnection is LinkState.Ready
-    // None without a bot, on a host without them, or when they can't be read: then only this computer's folders show.
-    LaunchedEffect(botId, online) {
-        if (botId == null || !online) return@LaunchedEffect
-        try { others = store.botComputers(botId).folderComputers.map { it.computer } }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { android.util.Log.i("Codync", "Other computers failed: ${failure.message}") }
-    }
-    val row: (@Composable () -> Unit)? = if (others.isEmpty()) null else ({ ComputerChooser(box.hostName, others, on) { on = it } })
-    val remoteOn = on?.takeIf { it in others }
-    if (remoteOn == null || botId == null || row == null) FolderPicker(start, online, box.hostName, store::listDirs, store::selectWorkspace, row, pickHere)
-    else RemoteFolderPicker(remoteOn, online, { path -> store.remoteBrowse(botId, remoteOn, path) }, row) { path ->
-        pickRemote(RemoteFolder(remoteOn, path))
     }
 }

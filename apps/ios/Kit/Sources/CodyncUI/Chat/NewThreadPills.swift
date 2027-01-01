@@ -114,9 +114,9 @@ struct NewThreadWhere: View {
         }
     }
 
-    /// Without a bot: the computers that can start one so.
+    /// Without a bot: the computers that can start one so, while there is another than `box` (which may have gone away).
     private var computers: [MenuItem] {
-        guard bot == nil, plains.count > 1 else { return [] }
+        guard bot == nil, plains.contains(where: { $0 !== box }) else { return [] }
         return plains.map { store in
             MenuItem(store.hostName, icon: ComputerBadge.symbol(store.computer.device), selected: store === box, verbatim: true) {
                 if store !== box { choose(NewThreadChoice(computerId: store.computer.id)) }

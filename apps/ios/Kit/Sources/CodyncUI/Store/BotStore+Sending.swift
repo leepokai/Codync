@@ -20,6 +20,19 @@ extension BotStore {
         persistComposerDrafts()
     }
 
+    /// Draft `key`'s words go to `other`'s box, and what was typed there waits here; with no words each keeps its own.
+    func moveComposerDraft(_ key: String, to other: BotStore) {
+        let words = composerDraft(for: key)
+        guard !words.isEmpty else { return }
+        setComposerDraft(other.composerDraft(for: key), for: key)
+        other.setComposerDraft(words, for: key)
+    }
+
+    /// Empties draft `key` once `sent` went; other words in it by now stay.
+    func clearComposerDraft(_ key: String, sent: String) {
+        if composerDraft(for: key) == sent { setComposerDraft("", for: key) }
+    }
+
     /// Drafts saved before 2.20.1 were keyed `["<bot>",null]`; a thread's (`["<bot>","<root>"]`) is dropped.
     static func chatDrafts(_ saved: [String: String]) -> [String: String] {
         saved.reduce(into: [:]) { drafts, row in

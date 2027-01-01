@@ -24,10 +24,10 @@ import com.kyant.shapes.Capsule
 }
 
 /** A glass pill that stands over a message box (iOS `BoxPill`): a mark and a word or two, which TalkBack hears as [label]. */
-@Composable internal fun BoxPill(label: String, modifier: Modifier, action: () -> Unit, content: @Composable RowScope.() -> Unit) {
+@Composable internal fun BoxPill(label: String, modifier: Modifier, action: () -> Unit, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     val (source, pressed) = rememberPress()
     // The tag and the click outside the clearing: both stay in its semantics.
-    BoxPillLabel(modifier.clickable(source, null, onClick = action).clearAndSetSemantics { contentDescription = label; role = Role.Button }, pressed, content)
+    BoxPillLabel(modifier.clickable(source, null, enabled, onClick = action).clearAndSetSemantics { contentDescription = label; role = Role.Button }, pressed, content)
 }
 
 /** How such a pill looks, for one that opens a menu (iOS `BoxPillLabel`). */

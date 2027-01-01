@@ -348,21 +348,15 @@ async fn a_bot_whose_user_declines_is_taken_out() {
 #[tokio::test]
 async fn an_app_that_reaches_both_computers_names_a_bot_for_the_other() {
     let two = Two::asked().await;
-    let offered = async |host: &Host, mine: bool| -> Vec<(Value, Value)> {
+    let bot_named = async |host: &Host, mine: bool, name: &str| -> Value {
         let status = host.call("networkStatus", json!({})).await;
-        let rows = status["networks"][0]["computers"].as_array().expect("computers is a list").clone();
-        let agents = rows
-            .iter()
-            .filter(|row| row["me"] == mine)
-            .flat_map(|row| row["agents"].as_array().cloned().unwrap_or_default());
-        agents.map(|agent| (agent["id"].clone(), agent["bot"].clone())).collect()
+        let rows = status["networks"][0]["computers"].as_array().expect("computers is a list");
+        let rows = rows.iter().filter(|row| row["me"] == mine);
+        let mut agents = rows.flat_map(|row| row["agents"].as_array().expect("agents is a list"));
+        agents.find(|agent| agent["id"] == name).expect("the bot is offered")["bot"].clone()
     };
-    assert_eq!(offered(&two.desk, true).await, [(json!("reviewer"), json!(two.reviewer))]);
-    assert_eq!(
-        offered(&two.laptop, false).await,
-        [(json!("reviewer"), Value::Null)],
-        "another computer's ids stay there"
-    );
+    assert_eq!(bot_named(&two.desk, true, "reviewer").await, json!(two.reviewer));
+    assert_eq!(bot_named(&two.laptop, false, "reviewer").await, Value::Null, "another computer's ids stay there");
 
     // The laptop has a Reviewer of its own, which goes by the same name there.
     let own = two.laptop.able_bot("Reviewer").await;

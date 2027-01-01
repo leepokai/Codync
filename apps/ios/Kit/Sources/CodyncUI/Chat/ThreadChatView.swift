@@ -118,7 +118,7 @@ public struct ThreadChatView: View {
             .background(Palette.background)
             .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
-            .overlay(alignment: .top) { if showsDetails { CallBarSlot() } }
+            .overlay(alignment: .top) { CallBarSlot() }
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
             .onChange(of: isCovered, initial: true) { tabs?.covered.wrappedValue = isCovered }

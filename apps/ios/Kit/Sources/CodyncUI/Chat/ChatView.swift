@@ -102,7 +102,7 @@ public struct ChatView: View {
             .overTabs(tabs != nil)
         }
         .overlay(alignment: .top) {
-            VStack(spacing: Space.s4) {
+            VStack(spacing: 0) {
                 CallBarSlot(chat: reference)
                 if let open = find {
                     // Not `Binding($find)`: its force unwrap crashes when the closing bar's binding updates once more.
@@ -479,8 +479,7 @@ public struct ChatView: View {
 
 /// What a chat has from the tabs it is the first page of.
 public struct ChatOnTabs {
-    /// Whether a page opened from the chat stands over it or a call is on, for the tabs' row to give way. Set to false, that
-    /// page closes.
+    /// Whether a page opened from the chat stands over it, for the tabs' row to give way. Set to false, that page closes.
     let covered: Binding<Bool>
     /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int

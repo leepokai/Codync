@@ -7,18 +7,20 @@ public extension EnvironmentValues {
 }
 
 /// The place of the bar of the call under way (`AccountStore.call`), empty without one: floating over a conversation's top, which stays
-/// readable and usable under it, and taking its own room on any other page. `chat`: the bot whose chat the page is.
+/// readable and usable under it, and taking its own room on any other page. A sheet has none: the page under it does. `chat`: the
+/// bot whose chat the page is.
 public struct CallBarSlot: View {
     let chat: BotReference?
     @Environment(AccountStore.self) private var accounts
     @Environment(\.openBot) private var openBot
+    @Environment(\.inSheet) private var inSheet
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(chat: BotReference? = nil) { self.chat = chat }
 
     public var body: some View {
         ZStack {
-            if let call = accounts.call {
+            if !inSheet, let call = accounts.call {
                 let elsewhere = call.bot != chat
                 CallBar(call: call, openChat: elsewhere ? { openBot(call.bot) } : nil) { accounts.endCall() }
                     .environment(call.store)

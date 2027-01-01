@@ -322,13 +322,14 @@ class LayoutTest {
         val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
         val busy = starting.copy(bots = starting.bots.map { if (it.id == "bot-1") it.copy(work = listOf(waits)) else it })
         val shown = mutableStateOf(busy)
+        val removed = mutableStateOf<ShownChat?>(null)
         compose.runOnUiThread { accounts.showChats(emptyList()) }
         compose.setContent {
             // Which page shows is the account's.
             val live by accounts.state.collectAsState()
             Hosted {
-                CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage),
-                    mapOf(computer.id to shown.value), accounts)
+                CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage,
+                    removedChat = removed.value), mapOf(computer.id to shown.value), accounts)
             }
         }
         val bar = compose.onNodeWithContentDescription("End call")
@@ -368,6 +369,15 @@ class LayoutTest {
         compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
         bar.assertIsDisplayed()
         callButton.assertIsDisplayed()
+        // In place of a chat whose computer was removed meanwhile.
+        fun remove(chat: ShownChat?) {
+            compose.runOnUiThread { removed.value = chat }
+            settle()
+        }
+        remove(ShownChat("removed-computer-0001", "bot-9"))
+        compose.onNodeWithText("This computer was removed").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        remove(null)
         turnTo("More")
         face.performClick()
         settle()

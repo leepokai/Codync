@@ -1,6 +1,8 @@
 import Foundation
 import Observation
+import SwiftUI
 import Testing
+import UIKit
 @testable import CodyncKit
 @testable import CodyncUI
 
@@ -77,6 +79,35 @@ import Testing
     func forgetComputer() { accounts.forget(computer.id) }
 }
 
+/// A page of the tabs, the sheet over it, and how tall the top of each is: a point, and the bar where there is one.
+@MainActor @Observable private final class SheetOverPage {
+    var opened = false
+    var page: CGFloat?
+    var sheet: CGFloat?
+}
+
+private struct PageWithSheet: View {
+    @Bindable var place: SheetOverPage
+
+    var body: some View {
+        top { place.page = $0 }
+            .codyncSheet(isPresented: $place.opened, stack: .own) {
+                // As a bot's details have a thread, and the thread a conversation: on a page pushed in the sheet.
+                NavigationStack(path: .constant([1])) {
+                    Color.clear.navigationDestination(for: Int.self) { _ in top { place.sheet = $0 } }
+                }
+            }
+    }
+
+    private func top(_ measured: @escaping (CGFloat) -> Void) -> some View {
+        VStack(spacing: 0) {
+            CallBarSlot()
+            Color.clear.frame(height: 1)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measured($0) }
+    }
+}
+
 @MainActor struct CallTests {
     @Test func aCallGoesOnWhateverChatIsOpenUntilAnotherBotIsCalled() async throws {
         let phone = await CallingPhone()
@@ -118,6 +149,21 @@ import Testing
         other.call("b1")
         other.accounts.retire()
         #expect(other.accounts.call == nil && other.engines[0].ended)
+    }
+
+    @Test func aSheetLeavesTheBarToThePageUnderIt() async throws {
+        let phone = await CallingPhone()
+        defer { phone.close() }
+        phone.call("b1")
+        let place = SheetOverPage()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = UIHostingController(rootView: PageWithSheet(place: place).environment(phone.accounts))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        #expect(await until(10) { (place.page ?? 0) > 1 })
+        place.opened = true
+        #expect(await until(10) { place.sheet != nil })
+        #expect(place.sheet == 1)
     }
 
     @Test func aProvidersVoiceThatFailsHandsOverToThePhonesOwnStillMuted() async throws {

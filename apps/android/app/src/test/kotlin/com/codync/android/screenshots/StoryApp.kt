@@ -370,11 +370,14 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         if (problems.isNotEmpty()) throw AssertionError("Texts that don't fit (docs/guides/ui-screenshots.md):\n${problems.joinToString("\n")}")
     }
 
-    /** What the app itself says in [look], [counted], but for what the story or a sample calls someone. */
+    /**
+     * What the app itself says in [look], [counted], but for what the story or a sample calls someone, and for a plan
+     * thread's one line under its title, which may end in "…".
+     */
     private fun phrases(look: Look): Set<String> {
         val english = look.language == AppLanguage.En
         val names = Story.names + WidgetPreview.bots { it }.map { it.name }
-        val phrases = AppLanguageStore.phrases(application, if (english) AppLanguage.Zh else look.language) - names
+        val phrases = AppLanguageStore.phrases(application, if (english) AppLanguage.Zh else look.language) - names - "Planning · read only"
         return (if (english) phrases.keys else phrases.values).mapTo(mutableSetOf(), ::counted)
     }
 

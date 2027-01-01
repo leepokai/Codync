@@ -3,6 +3,7 @@
 //! card, only for the bot's own session and not after the user stopped the turn.
 
 use common::host::Host;
+use common::steer::entries;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -47,12 +48,11 @@ async fn a_permission_asked_after_the_turn_gets_the_bots_automatic_answer() {
     assert_eq!(elsewhere["result"]["outcome"]["outcome"], "cancelled", "{elsewhere}");
 
     // Nor after the user stopped the turn that started the work, which can't message them either.
+    let replies = async || entries(&host, &bot).await.iter().filter(|e| e["kind"] == "agent").count();
+    let before = replies().await;
     host.call("send", json!({"botId": bot, "text": "write the notes SLOW", "clientNonce": "slow"})).await;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while common::bot(&host.snapshot().await, &bot)["status"] == "idle" {
-        assert!(Instant::now() < deadline, "the turn never started");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    // It says it began: a stop before the agent has the message ends the turn's start, and there is no such work.
+    common::eventually("the work begins", Duration::from_secs(20), async || replies().await > before).await;
     host.call("stop", json!({"botId": bot})).await;
     let stopped = nth_answer(&host, &bot, 4).await;
     assert_eq!(stopped["result"]["outcome"]["outcome"], "cancelled", "{stopped}");

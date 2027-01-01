@@ -20,6 +20,7 @@ import { UndoStack } from './history'
 import { isWorkflowPinned, pinWorkflow } from './pins'
 import { GraphSaver, type FlushResult } from './save'
 import { WorkflowCanvas } from './WorkflowCanvas'
+import { reviewBots, WorkflowReview } from './WorkflowReview'
 import { WorkflowLocation } from './WorkflowLocation'
 import { WorkflowHud } from './WorkflowHud'
 import { WorkflowChat } from './WorkflowChat'
@@ -72,6 +73,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [review, setReview] = useState<WorkflowDetail | null>(null)
   const [savingScript, setSavingScript] = useState(false)
   const [draft, setDraft] = useState<ScriptDraft | null>(null)
   const [pathDetail, setPathDetail] = useState<WorkflowDetail | null>(null)
@@ -330,16 +332,29 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     }
   }
 
+  function showStarted(started: RunDetail) {
+    if (selected !== started.workflowId) return
+    runIdRef.current = started.id
+    followRef.current = true
+    setViewed(null)
+    setLiveRun(started)
+    setRuns((current) => upsertRun(current, started))
+    sync(selected, dirtyRef.current)
+  }
+
   const run = async (fromNodeId?: string) => {
     if (!selected || await settle() !== 'ok') return
     try {
+      if (source === 'script' && store.isLoopback) {
+        const { workflow } = await fetchWorkflow(await store.ready(), selected)
+        if (reviewBots(store, workflow).length) {
+          setReview(workflow)
+          return
+        }
+        // Without a picker, let the host check whether the script can run as saved.
+      }
       const { run: started } = await startWorkflowRun(await store.ready(), selected, crypto.randomUUID(), fromNodeId)
-      runIdRef.current = started.id
-      followRef.current = true
-      setViewed(null)
-      setLiveRun(started)
-      setRuns((current) => upsertRun(current, started))
-      sync(selected, dirtyRef.current)
+      showStarted(started)
     } catch (error) {
       if (!store.reportWorkflowFailure(error)) setNotice(error instanceof Error ? error.message : String(error))
     }
@@ -506,6 +521,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
           ))}
         </div>
       ) : null}
+      {review && selected === review.id ? <WorkflowReview workflow={review} close={() => setReview(null)} started={showStarted} /> : null}
       <Dialog open={renaming} title={tr('Rename')} actions={[{ title: 'Rename', action: () => void rename() }]} onClose={() => setRenaming(false)}>
         <TextInput className="workflow-input" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
       </Dialog>

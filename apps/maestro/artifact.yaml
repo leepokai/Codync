@@ -40,6 +40,11 @@ onFlowComplete:
 - tapOn:
     point: 25%, 92%
 - assertVisible: "More 1"
+# The floating message action is a single accessible target, including after folding.
+- assertVisible: "Message about “Bottom report”"
+- assertNotVisible:
+    text: "Message about “Bottom report”"
+    index: 1
 - takeScreenshot: artifact-open
 - tapOn: "Message about “Bottom report”"
 - extendedWaitUntil:
@@ -71,6 +76,10 @@ onFlowComplete:
     notVisible: "Collapse"
     timeout: 10000
 - waitForAnimationToEnd
+- assertVisible: "Message about “Bottom report”"
+- assertNotVisible:
+    text: "Message about “Bottom report”"
+    index: 1
 - tapOn: "Last button 1"
 - assertVisible: "Last button 2"
 # A field of the page's own stays in view over its keyboard, as the message button does.

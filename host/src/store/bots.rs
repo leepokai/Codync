@@ -294,9 +294,10 @@ mod tests {
     #[test]
     fn a_delete_that_fails_changes_nothing() {
         let s = temp_store();
-        let cfg: BotConfig =
-            serde_json::from_value(serde_json::json!({"id": "b1", "name": "b1", "backend": "claude", "cwd": "/tmp"}))
-                .unwrap();
+        let cfg: BotConfig = serde_json::from_value(
+            serde_json::json!({"id": "b1", "name": "b1", "backend": "claude", "cwd": "/nowhere"}),
+        )
+        .unwrap();
         s.save_bot(&cfg).unwrap();
         s.insert_entry(&Lane::main("b1"), EntryKind::Agent, 3, &serde_json::json!({"text": "hi", "final": true}))
             .unwrap();
@@ -332,7 +333,7 @@ mod tests {
     }
 
     fn thread(id: &str, of: &str) -> BotConfig {
-        serde_json::from_value(serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp",
+        serde_json::from_value(serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/nowhere",
             "threadOf": of, "plan": true}))
         .unwrap()
     }
@@ -432,7 +433,7 @@ mod tests {
             backend: "claude".into(),
             command: None,
             login_profile: None,
-            cwd: "/tmp".into(),
+            cwd: "/nowhere".into(),
             mode: None,
             model: None,
             model_options: std::collections::BTreeMap::new(),

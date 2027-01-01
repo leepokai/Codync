@@ -36,7 +36,7 @@ pub(in crate::chat::team::control) fn put_task(
 }
 
 pub(in crate::chat::team::control) fn bot_cfg(id: &str) -> BotConfig {
-    bot(id, "Mika", "/tmp")
+    bot(id, "Mika", "/nowhere")
 }
 
 /// `p` with a mailbox, where the answers to what it asks come.

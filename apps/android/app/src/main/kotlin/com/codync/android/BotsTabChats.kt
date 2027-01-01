@@ -1,8 +1,9 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
+import com.codync.android.core.VersionMismatch
 
-// Which chats the Bots tab shows, and what it goes on with once the bot of its own is gone.
+// Which chats the Bots tab shows, what it goes on with once the bot of its own is gone, and which computers it says need an update.
 
 /** A chat on the Bots tab. [opening] counts the links that found it there: each closes what stood over it and starts its page anew. */
 data class ShownChat(val computerId: String, val botId: String, val opening: Int = 0) {
@@ -26,6 +27,16 @@ internal fun List<AppState>.bot(chat: ShownChat): Bot? =
 /** [chat]'s bot is gone as far as its computer has said (iOS `AccountStore.selectionIsGone`): one still catching up may yet send it. */
 internal fun List<AppState>.isGone(chat: ShownChat): Boolean =
     bot(chat) == null && none { it.computer.id == chat.computerId && it.answers && !it.rosterIsCurrent }
+
+/**
+ * Those of the [shown] computers that wait for an update, their own or this app's. The chat on [own] says its own in the message box's
+ * place, and that this app has to update is said once (iOS `AccountStore.outdated`).
+ */
+internal fun List<AppState>.outdated(shown: List<String>, own: String? = null): List<AppState> {
+    val forApp = { state: AppState -> state.mismatch.let { it != null && it !is VersionMismatch.UpdateHost } }
+    val said = any { it.computer.id == own && forApp(it) }
+    return filter { it.computer.id in shown && it.computer.id != own && it.mismatch != null && !(said && forApp(it)) }
+}
 
 /** A bot may still come where none shows: that of [own], or a computer's first ones. */
 internal fun List<AppState>.waitsForBots(own: ShownChat?): Boolean = own != null && !isGone(own) || any(AppState::awaitsBots)

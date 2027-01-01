@@ -18,11 +18,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -139,6 +141,14 @@ private const val BAR_TEXT = 1.3f
  *  has open over the app closes ([OverlayCloses]). */
 val LocalTabShown = compositionLocalOf { true }
 
+/** Runs [leave] on [what] as the tab a view is in hides, as the view goes, and as another [what] takes its place (iOS
+ *  `onDisappear`): a hidden tab stays composed, so what a page turned on has to be let go of there too. */
+@Composable fun <T> OnLeave(what: T, leave: (T) -> Unit) {
+    val shown = LocalTabShown.current
+    val latest by rememberUpdatedState(leave)
+    DisposableEffect(what, shown) { onDispose { if (shown) latest(what) } }
+}
+
 /**
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts
  * left and dims; the system back gesture drags it away like the iOS edge swipe.
@@ -150,14 +160,20 @@ val LocalTabShown = compositionLocalOf { true }
     val holder = rememberSaveableStateHolder()
     var shown by remember { mutableStateOf(stack) }
     val away = remember { Animatable(0f) }
+    // A page that left the stack is gone, as on iOS: pushed again it starts anew, without the words last typed in it.
+    fun show() {
+        val kept = stack.map(key)
+        shown.map(key).filter { it !in kept }.forEach(holder::removeState)
+        shown = stack
+    }
     LaunchedEffect(stack) {
         when {
-            stack.size > shown.size -> { shown = stack; away.snapTo(1f); away.animateTo(0f, Motion.present()) }
+            stack.size > shown.size -> { show(); away.snapTo(1f); away.animateTo(0f, Motion.present()) }
             stack.size < shown.size -> {
                 if (away.value < 1f) away.animateTo(1f, Motion.present())
-                shown = stack; away.snapTo(0f)
+                show(); away.snapTo(0f)
             }
-            else -> shown = stack
+            else -> show()
         }
     }
     PredictiveBackHandler(enabled = LocalTabShown.current && stack.size > 1 && stack == shown) { events ->

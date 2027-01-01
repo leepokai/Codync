@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn the_status_names_what_waits_for_approval_and_a_groups_busy_member() {
         let hub = context::tests::hub();
-        let bot = context::tests::bot("b1", "Mika", "/tmp");
+        let bot = context::tests::bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&bot).unwrap();
         assert_eq!(status(&hub, &bot), json!({"status": "idle", "activity": ""}));
         let card = json!({"title": "Edit a.txt", "status": "pending", "options": options()});
@@ -266,7 +266,7 @@ mod tests {
     #[test]
     fn recent_messages_name_who_wrote_each_and_keep_to_twenty() {
         let hub = context::tests::hub();
-        let bot = context::tests::bot("b1", "Mika", "/tmp");
+        let bot = context::tests::bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&bot).unwrap();
         let chat = Lane::main("b1");
         hub.store.insert_entry(&chat, EntryKind::User, 1, &json!({"text": "check git"})).unwrap();

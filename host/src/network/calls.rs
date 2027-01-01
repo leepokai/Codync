@@ -349,7 +349,7 @@ mod tests {
         let allowed = || crate::remote_work::computers::cached(&home, "lead-id").into_iter().find_map(|r| r.allowed);
         assert!(allowed().is_none(), "nothing granted yet");
 
-        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        let folder = crate::chat::calls::context::tests::folder();
         let set = json!({"computer": "desk", "bot": "lead", "files": true, "folders": [folder]});
         crate::remote_work::set(&vps, &set).expect("the laptop's user grants it");
         let deadline = Instant::now() + Duration::from_secs(20);
@@ -380,7 +380,7 @@ mod tests {
         laptop.peers().await.expect("laptop hears desk");
         let (home, vps) = (host_on(desk), host_on(laptop));
 
-        let folder = std::env::temp_dir().to_string_lossy().into_owned();
+        let folder = crate::chat::calls::context::tests::folder();
         let set = json!({"computer": "desk", "bot": "lead", "files": true, "shell": true, "folders": [folder]});
         crate::remote_work::set(&vps, &set).expect("the laptop's user grants it");
 

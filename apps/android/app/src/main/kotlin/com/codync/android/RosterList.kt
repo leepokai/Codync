@@ -54,9 +54,6 @@ internal sealed interface ListLine {
 internal class ListBlock(val scope: String, val bots: List<Bot>, val item: (Bot) -> MergedBot?, val order: List<String>, val moving: Boolean,
     val hidden: List<MergedBot>) {
     fun row(bot: Bot): ListLine? = item(bot)?.let { ListLine.Row(scope, it) }
-
-    /** Which bots there are and how the user has them laid out ([HeldRows]): not the places their messages move them to. */
-    val arrangement: Any get() = listOf(scope, order, moving, bots.mapTo(mutableSetOf()) { Triple(item(it)?.key, it.pinned, it.section) }, hidden.mapTo(mutableSetOf(), MergedBot::key))
 }
 
 /**

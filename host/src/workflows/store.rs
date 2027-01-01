@@ -374,7 +374,7 @@ fn load_tx(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<(Value, Gr
 pub(super) fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<Value>> {
     let row = tx
         .query_row(
-            "SELECT title, revision, enabled, created_at, updated_at, source FROM workflows WHERE id=?1",
+            "SELECT title, revision, enabled, created_at, updated_at, source, owner_bot_id FROM workflows WHERE id=?1",
             [id],
             |r| {
                 Ok((
@@ -384,11 +384,12 @@ pub(super) fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Optio
                     r.get::<_, i64>(3)?,
                     r.get::<_, i64>(4)?,
                     r.get::<_, String>(5)?,
+                    r.get::<_, Option<String>>(6)?,
                 ))
             },
         )
         .optional()?;
-    let Some((title, revision, enabled, created, updated, source)) = row else { return Ok(None) };
+    let Some((title, revision, enabled, created, updated, source, owner)) = row else { return Ok(None) };
     let running: Option<String> = tx
         .query_row(
             "SELECT status FROM workflow_runs WHERE workflow_id = ?1 AND status IN ('running','approval','stopping') ORDER BY started_at DESC LIMIT 1",
@@ -414,6 +415,11 @@ pub(super) fn metadata(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Optio
         "running": running,
         "lastRun": last.map(|(number, status, ended)| json!({"number": number, "status": status, "endedAt": ended})),
     });
+    if source == "script"
+        && let Some(owner) = owner
+    {
+        summary["starterOwner"] = owner.into();
+    }
     if !tx.prepare("SELECT 1 FROM workflow_files WHERE workflow_id=?1")?.exists([id])? {
         summary["fileProblem"] = "migration".into();
     }
@@ -446,6 +452,22 @@ pub fn list_owned(store: &Store, bot: &str) -> Result<Vec<Value>> {
         Ok(ids)
     })?;
     summaries(store, &ids)
+}
+
+/// Other local workflows are discoverable for execution without disclosing their definitions or activity.
+pub(super) fn run_only(store: &Store, bot: &str) -> Result<Vec<Value>> {
+    store.with_immediate(|tx| {
+        let mut query = tx.prepare(
+            "SELECT id,title,revision,enabled,source FROM workflows
+             WHERE owner_bot_id IS NOT ?1 ORDER BY updated_at DESC, id",
+        )?;
+        let rows = query.query_map([bot], |row| {
+            Ok(json!({"id":row.get::<_,String>(0)?, "title":row.get::<_,String>(1)?,
+                "revision":row.get::<_,i64>(2)?, "enabled":row.get::<_,bool>(3)?,
+                "source":row.get::<_,String>(4)?, "runOnly":true}))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    })
 }
 
 pub fn list(store: &Store) -> Result<Vec<Value>> {

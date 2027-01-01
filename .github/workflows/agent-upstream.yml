@@ -69,15 +69,14 @@ jobs:
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      # zizmor's cache-poisoning (the release-branch push trigger): release branches only restore what the scheduled run
-      # on main saved; pull request runs can't write main's scope, and the job publishes nothing (it runs the agents
-      # against a mock and exits).
+      # zizmor's cache-poisoning (the release-branch push trigger): release branches only restore what rust-cache.yml saved
+      # on main; pull request runs can't write main's scope, and the job publishes nothing (it runs the agents against a
+      # mock and exits).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
-          shared-key: agent-upstream
-          # The nightly run on main saves it; PRs and release branches only read it (rust-cache.yml says why).
-          save-if: ${{ github.event_name == 'schedule' }}
+          shared-key: host-test
+          save-if: false
       - name: Build the host
         working-directory: host
         run: cargo build --bin codync-host
@@ -110,6 +109,8 @@ jobs:
       # uv for the registry's Python agents (fast-agent, minion-code), which the step below installs as a host does.
       - if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
       # #762: the registry's npm and Python builds, installed once into the build folder and started from there, timed
       # against the old `npx -y` / `uvx` start (both answer ACP `initialize`, no model asked).
       - name: The registry's npm and Python builds start from their install
@@ -138,17 +139,19 @@ jobs:
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      # zizmor's cache-poisoning: as in check, it restores only what the scheduled run on main saved.
+      # zizmor's cache-poisoning: as in check, it restores only what rust-cache.yml saved.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
-          shared-key: agent-upstream-windows
-          save-if: ${{ github.event_name == 'schedule' }}
+          shared-key: host-test
+          save-if: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           package-manager-cache: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
       - name: The registry's npm and Python builds start from their install
         working-directory: host
         run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
@@ -172,11 +175,11 @@ jobs:
       - name: Install Rust (rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      # zizmor's cache-poisoning: as in check, it restores only what the scheduled run on main saved.
+      # zizmor's cache-poisoning: as in check, it restores only what rust-cache.yml saved.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
-          shared-key: agent-upstream-windows
+          shared-key: host-test
           save-if: false
       - name: Build the host
         working-directory: host
@@ -228,12 +231,12 @@ jobs:
         if: env.FORK != 'true'
         working-directory: host
         run: rustup toolchain install
-      # zizmor's cache-poisoning: as in check, it restores only what the scheduled run on main saved.
+      # zizmor's cache-poisoning: as in check, it restores only what rust-cache.yml saved.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: env.FORK != 'true'
         with:
           workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
-          shared-key: agent-upstream
+          shared-key: host-test
           save-if: false
       - name: Build the host
         if: env.FORK != 'true'

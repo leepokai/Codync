@@ -70,8 +70,8 @@ class LayoutTest {
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Choose your widget").assertIsDisplayed()
         snapshot("widget-gallery")
-        compose.onNodeWithContentDescription("Back").performClick()
-        // The page slides away on a spring, its previews with it.
+        compose.onNodeWithContentDescription("Close").performClick()
+        // The sheet slides away on a spring; until it's gone, its dim takes the next tap.
         repeat(50) { if (compose.onAllNodesWithText("Choose your widget").fetchSemanticsNodes().isNotEmpty()) compose.mainClock.advanceTimeBy(100) }
         compose.onNodeWithText("Choose your widget").assertDoesNotExist()
         compose.mainClock.autoAdvance = true
@@ -93,10 +93,18 @@ class LayoutTest {
             val live by accounts.state.collectAsState()
             Hosted { CodyncApp(app.copy(chats = live.chats, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage), mapOf(computer.id to state), accounts) }
         }
+        fun read() = compose.runOnIdle { requireNotNull(accounts.store(computer.id)).reading }
         // None was chosen yet: the list's first. Its own unread messages are in sight, so nothing has a dot.
         compose.onNode(chatTitle and hasText("Bot 1")).assertIsDisplayed()
+        assertEquals(listOf("bot-1"), read())
         val unread = hasContentDescription("Unread")
         compose.onNode(tab("Bots") and unread).assertDoesNotExist()
+        // The open list covers it: what comes then waits to be read.
+        compose.openBotList()
+        assertEquals(emptyList<String>(), read())
+        compose.onNodeWithTag("close-drawer").performClick()
+        compose.onNodeWithTag("close-drawer").assertDoesNotExist()
+        assertEquals(listOf("bot-1"), read())
         compose.onNode(tab("More")).performClick()
         compose.onNode(tab("Bots") and unread).assertIsDisplayed()
         compose.openBotList()
@@ -104,6 +112,7 @@ class LayoutTest {
         compose.onNodeWithTag("close-drawer").assertDoesNotExist()
         compose.onNode(tab("Bots")).assertIsSelected()
         compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        assertEquals(listOf("bot-3"), read())
         // Now the button to the list speaks for the first.
         compose.onNode(hasTestTag("open-drawer") and hasStateDescription("Unread")).assertIsDisplayed()
     }

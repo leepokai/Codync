@@ -84,7 +84,7 @@ The same on every page, a group's and one that bots share (`host/src/chat/rounds
   answers there are, running ones included. One place is kept for the one that goes last. What doesn't fit gets no turn,
   and the group shows one notice (`group_turn_limited`).
 - Typing `@` lists the members above the box, filtered by what follows it: each row shows the face, name and
-  description, in the same list as the `/` commands ([marketplace](marketplace.md#commands)). On the desktop, with the
+  description, in the same list as the `/` commands ([commands](marketplace.md#commands)). On the desktop, with the
   caret at the end of the draft, ↑/↓ move the highlight and Tab or Return picks it, and Escape hides the list until the
   draft changes; on the phones a tap picks. A member's full name and its space end the list, so the next Return sends,
   and Return on a whole `@all` / `@everyone` sends, since the list doesn't offer them. The terminal has no `@` list: you
@@ -176,7 +176,7 @@ recall any task of the box.
 - Task lines wake nobody, but members read them as lines of the group; they don't count as the member speaking last (`Store::spoke_last`). The apps word the
   lines in the user's language from `status` and `title` and open the member's task thread on a click or tap, its
   chat once the task left the box (`groupTaskTarget` / `GroupTask.target`); the terminal words them the same way. The
-  group's row in the bot list previews the host's English `text`.
+  group's row on the desktop and in the terminal previews the host's English `text`.
 - **The member's own chat** sees the task in its work like any other, through the shared event box, and what the
   room settled through memory.
 - Analytics: `work_added` with `source: group` (its `outcome` the refusal's category), `work_finished` with

@@ -35,14 +35,12 @@ fun AppStore.openBot(id: String, over: Boolean = state.value.bots.any { it.id ==
 /** [id] is this computer's chat in front on the Bots tab, null once that is another's (the account says: `AccountStore.showChats`). */
 internal fun AppStore.select(id: String?) {
     if (id == state.value.selectedBot) return
-    // Leaving a chat drops the call "Talk to Codync" asked for there, waiting or not (iOS `cancelVoiceCallRequest`).
-    callWait?.cancel()
+    dropCallRequest()
     // The chat left gives its extra rows back, so it pages its earlier ones again if opened later; so does one held for a thread.
     val left = setOfNotNull(state.value.selectedBot, heldChat)
     windows.keys.removeAll(left)
     heldChat = null
-    mutableState.update { it.copy(selectedBot = id, historyEnd = it.historyEnd - left, conversationJump = null, callRequest = null,
-        detailsRequest = null, cardRequest = null) }
+    mutableState.update { it.copy(selectedBot = id, historyEnd = it.historyEnd - left, conversationJump = null, detailsRequest = null, cardRequest = null) }
     // The open chat swaps its preview for its window.
     contextScope.launch { refresh() }
 }
@@ -58,6 +56,12 @@ fun AppStore.requestCall(botId: String) {
         if (connected == null) showError(IOException("Can't reach the computer. Check that it's on, then try again."))
         else mutableState.update { it.copy(callRequest = botId) }
     }
+}
+
+/** Drops the call "Talk to Codync" asked for, waiting or not: its chat is left, for another or for another tab (iOS `cancelVoiceCallRequest`). */
+internal fun AppStore.dropCallRequest() {
+    callWait?.cancel()
+    mutableState.update { it.copy(callRequest = null) }
 }
 
 /** Opens [botId]'s chat with its details over it, on [tab]; the chat takes the request (`takeDetailsRequest`). */
@@ -79,6 +83,9 @@ internal fun AppStore.openCard(botId: String, task: WorkTask) {
     openBot(botId)
     mutableState.update { it.copy(cardRequest = botId to task) }
 }
+
+/** Opens [bot]'s chat, at the card its [task] waits on when it needs the user. */
+internal fun AppStore.openChat(bot: Bot, task: WorkTask) = if (task.asksInChat) openCard(bot.id, task) else openBot(bot.id)
 
 /** Once, counting whether the chat [found] the card. */
 internal fun AppStore.takeCardRequest(botId: String, found: Boolean): Boolean {

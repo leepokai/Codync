@@ -32,7 +32,7 @@ if (typeof CLEANUP !== 'undefined') {
   for (const id of made) api('deleteBot', { botId: id })
 } else {
   // Each phone's shard makes its own pair on the one host.
-  const run = Math.random().toString(36).slice(2, 6)
+  const run = String(Math.random()).slice(2, 6)
   const make = (name) => api('createBot', {
     name, backend: 'custom', command: `python3 -X utf8 -u '${TEAM_AGENT}' --report --topic=Release`, connectors: [], skills: [], notify: false,
   }).bot

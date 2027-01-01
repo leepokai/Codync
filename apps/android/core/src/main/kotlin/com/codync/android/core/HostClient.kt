@@ -108,6 +108,8 @@ data class Bot(
     val startedAt: Long? = null,
     val workingChat: String? = null,
     val lastMessage: String? = null,
+    /** The user wrote [lastMessage]: it begins with "You: ". False from an older host. */
+    val lastMine: Boolean = false,
     val lastAt: Long = 0,
     @Serializable(with = BotStatusSerializer::class)
     val status: String = "idle",

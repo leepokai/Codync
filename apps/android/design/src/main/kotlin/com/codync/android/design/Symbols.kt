@@ -42,6 +42,7 @@ import androidx.annotation.DrawableRes
     "book.pages" -> R.drawable.sf_book_pages
     "books.vertical" -> R.drawable.sf_books_vertical
     "brain" -> R.drawable.sf_brain
+    "bubble.left" -> R.drawable.sf_bubble_left
     "bubble.left.and.bubble.right" -> R.drawable.sf_bubble_left_and_bubble_right
     "bubble.left.and.bubble.right.fill" -> R.drawable.sf_bubble_left_and_bubble_right_fill
     "calendar" -> R.drawable.sf_calendar
@@ -75,6 +76,7 @@ import androidx.annotation.DrawableRes
     "crop" -> R.drawable.sf_crop
     "cursorarrow.motionlines" -> R.drawable.sf_cursorarrow_motionlines
     "desktopcomputer" -> R.drawable.sf_desktopcomputer
+    "desktopcomputer.trianglebadge.exclamationmark" -> R.drawable.sf_desktopcomputer_trianglebadge_exclamationmark
     "display" -> R.drawable.sf_display
     "display.2" -> R.drawable.sf_display_2
     "doc" -> R.drawable.sf_doc

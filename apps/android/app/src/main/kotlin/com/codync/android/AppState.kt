@@ -8,7 +8,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** Where a link lands once every sheet is closed: a tab, a sheet over the one in front or a page of Extensions. */
+/** Where a link lands once every sheet is closed: a tab, a sheet over the one in front or a page of the More tab. */
 enum class LinkPage { Bots, Usage, Computers, Marketplace, Workflows, Threads }
 
 /** A thread a notification asked to open on the Threads tab: [botId] is the bot it is in (for a thread without a bot,
@@ -74,6 +74,8 @@ data class AccountContext(
     val shareRecipients: List<ShareRecipient> = emptyList(),
     /** The Bots tab's chats: its own, the bot's used last, then what was opened over it. */
     val chats: List<ShownChat> = emptyList(),
+    /** The Bots tab's own chat when its computer was removed from this phone: the tab says so until it has another (iOS `selectionIsRemoved`). */
+    val removedChat: ShownChat? = null,
     /** The computer the Usage sheet and widget show: the last one a chat was opened or sent on. */
     val lastComputerId: String? = null,
     val navigationRequest: Int = 0,

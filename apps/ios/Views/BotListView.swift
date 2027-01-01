@@ -12,8 +12,6 @@ import SwiftUI
 struct BotListView: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
-    /// The rows while the drawer is open: nothing moves under the finger but what the user moves.
-    @State private var held = HeldRows<RosterLine, [AnyHashable]>()
     @State private var editing: EditTarget?
     @State private var editingGroup: GroupTarget?
     /// A bot to delete, once confirmed at its row.
@@ -112,8 +110,6 @@ struct BotListView: View {
     private var byActivity: Binding<Bool> {
         Binding(get: { ordering.allSatisfy(\.autoOrder) }, set: { on in
             Analytics.shared.capture(.listLayoutChanged(.bots, option: .activity, on: on))
-            // The new order shows as soon as the computers have it.
-            held.release()
             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { for store in ordering { store.setAutoOrder(on) } }
         })
     }
@@ -145,7 +141,6 @@ struct BotListView: View {
         withAnimation(animated ? Motion.reduced(Motion.layout, reduceMotion) : nil) {
             accounts.reorder(items)
             if merged { mergedOrder = MergedRoster.stored(items, over: mergedOrder) }
-            hold()
         }
     }
 
@@ -161,22 +156,10 @@ struct BotListView: View {
         withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { accounts.move(id, to: ids[i + offset]) }
     }
 
-    /// The rows as they show.
-    private var lines: [RosterLine] { held.inPlace(rows, as: arrangement) }
-
-    private func hold() { if app.drawer.isShown { held.hold(rows, as: arrangement) } }
-
-    /// Which bots there are and how the user has them laid out.
-    private var arrangement: [AnyHashable] {
-        let bots = accounts.roster(of: shownIDs).map { [$0.ref.computerId, $0.ref.botId, $0.bot.section ?? "", $0.bot.pinned ? "pinned" : ""] }
-        return [Set(bots), Set(hiddenItems(shownStores).map(\.ref)), accounts.computers.map(\.id), hiddenComputers, collapsedComputers,
-                collapsedRosterSections, sectionOrderData, openHidden, byComputer, byStatus, pinRevision, query ?? ""]
-    }
-
-    /// The roster's rows in their own order: what is pinned, then each shown computer's heading (with several computers), in
-    /// the order they were dragged into, followed by its bots and sections unless it's folded away; or, merged, every
-    /// computer's bots as the one list.
-    private var rows: [RosterLine] {
+    /// The roster's rows: what is pinned, then each shown computer's heading (with several computers), in the order they were
+    /// dragged into, followed by its bots and sections unless it's folded away; or, merged, every computer's bots as the one
+    /// list.
+    private var lines: [RosterLine] {
         let query = (query ?? "").trimmingCharacters(in: .whitespaces)
         if !query.isEmpty {
             // Search: the matching bots of every shown computer, flat, folded ones included.
@@ -205,16 +188,12 @@ struct BotListView: View {
     /// The Hidden section of `stores`' bots at the bottom of `scope` (a computer, or the merged list): its heading and,
     /// unfolded, its dimmed rows; nothing while no bot is hidden.
     private func hiddenLines(_ scope: ComputerID, _ stores: [BotStore]) -> [RosterLine] {
-        let items = hiddenItems(stores)
+        let items = HiddenRoster.items(stores, listed: shownStores, accountId: accounts.accountId)
         guard !items.isEmpty else { return [] }
         let open = HiddenRoster.isOpen(scope, stored: openHidden)
         let heading = RosterLine.hidden(RosterSection(name: L10n.tr("Hidden"), count: items.count, dot: nil, folded: !open), scope)
         guard open else { return [heading] }
         return [heading] + items.compactMap { item in accounts.store(for: item.ref.computerId).map { RosterLine.hiddenBot(item, $0) } }
-    }
-
-    private func hiddenItems(_ stores: [BotStore]) -> [RosterItem] {
-        HiddenRoster.items(stores, listed: shownStores, accountId: accounts.accountId)
     }
 
     private func toggleHidden(_ scope: ComputerID) {
@@ -271,7 +250,9 @@ struct BotListView: View {
                     }
                     // A computer waiting for an update has its card instead; its bots aren't known yet.
                     // Only hidden bots: the Hidden section is the list.
-                    if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) { EmptyRoster() }
+                    if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) {
+                        EmptyRoster()
+                    }
                 }
                 .padding(.horizontal, Space.s8)
                 ForEach(lines) { line in
@@ -339,13 +320,14 @@ struct BotListView: View {
             if shown {
                 // Another page may have pinned a workflow meanwhile.
                 pinRevision += 1
-                held.hold(rows, as: arrangement)
             } else {
-                held.release()
                 query = nil
             }
         }
-        .onChange(of: arrangement) { hold() }
+        .onChange(of: app.drawer.isOpen) { _, open in
+            // A link closed the drawer: what was opened from the list goes too, or it stands over the page asked for.
+            if !open { (editing, editingGroup, naming) = (nil, nil, nil) }
+        }
         .onChange(of: query == nil) { _, closed in app.drawer.fillsScreen = !closed }
         .codyncSheet(item: $editing) { target in
             if let store = accounts.store(for: target.computerId) {
@@ -441,9 +423,9 @@ struct BotListView: View {
         let fold = { headingTapped(.fold) { toggleCollapsed(id) } }
         let bots = roster.filter { $0.ref.computerId == id }
         return VStack(spacing: 0) {
-            // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
-            // Its pinned bots stand over it, folded or not.
-            ComputerSection(store: store, empty: store.mismatch == nil && bots.isEmpty && store.hiddenBots.isEmpty,
+            // Not synced while it needs an update or still sends them: "No bots yet" wouldn't be true; nor over its Hidden
+            // section. Its pinned bots stand over it, folded or not.
+            ComputerSection(store: store, empty: store.mismatch == nil && !store.awaitsBots && bots.isEmpty && store.hiddenBots.isEmpty,
                             collapsed: folded || collapsedIDs.contains(id), dot: bots.filter { !$0.bot.pinned }.highestDot(\.bot.dot),
                             toggle: fold, move: move,
                             reconnect: store.canReconnect ? { headingTapped(.reconnect) { store.restartStream() } } : nil)
@@ -500,7 +482,6 @@ struct BotListView: View {
         let bot = item.bot
         let line = RosterLine.bot(item, store)
         let card = RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
-        let chosen = isChosen(item)
         // The agent's logo marks the avatar only while the computer's bots mix agents.
         // Original picture still names the agent when logos are off: that picture is the face.
         let running = bot.isGroup ? nil : bot.runningAgent
@@ -508,14 +489,13 @@ struct BotListView: View {
         let agent = (original || (agentLogos && store.mixesAgents)) ? running : nil
         let name = agent.map { "\(bot.name), \(store.backendName($0))" } ?? bot.name
         return Button { app.choose(item.ref) } label: {
-            BotRow(bot: bot, agent: agent, chosen: chosen)
+            BotRow(bot: bot, agent: agent)
                 .environment(store)
         }
         .buttonStyle(.plain)
-        .background(lifted == line.id ? Palette.surface : chosen ? Palette.fieldStrong : .clear, in: card)
+        .background(lifted == line.id ? Palette.surface : .clear, in: card)
         .contentShape([.dragPreview, .contextMenuPreview], card)
         .itemProvider { lift(line) }
-        .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityLabel(spokenName(name, on: store))
         // The dot, said (Android's `NotificationDot` description).
         .accessibilityValue(bot.dot.map { L10n.tr($0.label) } ?? "")
@@ -549,9 +529,6 @@ struct BotListView: View {
         .modifier(RowQuestions(item: item, store: store, deleting: $confirmDelete, restarting: $confirmNewSession))
     }
 
-    /// The page beside the list shows its chat.
-    private func isChosen(_ item: RosterItem) -> Bool { app.tab == .bots && accounts.selection == item.ref }
-
     /// What VoiceOver calls a row: its bot, and with several computers which one it's on.
     private func spokenName(_ name: String, on store: BotStore) -> String {
         guard accounts.computers.count > 1 else { return name }
@@ -561,15 +538,12 @@ struct BotListView: View {
     /// A hidden bot's row: dimmed, opens its chat like any; touch and hold shows it in the list again. It doesn't move.
     private func hiddenRow(_ item: RosterItem, store: BotStore) -> some View {
         let bot = item.bot
-        let chosen = isChosen(item)
         return Button { app.choose(item.ref) } label: {
-            BotRow(bot: bot, agent: nil, chosen: chosen)
+            BotRow(bot: bot, agent: nil)
                 .environment(store)
                 .opacity(0.5)
         }
         .buttonStyle(.plain)
-        .background(chosen ? Palette.fieldStrong : .clear, in: RoundedRectangle(cornerRadius: Radius.m, style: .continuous))
-        .accessibilityAddTraits(chosen ? .isSelected : [])
         .accessibilityLabel(spokenName(bot.name, on: store))
         .contextActions {
             // Never the lead (it can't be hidden), so Delete is always offered.

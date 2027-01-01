@@ -4,8 +4,13 @@ import Testing
 @testable import CodyncKit
 @testable import CodyncUI
 
-@MainActor @Test(arguments: [false, true])
-func leavingLiveShortcutBeforeBotArrivesDoesNotStartCallOnReturn(openAnotherBot: Bool) async throws {
+/// How the chat a shortcut opened is left.
+enum LeavingAChat: CaseIterable {
+    case forAnotherBot, forNone, forAnotherTab
+}
+
+@MainActor @Test(arguments: LeavingAChat.allCases)
+func leavingLiveShortcutBeforeBotArrivesDoesNotStartCallOnReturn(leaving: LeavingAChat) async throws {
     let suite = "LiveShortcutNavigation.\(UUID().uuidString)"
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let storage = SharedStore.Context(accountID: nil, suite: suite)
@@ -20,14 +25,21 @@ func leavingLiveShortcutBeforeBotArrivesDoesNotStartCallOnReturn(openAnotherBot:
     let store = try #require(accounts.store(for: computer.id))
     let original = BotReference(accountId: nil, computerId: computer.id, botId: "b1")
     let other = BotReference(accountId: nil, computerId: computer.id, botId: "b2")
+    func leaveAndReturn() {
+        switch leaving {
+        case .forAnotherBot: accounts.selection = other
+        case .forNone: accounts.selection = nil
+        case .forAnotherTab: accounts.cancelVoiceCallRequests()
+        }
+        accounts.selection = original
+    }
     accounts.selection = original
     #expect(await until { await remote.subscribed })
     await remote.emit(#"{"type":"hello","hostId":"h1","rev":2}"#)
     let opening = Task { try await store.requestVoiceCall(to: "b1") }
     #expect(await until { store.preparingVoiceCall != nil })
-    accounts.selection = openAnotherBot ? other : nil
     // Returning before the connection completes must not revalidate the abandoned request.
-    accounts.selection = original
+    leaveAndReturn()
     await remote.emit(#"{"type":"bot","bot":{"id":"b1","name":"Ada","rev":1}}"#)
     await #expect(throws: CancellationError.self) { try await opening.value }
     #expect(!store.takeVoiceCallRequest(for: "b1"))
@@ -39,7 +51,6 @@ func leavingLiveShortcutBeforeBotArrivesDoesNotStartCallOnReturn(openAnotherBot:
 
     // A ready request awaiting the view is invalidated by the same navigation path.
     try await store.requestVoiceCall(to: "b1")
-    accounts.selection = openAnotherBot ? other : nil
-    accounts.selection = original
+    leaveAndReturn()
     #expect(!store.takeVoiceCallRequest(for: "b1"))
 }

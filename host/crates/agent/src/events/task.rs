@@ -85,7 +85,9 @@ pub(crate) fn workflow_steps(raw: &Value) -> Vec<Value> {
                     row.insert(key.into(), Value::String(s.chars().take(160).collect()));
                 }
             }
-            for key in ["index", "phaseIndex", "startedAt", "endedAt", "queuedAt", "attempt", "lastProgressAt"] {
+            for key in
+                ["index", "phaseIndex", "startedAt", "endedAt", "durationMs", "queuedAt", "attempt", "lastProgressAt"]
+            {
                 if let Some(n) = v[key].as_u64().filter(|n| *n <= 9_007_199_254_740_991) {
                     row.insert(key.into(), n.into());
                 }

@@ -1386,11 +1386,12 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 ## A thread's header
 
 The phones' thread page takes its top right from Claude's app: after the [pull request](#pull-requests), one glass
-capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatView`, Android `ThreadChat`).
+capsule holds what a tap reaches (`ThreadChatView`, Android `ThreadChat`), a plan thread's `v3` too (on Android before
+Try again). The title takes the room left, or on iPhone [a line under the bar](work/in-the-apps.md#a-threads-page).
 
 - **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
-  action nothing else on the page offers. Stop stays the composer's (or the read-only line's), the model its chip,
-  the folder path its where line, and the pull request its glyph, so nothing shows twice.
+  action nothing else in sight offers (⋯ has it too). Stop stays the composer's (or the read-only line's) and the model
+  its chip, so nothing in sight shows twice.
 - **The usage ring**: how much of its plan the account the thread runs on has used, the percent inside. The host
   picks the window and sends it as `work[].plan` `{id, label, percent, level, resetsAt?, outOfDate?}`
   (`usage::ring`, `work::plan_ring`): of the windows that hold the thread back (`for_model`: a model's own week only
@@ -1400,10 +1401,10 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   stop the thread first (a full 5-hour window shows over a calm week); an agent without a weekly window shows its
   fullest. Weekly first because it is the window Claude's apps lead with, and it moves slowly enough to read at a
   glance; the 5-hour window shows only once it matters. `level` sets the color: `low` ink (`Palette.text`), `near`
-  amber (`Palette.attention`) past 75%, the guard's line, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
-  100%. `outOfDate` (the agent's checks fail since that reading, the Usage tab's **Out of date**) greys the ring and
+  amber (`Palette.attention`) past 75%, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
+  100%. `outOfDate` (the agent's checks fail since that reading, the Usage screen's **Out of date**) greys the ring and
   dashes its track. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host), or an
-  agent whose usage the user turned off in the Usage tab (still read for the guard, but shown nowhere): no ring, and
+  agent whose usage the user turned off in the Usage screen (still read for the guard, but shown nowhere): no ring, and
   with it no Usage sheet or tooltip, so the phones and the desktop show such a thread's context nowhere (the terminal
   still says it in the heading). An older thread's row (`olderThreads`, paged once and kept by the apps) carries no
   ring, since no reading could move it; it shows one again once it works again, back in its bot's `work`. The rows
@@ -1412,7 +1413,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   `work` again (`plan_ring::resend_moved`, from the rings its `work` last carried, compared under the usage lock with the rings a bot's last broadcast `work` carried, which `Hub::emit_bot` notes under that same lock, sending again if a reading landed meanwhile, `plan_ring::broadcast`; a read that sends nothing, such as an API answer, notes only whose plan each row reads);
   a reading that moves no whole percent sends nothing, and a deleted bot's rings go with its box. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): every window of
   that plan (5-hour, weekly, a model's own week) with how much is used and when it resets, in the ring's colors, as the
-  computer reads them for the Usage tab ([usage limits](usage-limits.md); **Out of date** under them when the computer
+  computer reads them for the Usage screen ([usage limits](usage-limits.md); **Out of date** under them when the computer
   couldn't refresh them); then **Context**, how full the thread's conversation is (`88% full`, `176k of 200k tokens`):
   each ACP `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
   `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes; a
@@ -1421,9 +1422,10 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   `CONTEXT:<used>/<size>` too; and, while a task of the bot waits for usage (`wait: usage`), "Running one thread at a
   time: near the usage limit". The switch that turns that hold off is the usage guard's own setting, not this sheet's.
 - **⋯**, the system menu with line icons and dividers (iOS `ThreadMenu`, Android `threadMenuItems`, the same builder
-  as the Threads row's long press): Rename and Details (the bot's; none without a bot); Stop, First, Cut in or Try
-  again as its box allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path,
-  a tap copying the full path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
+  as the Threads row's long press): Rename, Open pull request, Open chat (at the card it waits on: Answer in chat),
+  Details (the bot's; neither without a bot) and, on a fallback, Switch back; Stop, First, Cut in or Try again as its box
+  allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path, a tap copying the full
+  path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
   `hello.renameThreads`) names the bot's own work, the user's threads and a routine's run, in one line of at most 80
   characters. A host before 2.63.0 refuses a routine's run and another bot's request (`read_only`), so every client
   offers it on a routine's run only where the host says `hello.routineRunsTalk` too, and never on a request
@@ -1524,7 +1526,8 @@ A held turn's cards have no **Always allow**: the host leaves it out, and the cl
 At host start (`work::restore`): tasks ended over 7 days ago leave the box for the [archive](#older-threads), their
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
 off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
-works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
+works on it in a shim or when no agent had heard it yet) stays working, and its thread's actor resumes the turn, [starts
+it again](chat-messages/turn-start.md#across-a-host-restart) if no agent had heard it, or on macOS and Linux takes over the
 turn its agent kept working on through the restart, with no resume prompt, or the idle agent the last host left
 running with the background work the task waits on ([agents that outlive a host
 restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with

@@ -235,7 +235,7 @@ impl Session {
             key: format!("codex:{address}"),
             kind: AgentKind::Codex,
             address: address.into(),
-            cwd: "/tmp".into(),
+            cwd: "/nowhere".into(),
             title: None,
             busy: None,
             temporary: false,

@@ -7,7 +7,7 @@ use super::*;
 use crate::access::Level;
 use crate::actions::Kind;
 use crate::agent::bot::Cmd;
-use crate::chat::calls::context::tests::{bot, hub};
+use crate::chat::calls::context::tests::{bot, folder, hub};
 use crate::chat::group::chats;
 use crate::chat::rounds::{self, End};
 use crate::chat::team::conversation;
@@ -37,9 +37,7 @@ impl Desk {
         hub.rounds.hold();
         own_computers::have_for_test(&hub, &[LAPTOP, "bb"]);
         saved::save(&hub.store, &[saved::Saved::new("home".into(), "home".into(), Connector::Private)]).unwrap();
-        // A bot is only saved with a folder that exists, and Windows has no /tmp.
-        let folder = std::env::temp_dir().display().to_string();
-        let bots = [bot("r", "Reviewer", &folder), bot("c", "Coder", &folder)];
+        let bots = [bot("r", "Reviewer", &folder()), bot("c", "Coder", &folder())];
         hub.network.name_for_test(&bots);
         for bot in &bots {
             hub.store.save_bot(bot).unwrap();

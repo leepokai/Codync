@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.codync.android.core.Bot
@@ -92,19 +93,20 @@ import kotlinx.coroutines.CancellationException
  * user's messages and the thread's replies as the chat's bubbles, what it put in the bot's chat (a card to answer, a file,
  * an artifact) as the chat's own rows, what it was told folded on top, and while it works the chat's working line with
  * its steps. On top: Back, the bot (a thread without a bot: its agent) and the title over how it stands, its pull request,
- * and one capsule with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Details
- * ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails], pushed inside them), Stop, copy,
- * Drop). A plan thread adds its plan to the capsule (a sheet with it), `Planning · read only` under the title and its links to
- * the work started from it (a working thread: to its plan), which open those threads ([openThread]). Under it: the
- * chat's composer writing to the thread, with the agent it runs on and where it works; for a routine's run or another
- * bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it opens and kept current from
- * the computer's events (`AppStore.loadThread`).
+ * and one capsule with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Open chat ([openChat]; none
+ * in the bot's details), Details ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails],
+ * pushed inside them), Stop, copy, Drop). A plan thread adds its plan to the capsule (a sheet with it), `Planning · read
+ * only` under the title and its links to the work started from it (a working thread: to its plan), which open those threads
+ * ([openThread]). Under it: the chat's composer writing to the thread, with the agent it runs on and where it works; for a
+ * routine's run or another bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it
+ * opens and kept current from the computer's events (`AppStore.loadThread`).
  */
 /** How often a shown thread's pull request is looked up again. */
 private const val PR_REFRESH_MS = 2 * 60 * 1000L
 
 @Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, inDetails: Boolean,
-    openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openThread: (String) -> Unit, back: () -> Unit) {
+    openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openThread: (String) -> Unit, back: () -> Unit,
+    openChat: ((WorkTask) -> Unit)? = null) {
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Thread))
     // The task as it is now, kept as last seen once it leaves the box.
     var work by remember(taskId) { mutableStateOf<WorkTask?>(null) }
@@ -200,11 +202,12 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + GLASS_HEADER_HEIGHT)
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
-        ScrollEdge(Edge.Top, headerBottom + 34.dp)
+        HeaderEdge(headerBottom, plan = task.kind == TaskKind.Plan || planLinks(task, bot.work).from != null)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
         val details = openDetails?.takeIf { !inDetails }
         val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
+            openChat = openChat?.let { open -> { open(task) } },
             details = details?.let { open -> { open(DetailsRequest()) } },
             rename = { naming = Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) } }.takeIf { state.renamesThreads },
             routineRunsTalk = state.routineRunsTalk,
@@ -399,6 +402,15 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
     }
 }
 
+/**
+ * The scroll edge under the header, whose end is at [bottom]. At a large text size a [plan]'s line under the status stands
+ * past the edge's whole part, where messages read through it: that part then reaches down to its letters.
+ */
+@Composable private fun HeaderEdge(bottom: Dp, plan: Boolean) {
+    val height = bottom + 34.dp
+    if (plan && largeText()) ScrollEdge(Edge.Top, height, solid = (bottom - Space.s8) / height) else ScrollEdge(Edge.Top, height)
+}
+
 /** The header's capsule: a plan thread's plan, Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
 @Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit, showPlan: () -> Unit) {
     Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = Space.s4), verticalAlignment = Alignment.CenterVertically) {
@@ -416,7 +428,7 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
                 UsageRing(plan)
             }
         }
-        DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = tr("More")) {
+        DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = "More") {
             Symbol("ellipsis", size = 22.dp, tint = Palette.text)
         }
     }

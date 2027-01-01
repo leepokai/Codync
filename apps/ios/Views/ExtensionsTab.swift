@@ -143,7 +143,7 @@ private struct ExtensionCards: View {
             }
         }
         .buttonStyle(PressScale())
-        // The tab and a page say Extensions too, so flows find a card by its id.
+        // A card's page has the card's name, so flows find a card by its id.
         .accessibilityIdentifier("card-\(title.lowercased())")
     }
 }

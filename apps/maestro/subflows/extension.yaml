@@ -1,11 +1,12 @@
 # Opens `CARD` (Workflows, Browser, Network or Extensions) from the More tab, once the app shows its tabs (up to a
-# minute: a busy phone is slow to start). By their ids: the tab, a card and its page can share a name.
+# minute: a busy phone is slow to start). By their ids: a page's ⋯ is called More too, and a card's page as the card.
 appId: com.pokai.Codync.ios.dev
 ---
 - extendedWaitUntil:
     visible:
       id: "tab-more"
     timeout: 60000
+- runFlow: past-splash.yaml
 - tapOn:
     id: "tab-more"
 - tapOn:

@@ -126,7 +126,7 @@ Routines are a compact grouped list (one `CardSection`, like the details page's 
 
 On iPhone, the routine editor keeps the full-width save action in a fixed footer on the sheet background. When required fields are empty, the footer explains why saving is unavailable.
 
-New bot and New group chat (the + menu on every client) are one short sheet each, in the same layout: a large face on top (the avatar, or the picked members' group avatar), a centered optional name field, then the choices as wrapping centered grids (the avatar's shapes and colors; the computer's bots, each a face with its name under it), ringed when picked. The desktop puts Cancel and Create in a footer; the phones put Create in the sheet header. Everything else starts on the defaults and changes afterwards in Settings or the group editor; an unnamed bot is named by the host after its first conversations, an unnamed group after its bots. With more than one computer, the sheet also picks which one.
+New bot and New group chat, from the + menu on every client, are one short sheet each: [their forms](ui-conventions/new-bot-and-group.md).
 
 Every bot lives in a folder of its own, allocated by the host; Settings list the projects it sends work to, the first its default; see [bot workspaces](../features/bot-workspaces.md).
 

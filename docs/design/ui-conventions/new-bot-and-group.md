@@ -1,0 +1,30 @@
+---
+description: Read when changing the New bot or New group chat form on any client, or the page a group is edited on, which New group chat shares its parts with.
+---
+# New bot and New group chat
+
+Both open from the + menu on every client, as one short sheet. What they don't ask starts on the defaults and changes afterwards, in the bot's Settings or the group editor. The name may stay empty: the host names an unnamed bot after its first conversations, and a group is then called after its bots, as its empty field shows. With more than one computer, the sheet also picks which one. The desktop puts Cancel and Create in a footer, the phones put Create in the sheet's header.
+
+| | New bot | New group chat |
+|---|---|---|
+| Phones | Its avatar, the centered name, then the shapes and colors as wrapping centered grids, the picked one ringed | [The group's own page](#a-new-group) |
+| Desktop | The same (`NewBotView.tsx`) | [The group's own page](#a-new-group) |
+| Terminal (`view/forms.rs`) | The bot settings form | The form a group is edited in, without what the group works on |
+
+## A new group
+
+It looks like the page the group is changed on later, in the same parts, which have one name on every client: `GroupPage`, `GroupNameField`, `MembersSection`, `CandidatesHeading` and `MemberRow` (iPhone `GroupPage.swift` and `GroupsAcrossViews.swift`; Android `GroupEditor.kt` and `GroupsAcrossViews.kt`; desktop `GroupPage.tsx`). From the top: the picked bots' faces, the name, and **Members**.
+
+- **A row per bot**, in the list's order, then those of other computers under each computer's name: the face, the name on one line, and at the end a circle that is ticked once the bot is picked. The whole row is the button.
+- **No row moves while bots are picked.** The name made of them stays on one line in the empty field. What there is to say of the ones picked (a bot on another computer takes part once it is allowed there) stands under the rows, over how the group answers.
+- **Why it couldn't be created** stands under the title, in sight however many bots there are.
+
+What differs is the keyboard and the button:
+
+| | Phones | Desktop |
+|---|---|---|
+| Opening | The keyboard stays down: the bots are what matters, the name may stay empty, and the keyboard would cover the rows. New bot opens with it up, as its name is the one thing typed there. | The cursor is in the name |
+| Return | Ends the typing, as in the editor, so a name can be typed first and the bots picked after it | Creates the group |
+| Creating | The checkmark in the header | Create in the footer, beside Cancel and the computer |
+
+On the desktop the editor is a sheet of one size. A new group's is never smaller, and grows with its bots as far as the window goes, so they are in sight without scrolling. Its top stays where it opened (`growsTo` of `Sheet`, `Overlay.tsx`): another computer's bots that come later, or a line more under the rows, make it grow down. They are asked for as the + menu opens, so they are mostly there before the sheet is.

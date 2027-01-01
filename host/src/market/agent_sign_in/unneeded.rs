@@ -95,8 +95,13 @@ impl Card {
     }
 
     /// Whether one of them still goes out once the user has signed in.
-    fn holds(&self, store: &Store) -> bool {
-        self.held().any(|id| !matches!(goes_out(store, id), Ok(None)))
+    fn holds(&self, store: &Store) -> Result<bool> {
+        for id in self.held() {
+            if goes_out(store, id)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 
@@ -144,7 +149,7 @@ pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<St
         let kept = !card.is_of(&after.id)
             || card.bot.as_ref().is_some_and(|now| still_needs(store, &chain(&card.entry, before), now, login))
             || card.thread.as_ref().is_some_and(|thread| needs(store, thread, login, None));
-        (!kept).then_some(Stage::Switched)
+        Ok((!kept).then_some(Stage::Switched))
     })
 }
 
@@ -153,17 +158,22 @@ pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<St
 pub(super) fn answered(hub: &Hub, cfg: &BotConfig) {
     let (store, bot, key) = (&hub.store, cfg.owner(), fallback::key_of(cfg));
     let took = |chain: &BotConfig| fallback::step_of(chain, &key);
-    hub.routines.stop_waiting_for(store, bot, Via::Answered, |login| {
-        let threads = store.bot(bot).ok().flatten().map(|row| fallback::threads(&row.config));
-        threads.is_some_and(|chain| took(&chain).is_some_and(|step| !needs(store, &chain, login, Some(step))))
+    let row = store.bot(bot).unwrap_or_else(|error| {
+        tracing::warn!(bot, error = format!("{error:#}"), "couldn't tell which routines still need a login");
+        None
     });
+    if let Some(threads) = row.map(|row| fallback::threads(&row.config))
+        && let Some(step) = took(&threads)
+    {
+        hub.routines.stop_waiting_for(store, bot, Via::Answered, |login| !needs(store, &threads, login, Some(step)));
+    }
     let_go(hub, |card| {
         let kept = !card.is_of(bot)
             || !card.chains().any(|chain| took(chain).is_some())
             || card.needed(store, took)
-            || card.holds(store);
+            || card.holds(store)?;
         let found = if of_thread(&card.entry).is_some() { Stage::Over } else { Stage::Answered };
-        (!kept).then(|| card.stage(store, found))
+        Ok((!kept).then(|| card.stage(store, found)))
     });
 }
 
@@ -193,18 +203,18 @@ fn look(hub: &Hub, stage: Stage) {
     };
     let waited_for = |card: &Card| card.chains().any(|chain| hub.routines.wait_for(chain.owner(), &card.login));
     let_go(hub, |card| {
-        let kept = card.needed(store, starts) || card.holds(store) || waited_for(card);
-        (!kept).then(|| card.stage(store, stage))
+        let kept = card.needed(store, starts) || card.holds(store)? || waited_for(card);
+        Ok((!kept).then(|| card.stage(store, stage)))
     });
 }
 
 /// Cancels the waiting sign-in cards for which `unneeded` says why nobody needs them, and gives back the messages they
 /// held. One that can't be read or cancelled doesn't keep the others.
-fn let_go(hub: &Hub, unneeded: impl Fn(&Card) -> Option<Stage>) -> Vec<String> {
+fn let_go(hub: &Hub, unneeded: impl Fn(&Card) -> Result<Option<Stage>>) -> Vec<String> {
     let _guard = SIGN_IN.locked();
     let cancel = |entry: Entry| -> Result<Vec<String>> {
         let card = Card::of(&hub.store, entry)?;
-        let Some(stage) = unneeded(&card) else { return Ok(Vec::new()) };
+        let Some(stage) = unneeded(&card)? else { return Ok(Vec::new()) };
         if !end(hub, &card.entry.id, RequestStatus::Cancelled)? {
             return Ok(Vec::new());
         }
@@ -354,6 +364,43 @@ mod tests {
         hub.store.backdate_entry(&held, now_ms() - super::super::MAX_AGE - 1);
         look(&hub, Stage::Over);
         assert_eq!(waiting(&hub), [] as [String; 0], "a day-old message doesn't go out any more");
+    }
+
+    /// What can't be read says nothing about who needs a login: the card and the routine's wait stay, `host.log` says why,
+    /// and the next answer looks again.
+    #[tokio::test]
+    async fn a_read_that_fails_is_logged_and_the_next_answer_ends_what_it_left_waiting() {
+        let dir = std::env::temp_dir().join(format!("codync-unneeded-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (db, log) = (dir.join("t.db"), dir.join("t.log"));
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        let hub = Hub::new(Store::open(&db).unwrap(), "h".into(), identity, "t".into(), 0);
+        let cfg = bot(&hub);
+        // The bot's card holds a message too old to go out, written in another chat.
+        save(&hub, "room", "top", &json!({}));
+        let data = json!({"text": "hi", "status": "sent"});
+        let held = hub.add_entry(&Lane::main("room"), EntryKind::User, 1, &data).unwrap().id;
+        hub.store.backdate_entry(&held, now_ms() - super::super::MAX_AGE - 1);
+        card(&hub, "bot", "bot", "low", &[held]);
+        crate::routines::setup::wait_for_test(&hub, "bot", &own("low"));
+        let answer = |unreadable: &str| {
+            // Bytes in a text column: SQLite keeps them, and that row can't be read.
+            let spoil = format!("UPDATE bots SET session_id = iif(id = '{unreadable}', x'00', NULL)");
+            rusqlite::Connection::open(&db).unwrap().execute_batch(&spoil).unwrap();
+            let file = std::fs::File::create(&log).unwrap();
+            let lines = tracing_subscriber::fmt().with_ansi(false).with_writer(file).finish();
+            tracing::subscriber::with_default(lines, || answered(&hub, &cfg));
+            let waits = hub.routines.wait_for("bot", &own("low"));
+            (waiting(&hub).len(), waits, std::fs::read_to_string(&log).unwrap())
+        };
+        let (cards, waits, log) = answer("bot");
+        assert_eq!((cards, waits), (1, true));
+        assert!(log.contains("couldn't tell which routines still need a login"), "{log}");
+        let (cards, waits, log) = answer("room");
+        assert_eq!((cards, waits), (1, false), "the routine runs again, and the held message might still go out");
+        assert!(log.contains("couldn't let a sign-in card go"), "{log}");
+        assert_eq!(answer("").0, 0);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

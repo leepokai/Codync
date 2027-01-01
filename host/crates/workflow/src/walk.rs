@@ -21,10 +21,10 @@ pub enum Action {
 }
 
 /// The steps that can move now. Loop edges don't count as inputs or as something to wait for.
-pub fn next_actions(
+pub(crate) fn next_actions(
     graph: &Graph,
     steps: &[Recorded],
-    scope: &HashSet<String>,
+    scope: &HashSet<String, impl std::hash::BuildHasher>,
     loops: &HashSet<String>,
 ) -> Vec<Action> {
     let nodes: Vec<&Node> = graph.nodes.iter().filter(|n| n.kind.is_step() && scope.contains(&n.id)).collect();
@@ -182,86 +182,11 @@ fn topo<'a>(graph: &'a Graph, nodes: &[&'a Node], loops: &HashSet<String>) -> Ve
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
     use super::*;
-    use crate::workflows::model::{Edge, Point, PortType, field_str};
+    use crate::model::Point;
+    use fixtures::{calls, edge, lines};
     use serde_json::{Map, json};
-
-    /// The calls a run of `graph` makes, in order, each as whom it is for and what they are given. Its first trigger
-    /// starts it with `go`, the bot `a` replies `said`, and every other bot replies `from <bot>`.
-    pub fn calls(graph: &Graph, said: &str) -> Vec<String> {
-        let other_triggers = graph.nodes.iter().filter(|n| n.kind == NodeKind::Trigger).skip(1);
-        let other_triggers: HashSet<&str> = other_triggers.map(|n| n.id.as_str()).collect();
-        let scope =
-            graph.nodes.iter().map(|n| n.id.clone()).filter(|id| !other_triggers.contains(id.as_str())).collect();
-        let loops = crate::workflows::graph::loop_edges(graph);
-        let mut steps: Vec<Recorded> = Vec::new();
-        let mut calls = Vec::new();
-        for ended_at in 1..100 {
-            let actions = next_actions(graph, &steps, &scope, &loops);
-            if actions.is_empty() {
-                return calls;
-            }
-            for action in actions {
-                let (node_id, input) = match action {
-                    Action::Start { node_id, input, .. } => (node_id, Some(input)),
-                    Action::Skip { node_id } => (node_id, None),
-                    Action::Fail { error, .. } => panic!("{error}"),
-                };
-                let node = graph.nodes.iter().find(|n| n.id == node_id).unwrap();
-                let status = if input.is_some() { StepStatus::Done } else { StepStatus::Skipped };
-                let (output, branch) =
-                    input.map_or_else(Default::default, |input| answer(node, input, said, &mut calls));
-                steps.push(Recorded { node_id, status, output, branch, ended_at });
-            }
-        }
-        panic!("the run doesn't end");
-    }
-
-    /// What a started step hands on, after noting the call it makes.
-    fn answer(node: &Node, input: String, said: &str, calls: &mut Vec<String>) -> (String, Option<Branch>) {
-        let field = |key: &str| field_str(&node.fields, key).unwrap_or("").to_owned();
-        match node.kind {
-            NodeKind::Trigger => ("go".into(), None),
-            NodeKind::Condition => {
-                let value = field("value");
-                let yes = match field("op").as_str() {
-                    "equals" => input == value,
-                    "empty" => input.trim().is_empty(),
-                    "regex" => regex::Regex::new(&value).unwrap().is_match(&input),
-                    _ => input.contains(&value),
-                };
-                (input, Some(if yes { Branch::Yes } else { Branch::No }))
-            }
-            NodeKind::Approval => {
-                calls.push(format!("approval: {}", field("question")));
-                (input, None)
-            }
-            NodeKind::Agent => {
-                let bot = field("botId");
-                let given: Vec<String> = [field("task"), input].into_iter().filter(|text| !text.is_empty()).collect();
-                calls.push(format!("{bot}: {}", given.join("\n\n")));
-                (if bot == "a" { said.to_owned() } else { format!("from {bot}") }, None)
-            }
-            NodeKind::Output => {
-                calls.push(format!("{}: {input}", field("target")));
-                (String::new(), None)
-            }
-            _ => (field("text"), None),
-        }
-    }
-
-    /// Lines as `from>to` or `condition.side>to`, with `:order` after one that only waits.
-    pub fn lines(written: &str) -> Vec<Edge> {
-        let line = |line: &str| {
-            let (from, to) = line.split_once('>').unwrap();
-            let (from, side) = from.split_once('.').unwrap_or((from, ""));
-            let branch = [Branch::Yes, Branch::No].into_iter().find(|branch| branch.as_str() == side);
-            let (to, carries) = to.split_once(':').unwrap_or((to, "text"));
-            edge(&format!("{}:{carries}", line.trim_end_matches(":order")), from, to, branch)
-        };
-        written.split(' ').map(line).collect()
-    }
 
     fn node(id: &str, kind: NodeKind) -> Node {
         let mut fields = Map::new();
@@ -273,10 +198,6 @@ pub(super) mod tests {
             fields.insert("botId".into(), json!(id));
         }
         Node { id: id.into(), kind, at: Point { x: 0.0, y: 0.0 }, size: None, locked: false, fields, schedule: None }
-    }
-
-    fn edge(id: &str, from: &str, to: &str, branch: Option<Branch>) -> Edge {
-        Edge { id: id.into(), from: from.into(), to: to.into(), port: PortType::Text, branch }
     }
 
     #[test]
@@ -390,7 +311,7 @@ pub(super) mod tests {
             strokes: vec![],
         };
         let scope: HashSet<String> = graph.nodes.iter().map(|n| n.id.clone()).collect();
-        let loops = crate::workflows::graph::loop_edges(&graph);
+        let loops = crate::graph::loop_edges(&graph);
         assert_eq!(loops, HashSet::from(["c.no>a:text".to_owned()]));
         let starts = |branch| {
             let steps = [done("t", None, 1), done("a", None, 2), done("c", Some(branch), 3)];
@@ -472,5 +393,92 @@ pub(super) mod tests {
         let on_yes = "a>c a>o c.yes>o:order";
         assert_eq!(shown(on_yes, "go").as_deref(), Some("go"));
         assert_eq!(shown(on_yes, "stop"), None);
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::{Action, Recorded, next_actions};
+    use crate::model::{Branch, Edge, Graph, Node, NodeKind, PortType, StepStatus, field_str};
+    use std::collections::HashSet;
+
+    /// The calls a run of `graph` makes, in order, each as whom it is for and what they are given. Its first trigger
+    /// starts it with `go`, the bot `a` replies `said`, and every other bot replies `from <bot>`.
+    pub fn calls(graph: &Graph, said: &str) -> Vec<String> {
+        let other_triggers = graph.nodes.iter().filter(|n| n.kind == NodeKind::Trigger).skip(1);
+        let other_triggers: HashSet<&str> = other_triggers.map(|n| n.id.as_str()).collect();
+        let scope: HashSet<String> =
+            graph.nodes.iter().map(|n| n.id.clone()).filter(|id| !other_triggers.contains(id.as_str())).collect();
+        let loops = crate::graph::loop_edges(graph);
+        let mut steps: Vec<Recorded> = Vec::new();
+        let mut calls = Vec::new();
+        for ended_at in 1..100 {
+            let actions = next_actions(graph, &steps, &scope, &loops);
+            if actions.is_empty() {
+                return calls;
+            }
+            for action in actions {
+                let (node_id, input) = match action {
+                    Action::Start { node_id, input, .. } => (node_id, Some(input)),
+                    Action::Skip { node_id } => (node_id, None),
+                    Action::Fail { error, .. } => panic!("{error}"),
+                };
+                let node = graph.nodes.iter().find(|n| n.id == node_id).expect("action for fixture node");
+                let status = if input.is_some() { StepStatus::Done } else { StepStatus::Skipped };
+                let (output, branch) =
+                    input.map_or_else(Default::default, |input| answer(node, input, said, &mut calls));
+                steps.push(Recorded { node_id, status, output, branch, ended_at });
+            }
+        }
+        panic!("the run doesn't end");
+    }
+
+    /// What a started step hands on, after noting the call it makes.
+    fn answer(node: &Node, input: String, said: &str, calls: &mut Vec<String>) -> (String, Option<Branch>) {
+        let field = |key: &str| field_str(&node.fields, key).unwrap_or("").to_owned();
+        match node.kind {
+            NodeKind::Trigger => ("go".into(), None),
+            NodeKind::Condition => {
+                let value = field("value");
+                let yes = match field("op").as_str() {
+                    "equals" => input == value,
+                    "empty" => input.trim().is_empty(),
+                    "regex" => regex::Regex::new(&value).expect("valid fixture pattern").is_match(&input),
+                    _ => input.contains(&value),
+                };
+                (input, Some(if yes { Branch::Yes } else { Branch::No }))
+            }
+            NodeKind::Approval => {
+                calls.push(format!("approval: {}", field("question")));
+                (input, None)
+            }
+            NodeKind::Agent => {
+                let bot = field("botId");
+                let given: Vec<String> = [field("task"), input].into_iter().filter(|text| !text.is_empty()).collect();
+                calls.push(format!("{bot}: {}", given.join("\n\n")));
+                (if bot == "a" { said.to_owned() } else { format!("from {bot}") }, None)
+            }
+            NodeKind::Output => {
+                calls.push(format!("{}: {input}", field("target")));
+                (String::new(), None)
+            }
+            _ => (field("text"), None),
+        }
+    }
+
+    /// Lines as `from>to` or `condition.side>to`, with `:order` after one that only waits.
+    pub fn lines(written: &str) -> Vec<Edge> {
+        let line = |line: &str| {
+            let (from, to) = line.split_once('>').expect("fixture edge includes >");
+            let (from, side) = from.split_once('.').unwrap_or((from, ""));
+            let branch = [Branch::Yes, Branch::No].into_iter().find(|branch| branch.as_str() == side);
+            let (to, carries) = to.split_once(':').unwrap_or((to, "text"));
+            edge(&format!("{}:{carries}", line.trim_end_matches(":order")), from, to, branch)
+        };
+        written.split(' ').map(line).collect()
+    }
+
+    pub(super) fn edge(id: &str, from: &str, to: &str, branch: Option<Branch>) -> Edge {
+        Edge { id: id.into(), from: from.into(), to: to.into(), port: PortType::Text, branch }
     }
 }

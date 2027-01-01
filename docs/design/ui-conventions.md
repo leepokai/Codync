@@ -215,7 +215,8 @@ and states.
   a draft edited while the request was running.
 - Connection requests in the chat are cards shaped like an Extensions row (logo, name,
   reason, one action on the right; at most 400 pt wide), with no dismiss button: a
-  request just stays until it's done. TUI **C** opens a pending connection request in
+  request stays until it's done or [no longer valid](notification-dots.md#cards-that-wait-on-you).
+  TUI **C** opens a pending connection request in
   the current lane; selecting a request and pressing Enter opens that request.
   Credentials, connector installation/sign-in and hosted apps use the secure setup
   APIs; Escape closes the editor. Secrets are masked and never sent as chat text. An
@@ -347,7 +348,8 @@ looking at the iOS one on the simulator (screenshot it, light and dark) and matc
 Android-only behavior stays where the platform demands it (Back closes what's open,
 system permissions, the share sheet). A menu opens in what the status bar, the navigation
 bar and the keyboard leave of the screen (`MenuPlacement`), as iOS's does. A sheet puts the
-keyboard away as it opens, as iOS's does, and so does a dialog: what opens one needn't.
+keyboard away as it opens, as iOS's does, and so does a dialog: what opens one needn't
+([the phones' keyboard](ui-conventions/phone-keyboard.md)).
 detekt rejects Material imports and names the `design` component to use
 ([lint rules](../guides/clean-code/lint-rules.md)).
 

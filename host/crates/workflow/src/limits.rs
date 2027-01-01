@@ -1,0 +1,16 @@
+pub const MAX_NODES: usize = 200;
+pub const MAX_EDGES: usize = 400;
+pub const MAX_STROKES: usize = 500;
+pub const MAX_STROKE_POINTS: usize = 2000;
+pub const MAX_FIELD_KEYS: usize = 32;
+pub const MAX_KEY_LEN: usize = 64;
+pub const MAX_FIELD_CHARS: usize = 20_000;
+pub const MAX_TITLE: usize = 160;
+pub const MAX_GRAPH_BYTES: usize = 1024 * 1024;
+pub const MAX_COORD: f64 = 1_000_000.0;
+pub const MAX_SIZE: f64 = 100_000.0;
+pub const MAX_INPUT: usize = 32_000;
+pub const MAX_PASSES: i64 = 20;
+pub const NOTE_TONES: [&str; 6] = ["yellow", "green", "blue", "violet", "orange", "gray"];
+pub const SHAPES: [&str; 4] = ["rectangle", "ellipse", "diamond", "triangle"];
+pub const ALIGNS: [&str; 3] = ["leading", "center", "trailing"];

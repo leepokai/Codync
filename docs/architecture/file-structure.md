@@ -1,6 +1,9 @@
+---
+description: Read when locating code, naming a feature or choosing a Rust crate boundary.
+---
 # File structure and naming
 
-This is the map of the current repository. Paths below are repository-relative. Start with the [architecture overview](overview.md) for runtime relationships.
+See the [architecture overview](overview.md) for runtime paths. Prefer [independent Rust crates](rust-crates.md) in `host/crates/` for separable modules.
 
 ## Top-level layout
 

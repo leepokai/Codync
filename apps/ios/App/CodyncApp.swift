@@ -52,6 +52,7 @@ struct CodyncApp: App {
                 .background(AppearanceWindow(appearance: appearance).frame(width: 0, height: 0))
                 // A computer's screen pauses after a while with nobody touching the app.
                 .recordsTouches()
+                .putsKeyboardAway { Analytics.shared.capture(.keyboardStayed($0)) }
                 .environment(\.locale, AppLanguage.locale(preference: AppLanguage(rawValue: appLanguageRaw) ?? .system))
                 .onChange(of: appLanguageRaw) { _, _ in
                     WidgetCenter.shared.reloadAllTimelines()

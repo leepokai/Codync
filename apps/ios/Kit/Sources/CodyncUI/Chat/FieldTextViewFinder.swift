@@ -20,8 +20,8 @@ private struct KeptKeyboard: UIViewRepresentable {
     func updateUIView(_ view: FieldTextViewFinder, context: Context) { view.find() }
 }
 
-/// Finds the `UITextView` behind a SwiftUI `TextField(axis: .vertical)` it is the background of, once it's in a window
-/// and again after each update (SwiftUI may replace it). The hooks that reach the field's UIKit side use it
+/// Finds the `UITextView` behind a SwiftUI `TextField(axis: .vertical)` it is the background of, once it has its place in
+/// a window and again after each update (SwiftUI may replace it). The hooks that reach the field's UIKit side use it
 /// (`pastesImages`, `commandCapsules`, `keepsKeyboard`).
 final class FieldTextViewFinder: UIView {
     var found: ((UITextView) -> Void)?
@@ -30,6 +30,12 @@ final class FieldTextViewFinder: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        find()
+    }
+
+    /// It may reach the window before it has its size, where nothing is under it yet.
+    override func layoutSubviews() {
+        super.layoutSubviews()
         find()
     }
 

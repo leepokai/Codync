@@ -69,12 +69,14 @@ private fun homeLine(home: GroupHome, picked: Boolean, tr: (String) -> String): 
     }
 }
 
-/** Every sentence that can stand there, about the computers and bots with the longest names. */
-private fun homeLines(offer: NewGroupOffer, tr: (String) -> String): List<String> {
-    val (one, other) = offer.places.map { it.computer.name }.sortedByDescending { it.length }
-    val bot = offer.places.flatMap { it.bots }.map { it.face.name }.maxByOrNull { it.length }.orEmpty()
-    val bars = listOf(GroupBar.Update(one), GroupBar.Apart(one, other), GroupBar.Account(one, other), GroupBar.Kept(one, bot))
-    return listOf(works(one, tr), connect(one, orChoose = true, tr)) + bars.map { it.words(tr) }
+/** Every sentence that can stand there. Which of them is the tallest hangs on where its lines break. */
+private fun homeLines(offer: NewGroupOffer, tr: (String) -> String): Set<String> = offer.places.flatMapTo(mutableSetOf()) { place ->
+    val name = place.computer.name
+    val bot = place.bots.map { it.face.name }.maxByOrNull { it.length }.orEmpty()
+    val bars = listOf(GroupBar.Update(name), GroupBar.Kept(name, bot)) + offer.places.filter { it !== place }.flatMap { other ->
+        listOf(GroupBar.Apart(name, other.computer.name), GroupBar.Account(name, other.computer.name))
+    }
+    listOf(works(name, tr), connect(name, orChoose = true, tr)) + bars.map { it.words(tr) }
 }
 
 private fun works(computer: String, tr: (String) -> String) =

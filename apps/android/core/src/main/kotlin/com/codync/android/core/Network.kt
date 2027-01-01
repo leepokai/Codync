@@ -180,7 +180,7 @@ data class NetworkAgent(
     val name: String = id,
     /** `codync` for a bot; hosts before other agents had addresses send none. */
     val kind: String? = null,
-    /** Which of the computer's own bots it is, on its own row; hosts before 2.67.1 send none. */
+    /** Which of the computer's own bots it is, on its own row; hosts before 2.68.0 send none. */
     val bot: String? = null,
 )
 

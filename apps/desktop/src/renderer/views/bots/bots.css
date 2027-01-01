@@ -181,7 +181,7 @@ textarea.field-box {
 .create-home {
   min-height: calc(1lh + 2 * var(--space-6));
 }
-/* A text that changes, in a box as tall as the longest of those it can be (`unseen`): all in one cell. */
+/* A text that changes, in a box with room for each it can be (`unseen`): all in one cell. */
 .steady-text {
   display: grid;
 }

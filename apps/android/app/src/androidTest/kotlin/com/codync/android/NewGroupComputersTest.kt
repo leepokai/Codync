@@ -158,8 +158,8 @@ class NewGroupComputersTest {
     private fun openMenu(computer: String) = compose.onNodeWithContentDescription("Computer: $computer").performScrollTo().performClick()
     private fun worksOn(computer: String) = compose.onNodeWithText("The group works only while $computer is on and awake.").assertExists()
 
-    /** How far each bot's row is under the name, however far the page is scrolled. */
+    /** How many pixels each bot's row is under the name, however far the page is scrolled. */
     private fun places() = compose.onNode(hasSetTextAction()).getUnclippedBoundsInRoot().top.let { name ->
-        rows.map { compose.onNodeWithContentDescription(it, substring = true).getUnclippedBoundsInRoot().top - name }
+        rows.map { with(compose.density) { (compose.onNodeWithContentDescription(it, substring = true).getUnclippedBoundsInRoot().top - name).roundToPx() } }
     }
 }

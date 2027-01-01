@@ -56,7 +56,7 @@ A new group is made on a computer one of its bots is on. The form lists the bots
 
 Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started. The rule is the apps' and not a host's, since only an app knows every computer it reaches. The three apps each have it (`GroupHome`) and run it on the same cases: [group-home.json](../reference/fixtures/group-home.json).
 
-A computer's own row in its network view also says which of its bots each address is (`agents[].bot`), so two bots of one name are never mixed up. To the computer that gets the group, the app writes another computer's bot as `reviewer@desk.home`, with the network; the host keeps the short form where that is enough.
+A computer's own row in its network view also says which of its bots each address is (`agents[].bot`), so two bots of one name are never mixed up. The apps keep that row with their saved list of bots, for while the computer is away. To the computer that gets the group, the app writes another computer's bot as `reviewer@desk.home`, with the network; the host keeps the short form where that is enough.
 
 ### Joining
 

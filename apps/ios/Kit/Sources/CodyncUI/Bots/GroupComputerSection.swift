@@ -21,7 +21,7 @@ struct GroupComputerSection: View {
                 ValueRow("Computer") { value }
             }
         } footer: {
-            SteadyText(shown: line, longest: lines)
+            SteadyText(shown: line, others: lines)
                 .font(.caption)
                 .foregroundStyle(home.computer?.live == true || !picked ? Palette.secondary : Palette.attention)
         }
@@ -51,13 +51,17 @@ struct GroupComputerSection: View {
         return Self.connect(computer.name, orChoose: home.options.contains(where: \.live))
     }
 
-    /// Every sentence that can stand there, about the computers and bots with the longest names.
-    private var lines: [String] {
-        let names = plan.offer.places.map(\.computer.name).sorted { $0.count > $1.count }
-        let bot = plan.offer.places.flatMap(\.bots).map(\.face.name).max { $0.count < $1.count } ?? ""
-        let (one, other) = (names.first ?? "", names.dropFirst().first ?? "")
-        let bars: [GroupHomes.Bar] = [.update(computer: one), .apart(computer: one, other: other), .account(computer: one, other: other), .kept(computer: one, bot: bot)]
-        return [Self.works(one), Self.connect(one, orChoose: true)] + bars.map(\.words)
+    /// Every sentence that can stand there. Which of them is the tallest hangs on where its lines break.
+    private var lines: Set<String> {
+        let places = plan.offer.places
+        return Set(places.flatMap { place in
+            let name = place.computer.name
+            let bot = place.bots.map(\.face.name).max { $0.count < $1.count } ?? ""
+            let bars: [GroupHomes.Bar] = [.update(computer: name), .kept(computer: name, bot: bot)] + places.filter { $0.id != place.id }.flatMap { other in
+                [.apart(computer: name, other: other.computer.name), .account(computer: name, other: other.computer.name)]
+            }
+            return [Self.works(name), Self.connect(name, orChoose: true)] + bars.map(\.words)
+        })
     }
 
     private static func works(_ computer: String) -> String {
@@ -86,14 +90,14 @@ extension GroupHomes.Bar {
     }
 }
 
-/// A text that changes in a box as tall as its `longest` needs, so that nothing under it moves.
+/// A text that changes in a box with room for each of the `others` it can be, so that nothing under it moves.
 struct SteadyText: View {
     let shown: String?
-    let longest: [String]
+    let others: Set<String>
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(longest, id: \.self) { Text($0).hidden() }
+            ForEach(others.sorted(), id: \.self) { Text($0).hidden() }
             if let shown { Text(shown).transition(.opacity) }
         }
         .accessibilityElement(children: .ignore)

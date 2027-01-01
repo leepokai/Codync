@@ -27,15 +27,20 @@ export function GroupHomeNote({ offer, home }: { offer: NewGroupOffer; home: Gro
   const { computer, options, bar } = home
   const shown = computer ? (computer.live ? works(computer.name) : connect(computer.name, options.some((one) => one.live))) : bar && barWords(bar, tr)
 
-  // Everything it can say, of the computers and the bot with the longest names.
-  const longest = (names: string[]) => names.sort((a, b) => b.length - a.length)
-  const [one = '', other = ''] = longest(offer.places.map((place) => place.computer.name))
-  const [bot = ''] = longest(offer.places.flatMap((place) => place.bots.map((choice) => choice.face.name)))
-  const bars: GroupBar[] = [{ kind: 'update', computer: one }, { kind: 'apart', computer: one, other }, { kind: 'account', computer: one, other }, { kind: 'kept', computer: one, bot }]
-  const all = [works(one), connect(one, true), ...bars.map((each) => barWords(each, tr))]
+  // Everything it can say. Which of it is the tallest hangs on where its lines break.
+  const all = offer.places.flatMap((place) => {
+    const name = place.computer.name
+    const bot = place.bots.map((choice) => choice.face.name).reduce((one, other) => (other.length > one.length ? other : one), '')
+    const others = offer.places.filter((one) => one !== place).map((one) => one.computer.name)
+    const bars: GroupBar[] = [
+      { kind: 'update', computer: name }, { kind: 'kept', computer: name, bot },
+      ...others.flatMap((other): GroupBar[] => [{ kind: 'apart', computer: name, other }, { kind: 'account', computer: name, other }]),
+    ]
+    return [works(name), connect(name, true), ...bars.map((each) => barWords(each, tr))]
+  })
   return (
     <div className="steady-text">
-      {all.map((text) => <Text key={text} as="div" size="caption" aria-hidden className="unseen">{text}</Text>)}
+      {[...new Set(all)].map((text) => <Text key={text} as="div" size="caption" aria-hidden className="unseen">{text}</Text>)}
       <Text as="div" size="caption" tone={shown && !computer?.live ? 'attention' : 'secondary'} role="status">{shown}</Text>
     </div>
   )

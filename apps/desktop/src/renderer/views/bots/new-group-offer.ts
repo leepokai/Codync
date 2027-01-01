@@ -34,7 +34,7 @@ export class NewGroupOffer {
         name: store.hostName,
         live: store.connection.kind === 'online',
         takes: store.hello?.groupsAcross === true,
-        networks: store.network?.networks ?? null,
+        networks: store.knownNetworks,
       },
       bots: store.roster.filter((bot) => !isGroup(bot)),
     }))

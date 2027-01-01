@@ -209,7 +209,7 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var name: String
         /// `codync` for a bot; hosts before other agents had addresses send none.
         public var kind: String?
-        /// Which of this computer's own bots it is, on its own row; hosts before 2.67.1 send none.
+        /// Which of this computer's own bots it is, on its own row; hosts before 2.68.0 send none.
         public var bot: String?
     }
 

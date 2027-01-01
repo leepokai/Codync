@@ -52,7 +52,7 @@ tags:
 
 # Its form: Rex taken out and picked again says where he is, not that laptop is away. What a new group's form says of
 # allowing him there isn't said again.
-- tapOn: "${ADA}, ${REX}, view details"
+- tapOn: "${REX}, ${ADA}, view details"
 - extendedWaitUntil:
     visible: "On laptop"
     timeout: 15000
@@ -76,7 +76,7 @@ tags:
     env:
       DO: "/group"
 - runFlow: subflows/thread-back.yaml
-- tapOn: "${ADA}(?!, ${REX}).*" # not the group both are in, "Ada, Rex"
+- tapOn: "${ADA}.*" # not the group both are in, "Rex, Ada"
 - extendedWaitUntil:
     visible: ".*Let ${ADA} take part in the group Team ${RUN} on laptop.*"
     timeout: 60000

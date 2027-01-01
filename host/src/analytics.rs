@@ -29,6 +29,7 @@ pub mod reported;
 mod sandbox;
 mod session;
 mod side;
+mod silence;
 mod skills;
 mod turbo;
 mod turns;
@@ -63,6 +64,7 @@ pub use sandbox::{
     sandbox_network_blocked, sandbox_setting_changed, sandbox_started,
 };
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
+pub use silence::{SilenceEnd, turn_went_silent};
 pub use skills::agent_skill_unlisted;
 pub use turbo::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 pub use turns::{

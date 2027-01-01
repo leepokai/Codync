@@ -562,6 +562,8 @@ pub enum Retired {
     /// The user changed the keys it was started with: its next turn starts a new process with them, where before 2.67.1
     /// it went on with the old ones until it stopped. Sent as they change.
     KeysChanged,
+    /// It had said nothing for long, and the user had it started again.
+    WentSilent,
 }
 
 /// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).
@@ -1046,6 +1048,10 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     }
     if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
         return (f.kind.category(), None);
+    }
+    // The user moved the turn on (`turn_went_silent`).
+    if e.is::<crate::agent::bot::WentSilent>() {
+        return ("went_silent", None);
     }
     // A background job (dreaming, naming) or side question that got no answer, and a dreaming run's unreadable one.
     if let Some(ended) = e.downcast_ref::<crate::chat::oneshot::JobEnded>() {

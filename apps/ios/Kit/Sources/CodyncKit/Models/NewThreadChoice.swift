@@ -28,9 +28,7 @@ public struct NewThreadChoice: Codable, Hashable, Sendable {
     /// What the page opens with: `last`'s while its bot, or without one its computer, is among those that can start a thread;
     /// else no bot on the first computer that can, else the `lead` bot, else the first.
     public static func first(last: NewThreadChoice?, bots: [BotReference], lead: BotReference?, plains: [ComputerID]) -> NewThreadChoice? {
-        if let last, last.botId.map({ id in bots.contains { $0.computerId == last.computerId && $0.botId == id } }) ?? plains.contains(last.computerId) {
-            return last
-        }
+        if let last, last.botId == nil ? plains.contains(last.computerId) : bots.contains(where: last.isWith) { return last }
         if let plain = plains.first { return NewThreadChoice(computerId: plain) }
         return (lead ?? bots.first).map { NewThreadChoice(computerId: $0.computerId, botId: $0.botId) }
     }
@@ -62,6 +60,15 @@ public extension Bot {
     func pick(for choice: NewThreadChoice) -> ThreadPick {
         let own = ThreadPick(login: threadsAgent.login, model: ThreadSetup.Model(of: threadsAgent))
         return choice.model.flatMap { $0.login == own.login ? $0 : nil } ?? own
+    }
+
+    /// `choice` with `model` picked; the one the bot's threads start on is none, and stays the bot's to say.
+    func choosing(_ model: ThreadSetup.Model, in choice: NewThreadChoice) -> NewThreadChoice {
+        var next = choice
+        next.model = nil
+        let own = pick(for: next)
+        if model != own.model { next.model = ThreadPick(login: own.login, model: model) }
+        return next
     }
 
     /// What it sends in place of the bot's setup; its place only to a computer that `takesPlace`, where one is offered.

@@ -27,23 +27,17 @@ public struct ComputerBadge: View {
     }
 
     public var body: some View {
-        ComputerGlyph(device: device, size: size * 0.5)
+        icon
             .foregroundStyle(color.map(AvatarPalette.color) ?? Palette.text)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
-}
 
-/// What a computer is (its `device`), in the ink around it.
-struct ComputerGlyph: View {
-    let device: String?
-    let size: CGFloat
-
-    var body: some View {
+    @ViewBuilder private var icon: some View {
         switch device {
         // SF Symbols has no penguin.
-        case "linux": Image("computer-linux", bundle: .module).resizable().scaledToFit().frame(width: size * 1.1)
-        case let device: Image(systemName: Self.symbol(device)).font(.system(size: size, weight: .medium))
+        case "linux": Image("computer-linux", bundle: .module).resizable().scaledToFit().frame(width: size * 0.55)
+        case let device: Image(systemName: Self.symbol(device)).font(.system(size: size * 0.5, weight: .medium))
         }
     }
 

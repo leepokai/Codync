@@ -61,6 +61,17 @@ private func reference(_ bot: String, on computer: ComputerID = laptop) -> BotRe
         #expect(bot.pick(for: choice).model == opus, "picked for an agent its threads no longer start on")
     }
 
+    @Test func theBotsOwnModelPickedKeepsNoneSoTheNextThreadFollowsTheBot() throws {
+        let opus = ThreadSetup.Model(id: "opus"), sonnet = ThreadSetup.Model(id: "sonnet")
+        let onOpus = try bot(#""backend":"claude","model":"opus""#), choice = NewThreadChoice(computerId: laptop, botId: "b1", cwd: "/p/app")
+        let other = onOpus.choosing(sonnet, in: choice)
+        #expect(onOpus.pick(for: other) == ThreadPick(login: AgentLogin(backend: "claude"), model: sonnet))
+        let back = onOpus.choosing(opus, in: other)
+        #expect(back == choice)
+        let onHaiku = try bot(#""backend":"claude","model":"haiku""#)
+        #expect(onHaiku.pick(for: back).model.id == "haiku" && onHaiku.setup(for: back, takesPlace: true) == ThreadSetup(cwd: "/p/app"))
+    }
+
     @Test func eachAccountKeepsItsLastNewThread() throws {
         let suite = "CodyncTests.\(UUID().uuidString)"
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }

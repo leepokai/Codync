@@ -182,9 +182,8 @@ of its bots gets more elsewhere.
 `add_task`'s `folder` and `startThread`'s `setup.remote {computer, path}` may name a folder on another computer
 (`vps:/srv/app`) the bot may use there. The thread still runs here, in the bot's folder; its first prompt says where
 its work is (`<codync_note kind="remote_folder">`). Without `place: worktree` it works in the folder itself (the
-bot's worktree mode doesn't reach another computer); the desktop's New worktree and a bot's `add_task` ask for one,
-while the phones have no place picker for any folder yet, so a thread they start there works in the folder itself.
-With `place: worktree`, **that computer** makes the worktree (the
+bot's worktree mode doesn't reach another computer); a bot's `add_task` asks for one, and so does **New worktree** as the
+user starts a thread on the desktop, iPhone or Android. With `place: worktree`, **that computer** makes the worktree (the
 `worktree` op, the same code as a local thread's, under its own worktrees folder), the bot's grant covers it while it
 covers the folder it was made from, and when the task ends it is looked over there: gone when untouched, kept with its
 branch otherwise. An away computer is asked again every 30 minutes for up to a month (kv `remote_unsettled`), so

@@ -73,6 +73,10 @@ fun Bot.pick(choice: NewThreadChoice): ThreadPick {
     return choice.model?.takeIf { it.login == own.login } ?: own
 }
 
+/** [choice] with [model] picked; the one the bot's threads start on is none, and stays the bot's to say. */
+fun Bot.choosing(model: ThreadSetup.Model, choice: NewThreadChoice): NewThreadChoice =
+    choice.copy(model = null).let { own -> if (pick(own).model == model) own else own.copy(model = ThreadPick(threadsAgent.login, model)) }
+
 /** What it sends in place of the bot's setup; its place only to a computer that [takesPlace], where one is offered. */
 fun Bot.setup(choice: NewThreadChoice, takesPlace: Boolean): ThreadSetup? = ThreadSetup.withBot(
     cwd = choice.cwd, model = pick(choice).model.takeUnless { it == ThreadSetup.Model.of(threadsAgent) }, remote = choice.remote,

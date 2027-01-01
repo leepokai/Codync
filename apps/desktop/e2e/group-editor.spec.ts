@@ -1,10 +1,58 @@
-import { test, expect, type Locator } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { animationsDone, api, attach, echoBot, rosterRow, withPrefs } from './sandbox.ts'
 
 type Group = { id: string; name: string; description: string }
 
-/** Whether the field shows all it holds, without scrolling in it. */
+/** Whether the field or the text shows all it holds, without scrolling in it. */
 const isWhole = (field: Locator) => field.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
+
+/** A group's editor. */
+const editorOf = (page: Page) => page.getByRole('dialog', { name: 'Group chat', exact: true })
+
+test('a new group has a row per bot, which a click picks or leaves out with no row moving, and Return makes it', async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const names = [`Website helper ${stamp}`, `Release notes ${stamp}`]
+  const made: string[] = []
+  try {
+    for (const name of names) made.push((await echoBot(page, name)).id)
+    await page.locator('.sidebar-header').getByRole('button', { name: 'New', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'New group chat' }).click()
+    const sheet = page.getByRole('dialog', { name: 'New group chat', exact: true })
+    const field = sheet.getByRole('textbox', { name: 'Name', exact: true })
+    await expect(field).toBeFocused()
+    const create = sheet.getByRole('button', { name: 'Create', exact: true })
+    await expect(create).toBeDisabled()
+
+    const rows = names.map((name) => sheet.getByRole('button', { name, exact: true }))
+    await animationsDone(sheet)
+    const places = () => Promise.all(rows.map(async (row) => (await row.boundingBox())!.y))
+    for (const [i, row] of rows.entries()) expect(await isWhole(row.getByText(names[i]!)), `${names[i]} is written out`).toBe(true)
+    const before = await places()
+    // The whole row is the button: its far left end, then its middle.
+    await rows[0]!.click({ position: { x: 4, y: 4 } })
+    await rows[1]!.click()
+    for (const row of rows) await expect(row).toHaveAttribute('aria-pressed', 'true')
+    await expect(field).toHaveAttribute('placeholder', names.join(', '))
+    expect(await places(), 'no row moves as bots are picked').toEqual(before)
+    await rows[1]!.click()
+    await expect(rows[1]!).toHaveAttribute('aria-pressed', 'false')
+    await expect(field).toHaveAttribute('placeholder', names[0]!)
+    await rows[1]!.click()
+
+    const room = `New group e2e ${stamp}`
+    await field.fill(room)
+    await field.press('Enter')
+    await expect(sheet).toHaveCount(0)
+    await expect(rosterRow(page, room)).toBeVisible()
+    const id = (await rosterRow(page, room).getAttribute('data-roster-row'))!.split('/')[1]!
+    made.push(id)
+    expect((await api<{ bot: Group & { members: string[] } }>(page, 'updateBot', { id })).bot.members).toEqual(made.slice(0, 2))
+  } finally {
+    for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
 
 test("a group's long name and description are read whole in its editor, and its name stays one line of text", async () => {
   const { browser, page } = await attach()
@@ -21,7 +69,7 @@ test("a group's long name and description are read whole in its editor, and its 
     if (!(await members.isVisible())) await page.locator('.title-pill').click()
     await members.getByRole('button', { name: 'Add Member', exact: true }).click()
 
-    const editor = page.locator('.group-form')
+    const editor = editorOf(page)
     const name = editor.getByRole('textbox', { name: 'Name', exact: true })
     await expect(name).toHaveValue(long)
     expect(await isWhole(name), 'the name').toBe(true)
@@ -65,7 +113,7 @@ test("Edit Profile in the sidebar opens a group's own editor, a hidden one's too
   const groupName = `Edit menu group ${stamp}`
   const restore = await withPrefs(page, { openHiddenSections: [] })
   const made: string[] = []
-  const groupEditor = page.locator('.group-form')
+  const groupEditor = editorOf(page)
   const botEditor = page.locator('.bot-editor-body')
   const editProfile = async (name: string) => {
     await rosterRow(page, name).click({ button: 'right' })

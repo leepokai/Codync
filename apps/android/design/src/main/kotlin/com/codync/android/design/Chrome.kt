@@ -48,9 +48,12 @@ import kotlin.math.roundToInt
 
 // Codync's screen chrome, as CodyncUI `Chrome.swift` has it: headers, back buttons and the push navigation of a `NavigationStack`.
 
-/** A header's title. Two lines of it fill the bar, and a third makes it taller, so the app's own words show whole; a longer name ends in "…". */
+/**
+ * A header's title. A second or third line makes the bar taller, so the app's own words show whole; a longer name ends in "…".
+ * It stays as far from the bar's edge as the buttons do, and so clear of the handle a sheet has there.
+ */
 @Composable fun HeaderTitle(title: String, textAlign: TextAlign = TextAlign.Start) =
-    Text(title, style = Type.body.semibold, color = Palette.text, textAlign = textAlign, maxLines = 3)
+    Text(title, Modifier.padding(vertical = Space.s10), style = Type.body.semibold, color = Palette.text, textAlign = textAlign, maxLines = 3)
 
 /** A modal's title row: title, optional trailing actions, and a close button. */
 @Composable fun ModalHeader(title: String, trailing: @Composable RowScope.() -> Unit = {}) = ModalHeader({ HeaderTitle(tr(title)) }, trailing)
@@ -65,10 +68,10 @@ import kotlin.math.roundToInt
     }
 }
 
-/** How tall a [ScreenHeader] is, but for a title of two lines in a large text. */
+/** How tall a [ScreenHeader] is, but for a title of two lines. */
 val SCREEN_HEADER_HEIGHT = 52.dp
 
-/** How far the words of a header grow with the reader's text size: two lines of them fill its height then. */
+/** How far the words of a header grow with the reader's text size. */
 private const val BAR_TEXT = 1.3f
 
 /** A full screen's top bar with just words in the middle. */

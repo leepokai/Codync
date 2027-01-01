@@ -61,7 +61,8 @@ terminal window too low for all of its keys a sheet leaves out whole ones ("…"
 to a limit, so its words stay in it: the bar over a chat, a widget and a list's own header (iPhone `.fixedTextSize()`,
 Android `FixedTextSize { }`), the number in Android's usage ring (1.4 times; 100 keeps its size), a thread's title under
 the iPhone's bar (up to `xxLarge`), and a sheet's header (iPhone up to `xxLarge`, Android 1.3 times). A sheet's title takes
-the lines its header has room for: one in the iPhone's system bar, two in our own there, up to three on Android. A symbol
+the lines its header has room for: one in the iPhone's system bar, two in our own there, up to three on Android, whose
+header grows with them so that the title stays clear of the sheet's handle (`HeaderTitle`). A symbol
 in a slot of a fixed width keeps its size too: `.fixedTextSize()` before the `.frame`. Nothing else takes them.
 
 A width meant for words grows with them: iPhone `@ScaledMetric(relativeTo:)`, Android `Type.body.ems(8)`. Android hardly

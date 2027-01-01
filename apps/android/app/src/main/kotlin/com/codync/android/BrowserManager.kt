@@ -138,7 +138,7 @@ private data class BrowserPlace(val computer: String, val conversation: String)
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
         ScreenHeader({ BackButton(back) }, {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                HeaderTitle(title, TextAlign.Center)
+                Text(title, style = Type.body.semibold, color = Palette.text, textAlign = TextAlign.Center, maxLines = 3)
                 Text(host.hostName, style = Type.caption, color = Palette.secondary, maxLines = 1)
             }
         }) {

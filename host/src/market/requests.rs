@@ -353,6 +353,8 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
             Ok(())
         })?;
         super::verify::verify(&hub.store, connector_id, hub.port).await?;
+        // The other bots that wait for it go on too, once this answer is through (it holds MUTATION).
+        connected(hub, connector_id, Check::Passed);
     }
     // The check can take a while, and removing the connector meanwhile cancels the request (`connector_removed`).
     waiting(hub, id)?;
@@ -610,18 +612,39 @@ pub(super) mod tests {
             hub.update_bot(before).unwrap();
             let asked = json!({"connectorId":"fixture","reason":"Connect the test service"});
             let asked = call(&hub, "bot", "request_connection", &asked).await.unwrap();
-            let id = asked["requestId"].as_str().unwrap();
             crate::api::dispatch(&hub, &crate::api::devices::Caller::Local, method, args).await.unwrap();
-            let status = || hub.store.entry(id).unwrap().data["connectionRequest"]["status"].clone();
-            let waited = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-                while status() != "ready" {
-                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                }
-            });
-            assert!(waited.await.is_ok(), "set up in {from}, its card reads {}", status());
-            assert!(hub.store.entry(&format!("connection-ack-{id}")).is_some(), "the bot goes on");
+            completes(&hub, asked["requestId"].as_str().unwrap(), from).await;
         }
         assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 0);
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Request card `id` completes without an answer on it, its connector set up `from` elsewhere.
+    async fn completes(hub: &Hub, id: &str, from: &str) {
+        let status = || hub.store.entry(id).unwrap().data["connectionRequest"]["status"].clone();
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while status() != "ready" {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        });
+        assert!(waited.await.is_ok(), "set up in {from}, its card reads {}", status());
+        assert!(hub.store.entry(&format!("connection-ack-{id}")).is_some(), "the bot goes on");
+    }
+
+    /// One answer does for every bot that waits for the connector: here the key the first one asked for.
+    #[tokio::test]
+    async fn answering_one_bots_card_completes_another_bots_for_the_same_connector() {
+        let (hub, dir) = fixture();
+        let mut other = hub.store.bot("bot").unwrap().unwrap().config;
+        other.connectors = vec!["fixture".into()];
+        let other = hub.create_bot(other).unwrap()["id"].as_str().unwrap().to_owned();
+        let args = json!({"connectorId":"fixture","reason":"Connect the test service"});
+        let waits = call(&hub, &other, "request_connection", &args).await.unwrap();
+        let args = json!({"connectorId":"fixture","field":"API_KEY","location":"env","reason":"Connect"});
+        let asked = call(&hub, "bot", "request_secret", &args).await.unwrap();
+        finish(&hub, &json!({"entryId":asked["requestId"],"value":"test-private-key"})).await.unwrap();
+        completes(&hub, waits["requestId"].as_str().unwrap(), "the first bot's card").await;
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

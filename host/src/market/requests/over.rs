@@ -36,10 +36,10 @@ pub enum Check {
     Due,
 }
 
-/// The user set up connector `id` somewhere: in Extensions, in a bot's settings, on another device, or in a browser the
-/// app no longer waited for. The requests to connect it complete with no tap on their cards, once it passes its check
-/// (#1900). Only what the user does calls this, never a timer: a bot that keeps asking for a connector it has would be
-/// sent on again and again.
+/// The user set up connector `id` somewhere: in Extensions, in a bot's settings, on another bot's card, on another
+/// device, or in a browser the app no longer waited for. The requests to connect it complete with no tap on their cards,
+/// once it passes its check (#1900). Only what the user does calls this, never a timer: a bot that keeps asking for a
+/// connector it has would be sent on again and again.
 pub fn connected(hub: &Arc<Hub>, id: &str, check: Check) {
     let (hub, id) = (Arc::clone(hub), id.to_owned());
     tokio::spawn(async move {
@@ -253,6 +253,25 @@ mod tests {
         let waiting = || hub.store.badge("thread-1", i64::MAX).waiting;
         expire_old(&hub, now_ms()).await.expect("looked");
         assert_eq!(waiting(), 1);
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_request_its_bot_takes_back_waits_no_more() {
+        let (hub, dir) = unstarted();
+        let args = json!({"site": "github.com", "reason": "to test"});
+        let asked = call(&hub, "bot", "request_login", &args).await.expect("asked");
+        let waiting = || hub.store.badge("bot", i64::MAX).waiting;
+        assert_eq!(waiting(), 1);
+        let args = json!({"requestId": asked["requestId"]});
+        let taken = call(&hub, "bot", "cancel_request", &args).await.expect("its own");
+        assert_eq!(taken["status"], "cancelled");
+        let card = hub.store.entry(asked["requestId"].as_str().expect("card")).expect("card");
+        assert_eq!((&card.data["connectionRequest"]["status"], waiting()), (&json!("cancelled"), 0));
+        let events = hub.analytics.take_events();
+        let gone = events.iter().find(|e| e["event"] == "connection_request_expired").expect("counted");
+        assert_eq!(gone["properties"]["reason"], "taken_back");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

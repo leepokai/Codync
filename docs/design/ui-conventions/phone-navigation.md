@@ -16,7 +16,7 @@ How the iPhone and Android apps are moved around in, one section for each part a
 - **Room.** A page scrolls clear of the row and of the fade over it (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row, on Bots and Threads over the message box, and in the open drawer under its list.
 - **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat or the thread a tab shows, which has its own way back at the top, while a keyboard is up, and while that chat or thread is [read back](#reading-back). The pages behind the four cards keep it.
 - **A tap on the tab in front** goes back to its first page; there already, Bots goes to the chat's newest message, Threads gives [a new thread](#threads) and More goes to the start of its cards, or of what its search found.
-- **On an iPad** the system's bar of tabs stays where it is, along the top with the tabs' names and dots, and there is no row at the bottom (`horizontalSizeClass` is `regular`; a narrow window beside another app has the row, as a phone). It gives way as the row does, but not to a keyboard.
+- **On an iPad** the system's bar of tabs stays where it is, along the top with the tabs' names and dots, and there is no row at the bottom (`horizontalSizeClass` is `regular`; a narrow window beside another app has the row, as a phone). It gives way to a page over a chat or a thread, as the row does, but neither to a keyboard nor to [reading back](#reading-back).
 - **An iPhone never gets that bar.** A large one held sideways, which only the screen viewer allows, would count as wide too: `CodyncApp.swift` keeps every iPhone `compact`.
 - VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
 
@@ -25,7 +25,9 @@ How the iPhone and Android apps are moved around in, one section for each part a
 A chat or a thread moved more than 26 back, over 90 from its end, sends the row away and the message box down by its 52, for a taller page to read on: the box then ends 28 above the end of an iPhone's screen, 16 where the phone keeps nothing free there. Moved 26 down again, at its newest message, with a keyboard or with another tab, the row is back (`ReadingBack` on both phones).
 
 - **The conversation stays**: only the box moves, over the same end of the list, so nothing shifts under the finger. *Jump to latest* comes down with the box.
-- **Only the reader's own way counts.** A row that gets its height moves the list too, and a reply that grows its end; counted, they had the row come and go under a resting finger. Nor does an iPhone's list count that springs back from a pull past its first message, nor a scroll by VoiceOver or TalkBack, for which the tabs stay where they were heard.
+- **Only the reader's own way counts.** A row that gets its height moves the list too, and a reply that grows its end; counted, they had the row come and go under a resting finger. Nor does an iPhone's list count that springs back from a pull past its first message, nor a scroll by VoiceOver or TalkBack, for which the tabs stay where they were heard (not yet walked with either).
+- **A page over the chat brings the row back, a sheet leaves it away.** A thread opened from a chat is a page on the iPhone and a sheet on Android, so the two differ once it closes (from the code, not yet walked).
+- **A Maestro flow** that scrolled a chat back scrolls on a little before it taps a tab (`apps/maestro/tab-start.yaml`).
 
 ## The drawer
 

@@ -265,7 +265,8 @@ class LayoutTest {
             compose.waitForIdle()
             box.assertDoesNotExist()
         }
-        fun startAnother() = compose.onNodeWithContentDescription("New thread").performClick()
+        // The tab in front, tapped again.
+        fun startAnother() = compose.onNode(tab("Threads")).performClick()
         // The computer has them ([beginThread]).
         fun wordsWent() = compose.runOnUiThread { store.editDraft(NEW_THREAD_DRAFT, "") }
         compose.setContent {

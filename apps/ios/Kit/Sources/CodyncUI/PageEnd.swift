@@ -2,6 +2,8 @@ import CodyncKit
 import SwiftUI
 
 public extension EnvironmentValues {
+    /// Where the row of tabs begins, from the end of the screen; 0 where there is no row.
+    @Entry var tabRowTop: CGFloat = 0
     /// How far the row of tabs reaches over the end of a page it stands on.
     @Entry var tabRowRoom: CGFloat = 0
 }
@@ -10,7 +12,21 @@ public extension View {
     /// A page the row of tabs stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's
     /// own `box`, and of the fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack,
     /// none of its pages has the room.
-    func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())) }
+    func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())).modifier(OnTabRow()) }
+}
+
+/// Such a page knows the room as it is laid out, so a keyboard moves its end in one go: measured afterwards, the room comes
+/// some frames late and the end jumps by it.
+private struct OnTabRow: ViewModifier {
+    @Environment(\.tabRowTop) private var top
+
+    func body(content: Content) -> some View {
+        GeometryReader { page in
+            content
+                .environment(\.tabRowRoom, max(0, top - page.safeAreaInsets.bottom))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
 }
 
 private struct OverTabRow<Box: View>: ViewModifier {

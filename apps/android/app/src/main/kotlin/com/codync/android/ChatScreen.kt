@@ -62,12 +62,19 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 
 /**
- * How a chat stands on the Bots tab (iOS `ChatOnTabs`): the [leading] button of its header, the [room] the row of tabs takes under it, the
- * [notices] its page begins with, and the [requests] over its box that wait for an answer. A page over the tab's own chat has no room to
+ * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header, the [room] the row of tabs takes under
+ * it, the [notices] its page begins with, and the [requests] over its box that wait for an answer. A page over the tab's own has no room to
  * keep; [under] is the bot it was opened from.
  */
 internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp? = null, val under: String? = null,
     val notices: @Composable () -> Unit = {}, val requests: @Composable () -> Unit = {})
+
+/** The place of a page's box: 8 over the [room] of the row of tabs, into which reaches what the box keeps under itself, or without a row over
+ *  what the system keeps there; over a keyboard in either. */
+@Composable internal fun Modifier.overTabs(room: Dp?): Modifier {
+    val end = room?.let { it - Space.s8 } ?: WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    return overKeyboard(end).padding(bottom = end)
+}
 
 /**
  * One endless conversation with a bot or a group, as iOS `ChatView`: only deliberate messages
@@ -195,11 +202,8 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
                 }
             }
         }
-        // What the box keeps under itself reaches into the row of tabs' room, so it stands 8 over that.
-        val end = tabs?.room?.let { it - Space.s8 } ?: WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         // Measured with what is under it (a keyboard too), so the last message clears that as well.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
-            .overKeyboard(end).padding(bottom = end)) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs?.room)) {
             tabs?.requests?.invoke()
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },

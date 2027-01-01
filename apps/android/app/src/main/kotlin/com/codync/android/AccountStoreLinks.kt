@@ -202,15 +202,11 @@ internal fun AccountStore.openNotification(uri: Uri, then: (BotDestination) -> U
     }
 }
 
-/** A thread's alert ([threadId] in its bot's `codync://bot` link): the Threads tab, which opens the thread once its
- *  computer's roster has it (iOS `pendingThread`). */
+/** A thread's alert ([threadId] in the `codync://bot` link of its bot, or of its computer's box of threads without one): the Threads tab on it. */
 fun AccountStore.openThreadLink(uri: Uri, threadId: String) = openNotification(uri) { destination ->
+    showByLink(ThreadReference(destination.computerId, destination.botId, ThreadReference.Name.Thread(threadId)))
     navigate(LinkPage.Threads)
-    mutableState.update { it.copy(threadLink = ThreadLink(destination.computerId, destination.botId, threadId)) }
 }
-
-/** The Threads tab opened the notification's thread. */
-internal fun AccountStore.threadLinkOpened() = mutableState.update { it.copy(threadLink = null) }
 
 /** Shows what a link asks for. What opens on a tab closes what stands over the Bots tab's chat, on that tab the chat's own sheets too. */
 private fun AccountStore.navigate(page: LinkPage, computer: String? = null) {

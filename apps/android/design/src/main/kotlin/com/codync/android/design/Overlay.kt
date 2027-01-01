@@ -33,11 +33,15 @@ class OverlayHost internal constructor() {
 
 private val LocalOverlayHost = staticCompositionLocalOf<OverlayHost?> { null }
 
-/** The app root: content, then every open overlay in the order it opened. */
-@Composable fun OverlayRoot(content: @Composable () -> Unit) {
+/**
+ * The app root: content, then every open overlay in the order it opened. Wherever something is typed, a drag down or a tap on
+ * empty ground puts the keyboard away ([putsKeyboardAway]); [onKeyboardStayed] hears of one that didn't go.
+ */
+@Composable fun OverlayRoot(onKeyboardStayed: (KeyboardGesture) -> Unit = {}, content: @Composable () -> Unit) {
     val host = remember { OverlayHost() }
-    CompositionLocalProvider(LocalOverlayHost provides host) {
-        Box(Modifier.fillMaxSize()) {
+    val keyboard = remember { KeyboardKeeper() }
+    CompositionLocalProvider(LocalOverlayHost provides host, LocalKeyboardKeeper provides keyboard) {
+        Box(Modifier.fillMaxSize().putsKeyboardAway(keyboard, onKeyboardStayed)) {
             content()
             for (entry in host.entries) key(entry) { entry.content() }
         }
@@ -69,7 +73,10 @@ private val LocalOverlayHost = staticCompositionLocalOf<OverlayHost?> { null }
  * never around it: a clickable parent would merge the card's words into one element for TalkBack.
  */
 @Composable fun ModalDim(color: Color, dismiss: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(color).clickable(remember { MutableInteractionSource() }, null, onClick = dismiss))
+    val keyboard = LocalKeyboardKeeper.current
+    // A click is also a finger that moved and lifts on the same thing, which a drag down on all this always does.
+    val tapped = { if (!keyboard.dragged) dismiss() }
+    Box(Modifier.fillMaxSize().background(color).clickable(remember { MutableInteractionSource() }, null, onClick = tapped))
 }
 
 /**

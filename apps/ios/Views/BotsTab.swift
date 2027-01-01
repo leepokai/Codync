@@ -11,7 +11,6 @@ struct BotsTab: View {
     let shown: Set<ComputerID>
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
-    @Environment(\.tabRowRoom) private var room
 
     var body: some View {
         NavigationStack {
@@ -26,8 +25,9 @@ struct BotsTab: View {
             RemovedComputerPage()
         } else if let chat = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: chat.computerId) {
             ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack,
-                                                         returns: app.toStart[.bots, default: 0], room: room))
+                                                         returns: app.toStart[.bots, default: 0]))
                 .safeAreaBar(edge: .top, spacing: 0) { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
+                .onTabRow()
                 .environment(store)
         } else {
             NoChatPage(shown: shown)

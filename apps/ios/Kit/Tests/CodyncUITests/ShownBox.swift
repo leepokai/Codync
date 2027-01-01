@@ -66,9 +66,9 @@ import UIKit
         show(ArtifactMessage(botId: "b1", artifact: artifact, drafted: true))
     }
 
-    /// In the same place each time, so a box shown again is the one that was there, changed.
+    /// At the end of a page, as in the app. In the same place each time, so a box shown again is the one that was there, changed.
     private func show(_ box: some View) {
-        let view = AnyView(box.environment(store))
+        let view = AnyView(Color.clear.safeAreaInset(edge: .bottom, spacing: 0) { box }.environment(store))
         if let shown = window.rootViewController as? UIHostingController<AnyView> {
             shown.rootView = view
         } else {
@@ -81,6 +81,9 @@ import UIKit
     func field() async -> UITextView? {
         await until { self.window.firstTextView?.text == self.draft } ? window.firstTextView : nil
     }
+
+    /// Waits until nothing of it moves any more.
+    func settles() async { _ = await Picture.settled(of: window) }
 
     /// Where the row under its text draws its buttons: circles, and as round ones that are longer.
     var buttons: [CGRect] {

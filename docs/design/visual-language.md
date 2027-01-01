@@ -178,8 +178,7 @@ across the whole chat. A sign-in's card stays a small form, up to 400.
 
 ## Controls
 
-- Icon-only wherever an icon is unambiguous, with a tooltip / accessibility label; words only for answers and choices,
-  and for a failed message's **Try again** link ([ui conventions](ui-conventions.md)).
+- [Icons first](icon-first.md) for clear actions and states. Keep accessible names, tooltips, choices that need words and the **Try again** link.
 - Hover is a fill (`field`) and so are press and a chosen control (`field-strong`), never an outline or a color shift;
   disabled is 40 % opacity.
 - Every tap that shows or hides something animates with `Motion` (`layout` for size, `fade` for appearance); nothing

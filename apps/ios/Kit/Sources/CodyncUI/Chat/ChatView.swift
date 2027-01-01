@@ -102,7 +102,7 @@ public struct ChatView: View {
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
-            .overTabs(room: tabs?.room, readsBack: tabs?.readsBack)
+            .overTabs(tabs != nil, readsBack: tabs?.readsBack)
         }
         // Grok Bot's call: a bar floating over the chat, which stays readable and usable.
         .overlay(alignment: .top) {
@@ -485,14 +485,11 @@ public struct ChatOnTabs {
     let readsBack: Binding<Bool>
     /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
-    /// What the tabs' row takes over the chat's end.
-    let room: CGFloat
 
-    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, returns: Int = 0, room: CGFloat) {
+    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, returns: Int = 0) {
         self.covered = covered
         self.readsBack = readsBack
         self.returns = returns
-        self.room = room
     }
 }
 

@@ -16,11 +16,14 @@ tags:
       FROM: "Bots.*"
       LINK: codync-dev://plugins
       EXPECT: "Credentials"
-- scrollUntilVisible:
-    element: "Kilo"
-    centerElement: true
-    timeout: 60000
-- tapOn: "Kilo"
+# By its name, not by scrolling to it: on one of GitHub's Macs `scrollUntilVisible` went down the whole list and never saw
+# the row, on both tries (2027-01-01). Return closes the keyboard.
+- tapOn: "Search agents, connectors and skills"
+- inputText: "Kilo"
+- pressKey: Enter
+- tapOn:
+    text: "Kilo"
+    below: "Agents come from the ACP registry.*"
 # The step's button, beside its title (which reads "Install" too). It reads "Details" when an earlier run left the
 # install failed, and stands higher than the title then, so not by its place in the order.
 - tapOn:

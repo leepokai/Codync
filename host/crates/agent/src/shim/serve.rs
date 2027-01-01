@@ -5,6 +5,7 @@ use super::{ANSWER, FIRST_ATTACH, FromShim, Hello, Spec, ToShim, VERSION, frame}
 use crate::acp::calls::Calls;
 use crate::acp::exit;
 use crate::process::Process;
+use crate::stdin::Stdin;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -13,8 +14,8 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::process::{ChildStderr, ChildStdout};
+use tokio::sync::{Mutex, oneshot};
 use tokio::time::Instant;
 
 /// Lines held for an attached app: enough for a detach to find every line its app hasn't handled yet.
@@ -64,7 +65,7 @@ pub(super) fn start(spec: &Spec, socket: &Path) -> Result<(Agent, UnixListener)>
     let agent = Agent {
         pid,
         process,
-        stdin: Some(write_stdin(stdin)),
+        stdin: Some(Stdin::new(stdin)),
         stdout: BufReader::new(stdout).lines(),
         stderr: BufReader::new(stderr).lines(),
         leader_ended,
@@ -77,9 +78,8 @@ pub(super) fn start(spec: &Spec, socket: &Path) -> Result<(Agent, UnixListener)>
 pub(super) struct Agent {
     pid: u32,
     process: Arc<Mutex<Process>>,
-    /// Lines for the agent's stdin, written on a task of their own: an agent slow to read never holds up what it writes.
     /// `None` closes it.
-    stdin: Option<mpsc::UnboundedSender<String>>,
+    stdin: Option<Stdin>,
     stdout: Lines<BufReader<ChildStdout>>,
     stderr: Lines<BufReader<ChildStderr>>,
     leader_ended: oneshot::Receiver<()>,
@@ -314,7 +314,7 @@ impl Agent {
                     }
                     Some(ToShim::Line { line }) => {
                         self.log.app_line(&line);
-                        if self.stdin.as_ref().is_some_and(|stdin| stdin.send(line).is_err()) {
+                        if self.stdin.as_ref().is_some_and(|stdin| stdin.send(line).is_none()) {
                             self.stdin = None;
                         }
                     }
@@ -411,24 +411,6 @@ impl Agent {
         };
         let _ = tokio::time::timeout(super::unattended(), attach).await;
     }
-}
-
-/// Writes each line sent to the agent's stdin, until the sender is dropped or the agent stops reading; then closes it.
-fn write_stdin(mut stdin: ChildStdin) -> mpsc::UnboundedSender<String> {
-    let (tx, mut lines) = mpsc::unbounded_channel::<String>();
-    tokio::spawn(async move {
-        while let Some(line) = lines.recv().await {
-            let written = async {
-                stdin.write_all(line.as_bytes()).await?;
-                stdin.write_all(b"\n").await?;
-                stdin.flush().await
-            };
-            if written.await.is_err() {
-                break;
-            }
-        }
-    });
-    tx
 }
 
 /// The app's next message; `None` once its connection ends. A line that isn't one is skipped.

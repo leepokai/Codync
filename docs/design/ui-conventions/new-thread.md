@@ -10,7 +10,8 @@ with its back only. It is a chat nothing was said in yet.
 - **In the middle** who it is with: the bot's avatar (72 points; without a bot the agent's logo, 56) and **New thread
   with &lt;bot or agent&gt;** (title2, semibold).
 - **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands).
-- **Over the composer** three glass pills (`BoxPillRow`), which scroll sideways where they don't fit.
+- **Over the composer** three glass pills (`BoxPillRow`), which scroll sideways where they don't fit. They stay there
+  while the user types and over the keyboard.
 
 Code: `NewThreadView` and `NewThreadPills` on iPhone, `NewThread.kt` and `NewThreadPills.kt` on Android; the rules both
 follow are in `NewThreadChoice` (CodyncKit, Android's `core`).

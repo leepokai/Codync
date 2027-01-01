@@ -113,6 +113,12 @@ onFlowComplete:
 - takeScreenshot: new-thread-choices
 - tapOn: "What should it work on?"
 - inputText: ${output.bot.held}
+# The choices stay over the box while it is written in.
+- assertVisible:
+    id: "thread-who"
+- assertVisible:
+    id: "thread-folder"
+- takeScreenshot: new-thread-typed
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "Message this thread"

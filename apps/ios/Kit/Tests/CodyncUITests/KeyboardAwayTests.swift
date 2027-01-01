@@ -108,6 +108,19 @@ private final class Finger: UITouch {
         #expect(page.heard(on: picked).isEmpty, "the drag moves an end of what is picked")
     }
 
+    /// The ✓ of a half-height sheet: the sheet goes down with the keyboard, out from under the finger.
+    @Test func aTapOnAButtonOfASystemBarIsTheButtons() {
+        let page = TypedPage()
+        defer { page.close() }
+        let button = UIButton(frame: CGRect(x: 320, y: 20, width: 44, height: 44)), symbol = UIView()
+        button.addSubview(symbol)
+        page.controller.view.addSubview(button)
+        #expect(page.heard(on: button) == [.drag])
+        #expect(page.heard(on: symbol) == [.drag], "what is in it is the button too")
+        button.isEnabled = false
+        #expect(page.heard(on: button) == [.tap, .drag], "there is nothing to press")
+    }
+
     /// A terminal doesn't say that something is typed in it: the keyboard's coming does.
     @Test func aSignInsTerminalGivesItsKeyboardUpToo() {
         let terminal = TerminalBridge(session: TermSession(), background: Palette.background) { _ in }.make()

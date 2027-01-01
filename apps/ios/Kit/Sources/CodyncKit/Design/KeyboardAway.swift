@@ -110,9 +110,12 @@ private struct KeyboardAwayListener: UIViewRepresentable {
         finger = touch
         touched = touch.timestamp
         landed = touch.location(in: nil)
-        let text = touch.view.flatMap { sequence(first: $0, next: \.superview).first { $0 is UITextInput } }
-        // A tap in a text puts the cursor there.
-        return gesture === drag ? text?.takesDrags != true : text == nil
+        let under = touch.view.map { Array(sequence(first: $0, next: \.superview)) } ?? []
+        let text = under.first { $0 is UITextInput }
+        if gesture === drag { return text?.takesDrags != true }
+        // A tap in a text puts the cursor there. A control has no gesture that would come before this one: a system bar's button
+        // asks whether the finger is still on it only once the keyboard goes, and a half-height sheet has gone down by then.
+        return text == nil && !under.contains { ($0 as? UIControl)?.isEnabled == true }
     }
 
     public func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {

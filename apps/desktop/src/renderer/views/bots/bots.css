@@ -153,7 +153,7 @@ textarea.field-box {
 /* As large as the group's editor, which it looks like, and taller for more bots, as far as the window goes. */
 .create-sheet.of-group {
   width: 420px;
-  min-height: min(560px, var(--grows-to));
+  min-height: min(560px, var(--tallest));
 }
 .create-sheet.of-group .card-form {
   flex: 1 1 auto;

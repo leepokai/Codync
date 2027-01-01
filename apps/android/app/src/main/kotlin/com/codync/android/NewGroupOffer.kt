@@ -65,8 +65,11 @@ internal class NewGroupOffer(states: List<AppState>, asked: Map<String, List<Rem
     }
 }
 
-private val AppState.groupComputer: GroupComputer get() =
-    GroupComputer(computer.id, hostName, live = actualConnection is LinkState.Ready, takes = groupsAcross, networks = network?.networks ?: keptNetworks)
+private val AppState.groupComputer: GroupComputer get() {
+    // Just connected, it has still to say whether it takes other computers' bots, and who is in its networks.
+    val told = hello != null && (network != null || !groupsAcross)
+    return GroupComputer(computer.id, hostName, live = actualConnection is LinkState.Ready && told, takes = groupsAcross, networks = network?.networks ?: keptNetworks)
+}
 
 /** Who a new group can have; the bots of computers the app doesn't reach are asked for as the page opens. */
 @Composable internal fun rememberNewGroupOffer(computers: List<Pair<AppState, AppStore>>): NewGroupOffer {

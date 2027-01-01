@@ -53,6 +53,20 @@ class NewGroupPlanTest {
         assertEquals("the one picked still makes a group", "mini", one.home.computer?.name)
     }
 
+    /** Ready comes first, its hello next and who is in its networks last: until then the app has its own row at most, from the last time. */
+    @Test fun aComputerThatHasJustConnectedIsNotCalledAStrangerNorTooOld() {
+        val (mini, book) = listOf(reached("mini", listOf("book")), reached("book", listOf("mini")))
+        val kept = mini.network!!.networks.map { network -> network.copy(computers = network.computers.filter { it.me }) }
+        for (connecting in listOf(mini.copy(hello = null, network = null, keptNetworks = kept), mini.copy(network = null, keptNetworks = kept))) {
+            val one = plan(listOf(connecting, book), "mini")
+            assertEquals(emptyMap<Any, Any>(), one.bars)
+            assertEquals("it is waited for", false, one.home.computer?.live)
+        }
+        val old = mini.copy(hello = buildJsonObject {}, network = null)
+        assertEquals(listOf(GroupBar.Update("mini")), plan(listOf(old, book), "mini").bars.values.toList())
+        assertEquals("one too old to tell still has groups of its own bots", true, plan(listOf(old, book), "mini").home.computer?.live)
+    }
+
     @Test fun aComputerThatIsAwayIsNotCalledAStranger() {
         val all = listOf(reached("mini", listOf("book")), reached("book", listOf("mini"), asleep = true))
         val both = plan(all, "book", "mini")

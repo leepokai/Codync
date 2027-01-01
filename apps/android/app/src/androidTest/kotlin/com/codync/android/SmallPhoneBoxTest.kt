@@ -40,7 +40,7 @@ class SmallPhoneBoxTest {
     @Test fun aLongListOfCommandsLeavesTheBoxWhole() {
         open(Bot("small", "Scout", agentCommands = (1..12).map { AgentCommand("check-$it", "What it checks") }), "/")
         theBoxIsWhole()
-        for (command in listOf("Side question", "New session")) compose.onNodeWithContentDescription(command).assertIsDisplayed()
+        showWhole("Side question", "New session")
     }
 
     @Test fun aLongMessageStaysUnderTheHeader() {
@@ -52,7 +52,7 @@ class SmallPhoneBoxTest {
         val members = (1..8).map { Bot("member-$it", "Bot $it") }
         open(Bot("small", "Ship room", kind = "group", members = members.map(Bot::id)), "$LINES @", members)
         theBoxIsWhole()
-        for (member in members.take(2)) compose.onNodeWithContentDescription(member.name).assertIsDisplayed()
+        showWhole("Bot 1", "Bot 2")
     }
 
     @Test fun messagesThatWaitLeaveTheBoxWhole() {
@@ -77,6 +77,12 @@ class SmallPhoneBoxTest {
                 }
             }
         }
+    }
+
+    /** These [rows] of the list over the box show, what stands under their names too. */
+    private fun showWhole(vararg rows: String) = rows.forEach {
+        val row = compose.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode()
+        assertEquals("$it is not cut", row.size.height.toFloat(), row.boundsInRoot.height, 1f)
     }
 
     /** What is typed and the whole row of buttons show, all under the header. */

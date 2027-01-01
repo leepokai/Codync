@@ -57,7 +57,7 @@ private class FirstRows(private val least: Int) : MeasurePolicy {
 /**
  * A message box, the last of [content], under the lists that show over it (the messages that wait, what a `/` or an `@` offers). Short of
  * room the box's words scroll first, down to the line being typed, then the lists: of several the one at the box keeps its rows longest,
- * since that one is in use.
+ * since that one is in use, and another with no room for a row goes.
  */
 @Composable internal fun BoxUnderLists(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { parts, room ->
     val gap = Space.s6.roundToPx()
@@ -67,8 +67,8 @@ private class FirstRows(private val least: Int) : MeasurePolicy {
     // What the box leaves the lists together.
     var left = room.maxHeight - gap * (parts.size - 1) - least.last()
     val lists = (parts.size - 2 downTo 0).map { at ->
-        val others = least.take(at).sum()
-        parts[at].within(maxOf(left - others, minOf(left, least[at]))).also { left -= it.height }
+        val most = maxOf(left - least.take(at).sum(), minOf(left, least[at]))
+        parts[at].within(if (at < parts.size - 2 && most < least[at]) 0 else most).also { left -= it.height }
     }
     val stack = lists.reversed() + parts.last().within(left + least.last())
     layout(room.maxWidth, stack.sumOf { it.height } + gap * lists.size) {

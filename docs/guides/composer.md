@@ -157,7 +157,7 @@ lower end of the page's header, in a chat, in a thread and over an artifact: a s
 fewer lines. Where room is short, this gives way, in this order (`BoxRoom.kt`):
 
 1. the words, down to the line being typed;
-2. the queued messages over the box, down to one row;
+2. the queued messages over the box, down to one row, and that one too where a list needs its room;
 3. the `/` or the `@` list, down to two rows;
 4. only then the header, which the box goes on over. A screen too small for that too shows less of the list.
 

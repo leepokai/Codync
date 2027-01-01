@@ -79,6 +79,11 @@ class BoxRoomTest {
         assertEquals(SMALL_PHONE - ONE_ROW - TWO_ROWS - GAP * 2 - LINE - BUTTONS, top("waiting"))
     }
 
+    @Test fun `waiting messages with no room for a row leave it to the list in use`() {
+        show(under = 130.dp, words = LINE, waiting = true, list = true)
+        assertEquals(listOf(0.dp, TWO_ROWS, LINE, BUTTONS), heights("waiting", "list", "words", "buttons"))
+    }
+
     @Test fun `a screen too small for both keeps the box whole`() {
         show(under = 40.dp, words = LINE, list = true)
         assertEquals(listOf(HEADER + 40.dp - GAP - LINE - BUTTONS, LINE, BUTTONS), heights("list", "words", "buttons"))

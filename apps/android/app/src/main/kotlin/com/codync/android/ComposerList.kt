@@ -3,6 +3,7 @@ package com.codync.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -37,9 +38,12 @@ import com.kyant.shapes.RoundedRectangle
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { icon() }
         val lines = if (own) Int.MAX_VALUE else 1
+        // As wide as its words: by their longest word alone a FlowRow takes what it puts under the name to fit beside it, and says too small
+        // a least height, which [RowsToScroll] goes by.
+        val whole = Modifier.width(IntrinsicSize.Max)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(title, style = Type.subheadline, color = Palette.text, maxLines = lines)
-            if (detail.isNotEmpty()) Text(detail, if (own) Modifier else Modifier.weight(1f).widthIn(min = Type.subheadline.ems(8)),
+            Text(title, whole, style = Type.subheadline, color = Palette.text, maxLines = lines)
+            if (detail.isNotEmpty()) Text(detail, if (own) whole else Modifier.weight(1f).widthIn(min = Type.subheadline.ems(8)),
                 style = Type.subheadline, color = Palette.secondary, maxLines = lines)
         }
     }

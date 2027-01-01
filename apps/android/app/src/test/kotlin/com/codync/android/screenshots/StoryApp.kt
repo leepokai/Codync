@@ -35,6 +35,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -50,6 +51,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.dp
@@ -380,6 +382,82 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         return (if (english) phrases.keys else phrases.values).mapTo(mutableSetOf(), ::counted)
     }
 
+    /** One-off: with the keyboard up in each field that shows, what a drag down and a tap beside it do. */
+    fun walkKeyboard(name: String) {
+        val names = fields().map(::called)
+        val lines = names.withIndex().filterNot { (_, label) -> CHAT_BOX.containsMatchIn(label) }.map { (i, label) ->
+            val nth = names.take(i).count { it == label }
+            val results = listOf("drag edge", "drag middle", "tap").map { how ->
+                val said = try { gesture(label, nth, how) } catch (e: Throwable) { "ERROR ${e.javaClass.simpleName} ${e.message?.replace("\n", " ")?.take(90)}" }
+                "$how: $said"
+            }
+            "KEYBOARD|$name|$label|${results.joinToString("|")}"
+        }
+        if (lines.isNotEmpty()) throw AssertionError(lines.joinToString("\n", "\n"))
+    }
+
+    private fun fields() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+    private fun called(node: androidx.compose.ui.semantics.SemanticsNode): String {
+        val config = node.config
+        return (config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() + config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } +
+            listOfNotNull(config.getOrNull(SemanticsProperties.EditableText)?.text)).filter { it.isNotBlank() }.distinct().joinToString(" / ").replace("\n", " ").take(50)
+    }
+    private fun at(label: String, nth: Int) = fields().withIndex().filter { called(it.value) == label }.getOrNull(nth)?.index
+    private fun typesIn(label: String, nth: Int) = at(label, nth)?.let { fields()[it].config.getOrNull(SemanticsProperties.Focused) } == true
+
+    /** The app's own root: a cursor's handle is another, in a little window of its own. */
+    private fun root(): SemanticsNodeInteraction {
+        val roots = compose.onAllNodes(androidx.compose.ui.test.isRoot())
+        val sizes = roots.fetchSemanticsNodes().map { it.size.height }
+        return roots[sizes.indexOf(sizes.max())]
+    }
+
+    private fun gesture(label: String, nth: Int, how: String): String {
+        for ((n, height) in listOf(0.5f, 0.35f, 0.65f, 0.2f, 0.85f).withIndex()) {
+            val i = at(label, nth) ?: return "PAGE LEFT"
+            if (!typesIn(label, nth)) {
+                try { compose.onAllNodes(hasSetTextAction())[i].performSemanticsAction(SemanticsActions.RequestFocus) }
+                catch (gone: AssertionError) { return "no longer there: ${gone.message?.take(60)}" }
+                settle()
+            }
+            if (at(label, nth) == null) return "PAGE LEFT by the focus"
+            if (!typesIn(label, nth)) return "takes no focus"
+            ime(true)
+            root().performTouchInput {
+                val top = 100.dp.toPx()
+                val bottom = this.height - KEYBOARD.dp.toPx()
+                val x = if (how == "drag middle") width / 2f else 6.dp.toPx()
+                if (how == "tap") click(androidx.compose.ui.geometry.Offset(x, top + (bottom - top) * height))
+                else {
+                    val y = top + (bottom - top) * height * 0.6f
+                    swipe(androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Offset(x, y + 180.dp.toPx()), 120)
+                }
+            }
+            settle()
+            val left = at(label, nth) == null
+            val away = !typesIn(label, nth)
+            ime(false)
+            val tries = if (n == 0) "" else " at $n"
+            if (left) return "PAGE LEFT$tries"
+            if (away) return "away$tries"
+        }
+        return "STAYS"
+    }
+
+    private fun ime(up: Boolean) {
+        compose.runOnUiThread {
+            val view = (root().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view
+            val density = view.resources.displayMetrics.density
+            ViewCompat.dispatchApplyWindowInsets(view, WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (STATUS_BAR * density).toInt(), 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, (GESTURE_BAR * density).toInt()))
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, if (up) (KEYBOARD * density).toInt() else 0))
+                .setVisible(WindowInsetsCompat.Type.statusBars(), true).setVisible(WindowInsetsCompat.Type.navigationBars(), true)
+                .setVisible(WindowInsetsCompat.Type.ime(), up).build())
+        }
+        settle()
+    }
+
     /** Fails a screen that asked what the story can't answer, or that shows an error no computer was told to give. */
     override fun close() {
         val unanswered = computers.flatMap { it.unanswered }
@@ -410,3 +488,6 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         val OUT: String = requireNotNull(System.getProperty("codync.uiScreenshots"))
     }
 }
+
+/** One-off: the message box of a chat or a thread, which is left out. */
+private val CHAT_BOX = Regex("^(Ask |Queue a message|Message ·|Message this thread|Reply…|What should it work on|[@/]$)")

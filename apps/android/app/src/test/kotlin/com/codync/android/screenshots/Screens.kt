@@ -45,7 +45,7 @@ abstract class Screens {
         app.computers.forEach { it.twist() }
         app.start(width, height, paired, account)
         app.open()
-        if (MEASURES) app.measure(test.methodName, menu) else app.picture(test.methodName, menu)
+        app.walkKeyboard(test.methodName)
     }
 
     internal fun StoryApp.chat(bot: String) {

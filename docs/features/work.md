@@ -1247,7 +1247,8 @@ only recalled, never listed.
   millisecond (it takes them all), so the next one, before that `endedAt`, misses none. Each is a `work` row with `botId`; the newest overlap the bots' `work`, so an
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
-  `hello.threadKeepDays`. A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
+  `hello.threadKeepDays` ([a gap on the phones](work/in-the-apps.md#every-bots-work)).
+  A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
   the bot's `work` here, page by page with `botId`, before it opens; a thread that is gone says *That thread is no
   longer here*. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
   last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`

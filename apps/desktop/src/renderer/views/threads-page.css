@@ -1,5 +1,5 @@
 /* The Threads page (ThreadsPage.tsx): a chat app's sidebar of threads in the list column, a thread beside it. */
-/* A small grey label over each part of the list: Needs you, Folders, Routines, Bots, Recent. */
+/* A small label over each part of the list: Needs you, Folders, Routines, Bots, Recent. */
 .thread-label {
   padding: var(--space-14) var(--space-10) var(--space-4);
 }

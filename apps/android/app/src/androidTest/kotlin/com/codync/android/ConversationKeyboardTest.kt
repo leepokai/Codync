@@ -20,6 +20,7 @@ import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.design.LinkButton
 import com.codync.android.design.Text
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -49,6 +50,24 @@ class ConversationKeyboardTest {
 
     /** Anywhere else a drag down puts the keyboard away; a chat's stays for its message, over the messages that scroll. */
     @Test fun aDragDownInAChatLeavesTheKeyboardToItsMessage() {
+        val message = typeAMessage(about = null)
+        dragDown()
+        message.assertIsFocused()
+        assertTrue(keyboardIsUp())
+    }
+
+    /** An artifact has its page's height back, and the box over it stays open. */
+    @Test fun aDragDownOverAnArtifactPutsTheKeyboardAway() {
+        var folded = false
+        val message = typeAMessage(ArtifactBox("Weekly report", ArtifactBoxToggle.Draft, { 1f }) { folded = true })
+        dragDown()
+        message.assertIsNotFocused()
+        compose.waitUntil(5_000) { !keyboardIsUp() }
+        assertFalse(folded)
+    }
+
+    /** A message box under a page that scrolls, with the keyboard up for it. */
+    private fun typeAMessage(about: ArtifactBox?): SemanticsNodeInteraction {
         val ready = LinkState.Ready(HostRoute.Direct)
         val state = AppState(previewComputer, loading = false, connection = ready, actualConnection = ready)
         val store = previewStore()
@@ -60,17 +79,17 @@ class ConversationKeyboardTest {
                             items(60) { Text("Line $it") }
                         }
                     }
-                    MessageComposer(Bot("scout", "Scout"), state, store, onCall = null)
+                    MessageComposer(Bot("scout", "Scout"), state, store, onCall = null, about = about)
                 }
             }
         }
         val message = compose.onNode(hasSetTextAction())
         message.performClick().assertIsFocused()
         compose.waitUntil(5_000) { keyboardIsUp() }
-        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.15f, endY = height * 0.35f) }
-        message.assertIsFocused()
-        assertTrue(keyboardIsUp())
+        return message
     }
+
+    private fun dragDown() = compose.onRoot().performTouchInput { swipeDown(startY = height * 0.15f, endY = height * 0.35f) }
 
     private fun keyboardIsUp() = compose.activity.window.decorView.showsKeyboard()
 }

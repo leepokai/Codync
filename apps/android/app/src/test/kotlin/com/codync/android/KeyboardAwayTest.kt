@@ -168,6 +168,16 @@ class KeyboardAwayTest {
         assertTrue(open)
     }
 
+    @Test fun `a tap on a tab's empty ground is not taken by the tabs hidden under it`() {
+        type {
+            Box(Modifier.size(1.dp).focusable())
+            TabLayer(true) { NameField() }
+            TabLayer(false) {}
+        }
+        compose.onRoot().performTouchInput { click(Offset(4f, height - 4f)) }
+        compose.onNodeWithTag("name").assertIsNotFocused()
+    }
+
     @Test fun `a button is pressed by the first tap and leaves the keyboard up`() {
         typeInSheet()
         compose.onNodeWithTag("button").performClick()

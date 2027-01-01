@@ -185,18 +185,27 @@ private final class Dragged: UIPanGestureRecognizer {
         #expect(await until { window.gestureRecognizers?.filter { $0.delegate is KeyboardAway }.count == 2 })
     }
 
-    /// A chat is read and scrolled while a message is typed.
-    @Test func aChatsMessageBoxKeepsItsKeyboard() async throws {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
+    /// A chat is read and scrolled while a message is typed; an artifact has its page's height back.
+    @Test func aChatsMessageBoxKeepsItsKeyboardAndAnArtifactsDoesNot() async throws {
         let (storage, suite) = context()
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in FakeRemote(.ready(.relay)) }
         defer { store.retire() }
-        window.rootViewController = UIHostingController(rootView: Composer(botId: "b1", replyingTo: .constant(nil)).environment(store))
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
-        #expect(await until { window.firstTextView != nil })
-        let box = try #require(window.firstTextView)
-        #expect(await until { KeyboardAway.leftOut.contains(box) })
+        var windows: [UIWindow] = []
+        defer { windows.forEach { $0.isHidden = true } }
+        func field(of box: some View) async throws -> UITextView {
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
+            window.rootViewController = UIHostingController(rootView: box.environment(store))
+            window.makeKeyAndVisible()
+            windows.append(window)
+            #expect(await until { window.firstTextView != nil })
+            return try #require(window.firstTextView)
+        }
+
+        let artifact = Artifact(id: "a1", botId: "b1", title: "Weekly report", size: 1, sha256: "", createdAt: 1, updatedAt: 1, entryId: "e9")
+        let message = try await field(of: ArtifactMessage(botId: "b1", artifact: artifact, drafted: true))
+        let chat = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil)))
+        #expect(await until { KeyboardAway.leftOut.contains(chat) })
+        #expect(!KeyboardAway.leftOut.contains(message), "shown first, so it would be left out by now")
     }
 }

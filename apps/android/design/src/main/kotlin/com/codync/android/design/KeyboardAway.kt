@@ -60,7 +60,7 @@ internal val LocalKeyboardKeeper = staticCompositionLocalOf { KeyboardKeeper() }
     val scope = rememberCoroutineScope()
     val up by rememberUpdatedState(WindowInsets.isImeVisible)
     val stayed by rememberUpdatedState(onStayed)
-    return pointerInput(keeper, focus) {
+    return pointerInput(keeper, focus, keyboard) {
         var check: Job? = null
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

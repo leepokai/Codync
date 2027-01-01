@@ -487,7 +487,7 @@ export function Thread({
   }, [count, chat.activity, reduce]);
   // The approval was waiting 1:36 when the demo opens, like the screenshot.
   const since = chat.activity?.needs ? 96 : 0;
-  const dots = chats.filter((c) => c.id !== chat.id).map(dotOf);
+  const dots = chats.filter((c) => c.id !== chat.id).map((c) => dotOf(c)?.color);
   return (
     <div className="absolute inset-0 bg-white">
       <div className="absolute inset-x-[16px] top-[62px] z-20 flex items-center justify-between">

@@ -107,13 +107,14 @@ async fn a_turn_goes_on_in_its_session_after_its_actor_broke() {
     let f = Fixture::new();
     f.send_user("BLOCK the build").await;
     f.until(|| f.prompts().len() == 1).await;
-    f.breaks("b").await;
     f.send_user("and the docs").await;
+    f.breaks("b").await;
+    f.send_user("and the tests").await;
     f.until(|| f.finals("b").len() == 2 && f.idle("b")).await;
     let prompts = f.prompts();
     assert_eq!(prompts.len(), 3, "each once: {prompts:?}");
     assert!(prompts[1].contains(RESUMED), "{}", prompts[1]);
-    assert!(prompts[2].contains("and the docs"), "{}", prompts[2]);
+    assert!(prompts[2].contains("and the docs") && prompts[2].contains("and the tests"), "{}", prompts[2]);
     assert_eq!(f.sessions("b"), ["session/new", "session/load"]);
     assert!(f.notices("b").is_empty(), "it goes on, so there is nothing to say");
     assert_eq!(f.reported().await, ["chat: goes_on"]);
@@ -188,6 +189,9 @@ async fn a_task_whose_session_is_gone_after_a_break_begins_again_in_another_thre
     assert!(f.prompts()[1].contains("begun before in another thread"), "{}", f.prompts()[1]);
     let task = f.task("b");
     assert!(task["status"] == "working" && task["thread"] != json!(thread), "{task}");
+    f.breaks(task["thread"].as_str().unwrap()).await;
+    f.until(|| f.task("b")["status"] == "failed").await;
+    f.until(|| f.all_prompts_of("b").iter().any(|prompt| prompt.contains(WHY))).await;
     f.shutdown().await;
 }
 

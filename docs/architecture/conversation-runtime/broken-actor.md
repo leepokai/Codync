@@ -18,6 +18,8 @@ Now the task outlives its actor (`live` in `host/src/agent/bot/revive.rs`). When
 | In a turn no restart resumes: a page's, a workflow step's, a call's opening | It failed at once, and its round or run goes on from there. |
 | In a turn that was being stopped | It stays stopped. |
 | With messages taken from its queue and no turn yet | They go first again, once. The second time, the turn they were taken for failed. |
+| With anything else taken from its queue and no turn yet: what came of its work, a follow-up, a step | It failed, so the chat says so. What the bot hadn't read yet goes to its next turn. |
+| As a turn had just ended | Nothing more: what that turn came to was told. |
 
 A thread whose task still works with nothing left to move it is [asked for its report](../../features/work.md#phases-and-whose-move-it-is).
 

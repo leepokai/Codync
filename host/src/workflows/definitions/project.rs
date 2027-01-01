@@ -149,13 +149,14 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
                     continue;
                 }
             };
+            let base = Path::new(root).join(directory(folder));
             for entry in dir.entries()? {
                 let entry = entry?;
                 let Some(file) = entry.file_name().to_str().filter(|s| valid(s)).map(str::to_owned) else { continue };
                 if !entry.file_type()?.is_file() {
                     continue;
                 }
-                let path = Path::new(root).join(directory(folder)).join(&file);
+                let path = base.join(&file);
                 let file = if folder == CLAUDE { file } else { format!(".codync/workflows/{file}") };
                 let id = ids.get(&file);
                 rows.push(json!({"root":root,"file":file,"path":path,"workflowId":id}));

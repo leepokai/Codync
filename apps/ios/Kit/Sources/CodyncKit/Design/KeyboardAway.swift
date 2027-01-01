@@ -127,8 +127,15 @@ private struct KeyboardAwayListener: UIViewRepresentable {
 }
 
 private extension UIView {
-    /// What has the keyboard, in here.
-    var typedIn: UIView? { isFirstResponder ? self : subviews.lazy.compactMap(\.typedIn).first }
+    /// What has the keyboard, in here. Each view is asked once: `.first` of a lazy map asks the one it finds again, which
+    /// doubles the work at every level down to it.
+    var typedIn: UIView? {
+        if isFirstResponder { return self }
+        for view in subviews {
+            if let typedIn = view.typedIn { return typedIn }
+        }
+        return nil
+    }
 
     /// A drag on this text is its own: it scrolls in its box, or moves the ends of what is selected.
     var takesDrags: Bool {

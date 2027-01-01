@@ -34,19 +34,26 @@ private final class Dragged: UIPanGestureRecognizer {
     override func translation(in view: UIView?) -> CGPoint { way }
 }
 
+/// A phone's window with `page` in it.
+@MainActor private func phoneWindow(_ page: UIViewController) -> UIWindow {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
+    window.rootViewController = page
+    window.makeKeyAndVisible()
+    return window
+}
+
 /// A phone's page with something typed in its field.
 @MainActor private final class TypedPage {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
+    let window: UIWindow
     let controller = UIViewController()
     let away = KeyboardAway()
     let field: UIView & UITextInput
 
     init(field: UIView & UITextInput = UITextField()) {
         self.field = field
-        window.rootViewController = controller
+        window = phoneWindow(controller)
         field.frame = CGRect(x: 20, y: 80, width: 350, height: 44)
         controller.view.addSubview(field)
-        window.makeKeyAndVisible()
         away.listen(in: window)
         field.becomeFirstResponder()
     }
@@ -109,6 +116,31 @@ private final class Dragged: UIPanGestureRecognizer {
         #expect(page.heard(on: terminal) == [.drag], "a tap is the terminal's")
         page.away.putAway(.drag)
         #expect(!terminal.isFirstResponder)
+    }
+
+    /// Or the keyboard's coming would stop the app for seconds.
+    @Test func aTerminalDeepInItsSheetIsFoundAskingEachViewOnce() {
+        final class Level: UIView {
+            var asked = 0
+            override var isFirstResponder: Bool {
+                asked += 1
+                return super.isFirstResponder
+            }
+        }
+        let page = TypedPage()
+        defer { page.close() }
+        let levels = (0..<10).map { _ in Level() }
+        let terminal = TerminalBridge(session: TermSession(), background: Palette.background) { _ in }.make()
+        var above: UIView = page.controller.view
+        for view in (levels as [UIView]) + [terminal] {
+            above.addSubview(view)
+            above = view
+        }
+        #expect(terminal.becomeFirstResponder())
+        levels.forEach { $0.asked = 0 }
+        NotificationCenter.default.post(name: UIResponder.keyboardDidShowNotification, object: nil)
+        #expect(levels.map(\.asked) == Array(repeating: 1, count: levels.count))
+        #expect(page.heard(on: page.controller.view) == [.tap, .drag])
     }
 
     @Test func nothingIsHeardWhileNothingIsTypedOrTheFieldSeesToItself() {
@@ -178,9 +210,7 @@ private final class Dragged: UIPanGestureRecognizer {
 
     /// Hosted as the app's root has it: what matters is that the window itself is listened to, whatever page is over it.
     @Test func theAppsRootListensToItsWholeWindow() async {
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
-        window.rootViewController = UIHostingController(rootView: Text(verbatim: "A page").putsKeyboardAway())
-        window.makeKeyAndVisible()
+        let window = phoneWindow(UIHostingController(rootView: Text(verbatim: "A page").putsKeyboardAway()))
         defer { window.isHidden = true }
         #expect(await until { window.gestureRecognizers?.filter { $0.delegate is KeyboardAway }.count == 2 })
     }
@@ -194,9 +224,7 @@ private final class Dragged: UIPanGestureRecognizer {
         var windows: [UIWindow] = []
         defer { windows.forEach { $0.isHidden = true } }
         func field(of box: some View) async throws -> UITextView {
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
-            window.rootViewController = UIHostingController(rootView: box.environment(store))
-            window.makeKeyAndVisible()
+            let window = phoneWindow(UIHostingController(rootView: box.environment(store)))
             windows.append(window)
             #expect(await until { window.firstTextView != nil })
             return try #require(window.firstTextView)

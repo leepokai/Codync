@@ -3789,6 +3789,7 @@
   "Always": "一律",
   "Threads work in the project itself": "thread 直接在專案裡工作",
   "A thread gets its own worktree when another thread works in the same repository": "同一個儲存庫裡已有其他 thread 在工作時，thread 會有自己的 worktree",
+  "Its own worktree when another thread works here": "這裡已有其他 thread 在工作時，用自己的 worktree",
   "Every thread works in a worktree of its own; your checkout is never touched": "每個 thread 都在自己的 worktree 裡工作，你的 checkout 永遠不會被動到",
   "Its chat, routines and files live here.": "它的聊天、例行任務和檔案都在這裡。",
   "Add folder": "新增資料夾",
@@ -4546,5 +4547,8 @@
   "Next field": "下一個欄位",
   "{count} open": "{count} 個開啟中",
   "{online} of {count} online": "{online} / {count} 台在線上",
-  "No network yet": "還沒有網路"
+  "No network yet": "還沒有網路",
+  "Codync is still on version {version}": "Codync 還是 {version} 版",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "這次更新沒有裝成。請再試一次，或從 codync.dev 重新下載 Codync。你的機器人和對話都會保留。",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "Codync 在目前的位置無法自行更新。請把它移到「應用程式」檔案夾，從那裡打開後再更新一次。"
 }

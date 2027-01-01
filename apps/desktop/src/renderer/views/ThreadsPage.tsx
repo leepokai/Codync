@@ -26,6 +26,7 @@ import { FoldChevron, Folding, ListSectionHeading } from './ListSectionHeading'
 import { ThreadChat } from './chat/ThreadChat'
 import { PullRowMark } from './chat/PullChip'
 import { ThreadStart, type ThreadWith } from './chat/ThreadStart'
+import { openedSetup } from './chat/thread-folders'
 import './computer-roster.css'
 import './threads-page.css'
 
@@ -106,10 +107,10 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
       />
     </StoreContext.Provider>
   )
-  // Grouped by status, each heading also counts its threads.
+  // Grouped by status, each heading also counts its threads. It looks as the bot list's do (`StatusLabel`).
   const byStatus = grouping === 'status'
   const label = (title: string, count?: number) => <HStack gap={6} className="thread-label">
-    <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
+    <Text size="caption" weight="semibold" tone="secondary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>
   // A group's plans first, apart under a small Plans heading (none without plans), then its threads.
@@ -217,8 +218,8 @@ function ListEnd({ reached }: { reached: () => void }) {
   return <div ref={end} aria-hidden />
 }
 
-/** One thread of the list: the coding agent it runs on (↪ while on a fallback), a clipboard on a plan outside a group's Plans heading, its title (a routine's run: when it started), its pull request
- * (a click opens it) and its one mark (`threadMark`: for a thread the user started, its notification dot too; none
+/** One thread of the list: the coding agent it runs on (↪ while on a fallback), a clipboard on a plan outside a group's Plans heading, its title (a routine's run: when it started; semibold where
+ * there is a dot, as a bot's name is), its pull request (a click opens it) and its one mark (`threadMark`: for a thread the user started, its notification dot too; none
  * for one a bot started unless its computer shows bot threads' status), whose
  * place a `…` takes while the row is hovered; the `…` and a right-click open its menu. */
 function ThreadRow({ flip, task, mark, agent, label, plan, selected, open, items }: { flip: string; task: WorkTask; mark: ThreadMark; agent: string | null; label: string; plan: boolean; selected: boolean; open?: () => void; items: () => MenuItem[] }) {
@@ -234,7 +235,7 @@ function ThreadRow({ flip, task, mark, agent, label, plan, selected, open, items
         <span className="thread-agent">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
         {task.fallback ? <span className="thread-fallback fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={tr('On a fallback')} /></span> : null}
         {plan ? <Icon name="list.bullet.clipboard" size={11} color="var(--secondary)" title={tr('Plan')} /> : null}
-        <Text tone="text" truncate grow>{label}</Text>
+        <Text weight={task.dot ? 'semibold' : undefined} tone="text" truncate grow>{label}</Text>
         {task.pr ? <PullRowMark pr={task.pr} /> : null}
         <span className="thread-mark"><ThreadStatusMark mark={mark} /></span>
       </Open>
@@ -268,7 +269,7 @@ const plainStores = (roster: RosterItem[]) =>
 /**
  * Beside the list: the thread picked there, in the chat's form (`ThreadChat`); one that still waits for a place says
  * so. With none picked,
- * or one whose task left its bot's box, the page a new thread starts from (`NewThread`, with the bot `starting`
+ * or one whose task left its bot's box, the page a new thread starts from (`ThreadStart`, as the last one started here was or with the bot `starting`
  * names, else no bot where the computer allows it, else the lead bot), or the page's mark where no bot can start one.
  */
 export function ThreadDetail({ roster, picked, pick, starting, start, openChat }: {
@@ -281,6 +282,7 @@ export function ThreadDetail({ roster, picked, pick, starting, start, openChat }
   openChat: (ref: BotRef) => void
 }) {
   const tr = useTr()
+  const [last, setLast] = usePref(prefs.lastNewThread)
   const of = picked ? roster.find((r) => sameRef(r.ref, picked.ref)) : undefined
   const task = picked ? of?.bot.work.find((i) => i.id === picked.taskId) : undefined
   if (of && task?.thread) {
@@ -300,11 +302,12 @@ export function ThreadDetail({ roster, picked, pick, starting, start, openChat }
     )
   }
   const bots = threadBots(roster)
-  // A thread starts with the bot `starting` names; otherwise (the header's +, or `botId` '' or the box of threads
+  // A thread starts with the bot `starting` names (none, from the header's +: the last thread's); otherwise (`botId` '' or the box of threads
   // without a bot) with none, on its computer where it can, else the first computer that can.
   const plainOn = plainStores(roster)
-  const chosen = bots.find((r) => sameRef(r.ref, starting))
-  const plain = chosen ? undefined : plainOn.find((r) => r.ref.computerId === starting?.computerId) ?? plainOn[0]
+  const at = starting ?? last?.ref ?? null
+  const chosen = bots.find((r) => sameRef(r.ref, at))
+  const plain = chosen ? undefined : plainOn.find((r) => r.ref.computerId === at?.computerId) ?? plainOn[0]
   const first: ThreadWith | undefined = chosen
     ?? (plain ? { ref: { computerId: plain.ref.computerId, botId: '' }, store: plain.store, bot: null } : bots.find((r) => r.bot.lead) ?? bots[0])
   if (!first) {
@@ -322,8 +325,9 @@ export function ThreadDetail({ roster, picked, pick, starting, start, openChat }
         bots={bots}
         computers={plainOn}
         of={first}
+        last={!starting && last && sameRef(last.ref, first.ref) ? openedSetup(last.setup, first.bot) : undefined}
         choose={(ref, none) => start(none ? { computerId: ref.computerId, botId: '' } : ref)}
-        started={(ref, taskId) => pick({ ref, taskId })}
+        started={(ref, taskId, setup) => { setLast({ ref: first.ref, setup }); pick({ ref, taskId }) }}
       />
     </StoreContext.Provider>
   )

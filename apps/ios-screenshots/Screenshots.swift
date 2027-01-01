@@ -95,7 +95,8 @@ final class Screenshots: XCTestCase {
         .page("thread-folder", .then, "Browse other folders", "Browse other folders", shows: "Filter this folder"),
 
         .page("extensions", "tab-more", shows: "card-extensions"),
-        .page("network", .then, "Network, *", shows: "Who may message bots here"),
+        .screen("extensions-search", .then, "Search", .type("release"), shows: "Weekly release, *"),
+        .page("network", "tab-more", "Network, *", shows: "Who may message bots here"),
         .page("browsers", "tab-more", "Browser, *", shows: "*ci.pace.example.com"),
 
         .page("workflows", "tab-more", "Workflows, *", shows: "Weekly release, *"),
@@ -148,10 +149,10 @@ final class Screenshots: XCTestCase {
         var way: [Step] = []
         var lost = 0
         for screen in Self.screens {
-            let above = switch screen.steps.first {
+            let above: [Step] = switch screen.steps.first {
             case .then: way
-            case let first?: Self.atHand.contains(first) ? [] : ["Bot list"]
-            case nil: ["Bot list"] as [Step]
+            case let first? where Self.atHand.contains(first): []
+            default: ["Bot list"]
             }
             way = above + screen.steps.filter { $0 != .then }
             do {

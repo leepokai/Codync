@@ -57,7 +57,7 @@ paired devices over the encrypted channel): the computers with their roles, pres
 cloud assistants are on (`assistants`) and can reach the computer at all (`assistantsAvailable`: it's in a Codync
 account), its coding agents' sessions (`sessions`) and the account's cloud assistant apps (`cloudAssistants`, which
 phones may rename or forget through `renameAssistant` / `forgetAssistant`; none while the account's cloud can't be
-reached). Never an invite or the recovery code. The **Network** card of their [More tab](../design/ui-conventions/phone-navigation.md#more) opens it, for
+reached). Never an invite or the recovery code. The **Network** card of their [More tab](../design/ui-conventions/phone-more.md) opens it, for
 every computer: one in no network says so, over what the page has without one (sessions, assistants, access rules).
 
 **Live**: the node ticks a change hook (`Node::changes`, a `watch` channel) when members, roles, names, presence or
@@ -439,7 +439,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
   (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
   (each network's rows, saved with `setNetworkRules`); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkPage` (read-only, the defaults too), a card of their
-  [More tab](../design/ui-conventions/phone-navigation.md#more), there for every computer. An app has
+  [More tab](../design/ui-conventions/phone-more.md), there for every computer. An app has
   one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
   card deletes it.
 - **The defaults on the clients** come after the user's rules, marked **Default**, or **Default: …** with the level they

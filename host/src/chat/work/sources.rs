@@ -70,6 +70,18 @@ pub fn add_routine(hub: &Arc<Hub>, bot: &str, routine: &str, run: &str, name: &s
     Ok(())
 }
 
+/// Where how the last thread the user started on this computer starts is kept ([`start_of`]), for analytics alone. Never
+/// under `work.`, where every key is a bot's box (`tasks::bots`) and goes at the next start when no such bot lives.
+const LAST_START: &str = "user.lastStart";
+
+/// How a thread of the user's with `cfg` starts on `setup`, of what the apps open the next one with: with whom, its folder, its
+/// place, and the agent, login and model it runs on. Its approvals are its own.
+fn start_of(cfg: &BotConfig, setup: &Setup) -> String {
+    let run = setup.over(&crate::agent::fallback::threads(cfg));
+    let on = (&run.backend, &run.login_profile, &run.model, &run.model_options);
+    json!([cfg.id, setup.cwd, setup.remote, setup.place, on]).to_string()
+}
+
 /// A thread the user starts with `bot` themselves (`startThread`): `text`, their first message, waits in its box as
 /// a task of its own, named by its first line, and starts when a place is free. `setup`: what its thread runs with
 /// in place of the bot's own, checked as a bot's setup is. Answers the task's id.
@@ -93,8 +105,14 @@ pub(super) fn add_thread_by(
     let plain = cfg.as_ref().is_some_and(|cfg| cfg.plain);
     // The user's own thread without a bot (not an outside app's) is the one the next starts on.
     let users_plain = plain && by.is_none();
+    // How the user's own starts; none of one beside a workflow, which the apps open no other as.
+    let start = cfg.as_ref().filter(|_| by.is_none() && setup.workflow.is_none()).map(|cfg| start_of(cfg, &setup));
     // Whether it starts on what the last one did (the apps' first pick).
-    let last_choice = users_plain.then(|| super::plain::is_last(&hub.store, &setup));
+    let last_choice = if users_plain {
+        Some(super::plain::is_last(&hub.store, &setup))
+    } else {
+        start.as_ref().map(|start| hub.store.kv_get(LAST_START).as_ref() == Some(start))
+    };
     let outcome = |outcome: &str, folder: Option<FolderKind>| {
         let properties = json!({
             "outcome": outcome, "after": false, "source": Source::User.kind(),
@@ -181,6 +199,9 @@ pub(super) fn add_thread_by(
     }
     if users_plain {
         super::plain::remember(&hub.store, &task.setup);
+    }
+    if let Some(Err(error)) = start.map(|start| hub.store.kv_set(LAST_START, &start)) {
+        tracing::warn!(error = format!("{error:#}"), "couldn't keep how the user's last thread starts");
     }
     outcome("added", folder);
     dispatch(hub, bot);
@@ -392,6 +413,38 @@ mod tests {
         assert_eq!(title("\n  Review the diff \nand report"), "Review the diff");
         assert_eq!(title(&"x".repeat(200)).chars().count(), MAX_TITLE);
         assert_eq!(title("  \n"), "Request");
+    }
+
+    #[test]
+    fn a_users_thread_starts_as_the_last_one_with_the_same_bot_folder_place_and_model() {
+        use super::super::worktree::PlaceChoice;
+        let ada = crate::chat::calls::context::tests::bot("ada", "Ada", "/ada");
+        let on = |id: &str| Some(tasks::Model { id: Some(id.into()), options: std::collections::BTreeMap::new() });
+        let last = Setup { cwd: Some("/site".into()), model: on("sonnet"), ..Setup::default() };
+        let same = |cfg: &BotConfig, setup: &Setup| start_of(cfg, setup) == start_of(&ada, &last);
+        assert!(same(&ada, &last.clone()));
+        let approval = Some(tasks::Approval { mode: Some("plan".into()) });
+        assert!(same(&ada, &Setup { approval, ..last.clone() }), "its approvals are its own");
+        let (backend, login_profile) = (Some("claude".into()), Some(String::new()));
+        assert!(same(&ada, &Setup { backend, login_profile, ..last.clone() }), "its bot's agent and login, named");
+        assert!(!same(&BotConfig { id: "bea".into(), ..ada.clone() }, &last), "another bot");
+        for other in [
+            Setup { cwd: None, ..last.clone() },
+            Setup { place: Some(PlaceChoice::Worktree), ..last.clone() },
+            Setup { model: on("opus"), ..last.clone() },
+            Setup { backend: Some("codex".into()), ..last.clone() },
+        ] {
+            assert!(!same(&ada, &other), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn how_the_users_last_thread_starts_is_still_known_after_the_host_restarts() {
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.store.kv_set(LAST_START, "as it was").expect("kept");
+        super::super::restore(&hub);
+        assert_eq!(hub.store.kv_get(LAST_START).as_deref(), Some("as it was"));
+        assert!(tasks::bots(&hub.store).is_empty(), "nor is it a bot's box, which the daily look writes anew");
     }
 
     #[test]

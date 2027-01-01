@@ -117,10 +117,13 @@ sign-in and another holds the task's message, that one.
     in **Needs you** either: it sits in its group or under Recent like any other row, and Group by status puts it
     under Done.
   - The failed or stopped mark is the coral `dotFailed` on every thread row, not the saturated danger red.
+- **The name beside a dot**: a bot's name and a thread's title are semibold while their row has a dot (not a seen
+  failure's dimmed mark), on the phones and the desktop. Not in the terminal: there every bot's name is bold, dot or not,
+  and a thread's title is bold on the row the cursor is on.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats, not a workflow pinned there. The phones' More tab has the
-  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#more),
+  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-more.md),
   or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
   has the highest dot of the pages under it, and its menu shows each page's.
 - **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)

@@ -373,7 +373,7 @@ if (args.input) {
     await step("Keep")
 }
 return "done""#;
-        let (_, rows) = presentation(script);
+        let (_, rows) = presentation(|_| true, script);
         let kinds: Vec<_> = rows.iter().map(|v| v["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["agent", "if", "approval", "agent", "else", "agent", "return"], "{rows:?}");
         assert_eq!(rows[0]["line"], 7);
@@ -384,6 +384,7 @@ return "done""#;
     #[test]
     fn preview_marks_dynamic_calls_loops_and_recursion_without_expanding_forever() {
         let (_, rows) = presentation(
+            |_| true,
             r#"export const meta = {name:"Check"}
 const step=async (fn) => {await fn()}
 await step(args.handler)
@@ -391,9 +392,10 @@ for(const item of args.items) await approval(item)
 return "done""#,
         );
         assert_eq!(rows.iter().filter(|r| r["kind"] == "runtime").count(), 2, "{rows:?}");
-        assert_eq!(presentation("broken").1, Vec::<serde_json::Value>::new());
+        assert_eq!(presentation(|_| true, "broken").1, Vec::<serde_json::Value>::new());
         // Project workflows use recursive helpers. Preview the call once without evaluating it.
         let (_, rows) = presentation(
+            |_| true,
             r#"export const meta={name:"Recur"}
 const recurse=async()=>await recurse()
 await recurse()
@@ -410,6 +412,7 @@ await approval("Continue")"#,
 #[test]
 fn local_predicates_do_not_turn_static_checks_into_runtime_steps() {
     let (_, rows) = super::presentation(
+        |_| true,
         r#"export const meta = {name:"Review"}
 const valid = v => typeof v === "string" && v.length > 0
 const check = v => valid(v) && v.length < 12
@@ -429,12 +432,13 @@ return "done""#,
 #[test]
 fn a_bare_return_ends_only_the_guarded_path() {
     let (_, rows) = super::presentation(
+        |_| true,
         r#"export const meta = {name:"Guard"}
 if (!args.input) return;
 await approval("Ship?")
 return "done""#,
     );
-    let graph = super::preview_layout(&crate::workflows::default_graph(), &rows);
+    let graph = super::preview_layout(&crate::model::default_graph(), &rows);
     assert_eq!(rows[1]["kind"], "return");
     assert!(!graph.edges.iter().any(|e| e.from == "preview-2"));
     assert!(
@@ -446,6 +450,7 @@ return "done""#,
 #[test]
 fn approvals_in_evaluated_children_keep_source_order() {
     let (_, rows) = super::presentation(
+        |_| true,
         r#"export const meta = {name:"Nested"}
 const obj = {ok: await approval("Object")}
 const msg = `result ${await approval("Template")}`
@@ -461,11 +466,12 @@ return "done""#,
 #[test]
 fn a_caught_throw_keeps_the_recovery_approval_reachable() {
     let (_, rows) = super::presentation(
+        |_| true,
         r#"export const meta = {name:"Recover"}
 try { throw "retry" } catch (e) { await approval("Recover?") }
 return "done""#,
     );
-    let graph = super::preview_layout(&crate::workflows::default_graph(), &rows);
+    let graph = super::preview_layout(&crate::model::default_graph(), &rows);
     let kinds: Vec<_> = rows.iter().map(|r| r["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["runtime", "catch", "approval", "return"]);
     for (from, to) in [("preview-1", "preview-2"), ("preview-2", "preview-3"), ("preview-3", "preview-4")] {
@@ -477,6 +483,7 @@ return "done""#,
 #[test]
 fn callbacks_that_can_run_steps_are_dynamic_but_builtins_are_not() {
     let (_, rows) = super::presentation(
+        |_| true,
         r#"export const meta = {name:"Callbacks"}
 const step = async (item) => await agent(item)
 const seen = new Set()
@@ -497,11 +504,12 @@ return "done""#,
 #[test]
 fn returning_from_try_keeps_the_handler_and_finally_reachable() {
     let (_, rows) = super::presentation(
+        |_| true,
         r#"export const meta = {name:"Recover"}
 try { return await agent("Check") } catch (e) { await approval("Recover?"); return }
 finally { await approval("Cleanup?") }"#,
     );
-    let graph = super::preview_layout(&crate::workflows::default_graph(), &rows);
+    let graph = super::preview_layout(&crate::model::default_graph(), &rows);
     assert_eq!(rows.iter().filter(|r| r["kind"] == "approval").count(), 2, "{rows:?}");
     for node in graph.nodes.iter().skip(1) {
         assert!(graph.edges.iter().any(|edge| edge.to == node.id), "{rows:?}");

@@ -10,6 +10,7 @@ pub mod turn_work;
 pub use turn_work::so_far;
 
 use super::Reason;
+use crate::chat::memory::Speaker;
 use crate::prompt::{Element, Tag};
 use crate::store::{Entry, message_text};
 use codync_agent::acp::truncate;
@@ -36,7 +37,7 @@ const LINE_OVERHEAD: usize = 32;
 /// One message of the chat: the user's, or the bot's reply.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Said {
-    pub speaker: &'static str,
+    speaker: Speaker,
     pub date: String,
     pub text: String,
 }
@@ -47,7 +48,7 @@ pub fn said(entries: &[Entry]) -> Vec<Said> {
         .iter()
         .filter(|e| e.is_message())
         .filter_map(|e| {
-            let speaker = crate::chat::memory::author(e);
+            let speaker = crate::chat::memory::speaker(e);
             let text = message_text(&e.data);
             (!text.trim().is_empty()).then(|| Said { speaker, date: crate::chat::memory::ymd(e.created_at), text })
         })
@@ -59,9 +60,9 @@ fn lines<'a>(said: impl IntoIterator<Item = &'a Said>, quote: usize) -> String {
     said.into_iter()
         .map(|s| {
             let who = match s.speaker {
-                "user" => format!("User ({})", s.date),
-                "you" => "Bot".to_owned(),
-                other => format!("{other} ({})", s.date),
+                Speaker::User => format!("User ({})", s.date),
+                Speaker::Bot => "Bot".to_owned(),
+                other => format!("{} ({})", other.name(), s.date),
             };
             let text = if codync_mem::check::secrets(&s.text).is_ok() { &s.text } else { "[withheld]" };
             format!("- {who}: \"{}\"", truncate(text.trim(), quote))
@@ -104,11 +105,8 @@ fn repeated(said: &[Said], mut room: usize) -> Repeated<'_> {
     while from > 0 && said.len() - from < RECAP && take(&said[from - 1], QUOTE, from == said.len()) {
         from -= 1;
     }
-    let mut earlier: Vec<&Said> = said[..from]
-        .iter()
-        .rev()
-        .filter(|s| matches!(s.speaker, "user" | "voice") && take(s, EARLIER_QUOTE, false))
-        .collect();
+    let mut earlier: Vec<&Said> =
+        said[..from].iter().rev().filter(|s| s.speaker != Speaker::Bot && take(s, EARLIER_QUOTE, false)).collect();
     earlier.reverse();
     Repeated { earlier, latest: &said[from..] }
 }
@@ -208,7 +206,7 @@ fn exchange(mut out: Element, said: &[Said], room: usize, bookmark: Option<&str>
     if !repeated.earlier.is_empty() {
         out = out
             .ours("")
-            .ours("What the user said before the latest messages (theirs only, shortened), oldest first:")
+            .ours("Earlier inputs with their original speakers (shortened), oldest first:")
             .data(&lines(repeated.earlier.iter().copied(), EARLIER_QUOTE));
     }
     if !said.is_empty() {
@@ -223,7 +221,7 @@ fn exchange(mut out: Element, said: &[Said], room: usize, bookmark: Option<&str>
             None => "(Not every earlier message is repeated here.)",
         });
     }
-    let missing = |s: &&Said| matches!(s.speaker, "voice" | "user");
+    let missing = |s: &&Said| s.speaker != Speaker::Bot;
     if said.iter().filter(missing).count() > repeated.earlier.len() + repeated.latest.iter().filter(missing).count()
         || repeated.earlier.iter().any(|s| s.text.len() > EARLIER_QUOTE)
         || repeated.latest.iter().any(|s| s.text.len() > QUOTE)
@@ -257,28 +255,52 @@ pub fn catch_up(
     Some(out.to_string())
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recovery {
+    Empty,
+    Store,
+    Unavailable,
+}
+
 /// Recover only the same live request on the same lane. Exclude withdrawn input
 /// and all calls before the reset. Never infer completion from a lost response.
-pub fn interrupted(store: &crate::store::Store, lane: &crate::store::Lane, id: &str) -> Option<String> {
-    let start = crate::chat::memory::section::boundary(store, &lane.chat).ok()?;
-    let request = store.entry(id)?;
+pub fn interrupted(
+    store: &crate::store::Store,
+    lane: &crate::store::Lane,
+    first: &str,
+    last: &str,
+) -> Result<String, Recovery> {
+    let start = crate::chat::memory::section::boundary(store, &lane.chat).map_err(|_| Recovery::Store)?;
+    let request = store.entry(first).ok_or(Recovery::Unavailable)?;
+    // A queued batch starts on the last entry's turn. Joined input shares that
+    // turn but may follow its first effects, so read from the first entry.
+    let end = store.entry(last).ok_or(Recovery::Unavailable)?;
+    if end.bot_id != lane.chat
+        || end.seq < request.seq
+        || end.kind != crate::store::EntryKind::User.as_str()
+        || !crate::chat::memory::section::heard(&end)
+        || end.data["removed"] == true
+    {
+        return Err(Recovery::Unavailable);
+    }
     if request.bot_id != lane.chat
         || request.seq <= start
         || request.kind != crate::store::EntryKind::User.as_str()
         || !crate::chat::memory::section::heard(&request)
         || request.data["removed"] == true
     {
-        return None;
+        return Err(Recovery::Unavailable);
     }
     let mut tools = store
         .tools_after(lane, request.seq, None, ledger::READS)
         .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "could not recover interrupted work"))
-        .ok()?;
-    tools.retain(|e| e.turn == request.turn);
+        .map_err(|_| Recovery::Store)?;
+    tools.retain(|e| e.turn == end.turn);
     tools.reverse();
-    let work = so_far(&tools, &[], &[])?;
+    let work = so_far(&tools, &[], &[]).ok_or(Recovery::Empty)?;
     let work = if codync_mem::check::secrets(&work).is_err() { "[withheld]" } else { &work };
-    Some(Element::new(Tag::DoneSoFar).ours("Work recorded before interruption. A missing receipt means the outcome is unknown. Check the target read-only before retrying any action.").data(work).to_string())
+    Ok(Element::new(Tag::DoneSoFar).ours("Work recorded before interruption. A missing receipt means the outcome is unknown. Check the target read-only before retrying any action.").data(work).to_string())
 }
 
 /// Why an agent's part of a turn ended before the turn did.
@@ -378,7 +400,7 @@ mod tests {
         ];
         let all = said(&entries);
         assert_eq!(all.len(), 3, "user messages and replies only");
-        assert_eq!(all[1].speaker, "you");
+        assert_eq!(all[1].speaker, Speaker::Bot);
         assert_eq!(all[2].text, "log.txt");
         assert_eq!(said(&entries[4..]).len(), 1);
 
@@ -406,7 +428,7 @@ mod tests {
         // 200 long messages: a recap sized to a million-token window would take 60 KB; a rewind's takes 12 KB at most.
         let long: Vec<Said> = (0..200)
             .map(|i| Said {
-                speaker: if i % 2 == 0 { "user" } else { "you" },
+                speaker: if i % 2 == 0 { Speaker::User } else { Speaker::Bot },
                 date: "2026-12-03".into(),
                 text: "x".repeat(1_500),
             })
@@ -467,7 +489,7 @@ mod tests {
     fn chat(messages: usize, text: &str) -> Vec<Said> {
         (0..messages)
             .map(|i| Said {
-                speaker: if i % 2 == 0 { "user" } else { "you" },
+                speaker: if i % 2 == 0 { Speaker::User } else { Speaker::Bot },
                 date: "2026-11-11".into(),
                 text: format!("{text} {i}"),
             })
@@ -512,15 +534,18 @@ mod tests {
     #[test]
     fn historical_host_text_is_not_a_user_instruction() {
         let input = said(&[entry(1, EntryKind::User, json!({"text":"scheduling notice","from":"host"}))]);
-        let text = recap(&input, None);
-        assert!(text.contains("host (") && !text.contains("- User ("));
+        let mut thread = input;
+        thread.extend(chat(12, "update"));
+        let text = recap(&thread, None);
+        assert!(text.contains("host (") && text.contains("scheduling notice"));
+        assert!(!text.contains("User (2026-09-21): \"scheduling notice"));
     }
 
     #[test]
     fn a_known_window_adds_the_users_earlier_words_and_stays_inside_it() {
         let said = chat(40, "message");
         let wide = recap(&said, Some(room(200_000)));
-        assert!(wide.contains("What the user said before the latest messages"), "{wide}");
+        assert!(wide.contains("Earlier inputs with their original speakers"), "{wide}");
         assert!(wide.contains("- User (2026-11-11): \"message 0\""), "back to the user's first: {wide}");
         assert!(!wide.contains("- Bot: \"message 1\""), "the bot's earlier replies stay in the history: {wide}");
         assert!(wide.find("\"message 0\"") < wide.find("\"message 39\""), "oldest first: {wide}");

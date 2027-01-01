@@ -272,7 +272,7 @@ impl Actor {
     /// Only a cold restart lost the tool map. A live mode change or an adopted
     /// connection already carries these calls in its own attempt.
     pub(super) fn restart_prompt(&mut self, lane: &Lane, turn: Option<&tried::Turn>, prompt: String) -> String {
-        self.relay.recovered = turn.and_then(|prior| prior.recover(&self.hub.store, lane));
+        self.relay.recovered = turn.and_then(|prior| prior.recover(&self.hub, lane));
         match &self.relay.recovered {
             Some(work) => format!("{work}\n\n{prompt}"),
             None => prompt,
@@ -293,7 +293,7 @@ impl Actor {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: what they already failed on still counts (`passed`).
             let prior = tried::kept(&self.hub.store, &self.cfg.id, entries);
-            self.relay.recovered = prior.as_ref().and_then(|turn| turn.recover(&self.hub.store, lane));
+            self.relay.recovered = prior.as_ref().and_then(|turn| turn.recover(&self.hub, lane));
             self.relay.tried = prior.map(|turn| turn.tried).unwrap_or_default();
             self.relay.failed.clear();
             self.relay.signed_out.clear();
@@ -1123,6 +1123,46 @@ mod tests {
             crate::chat::memory::tool_call(&hub, "recaps", "search_history", &json!({"from":key})).await.unwrap();
         assert_eq!(page["results"].as_array().unwrap().len(), 1);
         assert_eq!(page["results"][0]["text"], "earlier");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_restarted_batch_checks_work_on_the_last_inputs_turn_before_continuing() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-batch-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("batch", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let lane = actor.lane.clone();
+        let add = |turn| hub.add_entry(&lane, EntryKind::User, turn, &json!({"text":"go"})).unwrap().id;
+        let first = add(2);
+        let last = add(3);
+        hub.add_entry(
+            &lane,
+            EntryKind::Tool,
+            3,
+            &json!({"toolKind":"execute","title":"submit once","status":"running"}),
+        )
+        .unwrap();
+        let batch = [first.clone(), last.clone()];
+        actor.mark_inputs_sent(&batch);
+        let revision = hub.store.current_rev();
+        for _ in 0..2 {
+            actor.mark_inputs_sent(&batch);
+            assert!(!hub.store.revised_before(&lane.chat, hub.store.last_seq(&lane.chat), revision).unwrap());
+        }
+        let joined = add(3);
+        for ids in [vec![&first, &last], vec![&first, &last, &joined]] {
+            let turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"go"})).unwrap();
+            let text = actor.restart_prompt(&lane, Some(&turn), "resume".into());
+            assert!(text.starts_with(&prompt::Tag::DoneSoFar.open()) && text.ends_with("resume"), "{text}");
+            assert_eq!(text.matches("submit once").count(), 1);
+            assert!(text.contains("outcome is unknown"));
+        }
+        assert_eq!(actor.restart_prompt(&lane, None, "next".into()), "next");
+        assert!(actor.relay.recovered.is_none());
     }
 
     /// A host killed between a failed turn's notice and the turn's end used to resume the turn and send it again too.

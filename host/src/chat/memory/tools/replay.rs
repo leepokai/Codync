@@ -171,7 +171,7 @@ async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]
         hub.store
             .insert_entry(&lane, EntryKind::Tool, 2, &json!({"toolKind":"execute","title":LOOKUP,"status":"running"}))
             .unwrap();
-        input.push_str(&crate::agent::fallback::carry::interrupted(&hub.store, &lane, &id).unwrap());
+        input.push_str(&crate::agent::fallback::carry::interrupted(&hub.store, &lane, &id, &id).unwrap());
         assert!(input.contains("outcome is unknown"));
     }
     assert_eq!(input.matches(request).count(), 1);

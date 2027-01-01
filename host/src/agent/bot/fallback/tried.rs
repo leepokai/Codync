@@ -38,11 +38,22 @@ pub(super) fn kept(store: &Store, bot: &str, entries: &[String]) -> Option<Turn>
 }
 
 impl Turn {
-    pub(super) fn recover(&self, store: &Store, lane: &crate::store::Lane) -> Option<String> {
+    pub(super) fn recover(&self, hub: &crate::hub::Hub, lane: &crate::store::Lane) -> Option<String> {
         if self.unsent {
             return None;
         }
-        super::carry::interrupted(store, lane, self.entries.first()?)
+        let result = super::carry::interrupted(&hub.store, lane, self.entries.first()?, self.entries.last()?);
+        let outcome = match &result {
+            Ok(_) => "recovered",
+            Err(super::carry::Recovery::Empty) => "empty",
+            Err(_) => "failed",
+        };
+        let properties = serde_json::Map::from_iter([
+            ("outcome".to_owned(), outcome.into()),
+            ("reason".to_owned(), serde_json::json!(result.as_ref().err())),
+        ]);
+        crate::analytics::capture(hub, crate::analytics::Event::HandoffRecovery, properties);
+        result.ok()
     }
 }
 
@@ -136,14 +147,14 @@ mod recovery_tests {
                 )
                 .unwrap();
         }
-        let text = prior.recover(store, &lane).unwrap();
+        let text = prior.recover(&hub, &lane).unwrap();
         assert!(text.contains("outcome is unknown") && text.matches("create draft").count() == 1);
         assert!(!text.contains("wrong"));
-        assert!(prior.recover(store, &other).is_none());
+        assert!(prior.recover(&hub, &other).is_none());
         prior.unsent = true;
-        assert!(prior.recover(store, &lane).is_none());
+        assert!(prior.recover(&hub, &lane).is_none());
         prior.unsent = false;
         store.kv_set(&super::super::section::fresh_key("a"), &request.seq.to_string()).unwrap();
-        assert!(prior.recover(store, &lane).is_none());
+        assert!(prior.recover(&hub, &lane).is_none());
     }
 }

@@ -327,7 +327,7 @@ What the user asked for is not gathered here. Standing rules reach every session
 [memory](context-and-memory.md), which every new session gets whichever agent runs it, and what was said in this chat
 comes from the user's own messages:
 
-- Keep up to four recent messages (2,000 bytes each) and earlier user and voice excerpts (900 bytes each) that fit. App and host notices keep their own labels. Check missing instructions before irreversible work.
+- Keep up to four recent messages (2,000 bytes each) and earlier inputs including thread briefs (900 bytes each) that fit. App and host notices keep their own labels. Check missing instructions before irreversible work.
 - Read omitted replies through a [scoped history section](agent-fallback/history-sections.md) when available. Returning sessions use only the gap after leaving. A mismatched session or revised earlier message invalidates the position.
 - For a matching interrupted request, check the recorded actions in that turn and lane. A missing receipt requires a read-only check before retrying.
 

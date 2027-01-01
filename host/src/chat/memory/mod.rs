@@ -15,7 +15,7 @@ pub mod files;
 mod import;
 mod projects;
 mod tools;
-pub(crate) use tools::{author, section};
+pub(crate) use tools::{Speaker, section, speaker};
 pub mod turns;
 
 pub use api::call;

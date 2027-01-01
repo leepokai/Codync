@@ -412,8 +412,7 @@ enum McpServer {
 /// The database id + local API token live in the database; the token is mirrored to
 /// `~/.codync/token` (0600) for local helpers like the statusline command.
 fn open_store() -> Result<(store::Store, String, String)> {
-    let dir = service::data_dir();
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let dir = service::make_data_dir().with_context(|| format!("creating {}", service::data_dir().display()))?;
     let db = dir.join("codync.db");
     let store = store::Store::open(&db).with_context(|| format!("opening {}", db.display()))?;
     let host_id = if let Some(v) = store.kv_get("host_id") {

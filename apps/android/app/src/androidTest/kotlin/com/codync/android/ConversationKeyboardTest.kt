@@ -111,6 +111,61 @@ class ConversationKeyboardTest {
         org.junit.Assert.fail(lines.joinToString("\n", "\n"))
     }
 
+    /** The same drag twice: as the window hears of the keyboard, then once the page did. */
+    @Test fun aDragBeforeThePageKnowsIsMissed() {
+        val lines = mutableListOf<String>()
+        val ime = androidx.core.view.WindowInsetsCompat.Type.ime()
+        val decor = compose.activity.window.decorView
+        repeat(6) { n ->
+            val field = mutableStateOf("")
+            compose.activity.setContent {
+                Hosted {
+                    HearsKeyboard { keyboardIsUp = it }
+                    Column(Modifier.fillMaxSize().imePadding()) {
+                        Box(Modifier.weight(1f)) {
+                            ConversationList(rememberLazyListState(), listOf(ArrivingRow("message", false)), 1, false, PaddingValues(0.dp)) {
+                                items(60) { Text("Line $it") }
+                            }
+                        }
+                        BasicTextField(field.value, { field.value = it }, Modifier.testTag("field"))
+                    }
+                }
+            }
+            compose.waitUntil(10_000) { !decor.showsKeyboard() && !keyboardIsUp }
+            val knew = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
+            compose.runOnUiThread {
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor) { view, insets ->
+                    val passed = androidx.core.view.ViewCompat.onApplyWindowInsets(view, insets)
+                    if (insets.isVisible(ime) && knew.compareAndSet(null, keyboardIsUp)) drag(decor)
+                    passed
+                }
+            }
+            val message = compose.onNodeWithTag("field")
+            fun focused() = message.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Focused]
+            message.performClick()
+            compose.waitUntil(10_000) { knew.get() != null && keyboardIsUp }
+            val early = focused()
+            compose.runOnUiThread {
+                androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor, null)
+                drag(decor)
+            }
+            lines += "$n: page knew as the window heard: ${knew.get()}, focused after that drag: $early, focused after the same drag once the page knew: ${focused()}"
+        }
+        org.junit.Assert.fail(lines.joinToString("\n", "\n"))
+    }
+
+    private fun drag(view: android.view.View) {
+        val start = android.os.SystemClock.uptimeMillis()
+        fun finger(action: Int, after: Int, y: Float) {
+            val event = android.view.MotionEvent.obtain(start, start + after, action, view.width / 2f, view.height * y, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        finger(android.view.MotionEvent.ACTION_DOWN, 0, 0.15f)
+        for (step in 1..10) finger(android.view.MotionEvent.ACTION_MOVE, step * 16, 0.15f + step * 0.02f)
+        finger(android.view.MotionEvent.ACTION_UP, 176, 0.35f)
+    }
+
     /** A message box under a page that scrolls, with the keyboard up for it. */
     private fun typeAMessage(about: ArtifactBox?): SemanticsNodeInteraction {
         val ready = LinkState.Ready(HostRoute.Direct)

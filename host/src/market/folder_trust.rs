@@ -206,4 +206,21 @@ mod tests {
         }
         std::fs::remove_dir_all(dir).ok();
     }
+
+    /// A message that fails while the card waits joins those it holds, so one answer sends them all.
+    #[tokio::test]
+    async fn a_later_message_joins_the_card_once() {
+        let (hub, dir) = fixture();
+        let holds = |messages: &[&str]| {
+            let messages: Vec<String> = messages.iter().map(|&id| id.to_owned()).collect();
+            invite(&hub, "bot", &Lane::main("bot"), "cursor", &dir, &messages, None).unwrap();
+            let cards = hub.store.pending_folder_trusts("cursor").unwrap();
+            cards.iter().map(|card| card.data["connectionRequest"]["entryIds"].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(holds(&["first"]), [json!(["first"])]);
+        assert_eq!(holds(&["second", "first"]), [json!(["first", "second"])]);
+        assert_eq!(holds(&[]), [json!(["first", "second"])], "a turn without a message of the user's");
+        hub.shutdown().await;
+        std::fs::remove_dir_all(dir).ok();
+    }
 }

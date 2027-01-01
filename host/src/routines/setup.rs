@@ -433,6 +433,21 @@ mod tests {
         assert!(!waits_after(&|| answered(&hub, &behind)), "the agent above it answers");
     }
 
+    #[tokio::test]
+    async fn the_look_each_minute_ends_only_waits_for_a_login_the_bot_no_longer_runs() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot = json!({"id": "bot", "name": "B", "backend": "signed-out"});
+        hub.store.save_bot(&serde_json::from_value(bot).expect("bot")).expect("saved");
+        let waits_after_a_look = |agent: &str, now: i64| {
+            let login = Login { backend: agent.into(), profile: None };
+            wait_for_test(&hub, "bot", &login);
+            hub.routines.check_agents(&hub, now);
+            hub.routines.wait_for("bot", &login)
+        };
+        assert!(waits_after_a_look("signed-out", 60_000), "the bot's own agent");
+        assert!(!waits_after_a_look("gone", 120_000));
+    }
+
     #[test]
     fn a_sign_in_and_a_missing_agent_read_apart() {
         use codync_agent::acp::{Failure, FailureKind, RpcError};

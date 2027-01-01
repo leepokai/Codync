@@ -4,7 +4,7 @@ description: Read when a turn stays on "Working" and nothing comes from its agen
 
 # A turn whose agent says nothing
 
-An agent whose provider is down, or that hangs, may neither answer nor fail, and ACP has no sign of life: from outside, its turn looks like one that thinks. Until 2.67.1 it stayed on "Working" for ever, and every message, follow-up and routine of that chat waited behind it ([#1793](https://github.com/leepokai/Codync/issues/1793)).
+An agent whose provider is down, or that hangs, may neither answer nor fail, and ACP has no sign of life: from outside, its turn looks like one that thinks. Until 2.68.0 it stayed on "Working" for ever, and every message, follow-up and routine of that chat waited behind it ([#1793](https://github.com/leepokai/Codync/issues/1793)).
 
 What an agent does report ends the turn: an error, which the [fallback chain](../agent-fallback.md) may answer also where [only its words say what failed](../agent-fallback/error-words.md), or its exit. **Silence alone never ends a turn.** No limit fits every agent, and one that stops work under way costs more than a wait. So a card says how long nothing has come and offers the ways out (`host/src/agent/bot/silence.rs`).
 

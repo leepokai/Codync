@@ -38,6 +38,13 @@ class SmallScreensTest : Screens() {
     // A message of eight lines over the keyboard.
     @Test fun `small-new-thread-lines`() = screen(640, 360) { page(LinkPage.Threads); keyboard(); type(LINES) }
     @Test fun `tall-new-thread-lines`() = screen { page(LinkPage.Threads); keyboard(); type(LINES) }
+    @Test fun `small-chat-lines`() = screen(640, 360) { chat("relay"); keyboard(); type(LINES) }
+    @Test fun `small-thread-lines`() = screen(640, 360) { thread(); keyboard(); type(LINES) }
+    @Test fun `tiny-chat-lines`() = screen(568, 320) { chat("relay"); keyboard(); type(LINES) }
+    @Test fun `tiny-new-thread-lines`() = screen(568, 320) { page(LinkPage.Threads); keyboard(); type(LINES) }
+    @Test fun `big-chat-lines`() = big { chat("relay"); keyboard(); type(LINES) }
+    @Test fun `big-new-thread-lines`() = big { page(LinkPage.Threads); keyboard(); type(LINES) }
+    @Test fun `tall-big-new-thread-lines`() = tall { page(LinkPage.Threads); keyboard(); type(LINES) }
     @Test fun `tall-new-thread-line`() = screen { page(LinkPage.Threads); keyboard(); type("Fix the pace chart") }
 
     // Frame by frame: the keyboard up and down again, and the page opened from the list with its keyboard.

@@ -147,7 +147,7 @@ public final class AccountStore {
     /// The computers among `shown` that wait for an update, their own or this app's. The chat on `own` says its own in the
     /// message box's place, and that this app has to update is said once.
     public func outdated(of shown: Set<ComputerID>, beside own: ComputerID? = nil) -> [BotStore] {
-        let said = own.flatMap { stores[$0]?.mismatch }.map(\.isForApp) ?? false
+        let said = own.flatMap { stores[$0]?.mismatch?.isForApp } ?? false
         return computers.compactMap { shown.contains($0.id) && $0.id != own ? stores[$0.id] : nil }.filter { store in
             guard let mismatch = store.mismatch else { return false }
             return !(said && mismatch.isForApp)
@@ -540,7 +540,7 @@ public final class AccountStore {
 
     func save(_ computer: Computer) {
         // Another computer to go on with; one that comes back brings its chat.
-        if let gone = selection?.computerId, selectionIsRemoved, gone != computer.id { selection = nil }
+        if selectionIsRemoved, selection?.computerId != computer.id { selection = nil }
         saved.removeAll { $0.id == computer.id }
         saved.insert(computer, at: 0)
         persist()

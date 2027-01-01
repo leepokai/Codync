@@ -142,7 +142,8 @@ struct RootView: View {
     private var tabs: some View {
         let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData),
                                             merged: botsByComputer ? nil : mergedOrder)
-        let bots = accounts.roster(of: shownComputers)
+        let shown = Set(ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown)
+        let bots = accounts.roster(of: shown)
         // What the button that opens the bot list says for the bots the Bots tab doesn't show.
         let others = bots.filter { $0.ref != accounts.selection }.highestDot(\.bot.dot)
         let dots = self.dots(bots: bots, threads: threads)
@@ -152,7 +153,7 @@ struct RootView: View {
         } page: {
             TabView(selection: Binding(get: { app.tab }, set: choose)) {
                 Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
-                    BotsTab(others: others, shown: shownComputers).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .bots)
+                    BotsTab(others: others, shown: shown).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .bots)
                 }
                 .tabDot(dots[.bots])
                 Tab(L10n.tr(AppTab.threads.title), systemImage: "checklist", value: AppTab.threads) {
@@ -171,7 +172,7 @@ struct RootView: View {
         .tracked(screen.map { .screenViewed($0) })
         .createsBots()
         // Without a chat to show, or once its bot is gone, the Bots tab goes on with the list's first one.
-        .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shownComputers) : nil, initial: true) { _, first in
+        .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shown) : nil, initial: true) { _, first in
             if let first { accounts.selection = first }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.
@@ -180,10 +181,6 @@ struct RootView: View {
             WhatsNewSheet(announcements: app.whatsNew.due)
                 .onAppear { app.whatsNew.shown() }
         }
-    }
-
-    private var shownComputers: Set<ComputerID> {
-        Set(ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown)
     }
 
     /// The tabs' dots, no counts: what waits on a tab behind the one in front. On the More tab the button that opens

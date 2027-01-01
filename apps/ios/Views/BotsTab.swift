@@ -7,8 +7,11 @@ import SwiftUI
 struct BotsTab: View {
     /// The highest dot of the bots the page doesn't show.
     let others: NotificationDot?
+    /// The computers the bot list shows.
+    let shown: Set<ComputerID>
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
+    @Environment(\.tabRowRoom) private var room
 
     var body: some View {
         NavigationStack {
@@ -19,12 +22,15 @@ struct BotsTab: View {
     }
 
     @ViewBuilder private var page: some View {
-        if let shown = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: shown.computerId) {
-            ChatView(botId: shown.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack, returns: app.chatReturns))
-                .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
+        if accounts.selectionIsRemoved {
+            RemovedComputerPage()
+        } else if let chat = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: chat.computerId) {
+            ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack,
+                                                         returns: app.chatReturns, room: room))
+                .safeAreaBar(edge: .top, spacing: 0) { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
                 .environment(store)
         } else {
-            NoChatPage()
+            NoChatPage(outdated: accounts.outdated(of: shown))
         }
     }
 }
@@ -37,18 +43,65 @@ struct BotListButton: View {
     var body: some View { DrawerButton("Bot list", dot: others) { app.drawer.open() } }
 }
 
+/// What the bot list begins with, on the page the app opens on too: a newer app, and the computers that wait for an update.
+private struct UpdateNotices: View {
+    let outdated: [BotStore]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AppUpdateReminder()
+            ForEach(outdated, id: \.computer.id) { UpdateNotice(store: $0) }
+        }
+        .padding(.horizontal, Space.s16)
+    }
+}
+
+/// `UpdateNotices` under a chat's bar. The chat keeps most of the page: more of them scroll, and they give way to a keyboard.
+private struct NoticesOverChat: View {
+    let outdated: [BotStore]
+    @Environment(\.keyboardIsUp) private var keyboardIsUp
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !keyboardIsUp {
+                CappedHeight(max: 320) {
+                    ViewThatFits(in: .vertical) {
+                        UpdateNotices(outdated: outdated)
+                        ScrollView { UpdateNotices(outdated: outdated) }
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: keyboardIsUp)
+    }
+}
+
+/// In place of a chat whose computer was removed, until another one is chosen from the list.
+private struct RemovedComputerPage: View {
+    @Environment(AppStore.self) private var app
+
+    var body: some View {
+        EmptyState(title: "This computer was removed", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
+            .background(Palette.background)
+            .overTabRow()
+            .onAppear { app.chatCovered = false }
+    }
+}
+
 /// The Bots tab before there is a bot: what its computers wait for, or how to make the first one.
 private struct NoChatPage: View {
+    let outdated: [BotStore]
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
 
     var body: some View {
-        let outdated = accounts.computers.compactMap { accounts.store(for: $0.id) }.filter { $0.mismatch != nil }
         ScrollView {
             VStack(spacing: 0) {
-                if outdated.isEmpty { EmptyRoster() } else { ForEach(outdated, id: \.computer.id) { UpdateNotice(store: $0) } }
+                UpdateNotices(outdated: outdated)
+                if outdated.isEmpty { EmptyRoster().padding(.horizontal, Space.s16) }
             }
-            .padding(.horizontal, Space.s16)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .background(Palette.background)

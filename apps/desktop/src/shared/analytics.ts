@@ -43,7 +43,7 @@ export type Screen =
 export type ApprovalRow = 'single' | 'grouped'
 
 /** What a text ran out of: a title between the buttons of a bar, or a button. */
-export type TextPart = 'title' | 'button'
+export type TextPart = 'title' | 'button' | 'error_card'
 
 /** Outbound links, by what they lead to. */
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown' | 'bare_url'
@@ -59,6 +59,8 @@ export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
 export type ArtifactBoxToggle = 'button' | 'draft' | 'voice_key' | 'escape' | 'sent'
 /** A row of a text field's right-click menu: a spelling suggestion, Add to dictionary, or an editing command. */
 export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
+/** A page the window's rail keeps under More in a low window (`marketplace` is Extensions). */
+export type MorePage = 'workflows' | 'browser' | 'network' | 'marketplace'
 /** Whose terminal it is: an agent's install or sign-in, or the user's own shell. */
 export type TerminalKind = 'setup' | 'shell'
 /** How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key pressed and no
@@ -279,6 +281,11 @@ export type AnalyticsEvent =
   | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
   | { event: 'preview_opened'; from: 'address' | 'dev_server' | 'link' }
+  /** In a low window More took the place of four of the rail's pages, once per app session and outcome:
+   * the rest `fits`, or the rail is cut off all the same (the bug before 2.67.1, which stays at 0). */
+  | { event: 'rail_more_shown'; fits: boolean }
+  /** A page was opened from the rail's More. */
+  | { event: 'rail_more_used'; page: MorePage }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
   /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */

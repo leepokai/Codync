@@ -1,6 +1,7 @@
 import SwiftUI
 import Testing
 import UIKit
+@testable import CodyncKit
 @testable import CodyncUI
 
 /// A conversation 5,000 long, read from its end.
@@ -54,17 +55,10 @@ private struct Reader {
     #expect(!reader.reading.isOn, "a reply grew")
 }
 
-@Test(arguments: [(34, 80, 28), (0, 68, 16), (21, 68, 16)] as [(CGFloat, CGFloat, CGFloat)])
-func aPagesEndStandsOverTheTabsOrInTheirPlace(kept: CGFloat, onRow: CGFloat, without: CGFloat) {
-    // A box has 8 of its own under it.
-    #expect(kept + PageEnd.room(over: kept, onRow: true) + 8 == onRow)
-    #expect(kept + PageEnd.room(over: kept, onRow: false) + 8 == without)
-    #expect(PageEnd.room(over: 336, onRow: true) == 0 && PageEnd.room(over: 336, onRow: false) == 0, "right over a keyboard")
-}
-
 @MainActor @Observable private final class Page {
     var following = true
     var readsBack = false
+    var hasKeyboard = false
     /// Where its box stands on the screen.
     var box = CGRect.zero
 }
@@ -73,10 +67,14 @@ private struct PageView: View {
     @Bindable var page: Page
 
     var body: some View {
-        ConversationList(rows: (0..<40).map { i in ConversationRow("message-\(i)") { Text("Message \(i)").frame(height: 60) } }, following: $page.following)
-            .pageEnd(readsBack: $page.readsBack) {
+        ConversationList(rows: (0..<40).map { i in ConversationRow("message-\(i)") { Text("Message \(i)").frame(height: 60) } },
+                         following: $page.following, readsBack: $page.readsBack)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 48).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { page.box = $0 }
+                    .overTabs(room: 38, readsBack: $page.readsBack)
             }
+            .environment(\.tabRowRoom, 38)
+            .environment(\.keyboardIsUp, page.hasKeyboard)
     }
 }
 
@@ -87,18 +85,27 @@ private final class FingerScroll: UIScrollView {
 
 @MainActor @Test func theBoxComesDownToTheTabsPlaceAndTheConversationsEndStays() async throws {
     let page = Page()
+    let (storage, suite) = context()
+    let accounts = AccountStore(storage: storage, cloud: nil)
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    window.rootViewController = UIHostingController(rootView: PageView(page: page))
+    window.rootViewController = UIHostingController(rootView: PageView(page: page).environment(accounts))
     window.makeKeyAndVisible()
-    defer { window.isHidden = true }
+    defer {
+        window.isHidden = true
+        accounts.retire()
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+    }
     window.layoutIfNeeded()
     let list = try #require(conversation(in: window))
-    #expect(await until { list.contentOffset.y > 0 && abs(list.contentOffset.y - list.endOffset) < 1 })
+    func atItsEnd() async -> Bool { await until { list.contentOffset.y > 0 && abs(list.contentOffset.y - list.endOffset) < 1 } }
+    #expect(await atItsEnd())
     let (box, end) = (page.box, list.contentInset.bottom)
 
     let finger = FingerScroll()
     let told = try #require(list.delegate)
     func drag(_ by: CGFloat) {
+        finger.contentOffset.y = list.contentOffset.y
+        told.scrollViewWillBeginDragging?(finger)
         for _ in 0..<10 {
             // Moved with nobody's finger on it, the list would say so before the finger does.
             list.delegate = nil
@@ -108,8 +115,6 @@ private final class FingerScroll: UIScrollView {
             told.scrollViewDidScroll?(finger)
         }
     }
-    finger.contentOffset.y = list.contentOffset.y
-    told.scrollViewWillBeginDragging?(finger)
     drag(-200)
     #expect(await until { page.readsBack && !page.following })
     #expect(await until { page.box.minY == box.minY + PageEnd.row })
@@ -118,6 +123,12 @@ private final class FingerScroll: UIScrollView {
     page.following = true
     #expect(await until { !page.readsBack }, "Jump to latest")
     #expect(await until { page.box.minY == box.minY })
+
+    #expect(await atItsEnd())
+    drag(-200)
+    #expect(await until { page.readsBack })
+    page.hasKeyboard = true
+    #expect(await until { !page.readsBack && page.box.minY == box.minY }, "a keyboard stands in the tabs' place")
 }
 
 @MainActor private func conversation(in view: UIView) -> ConversationCollectionView? {

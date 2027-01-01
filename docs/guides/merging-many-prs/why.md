@@ -59,7 +59,7 @@ Nearly every rule came after something went wrong or was measured. This page say
 - **[No macOS machine for a pull request into `dev`](../test-stack/ci-jobs.md#macos-only-on-release-pull-requests)** (12-11). The account has five, and they queue for an hour or more. A Mac walks the iPhone's and macOS' side instead. What needs no Mac is checked on Linux: since 12-31 also [the iPhone's UI rules](../clean-code/lint-rules.md#the-iphones-ui-rules), after four mistakes against them had reached the pull request of release 2.67.0, whose checks then ran again as a whole.
 - **[Processes are stopped by port or PID](../after-code-change.md#stopping-processes)** (12-03). `pkill -f <pattern>` also matches the shell that runs it. One agent killed its own call that way and waited 7.7 hours for an answer.
 - **[Merged worktrees remove themselves](../dev-app/cleaning-up.md)** (12-03). Sandboxes ran on for hours out of deleted folders, and one run of the desktop suite left about 10 GB of recordings.
-- **[An iPhone simulator nobody uses is shut down](../dev-app/idle-simulators.md)** (`tools/open-simulators.mjs`, 12-31). Three open ones make a Mac with 32 GB warn about its memory. One had been open for 7.5 hours, with 26 minutes of tests on it.
+- **[Two iPhone simulators are open at once, and one nobody uses is shut down](../dev-app/idle-simulators.md)** (`tools/open-simulators.mjs`, `tools/simulator-places.mjs`, 12-31). Three open ones make a Mac with 32 GB warn about its memory. One had been open for 7.5 hours, with 26 minutes of tests on it.
 
 ## Work that breaks off
 

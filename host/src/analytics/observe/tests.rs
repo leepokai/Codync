@@ -416,9 +416,10 @@ fn decision_events_are_reported_only_by_the_actor_after_delivery() {
 
 #[test]
 fn a_bot_edit_names_the_settings_it_changes() {
-    let stored: BotConfig =
-        serde_json::from_value(json!({"id": "b1", "name": "Ada", "backend": "codex", "cwd": "/tmp", "model": "gpt-5"}))
-            .unwrap();
+    let stored: BotConfig = serde_json::from_value(
+        json!({"id": "b1", "name": "Ada", "backend": "codex", "cwd": "/nowhere", "model": "gpt-5"}),
+    )
+    .unwrap();
     let patch = json!({"id": "b1", "name": "Ada", "model": "gpt-6", "pinned": true, "harnessMemory": null, "agentMessaging": null,
         "sharedMemory": true, "secret": "x", "createdAt": 5});
     assert!(stored.harness_mcp);
@@ -431,7 +432,7 @@ fn a_bot_edit_names_the_settings_it_changes() {
     let stored: BotConfig =
         serde_json::from_value(json!({"id": "b1", "name": "Ada", "backend": "codex", "cwd": own})).unwrap();
     assert_eq!(changed_fields(&stored, &json!({"id": "b1", "cwd": "", "fastMode": true})), ["fastMode"]);
-    assert_eq!(changed_fields(&stored, &json!({"id": "b1", "cwd": "/tmp"})), ["cwd"]);
+    assert_eq!(changed_fields(&stored, &json!({"id": "b1", "cwd": "/nowhere"})), ["cwd"]);
 }
 
 #[test]
@@ -450,6 +451,17 @@ fn a_computer_rename_reports_without_the_name() {
 }
 
 #[test]
+fn workflow_step_retries_report_the_outcome_without_the_step_or_error_text() {
+    let (event, p) = observe(&Caller::Local, "retryWorkflowStep", &json!({"stepId": "private"})).unwrap();
+    assert_eq!(event, Event::WorkflowStepRetried);
+    assert_eq!(json!(p), json!({"client":"local","outcome":"accepted"}));
+    let error = crate::analytics::Refused::error("budget", "private reason");
+    let (event, p) = failed(event, p, &error).unwrap();
+    assert_eq!(event, Event::WorkflowStepRetried);
+    assert_eq!(json!(p), json!({"client":"local","outcome":"failed","error":"budget"}));
+}
+
+#[test]
 fn sections_count_without_their_names() {
     assert_eq!(
         props("renameSection", &json!({"from": "Work", "to": "Play"})),
@@ -459,7 +471,7 @@ fn sections_count_without_their_names() {
     assert_eq!(removed.map(|(_, p)| p["removed"].clone()), Some(json!(true)));
 
     let stored: BotConfig = serde_json::from_value(
-        json!({"id": "b1", "name": "Ada", "backend": "codex", "cwd": "/tmp", "section": "Work"}),
+        json!({"id": "b1", "name": "Ada", "backend": "codex", "cwd": "/nowhere", "section": "Work"}),
     )
     .unwrap();
     assert_eq!(changed_fields(&stored, &json!({"id": "b1", "section": null})), ["section"]);
@@ -482,7 +494,7 @@ fn a_permission_answer_names_the_kind_picked() {
 #[tokio::test]
 async fn a_resent_message_counts_once_and_names_its_agent() {
     let (hub, dir) = temp_hub();
-    let cfg = serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/tmp"})).unwrap();
+    let cfg = serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/nowhere"})).unwrap();
     hub.store.save_bot(&cfg).unwrap();
     let send = json!({"botId": "b1", "text": "hi", "clientNonce": "n1"});
 
@@ -500,7 +512,7 @@ async fn a_resent_message_counts_once_and_names_its_agent() {
 async fn a_published_artifact_names_the_chat_it_came_from() {
     let (hub, dir) = temp_hub();
     for (id, thread_of) in [("b1", None), ("groupchat-g.b1", Some("b1")), ("thread-1", Some("b1"))] {
-        let cfg = json!({"id": id, "name": "b", "backend": "codex", "cwd": "/tmp", "threadOf": thread_of});
+        let cfg = json!({"id": id, "name": "b", "backend": "codex", "cwd": "/nowhere", "threadOf": thread_of});
         hub.store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
     }
     let source = |chat: &str| {
@@ -518,7 +530,7 @@ async fn a_published_artifact_names_the_chat_it_came_from() {
 #[tokio::test]
 async fn store_lookups_add_fields_choice_and_platform() {
     let (hub, dir) = temp_hub();
-    let cfg = serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/tmp"})).unwrap();
+    let cfg = serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/nowhere"})).unwrap();
     hub.store.save_bot(&cfg).unwrap();
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "mode": "plan"})).unwrap();
     assert_eq!(p["fields"], json!(["mode"]));
@@ -528,7 +540,7 @@ async fn store_lookups_add_fields_choice_and_platform() {
         observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "mode": "bypassPermissions"})).unwrap();
     assert!(p.get("turbo").is_none(), "Codex's mode isn't Turbo");
     let agy =
-        serde_json::from_value(json!({"id": "b2", "name": "a", "backend": "antigravity", "cwd": "/tmp"})).unwrap();
+        serde_json::from_value(json!({"id": "b2", "name": "a", "backend": "antigravity", "cwd": "/nowhere"})).unwrap();
     hub.store.save_bot(&agy).unwrap();
     let (_, p) =
         observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b2", "mode": "bypassPermissions"})).unwrap();
@@ -564,7 +576,7 @@ async fn store_lookups_add_fields_choice_and_platform() {
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "maxThreads": 5})).unwrap();
     assert_eq!((&p["fields"], &p["maxThreads"]), (&json!(["maxThreads"]), &json!(5)));
     let numbered = serde_json::from_value(
-        json!({"id": "b1", "name": "c", "backend": "codex", "cwd": "/tmp", "maxThreads": 5, "mode": "plan"}),
+        json!({"id": "b1", "name": "c", "backend": "codex", "cwd": "/nowhere", "maxThreads": 5, "mode": "plan"}),
     )
     .unwrap();
     hub.store.save_bot(&numbered).unwrap();

@@ -593,12 +593,12 @@ mod tests {
         assert_eq!(chat_of(&hub, "bot").ok(), Some(None), "a turn in its own chat comes back there");
 
         // Its chat in a group, while it answers there: the follow-up comes back to the group.
-        let bot = crate::chat::calls::context::tests::bot("bot", "Mika", "/tmp");
+        let bot = crate::chat::calls::context::tests::bot("bot", "Mika", "/nowhere");
         hub.store.save_bot(&bot).unwrap();
         let group = crate::store::BotConfig {
             kind: crate::store::BotKind::Group,
             members: vec!["bot".into()],
-            ..crate::chat::calls::context::tests::bot("g", "Crew", "/tmp")
+            ..crate::chat::calls::context::tests::bot("g", "Crew", "/nowhere")
         };
         hub.store.save_bot(&group).unwrap();
         let chat = crate::chat::group::chats::id("g", "bot");
@@ -612,12 +612,12 @@ mod tests {
     fn only_what_a_follow_ups_own_turn_sets_goes_on_its_chain() {
         let (hub, _) = hub();
         let store = &hub.store;
-        let bot = crate::chat::calls::context::tests::bot("bot", "Mika", "/tmp");
+        let bot = crate::chat::calls::context::tests::bot("bot", "Mika", "/nowhere");
         store.save_bot(&bot).expect("saved");
         let group = crate::store::BotConfig {
             kind: crate::store::BotKind::Group,
             members: vec!["bot".into()],
-            ..crate::chat::calls::context::tests::bot("g", "Crew", "/tmp")
+            ..crate::chat::calls::context::tests::bot("g", "Crew", "/nowhere")
         };
         store.save_bot(&group).expect("saved");
         let chat = crate::chat::group::chats::id("g", "bot");
@@ -643,7 +643,7 @@ mod tests {
     #[test]
     fn a_follow_ups_turn_goes_on_in_the_chain_it_was_set_in() {
         let (hub, _) = hub();
-        hub.store.save_bot(&crate::chat::calls::context::tests::bot("bot", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&crate::chat::calls::context::tests::bot("bot", "Mika", "/nowhere")).expect("saved");
         for hops in [0, 5] {
             hub.team.start_turn("bot", hops);
             let args = json!({"minutes": 5, "note": "Look again"});
@@ -658,7 +658,7 @@ mod tests {
     #[test]
     fn a_follow_up_set_while_the_bots_own_tasks_are_under_way_names_them() {
         let (hub, _) = hub();
-        hub.store.save_bot(&crate::chat::calls::context::tests::bot("bot", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&crate::chat::calls::context::tests::bot("bot", "Mika", "/nowhere")).expect("saved");
         let routines = Routines::default();
         let args = json!({"minutes": 5, "note": "Check the deploy"});
         let hint = |caller: &str| routines.follow_up(&hub, "bot", caller, &args).expect("set").get("hint").cloned();

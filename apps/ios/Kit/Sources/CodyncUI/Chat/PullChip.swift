@@ -19,7 +19,7 @@ extension PullRequest.State {
 }
 
 /// A pull request's state, alone: its Octicon in the state's color (the desktop's `PullGlyph`).
-struct PullGlyph: View {
+private struct PullGlyph: View {
     let pr: PullRequest
     var size: CGFloat
 
@@ -29,6 +29,24 @@ struct PullGlyph: View {
             .scaledToFit()
             .frame(width: size, height: size)
             .foregroundStyle(pr.state.tint)
+    }
+}
+
+/// The pull request a thread is tied to, in its bar beside Details (the desktop's `PullChip`): its state's Octicon in
+/// the state's color, nothing else; its number, state, checks and review are in its label. A tap opens it in the
+/// browser.
+struct PullChip: View {
+    let pr: PullRequest
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Button {
+            openURL.open(pr.url, as: .pullRequest)
+        } label: {
+            PullGlyph(pr: pr, size: 18)
+        }
+        .accessibilityLabel(pr.label { L10n.tr($0) })
+        .accessibilityIdentifier("thread-pr")
     }
 }
 

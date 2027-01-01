@@ -54,9 +54,9 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
  * The iOS sheet at its large detent: slides up over a dimmed app, a grabber on top, and
- * drags down to close (also from content scrolled to its top). Content titles itself with
- * `ModalHeader` and closes with `LocalDismissModal`. As on iOS the keyboard goes as it comes:
- * it would cover half of the sheet.
+ * drags down to close (also from content scrolled to its top). The keyboard of the page under
+ * it goes as it opens, as iOS puts it away. Content titles itself with `ModalHeader` and closes
+ * with `LocalDismissModal`.
  */
 @Composable fun CodyncSheet(isPresented: Boolean, onDismiss: () -> Unit, fitted: Boolean = false, content: @Composable () -> Unit) {
     val shown = remember { Animatable(0f) }

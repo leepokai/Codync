@@ -282,10 +282,12 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
         use crate::store::BotConfig;
         let hub = hub();
-        let mine = BotConfig { connectors: vec!["gh".into()], ..bot("a", "Ada", "/tmp") };
-        for cfg in
-            [&mine, &bot("b", "Bo", "/tmp"), &BotConfig { thread_of: Some("a".into()), ..bot("t", "Ada", "/tmp") }]
-        {
+        let mine = BotConfig { connectors: vec!["gh".into()], ..bot("a", "Ada", "/nowhere") };
+        for cfg in [
+            &mine,
+            &bot("b", "Bo", "/nowhere"),
+            &BotConfig { thread_of: Some("a".into()), ..bot("t", "Ada", "/nowhere") },
+        ] {
             hub.store.save_bot(cfg).expect("saved");
         }
         let project = |bot: &str| json!({"kind": "project", "bot": bot, "name": "db"});

@@ -739,3 +739,17 @@
   overflow-wrap: anywhere;
   padding: var(--space-24);
 }
+
+.workflow-activity {
+  max-height: 240px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.workflow-review {
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}

@@ -474,7 +474,7 @@ mod tests {
     /// Bot `b` on Codex alone, its turn waiting an hour for a limit; `refused`: Codex refused it as signed out.
     fn limited(refused: bool) -> Arc<Hub> {
         let hub = crate::chat::calls::context::tests::hub();
-        let mut cfg = crate::chat::calls::context::tests::bot("b", "B", "/tmp");
+        let mut cfg = crate::chat::calls::context::tests::bot("b", "B", "/nowhere");
         cfg.backend = "codex".into();
         hub.store.save_bot(&cfg).expect("saved");
         let sign_ins = refused.then(|| ("codex".to_owned(), SignIn::Refused)).into_iter().collect();

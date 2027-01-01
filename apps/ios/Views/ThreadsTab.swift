@@ -8,6 +8,7 @@ struct ThreadsTab: View {
     let roster: [RosterItem]
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
+    @Environment(\.tabRowRoom) private var room
     @AppStorage("hiddenComputers") private var hiddenComputers = ""
 
     var body: some View {
@@ -25,19 +26,15 @@ struct ThreadsTab: View {
     @ViewBuilder private var page: some View {
         let bots = accounts.threadBots(in: roster)
         let plains = accounts.plainThreadStores(hidden: hiddenComputers)
-        let starts = !bots.isEmpty || !plains.isEmpty
         switch accounts.threadsPage {
         case let .thread(target):
             if let store = accounts.store(for: target.of.ref.computerId) {
-                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered, readsBack: Bindable(app).threadReadsBack),
-                               openChat: { app.openChat(of: target.of, at: $0) },
-                               startThread: starts ? { app.startThread(by: .bar) } : nil)
-                    .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
+                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered, readsBack: Bindable(app).threadReadsBack, room: room),
+                               openChat: { app.openChat(of: target.of, at: $0) })
                     .environment(store)
             }
-        case .new where starts:
-            NewThreadView(bots: bots, plains: plains, typing: Bindable(app).typesThread)
-                .safeAreaInset(edge: .top, spacing: 0) { AccessBanners() }
+        case .new where !bots.isEmpty || !plains.isEmpty:
+            NewThreadView(bots: bots, plains: plains, room: room, typing: Bindable(app).typesThread)
         case .new:
             waiting(for: accounts.awaitsBots)
         case .awaited:

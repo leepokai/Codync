@@ -10,28 +10,11 @@ the client.
 
 ## Contents
 
-- [The box](#the-box)
 - [Text and keyboard](#text-and-keyboard)
 - [Attachments](#attachments)
 - [Queued messages](#queued-messages)
 - [Draft lifetime](#draft-lifetime)
 - [Verification](#verification)
-
-## The box
-
-The desktop's box always has its two rows: the field, and under it the buttons. A phone's is as low as it can be:
-
-- **At rest one row**, 48 high with corners of 24: the +, the words, the microphone and Call. The placeholder stays one line.
-- **Tapped, or with words in it, two**, corners 22: the words over the buttons, which now also have the model it runs on
-  and the dictation engine. Four lines show at most, then they scroll. Left empty it is one row again; on Android Back
-  leaves it together with the keyboard. A tap anywhere in the box but on a button starts writing.
-- **A new thread's box is always one row** that grows with its words, as [its choices](../design/ui-conventions/new-thread.md)
-  stand over it. The one over an artifact always has two: it was opened to write in.
-- While it dictates and nothing is written yet, the dictation bar is the whole box, on every client.
-
-What the box shows only while it is written in stays in the view meanwhile, unseen and out of reach (`waits`): the sheet or
-menu it opened is still there once the keyboard has gone. A sheet takes the keyboard from what is under it on both phones
-(on Android `CodyncSheet` does it), or it would be half covered. `ComposerRows.swift` and `ComposerRows.kt` place the two rows.
 
 ## Text and keyboard
 
@@ -89,6 +72,12 @@ menu it opened is still there once the keyboard has gone. A sheet takes the keyb
   Ctrl/Meta+Enter sends (send state only).
   The terminal uses immediate text layout, with Shift/Alt-Enter (where supported)
   or Ctrl+J for a newline; it has no voice button or graphical inspector animation.
+- After a send the iPhone's box keeps the keyboard, while a chat's box on Android usually closes it (10 of 12 sends of
+  one flow in the cloud, 2026-12-31): its field is off while the phone saves the message (`enabled = !queuing` in
+  `MessageComposer.kt`), and Compose takes the keyboard and the focus from a field that goes off. A save that is over
+  before the box is drawn again never turns it off, and the keyboard stays. A thread's box there (`ThreadComposer`)
+  never turns its field off, so it keeps the keyboard. A tap on a chat's box brings it back: a Maestro flow that needs
+  it up on Android taps first and checks for one of its keys (`project-provider.yaml`).
 
 ## Attachments
 
@@ -109,7 +98,7 @@ menu, ⌘V) or **Paste** in the + menu. To offer Paste, the composer only checks
 whether the clipboard holds an image (`hasImages`, and `changeCount` while the
 field edits: no content read, no paste notice); it never suggests the clipboard
 on its own and attaches nothing until the user pastes. Picking a photo or image file, or taking one with + → Camera
-([the camera card](../features/file-attachments.md#the-camera-card)), uses the same preview.
+([the camera card](../features/file-attachments/camera-card.md)), uses the same preview.
 A draft containing only attachments shows Send, including when another reply is
 running (the message is queued).
 
@@ -164,7 +153,9 @@ like `recallQueued` and fills the box the same way.
 
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
 Each chat has its own draft. Switching chats or reopening the client restores its
-text and its attached files. Deleting a bot removes its drafts, files included.
+text and its attached files. Deleting a bot removes its drafts, files included. A new
+thread's box on the phones has one per computer, which can still hold words just sent
+([known limits](../features/work/in-the-apps.md#a-threads-page)).
 
 Desktop stores text in a versioned localStorage record per account context and
 computer, independently of transcript caches. iOS uses its account-scoped
@@ -220,7 +211,7 @@ the first takes the space, the second the whole command, out of the box and its 
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must
 keep no room for Call. Android's also taps the capsule's end, over a layer that takes taps as the chat behind the box
-does, and the menu must open. Both check the box's one and two rows, and that a new thread's never gets a second.
+does, and the menu must open.
 
 The guard's own tests move its clock (`call-guard.test.ts`, `CallGuardTests.swift`, `CallGuardTest.kt`). On the real box,
 `StopBecomesCallTest.kt` (Android, instrumented) and the desktop's `e2e/stop-becomes-call.spec.ts` hold the button down

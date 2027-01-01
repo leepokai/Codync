@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn a_patch_keeps_the_saved_section_unless_it_names_one() {
         let stored: BotConfig = serde_json::from_value(
-            json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp", "section": "Play"}),
+            json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/nowhere", "section": "Play"}),
         )
         .expect("a bot config");
         let section = |patch| patched(&stored, &patch).expect("a valid patch").section;
@@ -231,9 +231,10 @@ mod tests {
 
     #[test]
     fn another_agent_keeps_the_picked_mode_unless_the_patch_picks_one() {
-        let stored: BotConfig =
-            serde_json::from_value(json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/tmp", "mode": "plan"}))
-                .expect("a bot config");
+        let stored: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "a", "backend": "claude", "cwd": "/nowhere", "mode": "plan"}),
+        )
+        .expect("a bot config");
         let mode = |patch| patched(&stored, &patch).expect("a valid patch").mode;
         assert_eq!(mode(json!({"backend": "codex"})).as_deref(), Some("plan"), "Codex runs it as its stand-in");
         assert_eq!(mode(json!({"backend": "codex", "mode": "read-only"})).as_deref(), Some("read-only"));

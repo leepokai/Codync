@@ -940,7 +940,7 @@ mod tests {
     #[tokio::test]
     async fn inserting_a_pending_card_once_broadcasts_one_waiting_badge() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Ada", "/tmp")).unwrap();
+        hub.store.save_bot(&bot("b1", "Ada", "/nowhere")).unwrap();
         let mut events = hub.events.subscribe();
         for _ in 0..2 {
             hub.add_entry_once(
@@ -970,7 +970,7 @@ mod tests {
     #[tokio::test]
     async fn only_a_threads_background_work_is_told_to_the_clients() {
         let hub = hub();
-        let chat = bot("b1", "Ada", "/tmp");
+        let chat = bot("b1", "Ada", "/nowhere");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..chat.clone() };
         for cfg in [&chat, &thread] {
             hub.store.save_bot(cfg).expect("saved");

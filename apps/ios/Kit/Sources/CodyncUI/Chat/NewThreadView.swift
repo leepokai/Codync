@@ -14,6 +14,8 @@ public struct NewThreadView: View {
     let bots: [RosterItem]
     /// The computers a thread without a bot can start on.
     let plains: [BotStore]
+    /// What the tabs' row takes over the page's end.
+    let room: CGFloat
     /// The box takes the keyboard, once.
     @Binding var typing: Bool
     @Environment(AccountStore.self) private var accounts
@@ -22,9 +24,10 @@ public struct NewThreadView: View {
     @State private var approval: ThreadSetup.Approval?
     @State private var error: String?
 
-    public init(bots: [RosterItem], plains: [BotStore], typing: Binding<Bool>) {
+    public init(bots: [RosterItem], plains: [BotStore], room: CGFloat, typing: Binding<Bool>) {
         self.bots = bots
         self.plains = plains
+        self.room = room
         _typing = typing
     }
 
@@ -59,7 +62,10 @@ public struct NewThreadView: View {
             .padding(.horizontal, Space.s24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Palette.background)
-            .pageEnd { footer }
+            // As a tap on a chat: the keyboard goes, which had the tabs' place.
+            .contentShape(Rectangle())
+            .onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             .threadBar { EmptyView() }
             // Words in the box are for whom it showed as they were typed.
             .onChange(of: box?.composerDraft(for: BotStore.newThreadDraft).isEmpty == false, initial: true) { _, typed in
@@ -107,12 +113,13 @@ public struct NewThreadView: View {
                     NewThreadWho(bot: bot?.bot, bots: offered, plains: plains, choice: choice, choose: choose)
                     if choice.botId == nil || bot != nil {
                         NewThreadWhere(plains: plains, bot: bot?.bot, box: box, choice: choice, choose: choose)
-                        NewThreadModel(box: box, shown: bot?.bot.pick(for: choice) ?? agent) { modelPanel(on: box) }
+                        NewThreadModel(box: box, shown: botRunsOn ?? agent) { modelPanel(on: box) }
                     }
                 }
                 Composer(botId: choice.botId ?? "", replyingTo: .constant(nil),
                          start: ComposerStart(draftKey: BotStore.newThreadDraft, ready: bot != nil || (plain != nil && !agent.login.backend.isEmpty),
-                                              takesKeyboard: $typing, send: send))
+                                              takesKeyboard: $typing, send: send),
+                         bottom: Space.s8)
                     .environment(box)
                 if let error {
                     Text(L10n.tr(error))
@@ -123,6 +130,7 @@ public struct NewThreadView: View {
                         .padding(.bottom, Space.s8)
                 }
             }
+            .overTabs(room: room)
         }
     }
 
@@ -141,17 +149,9 @@ public struct NewThreadView: View {
     /// With a bot, its threads' models and that model's settings, on the login they start on; without one every agent ready
     /// on the computer, and the mode.
     @ViewBuilder private func modelPanel(on box: BotStore) -> some View {
-        if let choice, let bot = bot?.bot {
-            let shown = bot.pick(for: choice)
-            let pick = { (model: ThreadSetup.Model) in
-                var next = choice
-                next.model = ThreadPick(login: shown.login, model: model)
-                choose(next)
-            }
-            ModelPanel(backend: shown.login.backend, loginProfile: shown.login.loginProfile,
-                       model: Binding(get: { shown.model.id }, set: { pick(ThreadSetup.Model(id: $0)) }),
-                       options: Binding(get: { shown.model.options }, set: { pick(ThreadSetup.Model(id: shown.model.id, options: $0)) }),
-                       seats: box.readySeats(on: shown.login).filter { $0.login == shown.login }, pickSeat: { _ in })
+        if let login = botRunsOn?.login {
+            ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: botModel.id, options: botModel.options,
+                       seats: box.readySeats(on: login).filter { $0.login == login }, pickSeat: { _ in })
         } else {
             ModelPanel(backend: agent.login.backend, loginProfile: agent.login.loginProfile, model: $agent.model.id, options: $agent.model.options,
                        mode: Binding(get: { approval?.mode ?? AgentMode.auto }, set: { approval = ThreadSetup.Approval(mode: $0) }),
@@ -160,6 +160,19 @@ public struct NewThreadView: View {
                            agent = ThreadPick(login: seat, model: ThreadSetup.Model(id: nil))
                        })
         }
+    }
+
+    /// What the chosen bot's thread runs on; nil without a bot.
+    private var botRunsOn: ThreadPick? { choice.flatMap { choice in bot?.bot.pick(for: choice) } }
+
+    /// Its model, as the panel changes it: first the model, then its settings, so the second change starts from the first one's
+    /// result and not from what the panel was drawn with.
+    private var botModel: Binding<ThreadSetup.Model> {
+        Binding(get: { botRunsOn?.model ?? ThreadSetup.Model(id: nil) }, set: { model in
+            guard var next = choice, let login = botRunsOn?.login else { return }
+            next.model = ThreadPick(login: login, model: model)
+            choose(next)
+        })
     }
 
     private func send(_ text: String) async {

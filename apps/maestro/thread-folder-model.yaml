@@ -68,7 +68,6 @@ onFlowComplete:
       STEP: started
       MODEL: e2e-thread
 # In the thread, its own model chip: a pick moves this thread, not its bot.
-- runFlow: subflows/open-box.yaml
 - tapOn:
     id: "thread-model"
 - runFlow: subflows/model-panel-shown.yaml
@@ -94,12 +93,14 @@ onFlowComplete:
       STEP: switched
       MODEL: e2e-switched
 - takeScreenshot: thread-folder-model
-# The next one opens as the last was started: with its bot, in the bot's own folder, on the model typed. In the bot's
-# project it can get a worktree.
+- runFlow: subflows/open-drawer.yaml
+# The next one opens as the last was started: with its bot, in the bot's own folder, on the model typed, and with an
+# empty box, not with the words just sent from it. In the bot's project it can get a worktree.
 - tapOn: "New thread"
 - extendedWaitUntil:
     visible: "New thread with ${output.bot.name}"
     timeout: 10000
+- assertVisible: "What should it work on\\?"
 - tapOn:
     id: "thread-folder"
 - assertNotVisible: "New worktree"
@@ -112,6 +113,12 @@ onFlowComplete:
 - takeScreenshot: new-thread-choices
 - tapOn: "What should it work on?"
 - inputText: ${output.bot.held}
+# The choices stay over the box while it is written in.
+- assertVisible:
+    id: "thread-who"
+- assertVisible:
+    id: "thread-folder"
+- takeScreenshot: new-thread-typed
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "Message this thread"

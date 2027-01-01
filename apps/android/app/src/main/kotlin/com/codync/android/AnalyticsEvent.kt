@@ -507,9 +507,8 @@ internal enum class DrawerOpening(override val wire: String) : CatalogValue { Sw
  *  else that a link, an alert or a shortcut opened. */
 internal enum class DrawerEnd(override val wire: String) : CatalogValue { Row("row"), New("new"), Closed("closed"), Left("left") }
 
-/** Where a new thread was asked for (`new_thread_opened`'s `by`): the + over a thread, the one over the thread list, or a second tap on
- *  the Threads tab. */
-internal enum class NewThreadPlace(override val wire: String) : CatalogValue { Bar("bar"), Drawer("drawer"), Tab("tab") }
+/** Where a new thread was asked for (`new_thread_opened`'s `by`): the + over the thread list, or a second tap on the Threads tab. */
+internal enum class NewThreadPlace(override val wire: String) : CatalogValue { Drawer("drawer"), Tab("tab") }
 
 /** Where the thread that is gone came from (`thread_gone`'s `from`): the one shown last, or a tapped notification's. */
 internal enum class AwaitedThread(override val wire: String) : CatalogValue { Launch("launch"), Notification("notification") }

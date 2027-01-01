@@ -18,7 +18,6 @@ onFlowComplete:
 - runScript: model-effort.js
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
-- runFlow: subflows/open-box.yaml
 - tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
 - scrollUntilVisible:

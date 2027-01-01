@@ -136,18 +136,23 @@ check(!x.ran('read-docs') && x.result.pr?.merged === true, `other docs go straig
 x = await run({ ...outside, ship: true }, docsOnly)
 check(x.ran('read-docs') && x.result.pr?.merged === true, `outside docs without a score are read before they merge: ${x.result.next}`)
 
-// iPhone screenshots are opt-in even when the walk runs on a Mac.
-x = await run({ change: 'ours', ship: false }, answers({ app: 'macos' }))
-check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the Mac walk skips automatic iPhone screenshots')
-x = await run({ change: 'ours', ship: false }, answers({ app: 'linux' }))
-check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'the walk on another computer draws no iPhone screen')
-x = await run(outside, answers({ app: 'macos' }))
-check(!x.prompts['e2e:1'].includes('ui-screenshots/run.mjs ios'), 'outside code is never built for the iPhone here')
+// No step draws an app's screens or measures their texts unasked (docs/guides/ui-screenshots.md#why-by-hand).
+for (const [whose, input, given] of [
+  ['the walk on a Mac', { change: 'ours', ship: false }, answers({ app: 'macos' })],
+  ['the walk on another computer', { change: 'ours', ship: false }, answers({ app: 'linux' })],
+  ['the walk of outside code', outside, answers({ app: 'macos' })],
+  ['our pull request', { change: 'ours' }, shipping],
+]) {
+  x = await run(input, given)
+  const drawing = Object.keys(x.prompts).filter((step) => x.prompts[step].includes('ui-screenshots/'))
+  check(x.ran('e2e') && !drawing.length, `${whose} draws no screens: ${drawing}`)
+}
 
 // What the cloud runs of our own change starts before the walk here; whoever gets no push gets none.
 const cloud = 'node tools/cloud-tests.mjs --rust --tags chat --gradle all'
 x = await run({ change: 'ours' }, answers({ cloud }))
 check(x.prompts['e2e:1'].includes(`${cloud} --no-wait`) && x.prompts['e2e:1'].includes('step-clock.py start e2e:1 120'), 'the walk starts the cloud run and has the time to wait for it')
+check(x.prompts['e2e:1'].includes('`--pictures` when the change alters'), 'it says how an Android screen is pictured before and after')
 for (const args of [{ change: 'ours', ship: false }, outside]) check(!(await run(args, answers({ cloud }))).prompts['e2e:1'].includes('cloud-tests.mjs'), 'no cloud run where the walk may not push')
 x = await run({ change: 'ours' }, { ...shipping, plan: plan({ cloud }), 'gate-fix': { ...fixed, applied: ['lost a file'] } })
 check(x.prompts['e2e:2']?.includes('Only what the fixes touch') && !x.prompts['e2e:2'].includes(`${cloud} --no-wait`), 'the second walk runs only what the review fixes touched')

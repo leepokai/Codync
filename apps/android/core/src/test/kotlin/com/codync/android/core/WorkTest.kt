@@ -16,6 +16,12 @@ class WorkTest {
     private fun work(json: String) = bot(""","work":$json""").work
     private fun task(id: String, status: WorkStatus) = WorkTask(id, status = status)
 
+    @Test fun `a bot's folder name is its default project's, else its own folder's (null) or its project folder's`() {
+        assertEquals("app", bot(""","cwd":"/home/b","managedWorkspace":true,"projects":["/p/app","/p/web"]""").folderName)
+        assertNull(bot(""","cwd":"/home/b","managedWorkspace":true,"projects":[]""").folderName)
+        assertEquals("site", bot(""","cwd":"/p/site/"""").folderName)
+    }
+
     @Test fun `a thread's permissions decode as the host sends them, and as nothing from an older host`() {
         val tasks = work("""[{"id":"a","status":"working","permissions":{"mode":"agent-full-access"}},
             {"id":"b","status":"working","permissions":{"mode":null,"own":true}},{"id":"c","status":"working"}]""")
@@ -677,16 +683,17 @@ class WorkTest {
         assertEquals(100, WorkContext(300_000, 200_000).percent)
     }
 
-    @Test fun `a thread's usage reads the plan the host picked, and one it can't read is none`() {
+    @Test fun `a thread's ring reads the plan the host picked, and one it can't read is none`() {
         val bot = bot(""","work":[
             {"id":"a","status":"working","plan":{"id":"seven_day","label":"Weekly","percent":42,"level":"low","resetsAt":5}},
             {"id":"b","status":"working","plan":{"id":"five_hour","label":"5-hour","percent":100,"level":"exhausted","outOfDate":true}},
-            {"id":"c","status":"working","plan":{"id":"x","label":"X","percent":"most"}},
+            {"id":"c","status":"working","plan":{"id":"x","label":"X","percent":1,"level":"newer"}},
             {"id":"d","status":"working"}]""")
-        assertEquals(PlanRing("Weekly", 42), bot.work[0].plan)
+        assertEquals(PlanRing("seven_day", "Weekly", 42, PlanRing.Level.Low, resetsAt = 5), bot.work[0].plan)
         assertEquals("Weekly · 42% used", bot.work[0].plan?.line { it })
-        assertEquals("named as the Usage tab names it", "Session · 100% used · Out of date", bot.work[1].plan?.line { it })
-        assertTrue("unreadable, or none", bot.work.drop(2).all { it.plan == null })
+        assertEquals(PlanRing.Level.Exhausted to true, bot.work[1].plan?.let { it.level to it.outOfDate })
+        assertEquals("named as the Usage tab names it", "Session · 100% used", bot.work[1].plan?.line { it })
+        assertTrue("a level from a newer host, or none: no ring", bot.work.drop(2).all { it.plan == null })
         assertEquals(4, bot.work.size)
         assertEquals(bot, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), bot)).jsonObject))
     }
@@ -694,6 +701,13 @@ class WorkTest {
     @Test fun `a plan window's color follows the usage guard`() {
         assertEquals(listOf(PlanRing.Level.Low, PlanRing.Level.Near, PlanRing.Level.Near, PlanRing.Level.Exhausted),
             listOf(75.0, 75.5, 99.9, 100.0).map(PlanRing.Level::of))
+    }
+
+    @Test fun `a thread's header offers Try again after a failure`() {
+        val failed = task("a", WorkStatus.Failed)
+        assertEquals(WorkAction.Retry, quickAction(failed, listOf(failed), null))
+        val working = task("b", WorkStatus.Working)
+        assertNull("Stop is the composer's", quickAction(working, listOf(working), null))
     }
 
     @Test fun `a routine's run is renamed only where its host renames it, and another bot's request never`() {

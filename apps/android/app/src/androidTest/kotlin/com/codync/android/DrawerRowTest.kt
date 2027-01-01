@@ -6,8 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import com.codync.android.core.*
 import com.codync.android.design.Palette
 import org.junit.Assert.assertTrue
@@ -17,9 +19,26 @@ import org.junit.Test
 /** The rows of the bot list, each drawn on its own. */
 class DrawerRowTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val reached = AppState(previewComputer, loading = false, connection = LinkState.Ready(HostRoute.Direct))
+
+    @Test fun aBotSaysWhatItIsUntilItsFirstMessageAndTheLastWordsOfATurnThatFailed() {
+        val bots = listOf(
+            Bot("a", "Errand runner", backend = "claude", managedWorkspace = true),
+            Bot("b", "Launch crew", kind = "group", members = listOf("a", "c")),
+            Bot("c", "Release notes", status = "failed", lastMessage = "You: Write the notes", lastMine = true),
+            Bot("d", "Docs writer", lastMessage = "The guide has its screenshots."))
+        compose.setContent { Hosted { Column { for (bot in bots) BotRow(bot, reached) } } }
+        for (said in listOf("Claude Code · Own folder", "2 bots", "You: Write the notes", "Docs writer")) compose.onNodeWithText(said).assertIsDisplayed()
+        compose.onNodeWithText("The guide has its screenshots.").assertDoesNotExist()
+    }
+
+    @Test fun aPinnedWorkflowSaysWhereItRunsItsIdAndHowItsLastRunWent() {
+        val workflow = WorkflowSummary("a1b2c3d4e5f6", "Nightly release", lastRun = WorkflowLastRun(status = "failed"), location = WorkflowLocation("nightly.ts", "site"))
+        compose.setContent { Hosted { PinnedWorkflowRow(workflow, reached) } }
+        for (said in listOf("Nightly release", "site · a1b2c3d4", "Failed")) compose.onNodeWithText(said).assertIsDisplayed()
+    }
 
     @Test fun aPinnedWorkflowIsFaintWhileItsComputerCantBeReached() {
-        val reached = AppState(previewComputer, loading = false, connection = LinkState.Ready(HostRoute.Direct))
         val away = reached.copy(connection = LinkState.Failed("This phone cannot reach the computer."))
         compose.setContent {
             Hosted {

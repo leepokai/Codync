@@ -74,10 +74,7 @@ struct NewThreadWhere: View {
         let title = title
         DropdownMenu { computers + folders + places } label: {
             BoxPillLabel {
-                Group {
-                    if choice.remote == nil { ComputerGlyph(device: box.computer.device, size: 14) } else { Image(systemName: "network") }
-                }
-                .foregroundStyle(Palette.secondary)
+                Image(systemName: choice.remote == nil ? "folder" : "network").foregroundStyle(Palette.secondary)
                 Text(verbatim: title).frame(maxWidth: title == L10n.tr("Own folder") ? nil : folderRoom)
                 if inWorktree { Image(systemName: "arrow.triangle.branch").font(.caption).foregroundStyle(Palette.secondary) }
             }

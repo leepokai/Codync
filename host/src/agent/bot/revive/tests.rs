@@ -186,7 +186,7 @@ async fn a_turn_that_had_ended_is_left_at_that() {
     let mut fixture = at_rest("broke-after", None).await;
     let actor = &mut fixture.actor;
     let id = actor.cfg.id.clone();
-    actor.turn = Some(1);
+    (actor.turn, actor.host_turn) = (Some(1), Some(HostTurn::Own));
     actor.set_inflight(true);
     actor.hub.set_runtime(&id, |r| (r.status, r.started_at) = (BotStatus::Working, Some(1)));
     actor.hub.mark_turn_ended(&id);

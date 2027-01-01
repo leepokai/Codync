@@ -3,7 +3,7 @@ package com.codync.android
 import android.Manifest
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.test.rule.GrantPermissionRule
+import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -12,15 +12,20 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
 /** One call at a time, on whichever computer its bot is (iOS `CallTests`). */
 class CallTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val microphone: GrantPermissionRule = GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
     private val mac = Computer("call-test-mac-000001", "Mac fixture", "mac")
     private val linux = Computer("call-test-linux-0001", "Linux fixture", "linux")
+
+    @Before fun allowTheMicrophone() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.RECORD_AUDIO)
+    }
 
     @Test fun callingAnotherBotEndsTheCallUnderWay() = compose.withPreviewAccounts(mac, linux) { accounts ->
         runBlocking(Dispatchers.Main) {

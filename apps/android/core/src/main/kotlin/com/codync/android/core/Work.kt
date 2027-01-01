@@ -450,8 +450,9 @@ data class ThreadRow<T>(val of: T, val task: WorkTask, val id: String, val shown
 
 /** Every task of [roster]'s bots as a row, each bot's in its own order. */
 private fun <T> threadRows(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, botStatus: (T) -> Boolean): List<ThreadRow<T>> = roster.flatMap { of ->
+    val key = keyOf(of)
     val shows = botStatus(of)
-    bot(of).work.map { ThreadRow(of, it, "${keyOf(of)}/${it.id}", it.statusShown(shows)) }
+    bot(of).work.map { ThreadRow(of, it, "$key/${it.id}", it.statusShown(shows)) }
 }
 
 /** The one Threads group of every thread in a folder Codync made for it ([WorkTask.ownFolder]), titled "Own folder", a phrase the view looks up. */

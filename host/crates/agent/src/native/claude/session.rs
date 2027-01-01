@@ -65,6 +65,8 @@ enum Ended {
 struct Turn {
     /// The prompt waiting for its turn's end.
     waiting: Option<Waiting>,
+    /// The last one whose wait ended, until the client has its answer ([`Waiting::answered`]).
+    answering: Option<oneshot::Receiver<()>>,
     /// Messages sent (a prompt, steering) that Claude Code hasn't echoed yet: a `result` that comes before them ends
     /// a turn they aren't in yet, so the prompt waits on for the turn they start.
     unread: HashSet<String>,
@@ -88,6 +90,8 @@ struct Waiting {
     /// It asks for a compaction Claude Code hasn't begun: a turn of its own that it owed goes first.
     compacts: bool,
     answer: oneshot::Sender<Ended>,
+    /// Closes once the client has the prompt's answer.
+    answered: oneshot::Receiver<()>,
 }
 
 /// A turn of Claude Code's own it owes ([`Turn::owe_own`]).
@@ -124,7 +128,9 @@ impl Turn {
     fn end_wait(&mut self) -> Option<oneshot::Sender<Ended>> {
         self.unread.clear();
         self.cancelled = false;
-        self.waiting.take().map(|waiting| waiting.answer)
+        let waiting = self.waiting.take()?;
+        self.answering = Some(waiting.answered);
+        Some(waiting.answer)
     }
 
     /// A turn of Claude Code's own begins: its task's id.
@@ -232,8 +238,9 @@ impl Session {
         }
     }
 
-    /// Runs one turn on `prompt` (ACP content blocks) and answers as `session/prompt` does.
-    pub async fn prompt(&self, prompt: &Value) -> Result<Value, RpcError> {
+    /// Runs one turn on `prompt` (ACP content blocks) and answers as `session/prompt` does. `answered` closes once that
+    /// answer has gone to the client.
+    pub async fn prompt(&self, prompt: &Value, answered: oneshot::Receiver<()>) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
             return Err(RpcError::new(INTERNAL_ERROR, "The Claude Code session has ended."));
         }
@@ -247,7 +254,7 @@ impl Session {
                 return Ok(json!({"stopReason": "cancelled"}));
             }
             let compacts = crate::compaction::asked(prompt);
-            turn.waiting = Some(Waiting { message: uuid.clone(), compacts, answer: tx });
+            turn.waiting = Some(Waiting { message: uuid.clone(), compacts, answer: tx, answered });
             turn.cancelled = false;
             turn.unread.insert(uuid.clone());
             if let Err(e) = self.process.send_user(&uuid, super::prompt::content(prompt)).await {
@@ -440,15 +447,19 @@ impl Session {
         if subagent && self.tasks != Tasks::All {
             return;
         }
-        let id = {
+        let (id, answering) = {
             let mut turn = self.turn.lock().await;
             let prompted = turn.waiting.as_ref().is_some_and(|w| subagent || !w.compacts);
             if prompted || turn.own.is_some() {
                 turn.owed = None;
                 return;
             }
-            turn.begin_own()
+            (turn.begin_own(), turn.answering.take())
         };
+        // The prompt before it is answered first: the client takes a turn that begins before that for a part of its own.
+        if let Some(answered) = answering {
+            let _ = answered.await;
+        }
         self.task(id, own_turn_started()).await;
     }
 
@@ -854,11 +865,57 @@ mod tests {
         assert_eq!(kind(std::io::ErrorKind::NotFound.into()), None);
     }
 
+    /// The prompt `message` waits in `turn`: its turn's end, and what says that the client has its answer.
+    fn waits(turn: &mut Turn, message: &str) -> (oneshot::Receiver<Ended>, oneshot::Sender<()>) {
+        let ((answer, ended), (answering, answered)) = (oneshot::channel(), oneshot::channel());
+        turn.waiting = Some(Waiting { message: message.to_owned(), compacts: false, answer, answered });
+        (ended, answering)
+    }
+
+    /// Claude Code ends the prompt's turn and begins one by itself in one go.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_claude_code_begins_behind_a_prompts_is_told_once_the_client_has_the_answer() {
+        let folder = std::env::temp_dir().join(format!("codync-claude-behind-{}", uuid::Uuid::new_v4()));
+        let (files, _) = Files::write(&folder, "s1", &[]).expect("a folder for its files");
+        let (process, _lines) = Process::spawn(Path::new("cat"), &[], files, &[], Path::new("/")).expect("a process");
+        let (to_client, client) = tokio::io::duplex(1 << 16);
+        let session = Arc::new(Session {
+            id: "s1".to_owned(),
+            process,
+            client: Client::new(to_client),
+            config: Mutex::new(Config::from_initialize(&json!({}), false)),
+            turn: Mutex::default(),
+            tasks: Tasks::OwnTurns,
+            commands: Value::Null,
+            ended: AtomicBool::new(false),
+        });
+        let mut told = tokio::io::AsyncBufReadExt::lines(tokio::io::BufReader::new(client));
+        let mut reader = Reader::new();
+        let (ended, answering) = waits(&mut *session.turn.lock().await, "m1");
+        session.said(&mut reader, json!({"type": "result", "subtype": "success"})).await;
+        assert!(matches!(ended.await, Ok(Ended::Turn { .. })), "the prompt's turn is over");
+
+        let words =
+            json!({"type": "assistant", "message": {"id": "m2", "content": [{"type": "text", "text": "Next."}]}});
+        {
+            let mut goes_on = std::pin::pin!(session.said(&mut reader, words));
+            assert!(futures::poll!(&mut goes_on).is_pending(), "the answer is still on its way");
+            assert!(futures::poll!(std::pin::pin!(told.next_line())).is_pending(), "nothing is told before it");
+            drop(answering);
+            goes_on.await;
+        }
+        let first = told.next_line().await.expect("read").expect("a line");
+        let first: Value = serde_json::from_str(&first).expect("JSON");
+        assert_eq!(first["params"]["update"]["taskType"], "turn", "{first}");
+        session.stop().await;
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     #[test]
     fn a_cancelled_turn_ends_at_its_result_with_messages_claude_code_never_read() {
         let mut turn = Turn::default();
-        let (tx, _rx) = oneshot::channel();
-        turn.waiting = Some(Waiting { message: "prompt".to_owned(), compacts: false, answer: tx });
+        let _waits = waits(&mut turn, "prompt");
         turn.unread.extend(["prompt".to_owned(), "steered".to_owned()]);
         assert!(turn.take_waiting().is_none(), "an unread message is still part of the turn");
         turn.cancelled = true;
@@ -870,8 +927,7 @@ mod tests {
     #[test]
     fn an_interrupt_that_dequeued_the_prompts_message_ends_its_wait() {
         let mut turn = Turn::default();
-        let (tx, _rx) = oneshot::channel();
-        turn.waiting = Some(Waiting { message: "m1".to_owned(), compacts: false, answer: tx });
+        let _waits = waits(&mut turn, "m1");
         turn.unread.insert("m1".to_owned());
         turn.cancelled = true;
         assert!(turn.take_dequeued(&json!({})).is_none(), "a running turn ends at its result");

@@ -139,6 +139,7 @@ The same goes for an agent that keeps working towards a goal you gave it with a 
 A few agents differ:
 
 - **OpenCode:** a message you send while it works towards a goal waits until the goal ends or you press **Stop**. With Codex, Qwen Code, Kilo and DeepSeek Harness it goes out at the next pause.
+- **Codex, Kilo, DeepSeek Harness and Qwen Code in a [thread](#work):** a goal lasts only as long as the thread's turn. Qwen Code's ends when you send the thread a message, the others' with their first reply. For a longer goal, use the bot's chat.
 - **Kilo:** it doesn't say when it's done, so the bot can read as working for about 15 seconds after its last message, and as idle for about five seconds after its first reply.
 - **DeepSeek Harness:** if it gives a goal up without a word, the bot reads as working for up to ten minutes. When you press **Stop** while it works on its own, Codync closes the session so another step cannot start. Your next message reopens the same session.
 - **Qwen Code and OpenCode:** if such work fails, the chat doesn't say why, and no [fallback agent](/docs/agent-fallbacks) takes over.

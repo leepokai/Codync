@@ -7,9 +7,11 @@ use anyhow::{Context as _, Result, ensure};
 use cap_std::fs::Dir;
 use rusqlite::{OptionalExtension as _, Transaction, params};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-const DIR: &str = ".claude/workflows";
+fn directory() -> PathBuf {
+    Path::new(".claude").join("workflows")
+}
 
 pub(crate) struct Project {
     root: String,
@@ -35,7 +37,7 @@ fn valid(file: &str) -> bool {
 
 fn open(tx: &Transaction<'_>, root: &str) -> Result<Dir> {
     let root = location::checked_root(tx, root)?;
-    Ok(crate::opened::inside(root, Path::new(DIR), false)?)
+    Ok(crate::opened::inside(root, &directory(), false)?)
 }
 
 fn layout(tx: &Transaction<'_>, id: &str) -> Result<super::Graph> {
@@ -66,7 +68,7 @@ fn stamp(root: &str, file: &str, data: &[u8]) -> Result<String> {
 impl Project {
     pub(super) fn location(&self) -> Value {
         let root = Path::new(&self.root);
-        json!({"project":root.file_name().and_then(|s|s.to_str()),"file":root.join(DIR).join(&self.file),"readOnly":true})
+        json!({"project":root.file_name().and_then(|s|s.to_str()),"file":root.join(directory()).join(&self.file),"readOnly":true})
     }
 
     fn folder(&self, tx: &Transaction<'_>) -> Result<Dir> {
@@ -134,12 +136,25 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
                 continue;
             }
             let id = ids.get(&file);
-            rows.push(json!({"root":root,"file":file,"workflowId":id}));
+            rows.push(
+                json!({"root":root,"file":file,"path":Path::new(root).join(directory()).join(&file),"workflowId":id}),
+            );
             ensure!(rows.len() <= 1024, "too many project workflows");
         }
     }
     rows.sort_by(|a, b| (a["root"].as_str(), a["file"].as_str()).cmp(&(b["root"].as_str(), b["file"].as_str())));
-    Ok(json!({"files":rows,"unavailable":unavailable}))
+    // Keep the project-only list intact for callers that discover project files.
+    let mut review: Vec<_> = rows.iter().filter(|row| row["workflowId"].is_null()).cloned().collect();
+    db.with_immediate(|tx| {
+        let mut ids = tx.prepare("SELECT id FROM workflows ORDER BY updated_at DESC, id")?;
+        for id in ids.query_map([], |row| row.get::<_, String>(0))? {
+            let id = id?;
+            let location = location::describe(tx, &id)?;
+            review.push(json!({"workflowId":id,"file":location["file"]}));
+        }
+        Ok(())
+    })?;
+    Ok(json!({"files":rows,"reviewFiles":review,"unavailable":unavailable}))
 }
 
 pub(crate) fn review(db: &Store, root: &str, file: &str, approval: Option<&str>) -> Result<Value> {

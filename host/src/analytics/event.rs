@@ -412,6 +412,8 @@ pub enum Event {
     WorkflowFileMoved,
     WorkflowSharedRun,
     WorkflowProjectReviewed,
+    /// Preview or approval of a registered file.
+    WorkflowFileReviewed,
     WorkflowComposition,
     NativeWorkflowSeen,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
@@ -627,6 +629,9 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
+    /// A message of the user's still waited as the agent began its second turn by itself in the running one (`agent`,
+    /// `chat`): turns of its own go ahead of it.
+    OwnTurnBeforeMessage,
     /// An agent told to stop in two rounds it began after the user's Stop began a third (`agent`): that didn't end its goal.
     OwnTurnAfterStop,
     /// The user pressed Stop again, in a turn the agent began by itself right after a Stop pressed between two (`agent`,
@@ -1198,6 +1203,7 @@ impl Event {
             Self::NativeWorkflowSeen => "native_workflow_seen",
             Self::WorkflowComposition => "workflow_composition",
             Self::WorkflowSharedRun => "workflow_shared_run",
+            Self::WorkflowFileReviewed => "workflow_file_reviewed",
             Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
@@ -1282,6 +1288,7 @@ impl Event {
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",
+            Self::OwnTurnBeforeMessage => "own_turn_before_message",
             Self::OwnTurnAfterStop => "own_turn_after_stop",
             Self::StopBetweenRoundsLost => "stop_between_rounds_lost",
             Self::ThreadSettled => "thread_settled",

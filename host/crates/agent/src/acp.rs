@@ -4,7 +4,7 @@
 
 use super::process::Process;
 use crate::LockExt;
-use crate::events::Update;
+use crate::events::{Event, TaskKind, Update};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -97,6 +97,10 @@ impl Started {
 pub enum Incoming {
     /// A `session/update`, or an agent's own notification that says as much of a session ([`copilot`]).
     Update(Update),
+    /// The next message is the update that says the agent began a turn by itself in `session`. `answered`: the app's
+    /// last prompt it had answered by then. An answer goes to its [`Answer`], not through here, so nothing else says
+    /// whether the turn began before it or behind it.
+    OwnTurn { session: Option<String>, kind: TaskKind, answered: Option<i64> },
     /// Any other notification.
     Notification { method: String, params: Value },
     /// A request to the app.
@@ -164,8 +168,17 @@ type Pending = Arc<std::sync::Mutex<HashMap<i64, Waiter>>>;
 /// Who waits for a request's answer.
 struct Waiter {
     answer: oneshot::Sender<Result<Value, Value>>,
+    /// The request is a prompt.
+    prompt: bool,
     /// The compaction it asks for, in an agent that answers before it is over ([`kimi`]).
     compaction: Option<kimi::Asked>,
+}
+
+impl Waiter {
+    /// For the answer to `method` with `params`, which goes to `answer`.
+    fn of(method: &str, params: &Value, answer: oneshot::Sender<Result<Value, Value>>) -> Self {
+        Self { answer, prompt: method == "session/prompt", compaction: kimi::Asked::by(method, params) }
+    }
 }
 
 /// What the reader of an agent's output remembers from one line to the next.
@@ -173,6 +186,8 @@ struct Waiter {
 struct Heard {
     calls: calls::Calls,
     compactions: kimi::Compactions,
+    /// The last prompt whose answer was handed to its waiter.
+    answered: Option<i64>,
 }
 
 /// A JSON-RPC error answer (downcast from `request`'s error to read the code).
@@ -507,7 +522,7 @@ impl Acp {
     pub async fn send(&self, method: &str, params: Value) -> Result<Answer> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        self.pending.locked().insert(id, Waiter { answer: tx, compaction: kimi::Asked::by(method, &params) });
+        self.pending.locked().insert(id, Waiter::of(method, &params, tx));
         let turn = if opens_session(method) { self.opening.locked().take() } else { None };
         let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
@@ -603,6 +618,8 @@ pub struct Attached {
 pub(super) enum Dispatched {
     /// Queued in the inbox.
     Queued,
+    /// Queued as two messages: [`Incoming::OwnTurn`] and the update it is about.
+    OwnTurn,
     /// Answered pending request `id`.
     Answered(i64),
     /// Ignored or dropped.
@@ -631,7 +648,7 @@ fn dispatch(
             }
             let own_turn = own_turns::told(&method, &msg["params"]);
             if let Some(update) = own_turn.filter(|_| own_turns::admit(&method, &id, requests_writer)) {
-                return queued(inbox.send(Incoming::Update(update)).is_ok());
+                return queue_update(update, heard.answered, inbox);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
             queued(inbox.send(Incoming::Request(request)).is_ok())
@@ -641,7 +658,7 @@ fn dispatch(
             let ended = heard.compactions.update(&mut msg["params"], pending);
             let own_turn = own_turns::told(&method, &msg["params"]);
             let update = own_turn.unwrap_or_else(|| Update::parse(&msg["params"]));
-            let sent = queued(inbox.send(Incoming::Update(update)).is_ok());
+            let sent = queue_update(update, heard.answered, inbox);
             // Behind the update: the app reads that it is over before the answer that waited for it.
             if let Some(ended) = ended {
                 ended.answer(pending);
@@ -650,11 +667,11 @@ fn dispatch(
         }
         (Some(method), _) => {
             let told = copilot::model_call(&method, &msg["params"]);
-            let incoming = match told.or_else(|| own_turns::told(&method, &msg["params"])) {
-                Some(update) => Incoming::Update(update),
-                None => Incoming::Notification { method, params: msg["params"].clone() },
-            };
-            queued(inbox.send(incoming).is_ok())
+            if let Some(update) = told.or_else(|| own_turns::told(&method, &msg["params"])) {
+                return queue_update(update, heard.answered, inbox);
+            }
+            let params = msg["params"].clone();
+            queued(inbox.send(Incoming::Notification { method, params }).is_ok())
         }
         (None, Some(id)) => {
             let Some(id) = id.as_i64() else { return Dispatched::None };
@@ -663,6 +680,9 @@ fn dispatch(
                 return Dispatched::Answered(id);
             }
             let Some(waiter) = pending.locked().remove(&id) else { return Dispatched::None };
+            if waiter.prompt {
+                heard.answered = Some(id);
+            }
             let res = match msg.get("error") {
                 Some(err) => Err(err.clone()),
                 None => Ok(msg["result"].clone()),
@@ -672,6 +692,20 @@ fn dispatch(
         }
         _ => Dispatched::None,
     }
+}
+
+/// Queues `update` in `inbox`: one that says the agent began a turn by itself behind the word of which prompt it had
+/// `answered` by then.
+fn queue_update(update: Update, answered: Option<i64>, inbox: &mpsc::UnboundedSender<Incoming>) -> Dispatched {
+    let mut done = Dispatched::Queued;
+    if let Event::Task(task) = &update.event
+        && let Some(kind) = task.own_turn()
+    {
+        let _ = inbox.send(Incoming::OwnTurn { session: update.session.clone(), kind, answered });
+        done = Dispatched::OwnTurn;
+    }
+    // A closed inbox takes neither.
+    if inbox.send(Incoming::Update(update)).is_ok() { done } else { Dispatched::None }
 }
 
 /// Waits until every agent being stopped has exited or been killed: at most [`EXIT_GRACE`], then

@@ -14,6 +14,9 @@ const RESUMED: &str = "You've been resumed with your full conversation intact";
 /// What the chat says of a turn that doesn't.
 const STOPPED: &str = "Something went wrong in Codync, so this turn stopped. Send a message to go on.";
 
+/// What a bot is told of a task of its own that failed so.
+const WHY: &str = "something went wrong in Codync while it worked";
+
 impl Fixture {
     /// Breaks `bot`'s actor: whom it answers panics as the answer comes.
     async fn breaks(&self, bot: &str) {
@@ -154,7 +157,7 @@ async fn a_task_whose_thread_breaks_twice_fails_and_its_bot_hears_why() {
     assert_eq!(f.task("b")["status"], "working");
     f.breaks(&thread).await;
     f.until(|| f.task("b")["status"] == "failed").await;
-    f.until(|| f.all_prompts_of("b").iter().any(|prompt| prompt.contains(work::BROKE))).await;
+    f.until(|| f.all_prompts_of("b").iter().any(|prompt| prompt.contains(WHY))).await;
     assert_eq!(f.reported().await, ["thread: goes_on", "failed: actor_died", "thread: failed"]);
 }
 

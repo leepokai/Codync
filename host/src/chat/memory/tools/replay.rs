@@ -1,6 +1,6 @@
 //! Repeatable input-cost probe for the handoff renderer. The receiver is scripted, not a model.
 //! Routing, session persistence and real process restarts are separate integration tests.
-use super::search_history;
+use super::{Arc, BotConfig, Entry, Hub, search_history};
 use crate::agent::fallback::Reason;
 use crate::agent::fallback::carry::{Change, Cut, Failed, Recap, catch_up, said, takeover};
 use crate::chat::calls::context::tests::{bot, folder, hub};
@@ -46,8 +46,8 @@ fn first_action(input: &str) -> Action {
         Action::Outline
     } else if input.contains("Explain the status") && input.contains(HEAD) {
         Action::Explain
-    } else if input.contains(LOOKUP) && input.contains("Do not create another") {
-        Action::Reconcile
+    } else if input.contains("Do not create another") {
+        if input.contains(LOOKUP) { Action::Reconcile } else { Action::Missing }
     } else if input.contains(LIMIT) && input.contains(HEAD) {
         Action::Inspect
     } else {
@@ -78,81 +78,126 @@ async fn replay_handoff_inputs_until_the_first_supported_action() {
         transcripts.push((actor, entries));
     }
     for case in CASES {
-        let same = matches!(case, "shared-login" | "in-place-model");
-        let interrupted = matches!(case, "quota" | "chain" | "restart");
-        let (request, expected) = match case {
-            "reset" => ("Start an outline.", Action::Outline),
-            "fork-refused" => ("Explain the status.", Action::Explain),
-            _ if interrupted => ("Find the PR. Do not create another.", Action::Reconcile),
-            _ => ("Continue with PR #42.", Action::Inspect),
-        };
-        let live = Element::new(Tag::UserMessage).attr("id", "live").data(request).to_string();
         let mut samples = Vec::new();
         for (actor, entries) in &transcripts {
-            let last = entries.last().unwrap().id.as_str();
-            let started = Instant::now();
-            let history = if same || matches!(case, "reset" | "edited-rollover") { Vec::new() } else { said(entries) };
-            let change = match case {
-                "fork-refused" => Change::Chat,
-                "rewind" => Change::Rewind,
-                "reopen" => Change::Model,
-                _ => Change::Agent,
-            };
-            let reader = !matches!(case, "no-reader" | "fork-refused" | "reset" | "edited-rollover");
-            let recap = match case {
-                "reset" | "shared-login" | "in-place-model" => String::new(),
-                "edited-rollover" => format!("{LIMIT}\n{HEAD}"),
-                "return" | "chain" => catch_up(&history, None).unwrap(),
-                _ => Recap {
-                    from: "Atlas",
-                    change,
-                    said: &history,
-                    bookmark: reader.then_some(last),
-                    room: (change == Change::Rewind).then_some(12_000),
-                    ..Default::default()
-                }
-                .text(),
-            };
-            let attempt = if interrupted {
-                takeover(&[Failed {
-                    agent: "Atlas".into(),
-                    cut: Cut::Failed(Reason::UsageLimit),
-                    done: Some(format!("Commands run:\n- {LOOKUP} (didn't finish)")),
-                }])
-                .unwrap()
-            } else {
-                String::new()
-            };
-            let prior = if same { format!("{LIMIT}\n{HEAD}") } else { String::new() };
-            let mut input = format!("{PREFIX}\n{prior}\n{recap}\n{attempt}\n{live}");
-            assert_eq!(input.matches(request).count(), 1);
-            if case == "reset" {
-                assert!(!input.contains("PR #42"));
-            }
-            if !reader {
-                assert!(!input.contains("search_history"));
-            }
-            let mut bytes = input.len();
-            let mut reads = 0_usize;
-            if first_action(&input) == Action::Missing && reader {
-                let args = json!({"query":"PR #42"});
-                let page = search_history(&hub, actor, &args).await.unwrap();
-                assert_eq!(page["results"][0]["id"], entries[0].id);
-                write!(input, "\nsearch_history({args})\n{page}").unwrap();
-                bytes += input.len();
-                reads += 1;
-            }
-            assert!(!input.contains("withdrawn-secret"));
-            let action = first_action(&input);
-            assert!(action == expected || (case == "no-reader" && action == Action::Missing), "{case}: {action:?}");
-            samples.push((bytes.div_ceil(3), started.elapsed().as_micros(), reads, action == expected));
+            samples.push(sample(case, &hub, actor, entries).await);
         }
-        samples.sort_unstable_by_key(|s| s.0);
-        let median = samples[10].0;
-        let reads: usize = samples.iter().map(|s| s.2).sum();
-        let ok = samples.iter().filter(|s| s.3).count();
-        let p95 = samples[19].0;
-        samples.sort_unstable_by_key(|s| s.1);
-        println!("replay {case} {median} {p95} {} {} {reads} {ok}", samples[10].1, samples[19].1);
+        report(case, &mut samples);
     }
+}
+
+fn attempt(case: &str) -> String {
+    // A cold restart restores tried steps but no in-memory failed agents.
+    if !matches!(case, "quota" | "chain") {
+        return String::new();
+    }
+    let mut attempts = vec![Failed {
+        agent: "Atlas".into(),
+        cut: Cut::Failed(Reason::UsageLimit),
+        done: Some(format!("Commands run:\n- {LOOKUP} (didn't finish)")),
+    }];
+    if case == "chain" {
+        attempts.push(Failed {
+            agent: "Nova".into(),
+            cut: Cut::Failed(Reason::UsageLimit),
+            done: Some("Commands run:\n- git status".into()),
+        });
+    }
+    takeover(&attempts).unwrap()
+}
+
+fn render(case: &str, entries: &[Entry], live: &str, reader: bool) -> String {
+    let same = matches!(case, "shared-login" | "in-place-model");
+    let last = entries.last().unwrap().id.as_str();
+
+    let history = if same || matches!(case, "reset" | "edited-rollover") { Vec::new() } else { said(entries) };
+    let change = match case {
+        "fork-refused" => Change::Chat,
+        "rewind" => Change::Rewind,
+        "reopen" => Change::Model,
+        _ => Change::Agent,
+    };
+
+    let recap = match case {
+        "reset" | "shared-login" | "in-place-model" => String::new(),
+        "edited-rollover" => format!("{LIMIT}\n{HEAD}"),
+        "return" => catch_up(&history[1..], None).unwrap(),
+        _ => Recap {
+            from: "Atlas",
+            change,
+            said: &history,
+            bookmark: reader.then_some(last),
+            room: (change == Change::Rewind).then_some(12_000),
+            ..Default::default()
+        }
+        .text(),
+    };
+    let attempt = attempt(case);
+    let prior = if same {
+        format!("{LIMIT}\n{HEAD}")
+    } else if case == "return" {
+        LIMIT.to_owned()
+    } else {
+        String::new()
+    };
+    if case == "return" {
+        assert!(recap.contains(HEAD) && !recap.contains(LIMIT));
+    }
+    if case == "chain" {
+        assert!(attempt.contains("git status") && attempt.contains(LOOKUP));
+    }
+    format!("{PREFIX}\n{prior}\n{recap}\n{attempt}\n{live}")
+}
+
+type Sample = (usize, u128, usize, bool);
+
+async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]) -> Sample {
+    let started = Instant::now();
+    let interrupted = matches!(case, "quota" | "chain" | "restart");
+    let (request, expected) = match case {
+        "reset" => ("Start an outline.", Action::Outline),
+        "fork-refused" => ("Explain the status.", Action::Explain),
+        _ if interrupted => ("Find the PR. Do not create another.", Action::Reconcile),
+        _ => ("Continue with PR #42.", Action::Inspect),
+    };
+    let live = Element::new(Tag::UserMessage).attr("id", "live").data(request).to_string();
+    let reader = !matches!(case, "no-reader" | "fork-refused" | "reset" | "edited-rollover");
+    let mut input = render(case, entries, &live, reader);
+    assert_eq!(input.matches(request).count(), 1);
+    if case == "reset" {
+        assert!(!input.contains("PR #42"));
+    }
+    if !reader {
+        assert!(!input.contains("search_history"));
+    }
+    let mut bytes = input.len();
+    let mut reads = 0_usize;
+    if first_action(&input) == Action::Missing && reader {
+        let args = json!({"query":"PR #42"});
+        let page = search_history(hub, actor, &args).await.unwrap();
+        assert_eq!(page["results"][0]["id"], entries[0].id);
+        write!(input, "\nsearch_history({args})\n{page}").unwrap();
+        bytes += input.len();
+        reads += 1;
+    }
+    assert!(!input.contains("withdrawn-secret"));
+    let action = first_action(&input);
+    assert!(
+        action == expected || (matches!(case, "no-reader" | "restart") && action == Action::Missing),
+        "{case}: {action:?}"
+    );
+    if case == "return" {
+        assert_eq!(reads, 0);
+    }
+    (bytes.div_ceil(3), started.elapsed().as_micros(), reads, action == expected)
+}
+
+fn report(case: &str, samples: &mut [Sample]) {
+    samples.sort_unstable_by_key(|s| s.0);
+    let median = samples[10].0;
+    let reads: usize = samples.iter().map(|s| s.2).sum();
+    let ok = samples.iter().filter(|s| s.3).count();
+    let p95 = samples[19].0;
+    samples.sort_unstable_by_key(|s| s.1);
+    println!("replay {case} {median} {p95} {} {} {reads} {ok}", samples[10].1, samples[19].1);
 }

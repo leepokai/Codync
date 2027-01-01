@@ -1,7 +1,7 @@
 ---
 description: Read before migrating workflow graph execution or script conversion out of the host.
 status: built
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Standalone workflow core
@@ -24,7 +24,7 @@ Run the same graph decisions in the host and in an offline test with a fake exec
 |---|---|---|
 | Model, validation, outlines, graph traversal and transitions, shared trigger values, standalone executor tests | built | #1984 |
 | Portable script requests, parsing, canvas conversion and round-trip tests | built | #1985 |
-| Script engine decisions and host parity tests with isolation retained in the host | built | not recorded |
+| Script engine decisions and host parity tests with isolation retained in the host | built | #1986 |
 
 ## Open decisions
 

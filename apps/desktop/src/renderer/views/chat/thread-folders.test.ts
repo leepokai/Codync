@@ -44,7 +44,7 @@ test("a thread in a folder on another computer sends that folder and its place, 
 })
 
 test('the next new thread opens with what was picked for the last one, and follows its bot in the rest', () => {
-  const bot = { backend: 'claude', loginProfile: null, model: 'opus', modelOptions: { effort: 'high', speed: 'fast' }, worktreeMode: 'off' as const }
+  const bot = { backend: 'claude', loginProfile: null, model: 'opus', modelOptions: { effort: 'high', speed: 'fast' }, threadAgent: null, worktreeMode: 'off' as const }
   const sonnet = { id: 'sonnet', options: {} }
   const next = (setup: ThreadSetup, now: typeof bot | null = bot) => wire(openedSetup(wire(keptSetup(setup, now && bot)), now))
   assert.deepEqual(next({ cwd: '/p/x', place: 'worktree', model: sonnet }), { cwd: '/p/x', place: 'worktree', model: sonnet })
@@ -56,4 +56,18 @@ test('the next new thread opens with what was picked for the last one, and follo
   assert.deepEqual(next({ remote, place: 'here' }), { remote })
   assert.deepEqual(next({ remote, place: 'worktree' }), { remote, place: 'worktree' })
   assert.deepEqual(next({ cwd: '/p/x', backend: 'codex', model: sonnet }, null), { cwd: '/p/x' }, 'without a bot the computer keeps what it ran on')
+})
+
+test("the model picked for the last thread goes once Thread settings put the bot's threads on another agent or login", () => {
+  const sonnet = { id: 'sonnet', options: {} }
+  const on = (backend: string, loginProfile: string | null = null) => ({ backend, loginProfile, model: null, modelOptions: {} })
+  const bot = { ...on('claude'), model: 'opus', threadAgent: null, worktreeMode: 'off' as const }
+  const kept = wire(keptSetup({ cwd: '/p/x', model: sonnet }, bot))
+  assert.deepEqual(openedSetup(kept, { ...bot, threadAgent: on('claude') }), { cwd: '/p/x', model: sonnet }, 'the same agent and login')
+  assert.deepEqual(openedSetup(kept, { ...bot, threadAgent: on('codex') }), { cwd: '/p/x' })
+  assert.deepEqual(openedSetup(kept, { ...bot, threadAgent: on('claude', 'work') }), { cwd: '/p/x' })
+  const onCodex = { ...bot, threadAgent: { ...on('codex'), model: 'gpt-5' } }
+  const mini = { id: 'gpt-5-mini', options: {} }
+  assert.deepEqual(openedSetup(wire(keptSetup({ model: mini }, onCodex)), onCodex), { model: mini }, "one picked on the threads' own agent stays")
+  assert.deepEqual(wire(keptSetup({ model: { id: 'gpt-5', options: {} } }, onCodex)), {}, "the threads' own model is theirs to say")
 })

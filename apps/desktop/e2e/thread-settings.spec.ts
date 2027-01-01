@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, dropLoginProfile, openDetails, showView, twoMoreAgents } from './sandbox.ts'
+import { agents, api, attach, dropLoginProfile, keepPrefs, keyedLogin, openDetails, openPage, rosterRow, setPref, showView, twoMoreAgents } from './sandbox.ts'
 
 type Fallback = { backend: string; model?: string | null }
 type Bot = { backend: string; fallbacks: Fallback[]; threadAgent: Fallback | null; threadFallbacks: Fallback[] | null }
@@ -66,6 +66,47 @@ test("Thread settings sets the threads' own agent and fallbacks, keeps them, and
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     for (const id of logins) await dropLoginProfile(page, id).catch(() => {})
+    await browser.close()
+  }
+})
+
+// A new thread opens with the model picked for the last one, until Thread settings start the bot's threads on another agent.
+test("with Thread settings on, a new thread opens on the threads' agent and model, not on the model picked for the last one", async () => {
+  const { browser, page } = await attach()
+  const name = `New thread's agent e2e ${Date.now()}`
+  const restorePrefs = await keepPrefs(page, ['lastNewThread'])
+  let botId: string | undefined
+  let login: string | undefined
+  try {
+    const agent = (await agents(page)).find((b) => b.available && b.id !== 'kimi')!
+    login = await keyedLogin(page, agent.id, 'E2E key')
+    botId = (await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'kimi', connectors: [], skills: [], notify: false })).bot.id
+    const computerId = (await rosterRow(page, name).getAttribute('data-roster-row'))!.replace(`/${botId}`, '')
+    // As a thread started with the bot on another model than its own leaves it.
+    await setPref(page, 'lastNewThread', { ref: { computerId, botId }, setup: { backend: 'kimi', loginProfile: '', model: { id: 'picked-for-the-last', options: {} } } })
+
+    const start = page.locator('.new-thread')
+    const model = start.locator('.thread-option[title="Model"]')
+    const open = async () => {
+      await openPage(page, 'Bots')
+      await openPage(page, 'Threads')
+      await page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true }).click()
+      await expect(start.getByRole('heading', { name: `New thread with ${name}` })).toBeVisible()
+    }
+    await open()
+    await expect(model).toContainText('picked-for-the-last')
+
+    await api(page, 'updateBot', { id: botId, threadAgent: { backend: agent.id, loginProfile: login, model: 'the-threads-own', modelOptions: {} }, threadFallbacks: [] })
+    await open()
+    await expect(model).toContainText('the-threads-own')
+    await model.click()
+    await expect(page.locator('.model-picker .model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', `${agent.name} · E2E key`)
+    await page.keyboard.press('Escape')
+  } finally {
+    await restorePrefs()
+    await openPage(page, 'Bots').catch(() => {})
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    if (login) await dropLoginProfile(page, login).catch(() => {})
     await browser.close()
   }
 })

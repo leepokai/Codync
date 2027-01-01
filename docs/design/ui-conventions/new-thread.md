@@ -56,6 +56,8 @@ the last thread started on that desktop was, else with **No bot**, else with the
 (`lib/prefs.ts`), by `keptSetup` and `openedSetup` (`views/chat/thread-folders.ts`).
 
 - A bot picked in its menu, or by a group's `+`, starts as it is set up, as on the phones.
-- Permissions picked for a bot's thread, and an agent other than the bot's, were that thread's alone and aren't kept.
+- With a bot it starts on what the bot's threads start on (`threadsAgent`, as on the phones): with Thread settings on, its
+  threads' agent, login, model and permissions.
+- Permissions picked for a bot's thread, and another agent than that one, were that thread's alone and aren't kept.
 
 **Each device keeps its own**: the choice names a computer, so no one host could keep it for all of them.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AUTO_MODE } from '@shared/agent-mode'
-import { plainLogin } from '@shared/fallbacks'
+import { plainLogin, threadsAgent } from '@shared/fallbacks'
 import { folderName, type Bot } from '@shared/models'
 import { withLastChoice, type ThreadPlace, type ThreadSetup } from '@shared/work'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -97,7 +97,7 @@ export function ThreadStart({ bots, computers = [], of, last, choose, started, b
   const remoteRoots = remotes.find((r) => r.computer === remote?.computer)?.allowed?.folders ?? []
   // A host that can't start a thread on a login is sent none: each agent stays on its default login, the bot's on its own.
   const logins = store.startsThreadsOnLogins
-  const first = bot ?? plainLogin(store.hello?.backends ?? [], logins)
+  const first = bot ? threadsAgent(bot) : plainLogin(store.hello?.backends ?? [], logins)
   const backend = setup.backend ?? first.backend
   // Another agent than the one it starts on (the bot's, or `plainLogin`'s) starts on its default login.
   const loginProfile = setup.loginProfile !== undefined ? setup.loginProfile || null : backend === first.backend && (bot || !setup.backend) ? first.loginProfile ?? null : null
@@ -174,9 +174,9 @@ export function ThreadStart({ bots, computers = [], of, last, choose, started, b
     { title: 'Browse other folders', icon: 'folder', divider: true, action: () => setBrowsing(true) },
   ]
 
-  // On another agent than its bot's, a thread starts from that agent's own defaults.
-  const own = bot && backend === bot.backend ? bot : null
-  const approval = setup.approval ?? (own ? { mode: own.mode } : PLAIN_APPROVAL)
+  // On another agent than its bot's threads start on, a thread starts from that agent's own defaults.
+  const own = bot && backend === first.backend ? threadsAgent(bot) : null
+  const approval = setup.approval ?? (bot && own ? { mode: bot.threadMode ?? bot.mode } : PLAIN_APPROVAL)
   const ways = useModeMenu(approval.mode, models, (mode) => change({ approval: { mode } }))
   const model = setup.model ?? (own ? { id: own.model ?? null, options: own.modelOptions } : { id: null, options: {} })
 

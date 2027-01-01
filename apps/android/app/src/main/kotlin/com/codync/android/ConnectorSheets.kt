@@ -134,6 +134,7 @@ private enum class CustomMode { Command, Url, Config }
 
 /** The skill a details sheet shows: an installed one, or one from the [catalog]. */
 internal data class SkillRef(val id: String, val name: String, val description: String, val catalog: MarketSkill? = null) {
+    constructor(catalog: MarketSkill) : this("catalog/${catalog.source}", catalog.name, catalog.description, catalog)
     /** A catalog skill's folder in anthropics/skills. */
     val source: String? get() = catalog?.source
 }

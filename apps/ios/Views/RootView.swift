@@ -381,7 +381,6 @@ struct UsageSheet: View {
                 ComputerPicker(shown: store.computer) { id in
                     picked = id
                     UsageWidgets.select(id, in: accounts.storage)
-                    WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage")
                 }
             }
         }

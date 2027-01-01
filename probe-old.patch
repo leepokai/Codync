@@ -1,0 +1,32 @@
+diff --git a/apps/ios/Kit/Sources/CodyncKit/Design/KeyboardAway.swift b/apps/ios/Kit/Sources/CodyncKit/Design/KeyboardAway.swift
+index 1e0d928cbc..8a93496e26 100644
+--- a/apps/ios/Kit/Sources/CodyncKit/Design/KeyboardAway.swift
++++ b/apps/ios/Kit/Sources/CodyncKit/Design/KeyboardAway.swift
+@@ -110,12 +110,9 @@ private struct KeyboardAwayListener: UIViewRepresentable {
+         finger = touch
+         touched = touch.timestamp
+         landed = touch.location(in: nil)
+-        let under = touch.view.map { Array(sequence(first: $0, next: \.superview)) } ?? []
+-        let text = under.first { $0 is UITextInput }
+-        if gesture === drag { return text?.takesDrags != true }
+-        // A tap in a text puts the cursor there. A control has no gesture that would come before this one: a system bar's button
+-        // asks whether the finger is still on it only once the keyboard goes, and a half-height sheet has gone down by then.
+-        return text == nil && !under.contains { ($0 as? UIControl)?.isPressable == true }
++        let text = touch.view.flatMap { sequence(first: $0, next: \.superview).first { $0 is UITextInput } }
++        // A tap in a text puts the cursor there.
++        return gesture === drag ? text?.takesDrags != true : text == nil
+     }
+ 
+     public func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+@@ -159,11 +156,6 @@ private extension UIView {
+     }
+ }
+ 
+-private extension UIControl {
+-    /// A system bar draws its page's title as a control too, with nothing to press.
+-    var isPressable: Bool { isEnabled && (!allControlEvents.isEmpty || isContextMenuInteractionEnabled) }
+-}
+-
+ private extension UIGestureRecognizer {
+     /// A sheet is dragged down by the view round its page, and by the page itself once that has nothing more above to scroll
+     /// to. That view tells a sheet's page, not its presenter: the share sheet's is in another app.

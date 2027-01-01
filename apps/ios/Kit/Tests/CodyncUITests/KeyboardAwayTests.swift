@@ -148,6 +148,18 @@ private final class Finger: UITouch {
             let place = bar.convert(CGPoint(x: x(bar.bounds), y: bar.bounds.midY), to: page.window)
             return page.window.hitTest(place, with: nil).map(page.heard)
         }
+        _ = await until { heard { $0.maxX - 38 } == [.drag] }
+        if let bar = page.window.first(UINavigationBar.self) {
+            print("PROBE bar", bar.convert(bar.bounds, to: page.window), "window", page.window.bounds, page.window.safeAreaInsets)
+            for x in stride(from: 10.0, through: bar.bounds.width - 5, by: 20) {
+                let place = bar.convert(CGPoint(x: x, y: bar.bounds.midY), to: page.window)
+                let hit = page.window.hitTest(place, with: nil)
+                let chain = hit.map { Array(sequence(first: $0, next: \.superview)).map { view in
+                    String(describing: type(of: view)) + ((view as? UIControl).map { "<control on:\($0.isEnabled) events:\($0.allControlEvents.rawValue) menu:\($0.isContextMenuInteractionEnabled)>" } ?? "")
+                } } ?? []
+                print("PROBE x", x, heard { _ in x } as Any, chain.prefix(7).joined(separator: " < "))
+            }
+        } else { print("PROBE no bar") }
         #expect(await until { heard { $0.maxX - 38 } == [.drag] }, "the ✓")
         #expect(heard { $0.midX } == [.tap, .drag], "the title")
     }

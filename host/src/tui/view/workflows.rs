@@ -415,7 +415,7 @@ fn add_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, edit: &Workflow
 fn status_face(status: &str) -> ratatui::style::Style {
     let t = theme();
     match status {
-        "done" => t.green,
+        "done" => t.secondary,
         "failed" => t.red,
         "approval" => t.amber,
         "running" | "stopping" => t.bold,
@@ -441,7 +441,15 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
     };
     let steps = run["steps"].as_array().map_or(&[][..], Vec::as_slice);
     let title = |step: &serde_json::Value| run_step_name(step["title"].as_str().unwrap_or("")).into_owned();
-    let state = |step: &serde_json::Value| tr(status_word(step["status"].as_str().unwrap_or("")));
+    let state = |step: &serde_json::Value| match step["status"].as_str().unwrap_or("") {
+        "done" => Cow::Borrowed("✓"),
+        "running" => Cow::Borrowed("▶"),
+        "approval" => Cow::Borrowed("?"),
+        "failed" => Cow::Borrowed("✗"),
+        "stopped" => Cow::Borrowed("■"),
+        "skipped" => Cow::Borrowed("↷"),
+        other => tr(status_word(other)),
+    };
     let cut = steps.get(page.cursor).filter(|step| w(&title(step)) + 2 + w(&state(step)) > usize::from(inner.width));
     let keys = if native {
         "Read only"
@@ -780,6 +788,14 @@ mod tests {
         assert!(!shown(&app).contains("try again"));
         app.on_key(KeyCode::Down.into());
         assert!(shown(&app).contains("try again"), "{}", shown(&app));
+    }
+
+    #[tokio::test]
+    async fn completed_steps_use_a_check_instead_of_repeating_done() {
+        let run = json!({"id":"r","number":1,"status":"running","steps":[{"id":"a","title":"Plan","status":"done"}]});
+        let app = on(WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() })));
+        let screen = shown(&app);
+        assert!(screen.contains("Plan") && screen.contains('✓') && !screen.contains("Done"), "{screen}");
     }
 
     #[tokio::test]

@@ -400,6 +400,8 @@ pub enum Event {
     WorkflowStepRan,
     /// Whether the host accepted a request to retry a workflow step.
     WorkflowStepRetried,
+    /// Opening a workflow step transcript, excluding pagination and refresh.
+    WorkflowActivityOpened,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
@@ -1207,6 +1209,7 @@ impl Event {
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowStepRetried => "workflow_step_retried",
+            Self::WorkflowActivityOpened => "workflow_activity_opened",
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",

@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Row
@@ -88,28 +86,31 @@ import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 
+/** How often a shown thread's pull request is looked up again. */
+private const val PR_REFRESH_MS = 2 * 60 * 1000L
+
 /**
  * The thread of [bot]'s task [taskId] in the chat's own form (the desktop's `ThreadChat`, iOS `ThreadChatView`): the
  * user's messages and the thread's replies as the chat's bubbles, what it put in the bot's chat (a card to answer, a file,
  * an artifact) as the chat's own rows, what it was told folded on top, and while it works the chat's working line with
- * its steps. On top: Back, the bot (a thread without a bot: its agent) and the title over how it stands, its pull request,
- * and one capsule with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Open chat ([openChat]; none
- * in the bot's details), Details ([openDetails], the bot's details; none for a thread without a bot, nor [inDetails],
- * pushed inside them), Stop, copy, Drop). A plan thread adds its plan to the capsule (a sheet with it), `Planning · read
- * only` under the title and its links to the work started from it (a working thread: to its plan), which open those threads
- * ([openThread]). Under it: the chat's composer writing to the thread, with the agent it runs on and where it works; for a
- * routine's run or another bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it
- * opens and kept current from the computer's events (`AppStore.loadThread`).
+ * its steps. It stands on the Threads tab as [tabs] say, or with none in the bot's details, whose page [back] leaves. On top: the button to
+ * the thread list, or Back, the bot (a thread without a bot: its agent) and the title over how it stands, its pull request, and one capsule
+ * with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Open chat ([openChat]; none in the details), Details
+ * ([openDetails], the bot's details; none for a thread without a bot, nor inside them), Stop, copy, Drop). A plan thread adds its plan to
+ * the capsule (a sheet with it), `Planning · read only` under the title and its links to the work started from it (a working thread: to its
+ * plan), which open those threads ([openThread]). Under it: the chat's composer writing to the thread, with the agent it runs on and where
+ * it works; for a routine's run or another bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it
+ * opens and kept current from the computer's events (`AppStore.loadThread`). [last]: the task as it was last seen, shown while its bot's
+ * work lacks it.
  */
-/** How often a shown thread's pull request is looked up again. */
-private const val PR_REFRESH_MS = 2 * 60 * 1000L
-
-@Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, inDetails: Boolean,
+@Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, tabs: ChatOnTabs?,
     openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openThread: (String) -> Unit, back: () -> Unit,
-    openChat: ((WorkTask) -> Unit)? = null) {
-    AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Thread))
+    openChat: ((WorkTask) -> Unit)? = null, last: WorkTask? = null) {
+    // Its tab stays alive behind another one, where nobody reads it: a notification opens another bot's chat on the Bots tab.
+    val onScreen = LocalTabShown.current
+    if (onScreen) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Thread))
     // The task as it is now, kept as last seen once it leaves the box.
-    var work by remember(taskId) { mutableStateOf<WorkTask?>(null) }
+    var work by remember(taskId) { mutableStateOf(last) }
     bot.work.firstOrNull { it.id == taskId }?.let { if (it != work) work = it }
     val task = work
     // A task already gone from the box when its thread is asked for has nothing to show.
@@ -122,10 +123,12 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var loaded by remember(threadId) { mutableStateOf(threadId == null) }
     var error by remember(threadId) { mutableStateOf<String?>(null) }
     var attempt by remember(threadId) { mutableIntStateOf(0) }
-    // Read again when the link comes back (its catch-up carries no thread entries), when its hello says another host
-    // version (the transcript is asked for by it) and when the thread's turn ends (its last rows).
-    LaunchedEffect(threadId, attempt, online, state.hello?.text("version"), live) {
-        if (threadId == null) return@LaunchedEffect
+    // Read once somebody looks: its tab opens with it at every launch. Again when the link comes back (its catch-up
+    // carries no thread entries), when its hello says another host version (the transcript is asked for by it) and when
+    // the thread's turn ends (its last rows).
+    val wanted = onScreen || loaded
+    LaunchedEffect(threadId, attempt, online, state.hello?.text("version"), live, wanted) {
+        if (threadId == null || !wanted) return@LaunchedEffect
         try { store.loadThread(bot.id, threadId); loaded = true; error = null }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message ?: "Couldn't complete the action." }
@@ -135,11 +138,11 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     // The answer shows while the task's own `pr` is still what it was when asked: a late answer never replaces a newer one.
     var shown by remember(threadId) { mutableStateOf<Pair<ShownPull, PullRequest?>?>(null) }
     val carried by rememberUpdatedState(task.pr)
-    LaunchedEffect(bot.id, threadId) {
-        if (threadId == null) return@LaunchedEffect
+    LaunchedEffect(bot.id, threadId, onScreen) {
+        if (threadId == null || !onScreen) return@LaunchedEffect
         while (true) {
-            val asked = carried
-            store.refreshThreadPr(bot.id, threadId)?.let { shown = it to asked }
+            val before = carried
+            store.refreshThreadPr(bot.id, threadId)?.let { shown = it to before }
             kotlinx.coroutines.delay(PR_REFRESH_MS)
         }
     }
@@ -149,10 +152,10 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         threadId?.let(store::watchThread)
         onDispose { threadId?.let(store::closeThread) }
     }
-    // Read only while its tab shows: a notification opens another bot's chat on the Bots tab, the Threads tab staying composed.
-    val onScreen = LocalTabShown.current
-    DisposableEffect(threadId, onScreen) {
-        if (threadId == null || !onScreen) return@DisposableEffect onDispose {}
+    // Nor is it read while the drawer covers it.
+    val read = onScreen && !LocalStandsAside.current
+    DisposableEffect(threadId, read) {
+        if (threadId == null || !read) return@DisposableEffect onDispose {}
         store.showThread(threadId)
         onDispose { store.hideThread(threadId) }
     }
@@ -196,15 +199,16 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     }
     var composerHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    // Over the Threads tab it fills the screen and the chat scrolls under the status bar; in the bot's details, its sheet.
-    val top = if (inDetails) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // On the Threads tab it fills the screen and the chat scrolls under the status bar; in the bot's details, its sheet.
+    val top = if (tabs == null) 0.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The header's bottom: it grows with a plan's lines under the title.
     val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + GLASS_HEADER_HEIGHT)
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
         HeaderEdge(headerBottom, plan = task.kind == TaskKind.Plan || planLinks(task, bot.work).from != null)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
-        val details = openDetails?.takeIf { !inDetails }
+        if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
+        val details = openDetails?.takeIf { tabs != null }
         val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
             openChat = openChat?.let { open -> { open(task) } },
@@ -214,17 +218,18 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             openLink = { uri.open(it, OutboundLink.PullRequest) }, run = { action ->
                 // The usage guard's setting is the bot's Settings, over the thread.
                 store.runWork(action, task, bot, ask = { question = it }, settings = { openDetails?.invoke(DetailsRequest(DetailsTab.Settings)) })
-                // Dropped, the task is gone from the box: nothing is left to show here.
-                if (action == WorkAction.Drop) back()
+                // Dropped, the task is gone from the box: nothing is left to show here. The tab goes on without it ([ThreadsPlace.without]).
+                if (action == WorkAction.Drop && tabs == null) back()
             }, switchBack = task.fallback?.let { fallback ->
                 StatusAction(fill(tr("Switch back to {agent}"), "agent" to backendName(state, fallback.head.agent))) { store.switchBack(bot.id, task.id) }
             }, home = state.home) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
-        ThreadHeader(bot, task, pr, state, showsWhere = !talks, back, actions, showUsage = { showingUsage = true }, showWords = { showingWords = true },
+        ThreadHeader(bot, task, pr, state, showsWhere = !talks, tabs, back, actions, showUsage = { showingUsage = true }, showWords = { showingWords = true },
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
-            .then(if (inDetails) Modifier else Modifier.imePadding().navigationBarsPadding())) {
+            .then(if (tabs == null) Modifier else Modifier.overTabs(tabs.room))) {
+            tabs?.requests?.invoke()
             ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
         }
     }) {
@@ -368,16 +373,16 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 }
 
 /**
- * Back, the bot (a thread without a bot: the agent it runs on) and the task's title (a tap opens [showWords]) over one quiet line (its status and
- * how long its thread has run, then where it works when the composer's row doesn't say: [showsWhere]), its pull request
- * (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the ring of its
- * plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
+ * The button its tab gives it ([tabs]), else [back], the bot (a thread without a bot: the agent it runs on) and the task's title (a tap opens
+ * [showWords]) over one quiet line (its status and how long its thread has run, then where it works when the composer's row doesn't say:
+ * [showsWhere]), its pull request (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the
+ * ring of its plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
  */
-@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, back: () -> Unit,
+@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, tabs: ChatOnTabs?, back: () -> Unit,
     actions: ThreadMenuActions, showUsage: () -> Unit, showWords: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
     Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(horizontal = Space.s16).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
-        GlassBackButton(back)
+        if (tabs == null) GlassBackButton(back) else tabs.leading()
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s2)) {
             Row(Modifier.testTag("thread-title").plainButton(action = showWords), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Space.s8)) {

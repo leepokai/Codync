@@ -35,22 +35,38 @@ import kotlinx.coroutines.launch
     /** The list takes the whole screen, nothing of the page beside it: while something is searched for in it. */
     var fillsScreen by mutableStateOf(false)
         private set
+    /** What it lists. */
+    var list by mutableStateOf(DrawerList.Bots)
+        private set
+    /** The threads have been asked for once: their list is kept from then on. */
+    var listsThreads by mutableStateOf(false)
+        private set
     private var screen = 1f
-    private var list = 1f
+    private var room = 1f
     private var grabbed = 0f
     private var openedBy = DrawerOpening.Button
     private var motion: Job? = null
-    private val width get() = if (fillsScreen) screen else list
+    private val width get() = if (fillsScreen) screen else room
 
     /** How much of the list is out, from 0 to 1. */
-    val progress: Float get() = minOf(1f, x / list)
+    val progress: Float get() = minOf(1f, x / room)
 
-    /** On a [screen] this wide, of which the list takes [list]. */
-    fun fit(screen: Float, list: Float) {
+    /** On a [screen] this wide, of which the list takes [room]. */
+    fun fit(screen: Float, room: Float) {
         this.screen = screen
-        this.list = list
+        this.room = room
         if (isOpen) rest(true)
     }
+
+    /** Puts [list] in it; never while some of the other is on the screen. */
+    fun turnTo(list: DrawerList) {
+        if (isShown) return
+        this.list = list
+        if (list == DrawerList.Threads) listsThreads = true
+    }
+
+    /** Whether [list] is on the screen, or some of it. */
+    fun shows(list: DrawerList): Boolean = isShown && this.list == list
 
     fun fill(whole: Boolean) {
         if (whole == fillsScreen) return
@@ -66,7 +82,7 @@ import kotlinx.coroutines.launch
     /** [ended]: what closed it, for `drawer_used`; [velocity]: that of the finger that let the page go. */
     fun close(ended: DrawerEnd = DrawerEnd.Closed, velocity: Float = 0f) {
         if (!isOpen) return
-        Analytics.capture(AnalyticsEvent.DrawerUsed(openedBy, ended))
+        Analytics.capture(AnalyticsEvent.DrawerUsed(list, openedBy, ended))
         rest(false, velocity)
     }
 
@@ -104,6 +120,9 @@ import kotlinx.coroutines.launch
     companion object {
         /** What the list's bar needs. */
         val WIDTH = 354.dp
+
+        /** Narrower than this, as on a phone 320 wide, the bar has room for its title only without the account button's arrow. */
+        val TIGHT = 300.dp
 
         /** On a narrow [screen] less: the 44 left beside it close the drawer. */
         fun width(screen: Dp): Dp = minOf(WIDTH, screen - 44.dp)

@@ -68,7 +68,6 @@ onFlowComplete:
       STEP: started
       MODEL: e2e-thread
 # In the thread, its own model chip: a pick moves this thread, not its bot.
-- runFlow: subflows/open-box.yaml
 - tapOn:
     id: "thread-model"
 - runFlow: subflows/model-panel-shown.yaml

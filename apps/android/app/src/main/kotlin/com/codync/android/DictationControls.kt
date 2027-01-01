@@ -45,8 +45,8 @@ import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.delay
 
-/** Dictation beside send / call (iOS `Composer.micButton`): the mic and its engine menu ([menu]) in one light capsule. */
-@Composable internal fun DictationButton(dictation: Dictation, store: AppStore, service: (Context) -> DictationService, height: Dp, menu: Modifier, draft: () -> String,
+/** Dictation beside send / call (iOS `Composer.micButton`): the mic and its engine menu in one light capsule. */
+@Composable internal fun DictationButton(dictation: Dictation, store: AppStore, service: (Context) -> DictationService, height: Dp, draft: () -> String,
     edit: ((String) -> String) -> Unit) {
     val context = LocalContext.current
     val start = { dictation.start(draft(), service(context), edit) }
@@ -62,7 +62,7 @@ import kotlinx.coroutines.delay
         }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
             Symbol("mic", size = 18.dp, tint = Palette.secondary)
         }
-        DictationEngineMenu(store, menu.height(height))
+        DictationEngineMenu(store, height)
     }
 }
 
@@ -73,13 +73,13 @@ import kotlinx.coroutines.delay
 }
 
 /** Beside the mic, in its capsule: which speech dictation uses, on-device or a provider on the user's own key. */
-@Composable private fun DictationEngineMenu(store: AppStore, modifier: Modifier) {
+@Composable private fun DictationEngineMenu(store: AppStore, height: Dp) {
     val choices = remember { store.voiceChoices() }
     var engine by remember { mutableStateOf(choices.dictation) }
     DropdownMenu({
         listOf(MenuItem("On device", selected = engine == null) { engine = null; choices.dictation = null }) +
             VoiceProvider.entries.map { provider -> MenuItem(provider.title, selected = engine == provider) { engine = provider; choices.dictation = provider } }
-    }, modifier, label = "Dictation engine") {
+    }, Modifier.height(height), label = "Dictation engine") {
         // The capsule's end is part of the tap area, away from the mic, as on the iPhone.
         Symbol("chevron.up", Modifier.padding(end = Space.s6).width(20.dp).wrapContentWidth(), size = 12.dp, tint = Palette.secondary)
     }

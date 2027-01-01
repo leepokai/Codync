@@ -47,8 +47,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | Threads the same way as Bots, on the iPhone: the last thread, its list in the drawer, ＋ beside ⋯ | building | |
 | The same on Android | building | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | building | |
-| The message box is one row until it is tapped | building | |
-| The tabs give way while the user types or reads back | open | |
+| The message box is one row until it is tapped; the tabs give way while the user types or reads back | open | |
 | A call's bar on all three tabs, search over the whole screen, bots by status, the iPad's standing sidebar; what this replaces is taken out | open | |
 
 ## Open decisions

@@ -11,7 +11,6 @@ import {
   FunnelSimple,
   ListChecks,
   MagnifyingGlass,
-  Microphone,
   PencilSimple,
   Plus,
   Robot,
@@ -368,14 +367,8 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
   }
 }
 
-/** The message box (ComposerRows.swift): one row at rest; tapped, or with words in it, the words stand over the buttons. */
-const BOX = { row: 48, rows: 86, button: 34 };
-
-function Composer({ chat, send, stop, written }: { chat: Chat; send: (text: string) => void; stop: () => void; written: (over: boolean) => void }) {
+function Composer({ chat, send, stop }: { chat: Chat; send: (text: string) => void; stop: () => void }) {
   const [draft, setDraft] = useState("");
-  const [focused, setFocused] = useState(false);
-  const over = focused || !!draft;
-  useEffect(() => written(over), [over, written]);
   const busy = chat.activity !== null;
   const group = !!chat.members;
   const placeholder = group ? "Message · @ to pick" : busy ? `Queue a message for ${chat.name}` : `Ask ${chat.name}`;
@@ -391,34 +384,18 @@ function Composer({ chat, send, stop, written }: { chat: Chat; send: (text: stri
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <form onSubmit={submit} className="absolute inset-x-[16px] bottom-[49px] z-20">
-      <div
-        // A press beside the words writes too, without taking the focus from them first.
-        onMouseDown={(e) => {
-          if (e.target instanceof Element && e.target.closest("button, input")) return;
-          e.preventDefault();
-          inputRef.current?.focus();
-        }}
-        className={`relative p-[7px] transition-[border-radius] duration-200 motion-reduce:transition-none ${glass} focus-within:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.07)]`}
-        style={{ borderRadius: over ? 22 : BOX.row / 2 }}
-      >
-        <div
-          className="transition-[padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-          // At rest the words stand between the + and the buttons at the end; a group has only Send here.
-          style={over ? { padding: `2px 0 ${BOX.button + 2}px` } : { padding: group ? `0 ${BOX.button}px 0 0` : `0 ${BOX.button * 2 + 20}px 0 ${BOX.button}px` }}
-        >
-          <input
-            ref={inputRef}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            className="h-[34px] w-full min-w-0 bg-transparent px-[10px] text-[17px] text-ellipsis outline-none placeholder:text-[#B4B4B4]"
-            style={{ color: palette.text }}
-          />
-        </div>
-        <div className="pointer-events-none absolute inset-x-[7px] bottom-[7px] flex items-center gap-[8px] [&>button]:pointer-events-auto">
+      {/* Two layers, as in the apps: the field, then the +, what the bot runs on and send / stop / call. */}
+      <div className={`flex flex-col gap-[4px] rounded-[22px] p-[8px] ${glass} focus-within:shadow-[0_0_0_1px_rgba(0,0,0,0.25),0_6px_18px_rgba(0,0,0,0.07)]`}>
+        <input
+          ref={inputRef}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          className="h-[30px] min-w-0 bg-transparent px-[10px] pt-[8px] text-[17px] outline-none placeholder:text-[#B4B4B4]"
+          style={{ color: palette.text }}
+        />
+        <div className="flex items-center gap-[8px]">
           {!group && (
             <button
               type="button"
@@ -432,26 +409,10 @@ function Composer({ chat, send, stop, written }: { chat: Chat; send: (text: stri
           )}
           <span className="flex-1" />
           {!group && (
-            <span
-              aria-hidden={!over}
-              className={`flex items-center gap-[4px] px-[8px] text-[15px] transition-opacity duration-200 motion-reduce:transition-none ${over ? "" : "opacity-0"}`}
-              style={{ color: palette.secondary }}
-            >
+            <span className="flex items-center gap-[4px] px-[8px] text-[15px]" style={{ color: palette.secondary }}>
               Default
               <CaretDown size={10} weight="bold" color={palette.tertiary} />
             </span>
-          )}
-          {!group && (
-            <button
-              type="button"
-              aria-label="Dictate"
-              title="Dictation is in the app"
-              onClick={() => inputRef.current?.focus()}
-              className={`flex size-[34px] shrink-0 items-center justify-center rounded-full ${focus} ${press}`}
-              style={{ background: palette.bubbleAgent }}
-            >
-              <Microphone size={16} color={palette.text} />
-            </button>
           )}
           <motion.button
             type="submit"
@@ -495,13 +456,12 @@ export function Thread({
 }) {
   const reduce = useReducedMotion();
   const scroller = useRef<HTMLDivElement>(null);
-  const [writing, setWriting] = useState(false);
   const members = chat.members?.map((id) => faceOf(chats.find((m) => m.id === id)!));
   const count = chat.entries.length;
   useEffect(() => {
     const el = scroller.current;
     el?.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
-  }, [count, chat.activity, reduce, writing]);
+  }, [count, chat.activity, reduce]);
   // The approval was waiting 1:36 when the demo opens, like the screenshot.
   const since = chat.activity?.needs ? 96 : 0;
   return (
@@ -529,9 +489,7 @@ export function Thread({
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[132px] bg-[linear-gradient(#fff_78%,rgba(255,255,255,0))]" />
       <div
         ref={scroller}
-        className="absolute inset-0 overflow-y-auto px-[16px] pt-[132px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        // It ends 9 over the box, which stands 49 from the bottom.
-        style={{ paddingBottom: 58 + (writing ? BOX.rows : BOX.row) }}
+        className="absolute inset-0 overflow-y-auto px-[16px] pt-[132px] pb-[142px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         aria-label={`Conversation with ${chat.name}`}
         role="log"
       >
@@ -559,7 +517,7 @@ export function Thread({
         </div>
       </div>
       <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[96px] bg-[linear-gradient(rgba(255,255,255,0),#fff_45%)]" />
-      <Composer key={chat.id} chat={chat} send={send} stop={stop} written={setWriting} />
+      <Composer key={chat.id} chat={chat} send={send} stop={stop} />
       <HomeIndicator />
     </div>
   );

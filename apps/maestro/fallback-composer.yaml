@@ -15,7 +15,6 @@ onFlowComplete:
 - runScript: fallback-banner.js
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
-- runFlow: subflows/open-box.yaml
 - tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
 # One line: why it runs on Codex in short (the whole sentence its accessibility label), and the way back.
@@ -47,5 +46,4 @@ onFlowComplete:
       MODEL: e2e-step-model
 - takeScreenshot: fallback-composer
 - runFlow: subflows/model-panel-close.yaml
-- runFlow: subflows/open-box.yaml
 - assertVisible: "e2e-step-model"

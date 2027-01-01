@@ -50,6 +50,25 @@ test('an update that did not install says what to do each time, and offers a ret
   })
 })
 
+test('the dialog of an update that did not install keeps its answer while it closes for the next try', async () => {
+  await inWindow(async (page) => {
+    const dialog = page.getByRole('alertdialog', { name: 'Codync is still on version' })
+    await showUpdate(page, { ...release, error: { kind: 'mustMove', chosen: true } })
+    await expect(dialog).toBeVisible()
+    const answers = await dialog.evaluateHandle((card) => {
+      const seen = new Set<string>()
+      const look = () => { for (const button of card.querySelectorAll('button')) seen.add(button.textContent) }
+      look()
+      new MutationObserver(look).observe(card, { subtree: true, childList: true, characterData: true })
+      return seen
+    })
+    // The menu bar's Retry starts one with the dialog still open.
+    await showUpdate(page, { error: null })
+    await expect(dialog).toHaveCount(0)
+    expect(await answers.evaluate((seen) => [...seen])).toEqual(['OK'])
+  })
+})
+
 test('the Update badge says on hover that an update did not install, and leaves what the system said to Settings', async () => {
   await inWindow(async (page) => {
     const badge = page.locator('.nav-rail .update-badge')

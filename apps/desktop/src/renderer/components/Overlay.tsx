@@ -107,10 +107,10 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
   children?: ReactNode
 }) {
   const tr = useTr()
-  const last = useRef({ title, message, actions, children })
+  const last = useRef({ title, message, actions, cancel, children })
   const card = useRef<HTMLDivElement>(null)
   const id = useId()
-  if (open) last.current = { title, message, actions, children }
+  if (open) last.current = { title, message, actions, cancel, children }
   const dismiss = () => {
     onCancel?.()
     onClose()
@@ -132,9 +132,9 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
             </ScrollPage>
             {shownContent.children}
             <div className="dialog-buttons">
-              {cancel !== null ? (
+              {shownContent.cancel !== null ? (
                 <DialogButton autofocus onClick={dismiss}>
-                  {tr(cancel)}
+                  {tr(shownContent.cancel)}
                 </DialogButton>
               ) : null}
               {shownContent.actions.map((a) => (

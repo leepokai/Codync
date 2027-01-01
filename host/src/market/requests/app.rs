@@ -193,7 +193,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// "Composio MCP" gets the id `composio-mcp`, which starts as a connected app's does.
+    /// Through 2.67.0 "Composio MCP" got the id `composio-mcp`, which starts as a connected app's does.
     #[tokio::test]
     async fn a_composio_connector_named_like_a_connected_app_can_be_completed_and_removed() {
         let (hub, dir) = requests::tests::fixture();
@@ -215,6 +215,24 @@ mod tests {
             dispatch(&hub, &Caller::Local, method, body).await.unwrap_or_else(|e| panic!("{method}: {e:#}"));
         }
         assert_eq!(connectors(&hub.store).expect("connectors"), []);
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn an_apps_card_is_not_completed_by_a_connector_that_has_the_apps_id() {
+        let (hub, dir) = requests::tests::fixture();
+        update_connectors(&hub.store, |all| {
+            all[0].id = "composio-gmail".into();
+            all[0].env.insert("API_KEY".into(), "test-private-key".into());
+            Ok(())
+        })
+        .expect("installed, and it works");
+        let args = json!({"reason": "Connect Gmail to send the report"});
+        let asked = post(&hub, "bot", "bot", &args, for_app(&hub.store, "gmail").await).expect("asked");
+        let finished = requests::finish(&hub, &json!({"entryId": asked["requestId"]})).await;
+        let error = finished.expect_err("Gmail isn't connected");
+        assert_eq!(error.to_string(), "Set up Composio in Extensions first.");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

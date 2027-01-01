@@ -283,7 +283,10 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
         .as_str()
         .or(args["connectorId"].as_str())
         .ok_or_else(|| anyhow!("choose a connector"))?;
-    if kind != RequestKind::App {
+    if kind == RequestKind::App {
+        // By the app the card names: a connector can have its id (`composio::toolkit_of`).
+        super::verify::app(&hub.store, text(request, "toolkit")?).await?;
+    } else {
         super::update_connectors(&hub.store, |all| {
             let c = all.iter_mut().find(|c| c.id == connector_id).ok_or_else(|| anyhow!("unknown connector"))?;
             if request["connectorId"].is_null() && request["registryName"].as_str() != c.registry_name.as_deref() {
@@ -307,8 +310,8 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
             }
             Ok(())
         })?;
+        super::verify::verify(&hub.store, connector_id, hub.port).await?;
     }
-    super::verify::verify(&hub.store, connector_id, hub.port).await?;
     // The check can take a while, and removing the connector meanwhile cancels the request (`connector_removed`).
     waiting(hub, id)?;
     let bot = text(request, "botId")?;

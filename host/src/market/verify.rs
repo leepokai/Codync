@@ -10,14 +10,19 @@ use tokio::{
 
 pub async fn verify(store: &Store, id: &str, port: u16) -> Result<Value> {
     if let Some(toolkit) = super::composio::toolkit_of(store, id)? {
-        let connections = super::composio::refresh(store).await?;
-        if connections.iter().any(|c| c.toolkit == toolkit && c.active()) {
-            return Ok(json!({"status":"ready"}));
-        }
-        bail!("Finish signing in before checking this connection.");
+        return app(store, toolkit).await;
     }
     let c = super::connectors(store)?.into_iter().find(|c| c.id == id).ok_or_else(|| anyhow!("unknown connector"))?;
     check_connector(store, &c, port).await
+}
+
+/// Whether the app `toolkit` is connected with this computer's Composio key.
+pub(super) async fn app(store: &Store, toolkit: &str) -> Result<Value> {
+    let connections = super::composio::refresh(store).await?;
+    if connections.iter().any(|c| c.toolkit == toolkit && c.active()) {
+        return Ok(json!({"status":"ready"}));
+    }
+    bail!("Finish signing in before checking this connection.");
 }
 
 /// The same check for a definition that doesn't have to be saved yet.

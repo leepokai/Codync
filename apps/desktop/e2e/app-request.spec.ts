@@ -49,8 +49,8 @@ test('a bot that asks for Gmail gets a card that opens the Composio connector', 
   }
 })
 
-// "Composio MCP" gets the id `composio-mcp`, and an app connected with the old key is `composio-<app>`: taken for one,
-// such a connector's card could not be completed, its page didn't open and it could not be removed.
+// An app connected with the old key is `composio-<app>`, and "Composio MCP" used to get such an id too: taken for an app,
+// its card could not be completed, its page didn't open and it could not be removed.
 test('a connector named after Composio completes its card, opens its page and can be removed', async () => {
   const { browser, page } = await attach()
   const name = `Composio e2e ${Date.now()}`
@@ -61,7 +61,7 @@ test('a connector named after Composio completes its card, opens its page and ca
     id = (await api<{ connector: Connector }>(page, 'installConnector', {
       name, command: fixtureCommand(join(fixtures, 'credential_mcp.py')), env: {}, headers: {},
     })).connector.id
-    expect(id).toMatch(/^composio-/)
+    expect(id, 'never an id of an app').not.toMatch(/^composio-/)
     botId = await askingBot(page, asker)
     await api(page, 'send', { botId, text: `SECRET ${id}` })
     await page.locator('.roster-row', { hasText: asker }).click()

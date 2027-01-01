@@ -48,9 +48,10 @@ their tools for the bots. The Apps shelf and the field for the key are gone. A c
 connected apps (connectors named `composio-<app>`, the built-in `composio` MCP server) and the cards for more of them.
 Platform keys (`ak_…`, sent as `x-api-key`) and consumer keys (`ck_…`) are not interchangeable.
 
-An installed connector's id can start with `composio-` too: one named "Composio MCP" is `composio-mcp`. Ask
-`composio::toolkit_of` which of the two an id is, never the prefix alone. Through 2.67.0 the host took such a connector
-for a connected app, so its card could not be completed, its page didn't open and Remove failed.
+Ids that start with `composio-` are those apps': a new connector never gets one (`market::new_id`: "Composio MCP" is
+`mcp-composio-mcp`). One added through 2.67.0 can have such an id (`composio-mcp`), so ask `composio::toolkit_of` which of
+the two an id is, never the prefix alone. Through 2.67.0 the host took such a connector for a connected app, so its card
+could not be completed, its page didn't open and Remove failed.
 
 ## Limits
 
@@ -62,11 +63,12 @@ for a connected app, so its card could not be completed, its page didn't open an
 - **A card that installs Composio takes only the registry's.** Adding Composio by its URL while the card waits doesn't
   complete it (`requests::finish`: "this connector does not match the request"), and its Connect would add the registry's
   beside it. A bot that asks again is answered by what the computer has by then; the first card expires after its 24 hours.
-- **The prefix still decides in one place**, `tools_change::Change::of`: "Composio MCP" turned on in a bot's settings
-  reaches its session at once, as an app does, where another connector may
+- **The prefix still decides in one place**, `tools_change::Change::of`: a connector that has such an id, turned on in a
+  bot's settings, reaches its session at once, as an app does, where another connector may
   [wait](../context-and-memory/changes-in-a-session.md#a-tool-given).
-- **A connector with a connected app's id hides that app** ("Composio Slack", with Slack connected by the key): the app's
-  page and Remove reach the connector until that is removed.
+- **A connector added through 2.67.0 can have a connected app's id** ("Composio Slack", with Slack connected by the key):
+  the app's page and Remove reach the connector until that is removed. Added again, it gets an id of its own. The app's
+  card is completed by the app alone.
 - **Unverified: what follows Composio's sign-in page**, for want of a test account; a local MCP server stood in for
   Composio. By [its docs](https://docs.composio.dev/docs/composio-connect) (read 2027-01-01) the agent gives the user a
   link to approve the first time it needs an app.

@@ -6,8 +6,8 @@
 //! `respondPermission` hands a press on one to [`answer`].
 
 use crate::LockExt;
-use crate::agent::bot::Scripts;
 use crate::agent::bot::tool_label::ToolLabel;
+use crate::agent::bot::{Scripts, allows};
 use crate::hub::Hub;
 use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
@@ -113,8 +113,8 @@ fn mark(hub: &Hub, mut e: Entry, settled: Settled, option: Option<String>) {
 /// What became of the card a side question waited on next.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
-    /// The user picked an option (or dismissed it) and the agent was told.
-    Answered,
+    /// The user picked an option (or dismissed it) and the agent was told; `allowed`: one that allows what it asked.
+    Answered { allowed: bool },
     /// Nobody answered card `title` in [`WAIT`]: the side question stops.
     Expired { title: String },
 }
@@ -196,7 +196,8 @@ impl Waiting {
         let until = self.open.values().map(|o| o.until).min();
         tokio::select! {
             Some((id, option)) = self.rx.recv() => {
-                let Some(open) = self.open.remove(&id) else { return Outcome::Answered };
+                let allowed = self.hub.store.entry(&id).is_some_and(|card| allows(&card, option.as_deref()));
+                let Some(open) = self.open.remove(&id) else { return Outcome::Answered { allowed } };
                 let card = if option.is_some() {
                     crate::analytics::SideCard::Answered
                 } else {
@@ -208,7 +209,7 @@ impl Waiting {
                     }
                 });
                 crate::analytics::side_card(&self.hub, agent, card);
-                Outcome::Answered
+                Outcome::Answered { allowed }
             }
             () = sleep_until(until) => {
                 let id = self.open.iter().min_by_key(|(_, o)| o.until).map(|(id, _)| id.clone()).unwrap_or_default();

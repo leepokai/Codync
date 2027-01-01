@@ -6,6 +6,10 @@ description: Read when reviewing execution settings, project dependencies, Claud
 
 ## Reviewing a run
 
+Desktop and terminal show a review before starting a script locally. Changing the starter clears the previous preview immediately. Only the response for the current selection can enable the two approval actions.
+
+For bot-owned workflows, `starterOwner` identifies the only eligible starter even when hidden. With no available starter, the clients use the regular run request. Host preflight still enforces the saved grant for unnamed agents and nested workflows.
+
 The local API accepts `previewWorkflowRun` for scripts with `id`, `baseRevision`, `starter` and optional `overrides`.
 The host reads the approved files. The preview includes the script, branch, called workflow names and actual agent chains.
 To start, repeat those fields in `startReviewedWorkflowRun` with the returned `digest`, a unique `requestId`,
@@ -40,6 +44,11 @@ Declare bot, agent type and permission options directly. The host verifies dispa
 
 ## Project scripts
 
+Desktop and terminal offer **Files** on the local computer. Phones cannot review files.
+The host returns unregistered project files and registered workflow locations once each in `reviewFiles`. Both clients hide Files before host 2.67.1 and require this field before review. A preview identifies the source path.
+The host reports whether an existing file changed. The clients open unchanged versions without writing a new revision.
+The preview shows the script and, when available, the graph. Approving the digest does not start a run.
+
 The local client lists plain JavaScript files in registered projects with `workflowProjectFiles`.
 A file at `.claude/workflows/<name>.js` stays read-only. The name accepts ASCII letters, digits, dashes,
 underscores and internal dots. A link cannot supply the directory or the script.
@@ -48,7 +57,8 @@ underscores and internal dots. A link cannot supply the directory or the script.
 An approved reference has its own id, history, starter and local triggers. Removing it leaves the checkout alone.
 External edits block all new runs until the usual file review approves the new bytes.
 Existing content-only approvals acquire a branch on the first matching read. On upgrade the host pins the current model mapping for older starter approvals before accepting edits or running schedules. A matching starter without a recorded branch acquires it after its first successful preflight. A later branch change requires review even with identical bytes.
-The host reports only the outcome of project reviews in `workflow_project_reviewed`.
+The host records project review outcomes in `workflow_project_reviewed`.
+For registered files, `previewWorkflowFile` and `approveWorkflowFile` report `workflow_file_reviewed` without paths, IDs or content.
 
 ## Agent definitions and tool restrictions
 

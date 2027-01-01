@@ -61,7 +61,7 @@ enum Ended {
 /// The prompt whose turn runs.
 struct Prompted {
     ended: oneshot::Sender<Ended>,
-    /// Closes once the prompt has its answer, which is after Codex said what its turn left running.
+    /// Closes once the client has the prompt's answer, which is after what its turn left running.
     answered: oneshot::Receiver<()>,
 }
 
@@ -276,7 +276,13 @@ impl Session {
     }
 
     /// Runs one turn on `prompt` and answers as `session/prompt` does; `/compact` compacts the thread instead.
-    pub async fn prompt(&self, prompt: &Value, schema: &Value) -> Result<Value, RpcError> {
+    /// `answered` closes once that answer has gone to the client.
+    pub async fn prompt(
+        &self,
+        prompt: &Value,
+        schema: &Value,
+        answered: oneshot::Receiver<()>,
+    ) -> Result<Value, RpcError> {
         if self.ended.load(Ordering::Acquire) {
             return Err(RpcError::new(INTERNAL_ERROR, "The Codex session has ended."));
         }
@@ -284,8 +290,6 @@ impl Session {
             return Ok(json!({"stopReason": "cancelled"}));
         }
         let (ended, rx) = oneshot::channel();
-        // Held until this returns, however it does.
-        let (_answering, answered) = oneshot::channel();
         self.cancelled.store(false, Ordering::Release);
         *self.waiting.lock().await = Some(Prompted { ended, answered });
         let before = self.totals.lock().await.clone();
@@ -581,7 +585,7 @@ impl Session {
                 Incoming::Request(request) => {
                     tokio::spawn(self.clone().asked(request));
                 }
-                Incoming::Update(_) => {}
+                Incoming::Update(_) | Incoming::OwnTurn { .. } => {}
                 Incoming::Closed { stderr_tail } => {
                     self.ended.store(true, Ordering::Release);
                     self.own_turn_lost().await;

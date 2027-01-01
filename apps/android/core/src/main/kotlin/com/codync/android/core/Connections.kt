@@ -111,8 +111,8 @@ class AppConnectionSession(parent: CoroutineScope, private val transport: AppCon
                     mutableState.update { it.copy(loading = false, plan = plan, connectionId = plan.connection) }
                     if (plan.status == "redirect") poll(requireNotNull(plan.connection))
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { mutableState.update { it.copy(loading = false,
-                    error = "Couldn't start sign-in. Check installed apps before trying again.") } }
+                catch (failure: Exception) { mutableState.update { it.copy(loading = false,
+                    error = reason(failure, "Couldn't start sign-in. Check installed apps before trying again.")) } }
             }
         }
     }
@@ -161,9 +161,12 @@ class AppConnectionSession(parent: CoroutineScope, private val transport: AppCon
                 val response = transport.submit(requireNotNull(plan.mode), fields)
                 if (!receive(response)) poll(response.id)
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { mutableState.update { it.copy(error = "Connection wasn't confirmed. Check installed apps before trying again.") } }
+            catch (failure: Exception) { mutableState.update { it.copy(
+                error = reason(failure, "Connection wasn't confirmed. Check installed apps before trying again.")) } }
             finally { mutableState.update { it.copy(saving = false) } }
         }
     }
+    /** Why the computer refused, in its own words as on the iPhone; [unheard] for a call that got no answer. */
+    private fun reason(failure: Exception, unheard: String) = (failure as? HostError)?.message ?: unheard
     fun close() { job.cancel() }
 }

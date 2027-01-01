@@ -154,6 +154,9 @@ What an agent sends arrives on the channel `Acp::spawn` returns, as `Incoming`:
   it); in that form the adapter leaves out of later messages what it said of a tool call before (`_meta.claudeCode`
   keys, a permission's kind and diff), and the reader puts it back. A kind this crate doesn't know yet is
   `Event::Other` with the update as sent, so a newer adapter never breaks reading.
+- **`Incoming::OwnTurn`**: the next message is the `Update` that says the agent began a turn by itself (`Event::Task` of
+  kind `Turn` or `Goal`). A prompt's answer comes through its `Answer`, not on this channel, so `answered` names the last
+  prompt the agent had answered by then: the turn began behind that answer, not in the prompt's own turn.
 - **`Incoming::Request`**: a request to the app, such as a permission (`Request::permission`, with the options it offers
   and `Permission::allow`). It is answered once (`respond`, `refuse`, `choose`); dropped unanswered, it answers by
   itself (a permission `cancelled`, a question `cancel`, anything else not supported), so an agent never waits on a

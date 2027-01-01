@@ -39,7 +39,10 @@ import com.codync.android.design.*
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(width, pathEffect = dash))
             drawArc(tint, -90f, 360f * plan.percent / 100, false, Offset(inset, inset), arc, style = Stroke(width, cap = StrokeCap.Round))
         }
-        Text(plan.percent.toString(), style = Type.system((size.value * 0.38f)).semibold.monospacedDigit, color = tint, maxLines = 1)
+        // It grows with the reader's text only while its corners stay inside the line; three digits have no room to.
+        FixedTextSize(if (plan.percent < 100) 1.4f else 1f) {
+            Text(plan.percent.toString(), style = Type.system((size.value * 0.38f)).semibold.monospacedDigit, color = tint, maxLines = 1)
+        }
     }
 }
 

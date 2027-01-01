@@ -338,9 +338,9 @@ class WorkTest {
             WorkTask("new", "Docs", WorkStatus.Working, thread = "t2", createdAt = 3), WorkTask("queued", "Login page", WorkStatus.Waiting, createdAt = 4)))
         val plain = bot(""","plain":true""").copy(name = "Fixer box", work = listOf(WorkTask("loose", "Notes", WorkStatus.Done, thread = "t3", createdAt = 2)))
         val roster = listOf(fixer, plain)
-        assertEquals(listOf("new", "loose", "old"), threadMatches(roster, { it }, " ").map { it.task.id })
-        assertEquals(listOf("old"), threadMatches(roster, { it }, "login").map { it.task.id })
-        assertEquals(listOf("new", "old"), threadMatches(roster, { it }, "FIXER").map { it.task.id })
+        assertEquals(listOf("new", "loose", "old"), threadMatches(roster, { it }, { it.id }, " ").map { it.task.id })
+        assertEquals(listOf("old"), threadMatches(roster, { it }, { it.id }, "login").map { it.task.id })
+        assertEquals(listOf("new", "old"), threadMatches(roster, { it }, { it.id }, "FIXER").map { it.task.id })
     }
 
     @Test fun `a task says where it came from, and a source this app doesn't know reads as the bot's own`() {

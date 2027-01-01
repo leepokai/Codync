@@ -276,8 +276,9 @@ pub fn interrupted(
     // A queued batch starts on the last entry's turn. Joined input shares that
     // turn but may follow its first effects, so read from the first entry.
     let end = store.entry(last).ok_or(Recovery::Unavailable)?;
+    // Queue order can differ from storage order. Check both against the reset boundary.
     if end.bot_id != lane.chat
-        || end.seq < request.seq
+        || end.seq <= start
         || end.kind != crate::store::EntryKind::User.as_str()
         || !crate::chat::memory::section::heard(&end)
         || end.data["removed"] == true
@@ -528,7 +529,20 @@ mod tests {
             );
             assert!(!delta.contains("step 5\""));
             assert_eq!(delta.contains("search_history"), bookmark.is_some());
+            assert_eq!(delta.contains("If unavailable, verify before acting"), bookmark.is_some());
         }
+    }
+
+    #[test]
+    fn catch_up_warns_about_missing_inputs_and_masks_credentials_in_the_available_room() {
+        let mut input = chat(34, "step");
+        let token = format!("ghp_{}", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+        input[32].text = token.clone();
+        let small = catch_up(&input, None, None, Some(250)).unwrap();
+        let large = catch_up(&input, None, None, Some(8000)).unwrap();
+        assert!(small.contains("Some words are missing") && !small.contains("step 0\""));
+        assert!(large.contains("step 0\"") && !large.contains("Some words are missing"));
+        assert!(large.contains("[withheld]") && !large.contains(&token));
     }
 
     #[test]

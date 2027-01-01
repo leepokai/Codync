@@ -1177,6 +1177,7 @@ mod tests {
         let actor = &mut fixture.actor;
         let lane = actor.lane.clone();
         let add = |turn| hub.add_entry(&lane, EntryKind::User, turn, &json!({"text":"go"})).unwrap().id;
+        let older = add(3);
         let first = add(2);
         let last = add(3);
         hub.add_entry(
@@ -1194,7 +1195,7 @@ mod tests {
             assert!(!hub.store.revised_before(&lane.chat, hub.store.last_seq(&lane.chat), revision).unwrap());
         }
         let joined = add(3);
-        for ids in [vec![&first, &last], vec![&first, &last, &joined]] {
+        for ids in [vec![&first, &last], vec![&first, &last, &joined], vec![&last, &older]] {
             let turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"go"})).unwrap();
             let text = actor.restart_prompt(&lane, Some(&turn), "resume".into());
             assert!(text.starts_with(&prompt::Tag::DoneSoFar.open()) && text.ends_with("resume"), "{text}");

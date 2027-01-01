@@ -45,7 +45,7 @@ the model picked. It is kept for each account once the computer took the thread 
 
 `startThread`: with a bot only what was picked (`{cwd?, remote?, place?, model?}`), without one its whole `setup` (agent,
 login, folder, model with its settings, and mode). The send button is a spinner meanwhile (greyed on Android), and the
-three choices are off: the thread goes as it was sent. Once the thread is there the page becomes its chat, so Back
+three choices are off and faint: the thread goes as it was sent. Once the thread is there the page becomes its chat, so Back
 returns to the list; with none within 10 seconds it is the list, then the bot's Details (a thread without a bot: the
 list). A failure shows under the box in danger ink and keeps the text.
 

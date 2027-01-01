@@ -34,7 +34,7 @@ import com.codync.android.design.*
     val said = bot?.bot?.name ?: none.takeIf { choice.botId == null }
     DropdownMenu({ whoRows(bots, plains, choice, choose) },
         Modifier.testTag("thread-who").semantics { said?.let { stateDescription = it } }, enabled, tr("Choose a bot")) {
-        BoxPillLabel {
+        BoxPillLabel(enabled = enabled) {
             if (bot != null) BotAvatar(bot.bot, bot.state.bots, 18.dp, animated = false)
             else if (choice.botId == null) Symbol("app.dashed", size = 16.dp, tint = Palette.secondary)
             // A bot's name keeps to a few words, so the choices beside it stay in sight.
@@ -89,7 +89,7 @@ private fun whoRows(bots: List<WorkingBot>, plains: List<AppState>, choice: NewT
     val inWorktree = places.isNotEmpty() && bot?.place(choice) == ThreadPlace.Worktree
     val said = listOfNotNull(box.hostName, title, tr("New worktree").takeIf { inWorktree }).joinToString(", ")
     DropdownMenu({ computers + folders + places }, Modifier.testTag("thread-folder").semantics { stateDescription = said }, enabled, tr("Workspace")) {
-        BoxPillLabel {
+        BoxPillLabel(enabled = enabled) {
             Symbol(if (choice.remote == null) "folder" else "network", size = 16.dp, tint = Palette.secondary)
             // A folder's name keeps to a few words; the app's own ("Own folder") shows whole.
             Text(title, if (title == own) Modifier else Modifier.widthIn(max = Type.subheadline.ems(8)), style = Type.subheadline, color = Palette.text, maxLines = 1)

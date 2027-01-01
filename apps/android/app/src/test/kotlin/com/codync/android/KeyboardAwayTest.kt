@@ -2,6 +2,8 @@ package com.codync.android
 
 import android.app.Application
 import android.content.ComponentName
+import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
@@ -47,7 +49,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
+import com.codync.android.core.ScreenControl
 import com.codync.android.design.CodyncSheet
 import com.codync.android.design.CodyncTheme
 import com.codync.android.design.DialogAction
@@ -224,4 +228,22 @@ class KeyboardAwayTest {
         compose.onNodeWithTag("instructions").assertIsNotFocused()
         assertTrue(open)
     }
+
+    @Test fun `a page's picture keeps the keyboard it is typed on with, not that of a question over it`() {
+        type {
+            Column {
+                NameField()
+                Box(Modifier.size(300.dp).testTag("page")) { CanvasInput(ScreenControl {}, keyboard = true) }
+            }
+        }
+        compose.onNodeWithTag("page").performTouchInput { swipeDown() }
+        compose.onNodeWithTag("name").assertIsNotFocused()
+        val keys = requireNotNull(view.keyProxy())
+        compose.runOnUiThread { keys.requestFocus() }
+        compose.onNodeWithTag("page").performTouchInput { swipeDown() }
+        compose.runOnIdle { assertTrue(keys.isFocused) }
+    }
+
+    private fun View.keyProxy(): KeyProxyField? =
+        this as? KeyProxyField ?: (this as? ViewGroup)?.children?.firstNotNullOfOrNull { it.keyProxy() }
 }

@@ -114,9 +114,10 @@ import kotlinx.coroutines.launch
         echoes.addLast(value); while (echoes.size > 32) echoes.removeFirst()
         store.editDraft(draftKey, value)
     }
-    // Choosing a message to reply to goes straight to typing.
+    // Choosing a message to reply to goes straight to typing; one chosen before the app was made anew does where its tab shows.
     val focus = remember { FocusRequester() }
-    LaunchedEffect(replyTo?.id) { if (replyTo != null && about == null) focus.requestFocus() }
+    val onScreen = LocalTabShown.current
+    LaunchedEffect(replyTo?.id) { if (replyTo != null && about == null && onScreen) focus.requestFocus() }
     LaunchedEffect(about?.opened) { if (about?.opened == ArtifactBoxToggle.Button) focus.requestFocus() }
     LaunchedEffect(draft?.text) {
         val external = draft?.text.orEmpty()

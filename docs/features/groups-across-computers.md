@@ -46,6 +46,8 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 ### Joining
 
+A group is made with the addresses of its bots, which the owner looks up in what the other computers told it. A computer tells of a new or renamed bot only when it is asked, but an app that reaches that computer knows the bot at once. So before the owner refuses a new group with a bot it doesn't know, it asks the others and waits up to 5 seconds for their answers.
+
 The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. The question it asks again goes without `ask`, so it puts up no second card. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
 
 ### A member's turn
@@ -132,7 +134,7 @@ The same on the desktop, iPhone, Android and in the terminal UI:
 
 ## Analytics
 
-On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `removed`) and `group_remote_turn` (`answered`, `passed`, `failed`, `away`, `limited`, `refused`, `stopped`, `late`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`, each time that changes). Never names or words.
+On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `removed`, `unknown`) and `group_remote_turn` (`answered`, `passed`, `failed`, `away`, `limited`, `refused`, `stopped`, `late`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`, each time that changes). Never names or words.
 
 ## Where the code is
 

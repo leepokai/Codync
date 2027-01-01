@@ -82,6 +82,8 @@ pub enum GroupMember {
     /// Its computer couldn't take the question: an older Codync, another account, no such bot.
     Failed,
     Removed,
+    /// Unknown here, also once the other computers were asked, so the new group with it isn't made.
+    Unknown,
 }
 
 pub fn group_remote_member(hub: &Hub, what: GroupMember) {
@@ -91,6 +93,7 @@ pub fn group_remote_member(hub: &Hub, what: GroupMember) {
         GroupMember::Declined => "declined",
         GroupMember::Failed => "failed",
         GroupMember::Removed => "removed",
+        GroupMember::Unknown => "unknown",
     };
     let p = json!({"what": what});
     capture(hub, Event::GroupRemoteMember, p.as_object().cloned().unwrap_or_default());

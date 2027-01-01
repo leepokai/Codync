@@ -333,6 +333,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // Only a bot's `create_bot` records who made one.
             b["createdBy"] = Value::Null;
             let cfg = crate::agent::new_bot::with_defaults(hub, b).await?;
+            across::members::hear_of(hub, &cfg).await;
             let hub = hub.clone();
             json!({"bot": tokio::task::spawn_blocking(move || hub.create_bot(cfg)).await??})
         }

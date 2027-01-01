@@ -35,7 +35,7 @@ pub use handles::{MAX_LEN, MAX_NUMBERED, handle, numbered};
 const KV_HANDLES: &str = "network_handles";
 /// How long what the other computers offer is good for before a listing asks them again.
 const FRESH_FOR: Duration = Duration::from_mins(1);
-/// How long a listing waits for computers it has never heard from.
+/// How long the others have to answer a listing that never heard from them, or a new group with a bot unknown here.
 const FIRST_LOOK: Duration = Duration::from_secs(5);
 
 /// Why what the other computers offer is to be asked again.
@@ -135,10 +135,7 @@ impl Network {
     pub async fn directory(&self) -> Vec<Peer> {
         let slots = self.slots();
         match self.due() {
-            Some(Due::First) => {
-                let asks = slots.iter().map(|s| s.node.peers());
-                let _ = tokio::time::timeout(FIRST_LOOK, futures::future::join_all(asks)).await;
-            }
+            Some(Due::First) => self.ask_others().await,
             Some(Due::Again) => {
                 for slot in &slots {
                     let node = slot.node.clone();
@@ -160,6 +157,13 @@ impl Network {
                 })
             })
             .collect()
+    }
+
+    /// Asks the other computers in every network what they offer now, and waits (briefly) for their answers.
+    pub async fn ask_others(&self) {
+        let slots = self.slots();
+        let asks = slots.iter().map(|s| s.node.peers());
+        let _ = tokio::time::timeout(FIRST_LOOK, futures::future::join_all(asks)).await;
     }
 
     /// Whether what the other computers offer is due to be asked again; counted as asked from now.

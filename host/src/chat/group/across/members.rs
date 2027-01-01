@@ -44,6 +44,19 @@ pub fn settle(hub: &Hub, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result
     Ok(())
 }
 
+/// Asks the other computers what they offer if the new group `cfg` has a bot unknown here. A computer tells of a bot it
+/// just made only when it is asked, while an app that reaches that computer too knows the bot already.
+pub async fn hear_of(hub: &Hub, cfg: &BotConfig) {
+    let unknown = || cfg.remote_members.iter().any(|member| found(hub, &member.id).is_err());
+    if !unknown() {
+        return;
+    }
+    hub.network.ask_others().await;
+    if unknown() {
+        analytics::group_remote_member(hub, GroupMember::Unknown);
+    }
+}
+
 /// The bots of the user's other computers that a group of this one can take in, by the address each joins with, for the
 /// apps' group editor. One whose computer is away can be added all the same: it is asked once it is back.
 pub async fn candidates(hub: &Hub) -> Value {

@@ -29,10 +29,14 @@ private struct OnTabRow: ViewModifier {
     @Environment(\.tabRowTop) private var top
 
     func body(content: Content) -> some View {
-        GeometryReader { page in
-            content
-                .environment(\.tabRowRoom, max(0, top - page.safeAreaInsets.bottom))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if Trial.without("reader") {
+            content.environment(\.tabRowRoom, top)
+        } else {
+            GeometryReader { page in
+                content
+                    .environment(\.tabRowRoom, Trial.without("room") ? top : max(0, top - page.safeAreaInsets.bottom))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 }

@@ -1,0 +1,31 @@
+appId: com.pokai.Codync.ios.dev
+---
+# A key saved with the keyboard up, four sheets deep over the chat: they have to stay as they are until the computer answers.
+- extendedWaitUntil: { visible: "Reviewer, view details", timeout: 60000 }
+- tapOn: "Reviewer, view details"
+- extendedWaitUntil: { visible: "Settings", timeout: 20000 }
+- tapOn: "Settings"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: s1-settings
+- scrollUntilVisible: { element: "Claude Code.*", timeout: 30000 }
+- tapOn: "Claude Code.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: s2-panel
+- tapOn: "Claude Code"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: s3-menu
+- tapOn: "Add login profile"
+- extendedWaitUntil: { visible: "Edit keys", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: s4-logins
+- tapOn: "Edit keys"
+- extendedWaitUntil: { visible: "Add variable", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Saved \\(type to replace\\)"
+- extendedWaitUntil: { visible: { id: delete }, timeout: 20000 }
+- inputText: "made-up"
+- takeScreenshot: s5-typed
+- tapOn: "Save"
+- takeScreenshot: s6-saving
+- extendedWaitUntil: { visible: "Edit keys", timeout: 12000 }
+- takeScreenshot: s7-saved

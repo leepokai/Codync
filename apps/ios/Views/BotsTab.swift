@@ -25,12 +25,19 @@ struct BotsTab: View {
             RemovedComputerPage()
         } else if let chat = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: chat.computerId) {
             ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, returns: app.toStart[.bots, default: 0]))
-                .safeAreaBar(edge: .top, spacing: 0) { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
+                .modifier(Notices(outdated: accounts.outdated(of: shown, beside: chat.computerId)))
                 .onTabRow()
                 .environment(store)
         } else {
             NoChatPage(shown: shown)
         }
+    }
+}
+
+private struct Notices: ViewModifier {
+    let outdated: [BotStore]
+    func body(content: Content) -> some View {
+        if Trial.without("notices") { content } else { content.safeAreaBar(edge: .top, spacing: 0) { NoticesOverChat(outdated: outdated) } }
     }
 }
 

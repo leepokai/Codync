@@ -16,6 +16,10 @@ private struct ClosesBehind: ViewModifier {
     @Environment(\.standsBehind) private var standsBehind
 
     func body(content: Content) -> some View {
-        content.onChange(of: standsBehind) { if standsBehind, isPresented { isPresented = false } }
+        if Trial.without("closes") {
+            content
+        } else {
+            content.onChange(of: standsBehind) { if standsBehind, isPresented { isPresented = false } }
+        }
     }
 }

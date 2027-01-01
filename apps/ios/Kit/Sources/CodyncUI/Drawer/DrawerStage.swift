@@ -21,8 +21,15 @@ public struct DrawerStage<Panel: View, Page: View>: View {
         self.page = page()
     }
 
-    public var body: some View {
+    public var body: some View { if Trial.without("stage") { page } else { stage } }
+
+    private var stage: some View {
         let open = min(1, drawer.x / drawer.width)
+        return staged(open)
+    }
+
+    @ViewBuilder private func staged(_ open: CGFloat) -> some View {
+        let whole =
         ZStack(alignment: .leading) {
             panel
                 .environment(\.standsStill, !drawer.isShown)
@@ -38,14 +45,14 @@ public struct DrawerStage<Panel: View, Page: View>: View {
                 .environment(\.standsAside, drawer.isOpen)
                 // Until it is back in its place: what is read or tapped by name before that is somewhere else by then.
                 .accessibilityHidden(drawer.isShown)
-                .background { HiddenTabs(drawer: drawer, hidden: drawer.isShown) }
+                .background { if !Trial.without("hidden") { HiddenTabs(drawer: drawer, hidden: drawer.isShown) } }
                 .overlay { if drawer.isShown { PageEdge(open: open, tapped: drawer.isOpen ? { drawer.close() } : nil) } }
                 .offset(x: drawer.x)
                 .background { DrawnPlace(x: drawer.x, drawer: drawer) }
         }
         .background(Palette.background, ignoresSafeAreaEdges: .all)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { drawer.fit($0) }
-        .gesture(DrawerSwipe(drawer: drawer, enabled: swipes))
+        if Trial.without("swipe") { whole } else { whole.gesture(DrawerSwipe(drawer: drawer, enabled: swipes)) }
     }
 }
 

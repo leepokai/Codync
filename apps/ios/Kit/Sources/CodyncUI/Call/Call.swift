@@ -87,8 +87,8 @@ final class Call: Identifiable {
 
     // MARK: its engine
 
-    /// How an engine is doing, as far as the call goes by it.
-    private struct State: Equatable {
+    /// How an engine is doing, as far as the call goes by it. A class: Xcode 26.6 crashes on `Observations` of a value with this many parts.
+    private final class State: Sendable {
         let engine: ObjectIdentifier
         let phase: VoicePhase
         let isDownloading: Bool

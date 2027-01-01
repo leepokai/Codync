@@ -307,6 +307,7 @@ host answers and sends it once the host is up.
 | `workflow_composition` | host | A run resolves nested workflows | `outcome` (ready or refused). No names, paths or arguments. |
 | `workflow_shared_run` | host | A local caller requests another creator’s workflow | `outcome` (started or refused), `error` (category on failure). No names, paths, arguments or IDs. |
 | `workflow_project_reviewed` | host | A project source is previewed or approved | `outcome` (preview, approved, io or refused). No paths or content. |
+| `workflow_file_reviewed` | host | A registered file is reviewed | `client`, `outcome` (preview, approved or failed), `error` category on failure. No paths, IDs or content. |
 | `workflow_file_moved` | host | A workflow move was requested | `outcome` (`linked`, `local`, `io` or `refused`). No paths or content. |
 | `workflow_file_created` | host | A person or bot tried to create a local workflow | `outcome` (`saved`, `io` or `refused`). No paths, identifiers or content. |
 | `workflow_script_submitted` | host | A person or bot submitted a workflow script to create or save | `outcome` (`created`, `saved`, `unchanged`, `conflict`, `io` or `refused`). No script text, title or identifiers. |

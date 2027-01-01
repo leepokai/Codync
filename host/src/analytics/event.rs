@@ -412,6 +412,8 @@ pub enum Event {
     WorkflowFileMoved,
     WorkflowSharedRun,
     WorkflowProjectReviewed,
+    /// Preview or approval of a registered file.
+    WorkflowFileReviewed,
     WorkflowComposition,
     NativeWorkflowSeen,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
@@ -1198,6 +1200,7 @@ impl Event {
             Self::NativeWorkflowSeen => "native_workflow_seen",
             Self::WorkflowComposition => "workflow_composition",
             Self::WorkflowSharedRun => "workflow_shared_run",
+            Self::WorkflowFileReviewed => "workflow_file_reviewed",
             Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",

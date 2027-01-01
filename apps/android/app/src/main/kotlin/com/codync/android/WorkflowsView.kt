@@ -131,7 +131,7 @@ private sealed class WorkflowPage {
             if (state.workflows.isNotEmpty() && shown.isEmpty()) Text(tr("No results"), Modifier.padding(top = Space.s8), style = Type.callout, color = Palette.secondary)
             if (shown.isNotEmpty()) CardSection(footer = "Hold a workflow to pin it on the bot list.") {
                 for (workflow in shown) row {
-                    WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }, inCard = true) {
+                    WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }) {
                         WorkflowPins.toggle(context, state.computer.id, workflow.id)
                     }
                 }
@@ -140,17 +140,29 @@ private sealed class WorkflowPage {
     }
 }
 
-@Composable internal fun PinnedWorkflowRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, onTogglePin: () -> Unit) {
-    WorkflowSummaryRow(workflow, pinned, onOpen, onTogglePin = onTogglePin)
-}
-
-@Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, inCard: Boolean = false, onTogglePin: () -> Unit) =
+@Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, onTogglePin: () -> Unit) =
     WorkflowSummaryLine(workflow, Modifier.contextActions(onClick = onOpen, items = {
         if (workflow.id.startsWith("claude:")) emptyList() else listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
-    }).then(if (inCard) Modifier else Modifier.padding(vertical = Space.s8)), inCard)
+    }), inCard = true)
 
 /** A workflow in a list (iOS `WorkflowSummaryLine`): its name, where it runs, its id and how its last run went. */
 @Composable internal fun WorkflowSummaryLine(workflow: WorkflowSummary, modifier: Modifier, inCard: Boolean = false) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
+            Symbol("workflow", size = 16.dp, tint = Palette.text)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Text(workflow.title.ifBlank { tr("Workflow") }, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            workflow.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            WorkflowIdLine(workflow.id)
+            WorkflowOutcome(workflow)
+        }
+        Symbol("chevron.right", size = 14.dp, tint = Palette.tertiary)
+    }
+}
+
+/** How a workflow's run stands, or how its last one went and when (iOS `WorkflowOutcome`). */
+@Composable internal fun WorkflowOutcome(workflow: WorkflowSummary, maxLines: Int = 1) {
     val status = workflow.statusLabel()
     val ended = workflow.lastRun?.endedAt
     val line = when {
@@ -163,18 +175,7 @@ private sealed class WorkflowPage {
         "Needs you" -> Palette.attention
         else -> Palette.secondary
     }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-        Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
-            Symbol("workflow", size = 16.dp, tint = Palette.text)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(workflow.title.ifBlank { tr("Workflow") }, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            workflow.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            WorkflowIdLine(workflow.id)
-            Text(line, style = Type.footnote, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Symbol("chevron.right", size = 14.dp, tint = Palette.tertiary)
-    }
+    Text(line, style = Type.footnote, color = tint, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 /** The workflow's own id, so two workflows with the same name stay distinct. */

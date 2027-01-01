@@ -4,7 +4,7 @@
 
 use super::process::Process;
 use crate::LockExt;
-use crate::events::Update;
+use crate::events::{Event, TaskKind, Update};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -12,8 +12,9 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::ChildStdin;
+#[cfg(unix)]
+use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
 #[cfg(unix)]
@@ -28,6 +29,7 @@ pub mod claude;
 pub mod codebuddy;
 pub mod copilot;
 pub(crate) mod exit;
+pub mod failure_words;
 pub mod first_session;
 mod kimi;
 mod late_stop;
@@ -95,6 +97,10 @@ impl Started {
 pub enum Incoming {
     /// A `session/update`, or an agent's own notification that says as much of a session ([`copilot`]).
     Update(Update),
+    /// The next message is the update that says the agent began a turn by itself in `session`. `answered`: the app's
+    /// last prompt it had answered by then. An answer goes to its [`Answer`], not through here, so nothing else says
+    /// whether the turn began before it or behind it.
+    OwnTurn { session: Option<String>, kind: TaskKind, answered: Option<i64> },
     /// Any other notification.
     Notification { method: String, params: Value },
     /// A request to the app.
@@ -105,30 +111,26 @@ pub enum Incoming {
 
 /// Where messages to the agent go: its stdin, or the socket of the shim that holds it ([`shimmed`]).
 enum Sink {
-    Pipe(ChildStdin),
+    Pipe(crate::stdin::Stdin),
     #[cfg(unix)]
     Shim(tokio::net::unix::OwnedWriteHalf),
 }
 
 impl Sink {
-    /// One message as written: a line on stdin, a `Line` message to a shim.
-    fn bytes(&self, msg: &Value) -> Result<Vec<u8>> {
-        match self {
-            Self::Pipe(_) => {
-                let mut line = serde_json::to_vec(msg)?;
-                line.push(b'\n');
-                Ok(line)
+    /// Writes one message: a line on stdin, a `Line` message to a shim, which reads whatever its agent does.
+    async fn write(&mut self, msg: &Value) -> Result<()> {
+        let line = serde_json::to_string(msg)?;
+        let written = match self {
+            Self::Pipe(stdin) => stdin.write(line).await,
+            #[cfg(unix)]
+            Self::Shim(socket) => socket.write_all(&crate::shim::frame(&crate::shim::ToShim::Line { line })).await,
+        };
+        match written {
+            // The agent exited before reading it.
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
+                Err(Failure::error(FailureKind::Exited, "agent process exited"))
             }
-            #[cfg(unix)]
-            Self::Shim(_) => Ok(crate::shim::frame(&crate::shim::ToShim::Line { line: serde_json::to_string(msg)? })),
-        }
-    }
-
-    fn stream(&mut self) -> &mut (dyn AsyncWrite + Send + Unpin) {
-        match self {
-            Self::Pipe(stdin) => stdin,
-            #[cfg(unix)]
-            Self::Shim(socket) => socket,
+            written => Ok(written?),
         }
     }
 }
@@ -155,19 +157,8 @@ impl Writer {
             return Ok(false);
         }
         let sink = sink.as_mut().ok_or_else(|| Failure::error(FailureKind::Exited, "agent stopped"))?;
-        let line = sink.bytes(&msg)?;
-        let stream = sink.stream();
-        let written = async {
-            stream.write_all(&line).await?;
-            stream.flush().await
-        };
-        match written.await {
-            // The agent exited before reading it.
-            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
-                Err(Failure::error(FailureKind::Exited, "agent process exited"))
-            }
-            r => Ok(r.map(|()| true)?),
-        }
+        sink.write(&msg).await?;
+        Ok(true)
     }
 }
 
@@ -177,8 +168,17 @@ type Pending = Arc<std::sync::Mutex<HashMap<i64, Waiter>>>;
 /// Who waits for a request's answer.
 struct Waiter {
     answer: oneshot::Sender<Result<Value, Value>>,
+    /// The request is a prompt.
+    prompt: bool,
     /// The compaction it asks for, in an agent that answers before it is over ([`kimi`]).
     compaction: Option<kimi::Asked>,
+}
+
+impl Waiter {
+    /// For the answer to `method` with `params`, which goes to `answer`.
+    fn of(method: &str, params: &Value, answer: oneshot::Sender<Result<Value, Value>>) -> Self {
+        Self { answer, prompt: method == "session/prompt", compaction: kimi::Asked::by(method, params) }
+    }
 }
 
 /// What the reader of an agent's output remembers from one line to the next.
@@ -186,6 +186,8 @@ struct Waiter {
 struct Heard {
     calls: calls::Calls,
     compactions: kimi::Compactions,
+    /// The last prompt whose answer was handed to its waiter.
+    answered: Option<i64>,
 }
 
 /// A JSON-RPC error answer (downcast from `request`'s error to read the code).
@@ -420,7 +422,7 @@ impl Acp {
         // queue would stall this reader, and with it the response — a deadlock.
         let (tx, rx) = mpsc::unbounded_channel();
         let pending = Pending::default();
-        let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Pipe(stdin)))));
+        let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Pipe(crate::stdin::Stdin::new(stdin))))));
 
         let tail = Arc::new(std::sync::Mutex::new(VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES)));
         let stderr_read = {
@@ -520,7 +522,7 @@ impl Acp {
     pub async fn send(&self, method: &str, params: Value) -> Result<Answer> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        self.pending.locked().insert(id, Waiter { answer: tx, compaction: kimi::Asked::by(method, &params) });
+        self.pending.locked().insert(id, Waiter::of(method, &params, tx));
         let turn = if opens_session(method) { self.opening.locked().take() } else { None };
         let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;
@@ -616,6 +618,8 @@ pub struct Attached {
 pub(super) enum Dispatched {
     /// Queued in the inbox.
     Queued,
+    /// Queued as two messages: [`Incoming::OwnTurn`] and the update it is about.
+    OwnTurn,
     /// Answered pending request `id`.
     Answered(i64),
     /// Ignored or dropped.
@@ -644,7 +648,7 @@ fn dispatch(
             }
             let own_turn = own_turns::told(&method, &msg["params"]);
             if let Some(update) = own_turn.filter(|_| own_turns::admit(&method, &id, requests_writer)) {
-                return queued(inbox.send(Incoming::Update(update)).is_ok());
+                return queue_update(update, heard.answered, inbox);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
             queued(inbox.send(Incoming::Request(request)).is_ok())
@@ -654,7 +658,7 @@ fn dispatch(
             let ended = heard.compactions.update(&mut msg["params"], pending);
             let own_turn = own_turns::told(&method, &msg["params"]);
             let update = own_turn.unwrap_or_else(|| Update::parse(&msg["params"]));
-            let sent = queued(inbox.send(Incoming::Update(update)).is_ok());
+            let sent = queue_update(update, heard.answered, inbox);
             // Behind the update: the app reads that it is over before the answer that waited for it.
             if let Some(ended) = ended {
                 ended.answer(pending);
@@ -663,11 +667,11 @@ fn dispatch(
         }
         (Some(method), _) => {
             let told = copilot::model_call(&method, &msg["params"]);
-            let incoming = match told.or_else(|| own_turns::told(&method, &msg["params"])) {
-                Some(update) => Incoming::Update(update),
-                None => Incoming::Notification { method, params: msg["params"].clone() },
-            };
-            queued(inbox.send(incoming).is_ok())
+            if let Some(update) = told.or_else(|| own_turns::told(&method, &msg["params"])) {
+                return queue_update(update, heard.answered, inbox);
+            }
+            let params = msg["params"].clone();
+            queued(inbox.send(Incoming::Notification { method, params }).is_ok())
         }
         (None, Some(id)) => {
             let Some(id) = id.as_i64() else { return Dispatched::None };
@@ -676,6 +680,9 @@ fn dispatch(
                 return Dispatched::Answered(id);
             }
             let Some(waiter) = pending.locked().remove(&id) else { return Dispatched::None };
+            if waiter.prompt {
+                heard.answered = Some(id);
+            }
             let res = match msg.get("error") {
                 Some(err) => Err(err.clone()),
                 None => Ok(msg["result"].clone()),
@@ -685,6 +692,20 @@ fn dispatch(
         }
         _ => Dispatched::None,
     }
+}
+
+/// Queues `update` in `inbox`: one that says the agent began a turn by itself behind the word of which prompt it had
+/// `answered` by then.
+fn queue_update(update: Update, answered: Option<i64>, inbox: &mpsc::UnboundedSender<Incoming>) -> Dispatched {
+    let mut done = Dispatched::Queued;
+    if let Event::Task(task) = &update.event
+        && let Some(kind) = task.own_turn()
+    {
+        let _ = inbox.send(Incoming::OwnTurn { session: update.session.clone(), kind, answered });
+        done = Dispatched::OwnTurn;
+    }
+    // A closed inbox takes neither.
+    if inbox.send(Incoming::Update(update)).is_ok() { done } else { Dispatched::None }
 }
 
 /// Waits until every agent being stopped has exited or been killed: at most [`EXIT_GRACE`], then

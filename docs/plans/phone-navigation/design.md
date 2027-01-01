@@ -52,7 +52,8 @@ The app remembers the last bot and the last thread for each account.
 - `min(354, width - 44)` wide: today's bar needs 354, and the 44 left beside it close the drawer.
 - It lies under the page, which moves to the right as a whole, corners 50, over a veil (text at 13%, dark 7.5%). The drawer's content follows from 34 to the left.
 - While searching it takes the whole screen, and bots can be grouped by status, those that need the user first.
-- A computer that can't be reached is dimmed, with Reconnect beside it.
+- What its rows say, and when they have a second line: [the bot list](../../design/ui-conventions/phone-navigation.md#the-bot-list).
+- The rows of a computer that can't be reached are dimmed, and its heading has Reconnect.
 - A tap on a row closes the drawer, shows that bot or thread and takes the pages over the tab's first page away. A pinned workflow goes to More, Workflows, that workflow.
 - A question asked in a bot's chat has no thread of its own: its row opens that chat, as today.
 

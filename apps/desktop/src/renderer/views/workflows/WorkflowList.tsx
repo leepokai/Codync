@@ -1,3 +1,5 @@
+import { isBelow } from '@shared/compat'
+import { WorkflowFiles } from './WorkflowFiles'
 import { Action } from '../../components/Primitives'
 import { Text } from '../../components/Text'
 import { useModels } from '../../lib/observable'
@@ -48,6 +50,7 @@ export function WorkflowList({ stores, place, open }: {
             />
             <div className={`computer-roster-content ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
               <div className="thread-group-rows">
+                {ready && store.isLoopback && store.hostVersion && !isBelow(store.hostVersion.version, '2.67.1') ? <WorkflowFiles store={store} open={workflow => open(id, workflow)} /> : null}
                 {!ready ? (
                   <div className="thread-row"><Text tone="tertiary">{tr(store.connectionLabel)}</Text></div>
                 ) : store.workflows.length === 0 ? (

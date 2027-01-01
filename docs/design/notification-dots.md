@@ -104,7 +104,8 @@ sign-in and another holds the task's message, that one.
 
 - **Bot rows** (chats list): one dot at the row's trailing end where the count pill was: amber while a card waits in
   the chat, else white while it has unread messages. The avatar keeps its needs-you status badge; its unread dot is gone
-  (the row's dot says it).
+  (the row's dot says it). On the phones a [workflow pinned over them](ui-conventions/phone-navigation.md#the-bot-list)
+  has the amber dot while its run waits for an approval.
 - **Thread rows**: one indicator per row, at the trailing end (agreed 2026-11-30, option A; no leading dot before the
   title).
   - A thread the user started: its status mark doubles as the notification. Needs you is an amber dot until answered;
@@ -118,7 +119,7 @@ sign-in and another holds the task's message, that one.
   - The failed or stopped mark is the coral `dotFailed` on every thread row, not the saturated danger red.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
-  Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' More tab has the
+  Threads dot counts only threads the user started. The Bots tab counts the bots' chats, not a workflow pinned there. The phones' More tab has the
   amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-more.md),
   or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
   has the highest dot of the pages under it, and its menu shows each page's.

@@ -27,6 +27,15 @@ onFlowComplete:
     file: subflows/show-bots.yaml
     env:
       ROW: ".*${output.workflow.title}.*"
+# Its row says which one it is and how its run stands.
+- assertVisible: ".*${output.workflow.id.slice(0, 8)}.*"
+- assertVisible: ".*Needs you.*"
+# The whole row as VoiceOver reads it: that it needs you is said once, by the dot.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "${output.workflow.title}, .*${output.workflow.id.slice(0, 8)}, Needs you"
 - takeScreenshot: ${maestro.platform}-workflow-pinned
 - tapOn: ".*${output.workflow.title}.*"
 - extendedWaitUntil:

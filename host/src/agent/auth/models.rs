@@ -70,7 +70,7 @@ pub async fn models(hub: &Arc<crate::hub::Hub>, backend: &str, login_profile: Op
                     Some(Incoming::Request(request)) => {
                         request.refuse(codync_agent::acp::METHOD_NOT_FOUND, "not supported during model discovery").await?;
                     }
-                    Some(Incoming::Notification { .. } | Incoming::Update(_)) => {}
+                    Some(Incoming::Notification { .. } | Incoming::Update(_) | Incoming::OwnTurn { .. }) => {}
                     Some(Incoming::Closed { .. }) | None => bail!("agent closed during model discovery"),
                 }
             }

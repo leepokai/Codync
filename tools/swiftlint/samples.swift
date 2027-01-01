@@ -27,6 +27,8 @@ struct Samples: View {
 }
 
 let wheel = UIActivityIndicatorView()
+let above = UIWindow(frame: .zero)
+func shown(in window: UIWindow) {}
 final class Box: @unchecked Sendable {}
 
 func fill() async throws {

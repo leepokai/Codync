@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
                     CodyncTheme(dark = dark) { LightGlassWhenNeeded(BuildConfig.VERSION_CODE,
                         onLight = { Analytics.capture(AnalyticsEvent.GlassLightened(it)) },
                         onStillSlow = { Analytics.capture(AnalyticsEvent.DrawingStillSlow) }) {
-                        OverlayRoot { CodyncApp(state, computers, accounts, launching)
+                        OverlayRoot({ Analytics.capture(AnalyticsEvent.KeyboardStayed(it)) }) { CodyncApp(state, computers, accounts, launching)
                             // Held while sign-in restores too: signed out, the app is only the welcome.
                             LaunchLayer(state.loading || state.account.restoring,
                                 state.computers.all { computers[it.id]?.widgetBotsCurrent == true }) { launching = false } } } }

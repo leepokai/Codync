@@ -192,9 +192,9 @@ impl Memory {
     }
 
     /// Whether to look at `thread`, which has shown nothing since `since`, at `now`: again only once its silence has
-    /// lasted twice as long as at the last look. A build that takes hours is as fine at the next one.
+    /// lasted twice as long as at the last look in it. A build that takes hours is as fine at the next one.
     fn looks_again(&self, thread: &str, since: i64, now: i64) -> bool {
-        self.woke.get(thread).is_none_or(|&looked| looked <= since || now - since >= 2 * (looked - since))
+        self.woke.get(thread).is_none_or(|&looked| now - since >= 2 * (looked - since))
     }
 }
 

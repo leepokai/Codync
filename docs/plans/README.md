@@ -37,6 +37,7 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 | Plan | Updated | When to read it |
 |---|---|---|
+| [Unified agent handoff](unified-handoff.md) | 2027-01-01 | Read before changing what an agent receives after fallback, a manual switch, a return or a session rebuild. |
 | [Cloud agent infra](cloud-agent-infra.md) | 2026-12-29 | Read before you work on roadmap track 4, cloud agents: its goal, open design questions and acceptance. |
 | [Web client](web-client.md) | 2026-12-28 | Read before you build Codync in a browser, or change what the desktop renderer, the relay or the cloud would need for it. |
 | [Windows remote screen](windows-remote-screen.md) | 2026-12-28 | Read before you build viewing and controlling a Windows computer from the phone. Not built. |

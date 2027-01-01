@@ -141,7 +141,12 @@ final class AppStore {
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
     var tab = AppTab.bots {
-        didSet { if tab != .bots { accounts.cancelVoiceCallRequests() } }
+        didSet {
+            if tab != .bots { accounts.cancelVoiceCallRequests() }
+            // The system would leave it up over the new page, for a field nobody sees: after a link or an alert, and on an iPad,
+            // whose tabs stay in reach of a finger.
+            if tab != oldValue { drawer.putKeyboardAway() }
+        }
     }
 
     /// The bot list, under the page at its left.

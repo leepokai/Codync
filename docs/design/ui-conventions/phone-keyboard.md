@@ -9,6 +9,8 @@ On both phones two gestures put the keyboard away wherever something is typed: o
 - **A drag down**, anywhere. What scrolls there scrolls with the same drag, but a sheet stays where it is and a dialog stays open: while something is typed the first drag is about the keyboard, and the next one closes the sheet.
 - **A tap on empty ground.** A button, a row, a link or another field takes its first tap as ever, and the keyboard stays up for it. A tap beside a dialog still closes it.
 
+A tab that comes in front of the one typed in puts it away as well, however it got there: a link, an alert, or on an iPad its row of tabs, which a keyboard leaves in reach (`Drawer.putKeyboardAway` on iPhone, `TabLayer` on Android).
+
 What was typed stays, a word still being composed (Zhuyin, Pinyin) too. With a hardware keyboard, and so none on the screen, both gestures do what they do while nothing is typed.
 
 | | Code | How |

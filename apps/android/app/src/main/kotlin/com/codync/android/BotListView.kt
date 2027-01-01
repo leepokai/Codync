@@ -596,17 +596,18 @@ internal fun messagePreview(text: String): String {
     }
 }
 
-/** The account capsule: who's signed in, opening the Account sheet. */
-@Composable internal fun AccountSwitcherButton(state: AccountContext, open: () -> Unit) {
+/** The account capsule: who's signed in, opening the Account sheet; in a [tight] bar without its arrow. */
+@Composable internal fun AccountSwitcherButton(state: AccountContext, tight: Boolean = false, open: () -> Unit) {
     val (source, pressed) = rememberPress()
     val account = state.account.current?.title ?: tr("Local pairing")
     val label = tr("Account")
     Row(Modifier.height(44.dp).glass(Capsule(), pressed = pressed)
         .clickable(source, null, role = Role.Button, onClick = open)
         .semantics { contentDescription = label; stateDescription = account }
-        .padding(start = Space.s8, end = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+        .padding(start = Space.s8, end = if (tight) Space.s8 else Space.s12),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         AccountAvatar(state, 30.dp)
-        Symbol("chevron.down", size = 21.dp, tint = Palette.secondary)
+        if (!tight) Symbol("chevron.down", size = 21.dp, tint = Palette.secondary)
     }
 }
 

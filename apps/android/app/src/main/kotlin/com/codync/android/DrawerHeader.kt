@@ -50,7 +50,7 @@ import com.codync.android.design.tr
     BoxWithConstraints(Modifier.statusBarsPadding()) {
         // On a narrow phone the buttons stand closer, for the title's sake.
         val between = if (maxWidth < Drawer.WIDTH) Space.s4 else Space.s8
-        ListHeader({ AccountSwitcherButton(app, account) }, tr(title), TitleLine.Words(summary.filled(tr(summary.template))), search.isOpen, search.query,
-            { search.query = it }, search::close, prompt = prompt, between = between, end = Space.s8, actions = buttons)
+        ListHeader({ AccountSwitcherButton(app, tight = maxWidth < Drawer.TIGHT, account) }, tr(title), TitleLine.Words(summary.filled(tr(summary.template))),
+            search.isOpen, search.query, { search.query = it }, search::close, prompt = prompt, between = between, end = Space.s8, actions = buttons)
     }
 }

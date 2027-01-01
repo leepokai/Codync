@@ -19,8 +19,8 @@ import org.junit.Test
 /** One call at a time, on whichever computer its bot is (iOS `CallTests`). */
 class CallTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val mac = Computer("call-test-mac-000001", "Mac fixture", "mac")
-    private val linux = Computer("call-test-linux-0001", "Linux fixture", "linux")
+    private val mac = Computer("call-test-mac-00000001", "Mac fixture", "mac")
+    private val linux = Computer("call-test-linux-000001", "Linux fixture", "linux")
 
     @Before fun allowTheMicrophone() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

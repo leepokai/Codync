@@ -313,7 +313,7 @@ class LayoutTest {
         // In its bot's own chat already.
         face.assertIsNotEnabled()
         callButton.assertDoesNotExist()
-        turnTo("Extensions")
+        turnTo("More")
         bar.assertIsDisplayed()
         val first = compose.onNodeWithText("Workflows").fetchSemanticsNode().boundsInRoot
         assertTrue("the cards start under the bar", bar.fetchSemanticsNode().boundsInRoot.bottom <= first.top)
@@ -330,7 +330,7 @@ class LayoutTest {
         compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
         bar.assertIsDisplayed()
         callButton.assertIsDisplayed()
-        turnTo("Extensions")
+        turnTo("More")
         face.performClick()
         settle()
         compose.onNode(tab("Bots")).assertIsSelected()

@@ -1,0 +1,16 @@
+appId: com.pokai.Codync.ios.dev
+---
+# With Reduce Motion: the drawer by the finger, by its button and by a choice in it, and a change of tabs.
+- swipe: { start: "35%,45%", end: "90%,47%", duration: 400 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- swipe: { start: "90%,60%", end: "20%,60%", duration: 400 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- scrollUntilVisible: { element: "Relay.*", direction: DOWN, timeout: 30000, visibilityPercentage: 30 }
+- tapOn: "Relay.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: { id: tab-threads }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: { id: tab-bots }
+- waitForAnimationToEnd: { timeout: 3000 }

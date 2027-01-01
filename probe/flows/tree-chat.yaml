@@ -1,0 +1,9 @@
+appId: com.pokai.Codync.ios.dev
+---
+# A chat in its place, the drawer closed: what is read, and in which order.
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- scrollUntilVisible: { element: "Relay.*", direction: DOWN, timeout: 30000, visibilityPercentage: 30 }
+- tapOn: "Relay.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: y1-chat

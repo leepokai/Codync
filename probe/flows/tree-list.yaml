@@ -1,0 +1,6 @@
+appId: com.pokai.Codync.ios.dev
+---
+# The same with the list open over it.
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: y2-list

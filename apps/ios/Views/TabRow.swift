@@ -104,7 +104,13 @@ private struct WithTabRow: ViewModifier {
                 .ignoresSafeArea(edges: .bottom)
                 .animation(reduceMotion ? Motion.fade : Motion.layout, value: gone)
             }
-            .background { Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { covered = $0 } }
+            .background {
+                // A keyboard that goes is measured as gone while it still slides out: put back at once, the row's room would
+                // lift the page before it comes down.
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom in
+                    withAnimation(Motion.layout) { covered = bottom }
+                }
+            }
             .background {
                 Color.clear
                     .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { kept = $0 }

@@ -4532,6 +4532,7 @@
   "Starting the agent again…": "Перезапускаем агента…",
   "Moving on to the next agent…": "Переходим к следующему агенту…",
   "The agent couldn't pick its session up again after it was started again. Send a message to go on.": "Агент не смог возобновить свой сеанс после перезапуска. Отправьте сообщение, чтобы продолжить.",
+  "nothing came from it for a long time": "от него долго ничего не приходило",
   "Something went wrong in Codync, so this turn stopped. Send a message to go on.": "В Codync что-то пошло не так, поэтому работа остановилась здесь. Отправьте сообщение, чтобы продолжить.",
   "{mode} applies from the next turn": "{mode} начнёт действовать со следующего хода",
   "Stop and apply now": "Остановить и применить",

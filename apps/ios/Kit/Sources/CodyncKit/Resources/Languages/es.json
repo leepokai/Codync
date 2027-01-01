@@ -4532,6 +4532,7 @@
   "Starting the agent again…": "Reiniciando el agente…",
   "Moving on to the next agent…": "Pasando al siguiente agente…",
   "The agent couldn't pick its session up again after it was started again. Send a message to go on.": "El agente no pudo retomar su sesión después de reiniciarse. Envía un mensaje para continuar.",
+  "nothing came from it for a long time": "no envió nada durante mucho tiempo",
   "Something went wrong in Codync, so this turn stopped. Send a message to go on.": "Algo salió mal en Codync y el trabajo se detuvo aquí. Envía un mensaje para continuar.",
   "{mode} applies from the next turn": "{mode} se aplica desde el próximo turno",
   "Stop and apply now": "Detener y aplicar ya",

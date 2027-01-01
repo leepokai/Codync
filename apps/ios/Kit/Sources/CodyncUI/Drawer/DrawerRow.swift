@@ -1,10 +1,11 @@
 import CodyncKit
 import SwiftUI
 
-/// A row of the bot list, as the drawer it moves into has it: a mark, a name with what belongs `beside` it, what there is to
-/// know `now` under them, and a dot, which makes the name heavier.
+/// A row of the drawer: a mark, a name with what belongs `beside` it, what there is to know `now` under them, and a dot. The
+/// name is heavier in the row of what the page shows (`chosen`) and where something waits for the reader.
 struct DrawerRow<Mark: View, Beside: View, Now: View>: View {
     let name: String
+    let chosen: Bool
     var pinned = false
     let dot: NotificationDot?
     /// It opens a page over the list: an arrow at its end.
@@ -21,7 +22,7 @@ struct DrawerRow<Mark: View, Beside: View, Now: View>: View {
                 HStack(spacing: Space.s6) {
                     if pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.tertiary) }
                     Text(name)
-                        .font(.body.weight(dot != nil ? .semibold : .regular))
+                        .font(.body.weight(chosen || dot != nil ? .semibold : .regular))
                         .foregroundStyle(Palette.text)
                     beside
                 }
@@ -51,7 +52,7 @@ public struct PinnedWorkflowRow: View {
     public init(_ workflow: WorkflowSummary) { self.workflow = workflow }
 
     public var body: some View {
-        DrawerRow(name: workflow.title, dot: workflow.needsYou ? .needsYou : nil, opensPage: true) {
+        DrawerRow(name: workflow.title, chosen: false, dot: workflow.needsYou ? .needsYou : nil, opensPage: true) {
             Image("workflow")
                 .resizable()
                 .frame(width: 19, height: 19)

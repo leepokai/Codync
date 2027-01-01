@@ -9,13 +9,17 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +78,8 @@ class KeyboardAwayTest {
     private var open by mutableStateOf(true)
     private var name by mutableStateOf("Scout")
     private var presses by mutableIntStateOf(0)
+    /** Whether the app sees a keyboard. */
+    private var shown = false
 
     /** The keyboard comes up or goes, as a phone's does with the field that has the cursor; nothing draws in its place. */
     private fun keyboard(up: Boolean) {
@@ -85,18 +91,24 @@ class KeyboardAwayTest {
             }
             ViewCompat.requestApplyInsets(content)
         }
-        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(up, shown) }
     }
 
-    /** A sheet whose name is being typed, over a button, [more] and the empty rest of it. */
+    /**
+     * A sheet whose name is being typed, under a button and over [more] and the empty rest of it. The button is first because
+     * this window, which no finger has touched, gives the focus a field lets go of to the first that can take it.
+     */
+    @OptIn(ExperimentalLayoutApi::class)
     private fun typeInSheet(more: @Composable () -> Unit = {}) {
         compose.setContent {
             CodyncTheme(false) {
                 OverlayRoot {
+                    val up = WindowInsets.isImeVisible
+                    SideEffect { shown = up }
                     CodyncSheet(open, { open = false }) {
                         Column(Modifier.fillMaxSize()) {
-                            PlainTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("name"), singleLine = true)
                             LinkButton("Press", Modifier.testTag("button")) { presses++ }
+                            PlainTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("name"), singleLine = true)
                             more()
                             Box(Modifier.size(200.dp).testTag("ground"))
                         }

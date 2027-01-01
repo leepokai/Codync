@@ -80,6 +80,7 @@ import kotlinx.coroutines.launch
     AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.WorkflowRun))
     var run by remember(runId) { mutableStateOf<WorkflowRunDetail?>(null) }
     var error by remember(runId) { mutableStateOf<String?>(null) }
+    var unfolded by remember(runId) { mutableStateOf(setOf<String>()) }
     var openOutput by remember(runId) { mutableStateOf(setOf<String>()) }
     var openInput by remember(runId) { mutableStateOf(setOf<String>()) }
     var busy by remember(runId) { mutableStateOf(false) }
@@ -123,6 +124,7 @@ import kotlinx.coroutines.launch
                 shown.error?.let { Text(tr(it), style = Type.callout, color = Palette.danger) }
                 val names = state::workflowBotName
                 for ((index, step) in shown.steps.withIndex()) {
+                    if (step.foldedUnder?.let { it !in unfolded } == true) continue
                     step.phase?.takeIf { it.isNotBlank() && it != shown.steps.getOrNull(index - 1)?.phase }?.let {
                         Text(it, style = Type.body.semibold, color = Palette.text)
                     }
@@ -135,9 +137,18 @@ import kotlinx.coroutines.launch
                     }, onDecide = { approved ->
                         scope.decideStep(store, step.id, approved, { busy = it }, { error = it })
                     })
+                    if (step.moreStates.isNotEmpty()) {
+                        val translate = translator()
+                        val counts = step.moreStates.toSortedMap().entries.joinToString(" · ") { (status, n) ->
+                            "$n " + translate(stepStatusLabel(status))
+                        }
+                        val open = step.id in unfolded
+                        Disclosure(tr(if (open) "Show less" else "Show more") + " · " + counts, open) {
+                            unfolded = if (open) unfolded - step.id else unfolded + step.id
+                        }
+                    }
                     if (step.supportsActivity) StepActivity(store, step.id, step.status)
-                    if (shown.source != "claude" && shown.status in setOf("failed", "stopped") && step.status == "failed" &&
-                        '#' !in step.nodeId && shown.steps.lastOrNull { it.nodeId == step.nodeId }?.id == step.id) {
+                    if (shown.canRetry(step)) {
                         PrimaryButton("Retry", enabled = !busy) { control(step.id) }
                     }
                 }
@@ -215,6 +226,9 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
                 Text(title, style = Type.body.medium, color = Palette.text, maxLines = 2)
             }) { RunPill(step.status, ink) }
         }
+        step.startedAt?.let { start -> step.endedAt?.let { end ->
+            Text(workflowDuration(start, end), style = Type.caption, color = Palette.secondary)
+        } }
         if (step.agents.isNotEmpty()) {
             Text(step.agents.joinToString(" → "), style = Type.caption, color = Palette.secondary)
         }

@@ -1,4 +1,4 @@
-import { StepActivity } from './StepActivity'
+import { StepActivity, StepDuration } from './StepActivity'
 import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import { Button, IconButton } from '../../components/Controls'
@@ -8,7 +8,7 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { WorkflowFields } from './WorkflowFields'
 import { readingOrder } from './outline'
-import { fieldString, fixedHeight, isAnnotation, ports, splitJoinedInputs, type Branch, type Graph, type Node, type WorkflowStep } from './workflow'
+import { canRetryNode, fieldString, fixedHeight, isAnnotation, ports, splitJoinedInputs, type Branch, type Graph, type Node, type WorkflowStep } from './workflow'
 
 const PREVIEW: Record<string, string> = {
   runtime: 'Determined at runtime', return: 'Return', stop: 'Stop', phase: 'Phase', catch: 'On error', workflow: 'Workflow',
@@ -90,6 +90,7 @@ export function WorkflowNodes({ onTrigger, onSource, graph, selected, steps, rea
               <WorkflowFields node={node} readOnly={!!node.locked} onChange={onTrigger} />
             ) : <WorkflowFields node={node} readOnly={readOnly || node.locked} onChange={onEdit} />}
             {step?.agents?.length ? <Text tone="secondary" size="caption">{step.agents.join(' → ')}</Text> : null}
+            {step ? <StepDuration step={step} /> : null}
             <StepResult kind={node.kind} step={step} now={now} onRetry={onRetry} onDecide={onDecide} onStop={onStopStep} />
             {step?.kind === 'agent' ? <StepActivity key={step.id} step={step} /> : null}
             {node.kind === 'trigger' && (!readOnly || onSource) ? (
@@ -194,7 +195,7 @@ function StepResult({ kind, step, now, onRetry, onDecide, onStop }: {
     return (
       <VStack gap={4} className="workflow-result">
         <Text size="caption" tone="danger">{tr(step.error || 'Failed')}</Text>
-        <Button kind="secondary" onClick={() => onRetry(step.id)}>Retry</Button>
+        {canRetryNode(step) ? <Button kind="secondary" onClick={() => onRetry(step.id)}>Retry</Button> : null}
       </VStack>
     )
   }

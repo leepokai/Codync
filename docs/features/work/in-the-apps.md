@@ -107,9 +107,30 @@ How each client opens one and what its header holds: [conversation details](../.
 - **⋯ on the phones** leaves out what would only lead back: in the bot's details both **Open chat** and **Details**,
   and in a thread opened over its bot's chat **Open chat** (iPhone; Android opens that thread in the bot's details, so
   it has neither).
+- **The title on the phones** takes the room the buttons at the top right leave; a tap on it shows it whole
+  (`TaskWordsSheet`). Where they leave hardly any:
+  - **iPhone**: the system's bar draws no title at all with less than about 75 points for it (measured on iOS 27.2; iOS 26
+    wasn't tried), as beside a pull request, **Try again**, the ring and **⋯** on a phone 375 points wide, or a pull
+    request and a plan on one of 402. The page sees that (`ThreadBar`) and shows the title and how the thread stands on a
+    line of their own under the bar, on the page's ground: there messages end at an edge and don't blur away. With more
+    room they stay in the bar, cut: at 402 points a failed thread with a pull request keeps the first letters of both.
+  - **Android** has no such line and cuts the title. From a text size of 1.5 times a plan thread's **Planning · read
+    only** is one line, cut too where it has no room, and the header's blur reaches down to it (`HeaderEdge`), so no
+    message reads through it. Known limits at twice the size: on a phone 375 dp wide that line reads **Plannin…**, and on
+    one of 320 dp only the bot's avatar is left of the title beside a pull request and a plan (a tap on it opens the same
+    sheet), and only dots beside a pull request and **Try again**.
 - **The message box** (**Message this thread**) shows where the host says `talk`, with + for files where it says
   `talkFiles`. Each client keeps a draft per task, apart from the chat's. The phones have no dictation there; the
   desktop has.
+- **A new thread's box on the phones** has one draft per computer, whoever the thread is with. Once the thread has come,
+  its page takes this one's place, and the next **New thread** opens empty. Known limits when the user goes back before
+  that (read in the code, not tried on a phone): the thread still starts once the computer has the message, and the next
+  **New thread** can show the words just sent, so that Send would start a second thread with them.
+  - **Android** empties the draft only once the thread has come, or 10 seconds after the computer took the message
+    (`THREAD_START_MILLIS`). A page opened before that keeps the words: its box (`ThreadComposer`) reads the draft as it
+    opens and doesn't follow it afterwards, which a chat's box does.
+  - **iPhone** empties it as soon as the computer took the message, and the box follows. A page left before that stops
+    waiting for the answer, so the words stay in the draft.
 - **A message that waits** offers **Edit**, **Send now** and **Remove**: under its bubble on the desktop, which reads
   **Queued**, and in the tray over the box on the phones, as a chat's.
 - **A thread that takes no message** has no box and one quiet line where its result has another owner: *Read only:

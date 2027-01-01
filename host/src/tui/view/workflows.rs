@@ -21,6 +21,65 @@ use ratatui::layout::Rect;
 const NAME: u16 = 24;
 
 pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
+    if let Some(r) = &sheet.review {
+        let t = theme();
+        if let Some((field, editor)) = &r.setting {
+            let label = match *field {
+                "modelNames" => "Model",
+                "stepsAtOnce" => "Steps at once",
+                _ => "Workflow",
+            };
+            let inner = frame(buf, area, &tr(label));
+            let inner = foot(buf, inner, sheet, None, "↵ save · esc back");
+            if inner.height > 0 {
+                input_line(buf, inner, inner.y, editor, "", true, false);
+            }
+            return;
+        }
+        let inner = frame(buf, area, &tr("Review"));
+        let inner = foot(
+            buf,
+            inner,
+            sheet,
+            None,
+            "←→ bot · i input · v script · o workflow · m model · c steps at once · ↑↓ scroll · 1 once · a always · esc back",
+        );
+        let mut lines =
+            vec![format!("{} · {}", tr("Bot"), r.bots[r.selected].0), format!("{} · {}", tr("Input"), r.args.text)];
+        if let Some(v) = &r.reply {
+            lines.push(v["file"].as_str().unwrap_or_default().to_owned());
+            lines.extend(v["children"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)));
+            if r.script {
+                lines.extend(v["script"].as_str().unwrap_or_default().lines().map(str::to_owned));
+            } else if let Some(steps) = v["steps"].as_array() {
+                for s in steps {
+                    let chain = s["chain"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|c| {
+                            format!(
+                                "{} {}",
+                                c["harness"].as_str().unwrap_or_default(),
+                                c["model"].as_str().unwrap_or_default()
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" → ");
+                    lines.push(format!("{} · {chain}", s["label"].as_str().or(s["bot"].as_str()).unwrap_or_default()));
+                }
+            }
+        }
+        let rows: Vec<_> = lines.iter().flat_map(|s| text_lines(s, inner.width, 256)).collect();
+        let skip = r.offset.min(rows.len().saturating_sub(usize::from(inner.height)));
+        for (y, row) in (inner.y..inner.bottom()).zip(rows.iter().skip(skip)) {
+            put(buf, inner.x, y, inner.width, row, t.panel);
+        }
+        if r.editing && inner.height > 0 {
+            input_line(buf, inner, inner.y, &r.args, "", true, false);
+        }
+        return;
+    }
     if sheet.versions.is_some() {
         versions(buf, area, sheet);
         return;
@@ -346,8 +405,10 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
     let cut = steps.get(page.cursor).filter(|step| w(&title(step)) + 2 + w(&state(step)) > usize::from(inner.width));
     let keys = if native {
         "Read only"
+    } else if page.can_retry_selected() {
+        "j/k step · ↵ output · r try again · esc back"
     } else {
-        "j/k step · ↵ output · y approve · u reject · s stop · r try again · esc back"
+        "j/k step · ↵ output · y approve · u reject · s stop · esc back"
     };
     let inner = foot(buf, inner, sheet, cut.map(title).as_deref(), keys);
     let status = tr(status_word(run["status"].as_str().unwrap_or("")));
@@ -362,7 +423,7 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
         }
         _ => status.into_owned(),
     };
-    let progress = progress(run).unwrap_or_default();
+    let progress = progress(page.full.as_ref().unwrap_or(run)).unwrap_or_default();
     let end = rput(buf, inner.x + 4, inner.right(), inner.y, &progress, t.dim.patch(t.panel)).saturating_sub(2);
     let face = status_face(run["status"].as_str().unwrap_or(""));
     put(buf, inner.x, inner.y, end.saturating_sub(inner.x), &sub, face.patch(t.panel));
@@ -385,6 +446,22 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
             if let Some(agents) = step["agents"].as_array().filter(|list| !list.is_empty()) {
                 let names = agents.iter().filter_map(serde_json::Value::as_str).collect::<Vec<_>>().join(" → ");
                 put(buf, r.x + 2, y, r.width.saturating_sub(2), &names, t.secondary.patch(t.panel));
+                y += 1;
+            }
+            if let (Some(start), Some(end)) = (step["startedAt"].as_i64(), step["endedAt"].as_i64()) {
+                let elapsed = format!("{}s", end.saturating_sub(start).max(0) / 1000);
+                put(buf, r.x + 2, y, r.width.saturating_sub(2), &elapsed, t.secondary.patch(t.panel));
+                y += 1;
+            }
+            if let Some(counts) = step["moreStates"].as_object() {
+                let open = step["id"].as_str().is_some_and(|id| page.unfolded.contains(id));
+                let toggle = if open { tr("Show less") } else { tr("Show more") };
+                let counts = counts
+                    .iter()
+                    .map(|(state, n)| format!("{n} {}", tr(status_word(state))))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                put(buf, r.x, y, r.width, &format!("␣ {toggle} · {counts}"), t.secondary.patch(t.panel));
                 y += 1;
             }
             let output = step["output"].as_str();
@@ -591,10 +668,15 @@ fn next_run(node: &Node) -> String {
 
 fn progress(run: &serde_json::Value) -> Option<String> {
     let steps = run["steps"].as_array()?;
-    let graph = run["graph"].as_object();
-    let total = graph.and_then(|g| g.get("nodes")).and_then(|n| n.as_array()).map_or(steps.len(), |nodes| {
-        nodes.iter().filter(|n| !matches!(n["kind"].as_str(), Some("text" | "note" | "shape"))).count()
-    });
+    let graph =
+        run["graph"].as_object().filter(|_| !steps.iter().any(|s| s["phase"].as_str().is_some_and(|p| !p.is_empty())));
+    let total = graph
+        .and_then(|g| g.get("nodes"))
+        .and_then(|n| n.as_array())
+        .filter(|nodes| !nodes.is_empty())
+        .map_or(steps.len(), |nodes| {
+            nodes.iter().filter(|n| !matches!(n["kind"].as_str(), Some("text" | "note" | "shape"))).count()
+        });
     let done = steps
         .iter()
         .filter(|s| matches!(s["status"].as_str(), Some("done" | "failed" | "skipped" | "stopped")))
@@ -625,6 +707,17 @@ mod tests {
         let mut app = test_app();
         app.overlays.push(Overlay::Workflows(Box::new(WorkflowSheet { page, ..WorkflowSheet::default() })));
         app
+    }
+
+    #[tokio::test]
+    async fn workflow_retry_hint_follows_the_selected_attempt() {
+        let run = json!({"id":"r","status":"failed","steps":[
+            {"id":"a","status":"failed","canRetry":false}, {"id":"b","status":"failed"}
+        ]});
+        let mut app = on(WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() })));
+        assert!(!shown(&app).contains("try again"));
+        app.on_key(KeyCode::Down.into());
+        assert!(shown(&app).contains("try again"), "{}", shown(&app));
     }
 
     #[tokio::test]
@@ -725,6 +818,17 @@ mod tests {
         let shown = shown(&on(WorkflowPage::Detail(Box::new(WorkflowDetail { graph: Some(graph), ..pending }))));
         assert!(shown.contains("Trigger") && shown.contains("Schedule"), "{shown}");
         assert!(!shown.contains("Manual"), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn folded_steps_still_count_towards_run_progress() {
+        let steps = vec![json!({"title":"Read","status":"done","phase":"Check"}); 51];
+        let full = json!({"number":1,"status":"done","graph":{"nodes":[]},"steps":steps});
+        let mut visible = full.clone();
+        visible["steps"].as_array_mut().unwrap().truncate(50);
+        let page = WorkflowRun { full: Some(full), run: Some(visible), ..WorkflowRun::default() };
+        let app = on(WorkflowPage::Run(Box::new(page)));
+        assert!(shown(&app).contains("51/51"));
     }
 
     #[tokio::test]

@@ -1,7 +1,8 @@
 name: Retired iPhone comparison
 
-# main's nightly still calls this path at @dev with ref until the new nightly reaches main.
-# GitHub resolves both calls before starting the functional tests. Keep the call valid without a runner.
+# main's nightly still calls this path at @dev, and GitHub starts none of its jobs when a file it calls is missing. So
+# this one stays, using no runner, until a release has brought main dev's nightly, which no longer calls it. Delete it
+# once this prints nothing: git grep ui-screenshots-ios origin/main -- .github/workflows/ios-e2e-nightly.yml
 on:
   workflow_call:
     inputs:

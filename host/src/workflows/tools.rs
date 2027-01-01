@@ -1,4 +1,4 @@
-//! Tools a bot on this computer uses to read and rewrite its own workflows.
+//! Local callers can run workflows on this computer and edit their own.
 
 use super::graph::{self, BotState};
 use super::model::{Graph, Node, NodeKind, TriggerKind, default_graph, field_str};
@@ -13,14 +13,14 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use uuid::Uuid;
 
-pub const INSTRUCTIONS: &str = "Workflows you created on this computer are graphs you can also read and rewrite as a script. list_workflows and read_workflow show only yours. save_workflow and run_workflow follow your approval mode for your own workflows and always ask in the canvas chat. A new workflow starts enabled. A named agent() call can use only your own bot. An agent() without a bot needs the user to set a local starter for this revision. For another bot's workflow, ask that bot with send_message to bot:<id>. Use list_workflows and read_workflow before changing one. save_workflow sends the whole script and the revision you read; a conflict means someone else saved first, so read it again. A save changes the next run, not the one already going. Do not put webhook secrets in the script. In a thread the user opened beside one workflow to build it, these tools work on that workflow only: read_workflow without an id reads it and lists the bots on this computer, and its agent() calls may name any of those bots. Keep the script one the canvas can draw: the shape read_workflow gives, one `// @node` line and one `await agent(text, { bot: botId, required: true, label })` per step, a step's task at the start of its text (\"Task\\n\\n\" + step1); save_workflow refuses any other. Save once the user has said what to change.";
+pub const INSTRUCTIONS: &str = "Local bots and ordinary local threads can use list_workflows and run_workflow directly on this computer. A runOnly entry is available to run, not to read or edit. Use its id directly. The result returns to the caller. Do not relaunch a run to check progress. The caller's normal approval mode and each approval step still apply. read_workflow and save_workflow manage only your own workflows. A new workflow starts enabled. A named agent() call can use only your own bot. An agent() without a bot needs the user to set a local starter for this revision. Use list_workflows and read_workflow before changing one. save_workflow sends the whole script and the revision you read; a conflict means someone else saved first, so read it again. A save changes the next run, not the one already going. Do not put webhook secrets in the script. In a thread the user opened beside one workflow to build it, these tools work on that workflow only: read_workflow without an id reads it and lists the bots on this computer, and its agent() calls may name any of those bots. Keep the script one the canvas can draw: the shape read_workflow gives, one `// @node` line and one `await agent(text, { bot: botId, required: true, label })` per step, a step's task at the start of its text (\"Task\\n\\n\" + step1); save_workflow refuses any other. Save once the user has said what to change.";
 
 pub fn tools() -> Value {
     json!([
-        {"name":"list_workflows","description":"List this bot's workflows.","inputSchema":{"type":"object","properties":{}}},
+        {"name":"list_workflows","description":"List local workflows available to run. Only your own entries include run history.","inputSchema":{"type":"object","properties":{}}},
         {"name":"read_workflow","description":"Read one of this bot's workflows, including its script and revision.","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}},
         {"name":"save_workflow","description":"Replace one of this bot's scripts. Send baseRevision from read_workflow. Omit id to create one.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"baseRevision":{"type":"integer"},"script":{"type":"string"},"title":{"type":"string"},"triggers":{"type":"array","items":{"type":"object"},"description":"The workflow's triggers, each {\"id\":\"t1\",\"kind\":\"trigger\",\"at\":{\"x\":80,\"y\":80},\"fields\":{\"trigger\":\"manual\"}} (\"webhook\" in the place of \"manual\"). A schedule has a time as well, in the user's IANA zone: \"fields\":{\"trigger\":\"schedule\",\"timezone\":\"Europe/Rome\"},\"schedule\":{\"type\":\"cron\",\"expression\":\"0 9 * * *\",\"timeZone\":\"Europe/Rome\"}. Left out, they stay as they are, and a new workflow only starts by hand"}},"required":["script"]}},
-        {"name":"run_workflow","description":"Start one of this bot's workflows. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"budget":{"type":"integer","minimum":1,"maximum":super::budget::MAX_TOKENS,"description":"Optional token limit for script execution only. Canvas workflows do not accept a limit. Counts reported usage after each step."},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
+        {"name":"run_workflow","description":"Start an owned or listed runOnly workflow. A graph waits for its previous run to end. Script runs are independent.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"input":{"type":"string"},"budget":{"type":"integer","minimum":1,"maximum":super::budget::MAX_TOKENS,"description":"Optional token limit for script execution only. Canvas workflows do not accept a limit. Counts reported usage after each step."},"args":{"description":"JSON value for script args. When present, takes precedence over input."}},"required":["id"]}}
     ])
 }
 
@@ -131,7 +131,10 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, caller: &BotConfig, name: 
     match name {
         "list_workflows" => {
             let rows = store::list_owned(&hub.store, bot)?;
-            let workflows: Vec<_> = rows.into_iter().filter(|row| !row.is_null()).collect();
+            let mut workflows: Vec<_> = rows.into_iter().filter(|row| !row.is_null()).collect();
+            if local_caller(hub, caller) {
+                workflows.extend(store::run_only(&hub.store, bot)?);
+            }
             Ok(json!({"workflows": workflows}))
         }
         "read_workflow" => {
@@ -173,33 +176,53 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, caller: &BotConfig, name: 
         }
         "run_workflow" => {
             let id = required(args, "id")?;
-            require_owner(hub, bot, id)?;
-            let title =
-                store::load(&hub.store, id)?.map(|(summary, _)| summary["title"].as_str().unwrap_or(id).to_owned());
-            let title = title.unwrap_or_else(|| id.to_owned());
-            confirm(
-                hub,
-                bot,
-                gate,
-                Kind::RunWorkflow,
-                run_payload(hub, bot, id, args)?,
-                format!("Run workflow: {title}"),
-                RUN_DETAIL.to_owned(),
-            )
-            .await
+            let shared = store::owner(&hub.store, id)?.as_deref() != Some(bot);
+            let result = request_run(hub, caller, id, args, shared).await;
+            if shared {
+                let outcome = if result.is_ok() { "started" } else { "refused" };
+                let mut props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+                if let Err(error) = &result {
+                    props.insert("error".to_owned(), crate::analytics::category(error).into());
+                }
+                crate::analytics::capture(hub, crate::analytics::Event::WorkflowSharedRun, props);
+            }
+            result
         }
         _ => bail!("unknown workflow tool"),
     }
 }
 
-fn require_owner(hub: &Hub, bot: &str, id: &str) -> Result<()> {
-    match store::owner(&hub.store, id)? {
-        Some(owner) if owner == bot => Ok(()),
-        _ => bail!(
-            "workflow not found among yours: for another bot's workflow, ask that bot with send_message to bot:<id> to run it with \
-             its own run_workflow"
-        ),
+fn local_caller(hub: &Hub, caller: &BotConfig) -> bool {
+    if caller.is_thread() {
+        crate::chat::work::local_workflow_task(&hub.store, caller).is_some()
+    } else {
+        !caller.is_group() && !crate::store::is_side_id(&caller.id)
     }
+}
+
+async fn request_run(hub: &Arc<Hub>, caller: &BotConfig, id: &str, args: &Value, shared: bool) -> Result<Value> {
+    let bot = &caller.id;
+    if shared && !local_caller(hub, caller) {
+        bail!("workflow unavailable to this caller");
+    }
+    let mut payload = run_payload(hub, bot, id, args)?;
+    if shared {
+        payload["runOnly"] = true.into();
+        if caller.is_thread() {
+            payload["taskId"] =
+                crate::chat::work::local_workflow_task(&hub.store, caller).context("task ended")?.into();
+        }
+    }
+    let title = format!("Run workflow: {}", payload["title"].as_str().unwrap_or(id));
+    confirm(hub, bot, Gate::Own(OwnAction::Workflow, caller), Kind::RunWorkflow, payload, title, RUN_DETAIL.to_owned())
+        .await
+}
+
+fn require_owner(hub: &Hub, bot: &str, id: &str) -> Result<()> {
+    if store::owner(&hub.store, id)?.as_deref() != Some(bot) {
+        bail!("only a workflow's creator can read or change its script through these tools");
+    }
+    Ok(())
 }
 
 fn own_agents(script: &str, bot: &str) -> Result<()> {
@@ -245,12 +268,13 @@ fn run_payload(hub: &Hub, home: &str, workflow: &str, args: &Value) -> Result<Va
         payload["budget"] = total.into();
     }
     payload["home"] = home.into();
+    payload["title"] = summary["title"].clone();
     payload["revision"] = summary["revision"].clone();
     payload["file"] = super::worker::file(&hub.store, workflow)?.into();
     Ok(payload)
 }
 
-/// Canvas threads can reach other bots, so only the owner path uses the caller’s mode.
+/// The canvas chat always asks. Ordinary chats use their current approval mode.
 async fn confirm(
     hub: &Arc<Hub>,
     bot: &str,
@@ -280,7 +304,26 @@ pub(crate) fn execute(hub: &Hub, kind: Kind, payload: &Value) -> Result<Value> {
             workflows.create(hub, text("title")?, None, Some(text("script")?), triggers_of(payload)?, Some(owner))
         }
         Kind::RunWorkflow => {
-            super::service::start_with(hub, text("workflow")?, text("request")?, None, super::run::Input::Chat(payload))
+            if let Some(task) = payload.get("taskId") {
+                let home = hub.store.bot(text("home")?)?.filter(|row| !row.deleted).context("missing caller")?;
+                if crate::chat::work::local_workflow_task(&hub.store, &home.config).as_deref() != task.as_str() {
+                    bail!("task changed before approval");
+                }
+            }
+            let detail = super::service::start_with(
+                hub,
+                text("workflow")?,
+                text("request")?,
+                None,
+                super::run::Input::Chat(payload),
+            )?;
+            if payload["runOnly"] == true {
+                // A run-only caller receives its receipt, never the graph or the other steps' inputs.
+                let run = &detail["run"];
+                return Ok(json!({"run":{"id":run["id"],"workflowId":run["workflowId"],"status":run["status"],
+                    "revision":payload["revision"]}}));
+            }
+            Ok(detail)
         }
         _ => bail!("not a workflow's action"),
     }
@@ -389,7 +432,9 @@ mod tests {
             ["Approved\nSave workflow: News", "Approved\nSave workflow", "Approved\nRun workflow: News"]
         );
         bot(&hub, json!({"id":"other","name":"Other","backend":"claude","cwd":"/nowhere","mode":"bypassPermissions"}));
-        assert!(call(&hub.workflows, &hub, "other", "run_workflow", &run).await.is_err());
+        let receipt = call(&hub.workflows, &hub, "other", "run_workflow", &run).await.unwrap();
+        assert!(receipt["run"]["id"].is_string());
+        assert!(receipt["run"].get("graph").is_none());
     }
 
     #[tokio::test]
@@ -436,6 +481,23 @@ return args.input;"#;
     }
 
     #[tokio::test]
+    async fn an_inactive_thread_cannot_claim_local_access_by_naming_a_bot_or_task() {
+        let hub = hub();
+        bot(&hub, json!({"id":"dev","name":"Dev","backend":"claude","cwd":"/nowhere"}));
+        bot(
+            &hub,
+            json!({"id":"thread-1","threadOf":"dev","name":"Idle","backend":"claude","cwd":"/nowhere",
+                         "mode":"bypassPermissions"}),
+        );
+        let made = hub.workflows.create(&hub, "Local", None, None, None, None).unwrap();
+        let args = json!({"id":made["workflow"]["id"],"taskId":"other","home":"dev","runOnly":false});
+        let list = call(&hub.workflows, &hub, "thread-1", "list_workflows", &args).await.unwrap();
+        assert_eq!(list["workflows"], json!([]));
+        let failure = call(&hub.workflows, &hub, "thread-1", "run_workflow", &args).await.unwrap_err();
+        assert!(failure.to_string().contains("unavailable"));
+    }
+
+    #[tokio::test]
     async fn a_thread_building_a_workflow_reaches_that_one_only() {
         let hub = hub();
         bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/nowhere"}));
@@ -454,9 +516,11 @@ return args.input;"#;
         let listed = call(&hub.workflows, &hub, "thread-1", "list_workflows", &json!({})).await.expect("listed");
         assert_eq!(listed["workflows"].as_array().map(Vec::len), Some(1));
         assert!(call(&hub.workflows, &hub, "thread-1", "read_workflow", &json!({"id": other})).await.is_err());
-        // A bot's own tools still see only its own workflows, and a person's isn't one.
+        // A regular bot sees both human-created workflows as run-only.
         let own = call(&hub.workflows, &hub, "dev", "list_workflows", &json!({})).await.expect("listed");
-        assert_eq!(own["workflows"], json!([]));
+        let rows = own["workflows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|w| w["runOnly"] == true && w.get("script").is_none()));
     }
 
     /// What the card of a save `caller` asks for says, and what allowing it does.

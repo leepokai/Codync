@@ -59,12 +59,12 @@ jobs:
       - run: sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
       # Basic caching: the MIT-licensed provider. The default Enhanced one is a proprietary component
       # under Gradle's Terms of Use (gradle/actions DISTRIBUTION.md), which we don't accept.
-      # Basic keys one exact entry by the build files' hash, with no fallback. Pushes to dev write it
-      # too (by default only main, the default branch, does), so pull requests into dev restore it.
+      # Basic keys one exact entry by the build files' hash, with no fallback. Pushes to dev write it, for pull
+      # requests into dev (by default main's would: docs/guides/test-stack/ci-caches.md).
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: basic
-          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
+          cache-read-only: ${{ github.ref != 'refs/heads/dev' }}
       # Maven Central rate-limits GitHub's runners in AWS regions: its Google mirror goes first (the script says why).
       - name: Use Google's Maven Central mirror
         run: install -D "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" ~/.gradle/init.d/maven-central-mirror.init.gradle

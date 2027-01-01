@@ -9,6 +9,8 @@
 //   node tools/cloud-tests.mjs --instrumented ChatLayoutTest       instrumented tests: Class, Class#method, or all
 //   node tools/cloud-tests.mjs --gradle all                        android.yml's build, unit tests and lint, or
 //   node tools/cloud-tests.mjs --gradle ':app:testDebugUnitTest --tests *Roster*'     these Gradle tasks
+//   node tools/cloud-tests.mjs --pictures                          its screens before and after the branch's change
+//   node tools/cloud-tests.mjs --text-fit                          the texts on its screens that don't fit
 //   node tools/cloud-tests.mjs --all-android                       everything Android has on a pull request's final run
 //
 // They go together: one run for the host, one for Android, side by side. Each tests the pushed commit, so everything has
@@ -18,21 +20,22 @@
 //   --run <id>,<id>    waits for those runs and brings back their results.
 // Waiting takes longer than a shell call may: python3 tools/run-long.py -- 'node tools/cloud-tests.mjs …'.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { ANDROID_TESTS, forkPoint, instrumentedTests } from './after-code-change/plan.mjs'
 import { flowsWith } from './maestro-flows.mjs'
+import { headline, page } from './ui-screenshots/report.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const REPO = 'leepokai/Codync'
 const ACTIONS = `repos/${REPO}/actions`
-const USAGE = `Usage: node tools/cloud-tests.mjs [--rust] [--tags <tag>,…] [--flows <file>.yaml,…] [--instrumented all|<Class>,…] [--gradle all|'<tasks>'] [--no-wait]
+const USAGE = `Usage: node tools/cloud-tests.mjs [--rust] [--tags <tag>,…] [--flows <file>.yaml,…] [--instrumented all|<Class>,…] [--gradle all|'<tasks>'] [--pictures] [--text-fit] [--no-wait]
        node tools/cloud-tests.mjs [--rust] --all-android [--no-wait]
        node tools/cloud-tests.mjs --run <id>,…`
 /** What a run leaves that is worth bringing back; the builds stay there: 200 MB nobody reads. */
-const ARTIFACTS = ['android-e2e-shard-*', 'android-e2e-results-*', 'android-e2e-instrumented']
+const ARTIFACTS = ['android-e2e-shard-*', 'android-e2e-results-*', 'android-e2e-instrumented', 'android-screens']
 
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim()
 const gh = (...args) => JSON.parse(execFileSync('gh', ['api', '-H', 'X-GitHub-Api-Version: 2026-03-10', ...args], { encoding: 'utf8', maxBuffer: 64 << 20 }))
@@ -42,11 +45,11 @@ const list = (text = '') => text.split(',').map((part) => part.trim()).filter(Bo
  * Android's inputs for what was asked, and the flows of those tags CI can't run (`leftOut`). A flow asked for by name
  * that CI can't run is an error, as is a name that isn't there: the run would only say so minutes later.
  */
-function android({ tags, flows, instrumented, gradle, 'all-android': all }, known) {
+function android({ tags, flows, instrumented, gradle, pictures, 'text-fit': textFit, 'all-android': all }, known) {
   const files = list(flows)
   const wantedTags = list(tags)
   const tests = list(instrumented)
-  if (all && (files.length || wantedTags.length || tests.length || gradle)) throw new Error(USAGE)
+  if (all && (files.length || wantedTags.length || tests.length || gradle || pictures || textFit)) throw new Error(USAGE)
   const unknownTags = wantedTags.filter((tag) => !known.flows.some((flow) => flow.tags.includes(tag)))
   if (unknownTags.length) throw new Error(`No flow carries ${unknownTags.join(', ')}.`)
   const cannot = files.filter((file) => !known.flows.some((flow) => flow.file === file && !flow.notInCI))
@@ -54,7 +57,13 @@ function android({ tags, flows, instrumented, gradle, 'all-android': all }, know
   const missing = tests.filter((test) => test !== 'all' && !known.classes.includes(test.split('#')[0]))
   if (missing.length) throw new Error(`No instrumented test ${missing.join(', ')} in ${ANDROID_TESTS}.`)
   const picked = known.flows.filter((flow) => files.includes(flow.file) || flow.tags.some((tag) => wantedTags.includes(tag)))
-  const inputs = { flows: picked.filter((flow) => !flow.notInCI).map((flow) => flow.file).join(','), instrumented: tests.includes('all') ? 'all' : tests.join(','), gradle: gradle?.trim() ?? '' }
+  const inputs = {
+    flows: picked.filter((flow) => !flow.notInCI).map((flow) => flow.file).join(','),
+    instrumented: tests.includes('all') ? 'all' : tests.join(','),
+    gradle: gradle?.trim() ?? '',
+    pictures: pictures ? known.since : '',
+    'text-fit': textFit ? 'true' : '',
+  }
   const asked = all || Object.values(inputs).some(Boolean)
   // Without any input the workflow runs everything: tags whose flows CI can't run mustn't turn into that.
   if (!asked && wantedTags.length) throw new Error(`CI can run no flow tagged ${wantedTags.join(', ')}: each one's header says why.`)
@@ -144,6 +153,8 @@ function bringBack(id, verdict) {
   const results = readdirSync(folder, { recursive: true }).filter((file) => file.endsWith('maestro-results.jsonl')).flatMap((file) => readFileSync(join(folder, file), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)))
   console.log(report(jobs, flowResults(results)))
   console.log(`${run.name} took ${minutes(run.run_started_at, run.updated_at)} on ${run.head_sha.slice(0, 10)}: ${run.html_url}`)
+  const compared = join(folder, 'android-screens/android')
+  if (existsSync(compared)) console.log(`${headline(JSON.parse(readFileSync(join(compared, 'report.json'), 'utf8')))}. ${page(compared, 'android')}`)
   if (readdirSync(folder).length) console.log(`Screenshots and logs: ${folder}`)
   else rmSync(folder, { recursive: true })
   // It names the failed jobs' log tails.
@@ -154,12 +165,12 @@ function bringBack(id, verdict) {
 function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
-  const { values } = parseArgs({ options: { rust: flag, tags: text, flows: text, instrumented: text, gradle: text, 'all-android': flag, run: text, 'no-wait': flag } })
+  const { values } = parseArgs({ options: { rust: flag, tags: text, flows: text, instrumented: text, gradle: text, pictures: flag, 'text-fit': flag, 'all-android': flag, run: text, 'no-wait': flag } })
   let ids = list(values.run)
   const wrong = ids.filter((id) => !/^\d+$/.test(id))
   if (wrong.length) throw new Error(`--run takes runs' ids, not ${wrong.join(', ')}.`)
   if (!ids.length) {
-    const known = { flows: flowsWith([], [], true), classes: instrumentedTests(root), since: values.rust && forkPoint(root, 'origin/dev') }
+    const known = { flows: flowsWith([], [], true), classes: instrumentedTests(root), since: (values.rust || values.pictures) && forkPoint(root, 'origin/dev') }
     const { runs, leftOut } = choose(values, known)
     if (leftOut.length) console.log(`Left out, CI can't run them (each header says why): ${leftOut.join(', ')}`)
     ids = start(runs)

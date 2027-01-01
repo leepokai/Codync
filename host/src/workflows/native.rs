@@ -202,11 +202,13 @@ pub(crate) fn view(store: &Store, id: &str) -> Result<Value> {
             _ => "lost",
         };
         let name = row["model"].as_str().map_or_else(|| "Claude Code".into(), |m| format!("Claude Code · {m}"));
+        let ended =
+            row["endedAt"].as_i64().or_else(|| row["startedAt"].as_i64()?.checked_add(row["durationMs"].as_i64()?));
         steps.push(json!({
             "id":step,"nodeId":step,"requestId":step,"attempt":row["attempt"].as_i64().unwrap_or(1),
             "kind":"agent","status":status,"input":"","passes":1,"truncated":false,"phase":phase,
             "title":row["label"].as_str().unwrap_or("Agent"),"agents":[name],
-            "startedAt":row["startedAt"],"endedAt":row["endedAt"]
+            "startedAt":row["startedAt"],"endedAt":ended
         }));
     }
     run["steps"] = json!(steps);
@@ -238,7 +240,7 @@ mod tests {
         for state in ["start", "done"] {
             let change = TaskChange::Workflow {
                 activity: None,
-                steps: vec![json!({"index":1,"type":"workflow_agent","state":state})],
+                steps: vec![json!({"index":1,"type":"workflow_agent","state":state,"startedAt":1000,"durationMs":87})],
             };
             save(&db, "a", "task", &change).unwrap();
         }
@@ -256,6 +258,7 @@ mod tests {
         assert_eq!(page["workflows"][1]["id"], observed["run"]["id"]);
         assert_eq!(observed["run"]["steps"][0]["status"], "done");
         assert_eq!(observed["run"]["readOnly"], true);
+        assert_eq!(observed["run"]["steps"][0]["endedAt"], 1087);
         db.delete_bot("a").unwrap();
         assert!(detail(&db, &id).is_err());
         assert_eq!(list(&db, None).unwrap()["runs"][0]["id"], other);

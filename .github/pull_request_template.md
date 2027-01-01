@@ -47,7 +47,7 @@ a line `Size: N/A: <why>` under Notes.
 
 - [ ] Ran the change end to end on a real host plus every client it touches (not only builds and unit tests), headless where the tool allows
 - [ ] Ran the tests of what changed, on this computer or in the cloud; the full checks pass in this PR's CI
-- [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots uploaded to this description (`gh pr edit --attach`, or paste), never committed to the repo
+- [ ] UI change: the same change lands in iOS, Android, desktop and the terminal UI (or says which client is unaffected and why), with screenshots, before and after, uploaded to this description (`gh pr edit --attach`, or paste), never committed to the repo
 - [ ] iPhone or Android change: lands in both apps and was checked on the iOS Simulator and, for Android, in the cloud (the link of the `tools/cloud-tests.mjs` run)
 - [ ] Platform code, packaging or the desktop main process: tested on macOS, Linux and Windows (say which ran)
 - [ ] New feature: PostHog events added, docs (`docs/`, `web/content/docs/`) updated

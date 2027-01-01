@@ -16,6 +16,7 @@ import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -131,6 +132,55 @@ class LayoutTest {
         assertEquals(listOf("bot-3"), read())
         // Now the button to the list speaks for the first.
         compose.onNode(hasTestTag("open-drawer") and hasStateDescription("Unread")).assertIsDisplayed()
+    }
+
+    @Test fun aWideWindowHasTheListBesideThePage() = compose.withPreviewAccounts(computer) { accounts ->
+        val wide = DpSize(900.dp, 1000.dp)
+        val window = mutableStateOf(wide)
+        val roster = mutableStateOf(starting)
+        compose.runOnUiThread { accounts.showChats(emptyList()) }
+        compose.setContent {
+            // Which page shows is the account's.
+            val live by accounts.state.collectAsState()
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(window.value)) {
+                Hosted {
+                    CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage),
+                        mapOf(computer.id to roster.value), accounts)
+                }
+            }
+        }
+        val menu = compose.onNodeWithTag("open-drawer")
+        val lastRow = compose.onNodeWithText("Bot 5")
+        val threads = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Thread list"))
+        fun place(node: SemanticsNodeInteraction) = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        menu.assertDoesNotExist()
+        val list = place(lastRow)
+        assertTrue("the page starts where the list ends", list.right <= place(compose.onNode(chatTitle and hasText("Bot 1"))).left)
+        assertTrue("the tabs are the page's", list.right <= place(compose.onNode(tab("Bots"))).left)
+        // A row changes the chat beside it, and the list stays.
+        compose.onNodeWithText("Bot 3").performClick()
+        compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        lastRow.assertIsDisplayed()
+        // The threads have their own list, the cards the bots'.
+        compose.onNode(tab("Threads")).performClick()
+        threads.assertIsDisplayed()
+        lastRow.assertDoesNotExist()
+        menu.assertDoesNotExist()
+        compose.onNode(tab("More")).performClick()
+        lastRow.assertIsDisplayed()
+        threads.assertDoesNotExist()
+        menu.assertDoesNotExist()
+        // Made narrow, the window has the list under the page again.
+        compose.runOnUiThread { window.value = DpSize(412.dp, 892.dp) }
+        menu.assertIsDisplayed()
+        lastRow.assertDoesNotExist()
+        // Before there is a bot the page says how to make the first, or the list beside it, never both.
+        val invitation = compose.onNodeWithText("No bots yet")
+        compose.onNode(tab("Bots")).performClick()
+        compose.runOnUiThread { roster.value = starting.copy(bots = emptyList()) }
+        invitation.assertIsDisplayed()
+        compose.runOnUiThread { window.value = wide }
+        invitation.assertIsDisplayed()
     }
 
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
@@ -451,7 +501,7 @@ class LayoutTest {
         compose.setContent {
             Hosted {
                 MainTabs(app.copy(chats = chats.value), listOf(starting), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, front.value, { front.value = it }) { _, tabs ->
-                    tabs.leading()
+                    tabs.leading?.invoke()
                 }
             }
         }

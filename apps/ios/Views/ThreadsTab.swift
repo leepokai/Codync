@@ -13,11 +13,7 @@ struct ThreadsTab: View {
 
     var body: some View {
         NavigationStack {
-            page.toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    DrawerButton("Thread list", dot: accounts.otherThreads(in: roster)) { app.drawer.open() }
-                }
-            }
+            page.opens(app.drawer, "Thread list", dot: accounts.otherThreads(in: roster))
         }
         // Another thread starts without the pages opened from the one before.
         .id(accounts.shownThread)

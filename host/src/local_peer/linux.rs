@@ -53,6 +53,7 @@ fn of_socket(user: Option<u32>, inode: Option<u64>, accounts: &[u32]) -> Holder 
 /// `address` as the tables write it: the kernel's 32-bit words in hexadecimal, and the port. An IPv4 connection to an
 /// IPv6 socket stands in the second table, as IPv6 writes it.
 fn written(address: SocketAddr) -> Vec<String> {
+    // Writing into a String can't fail.
     let form = |ip: &[u8]| {
         let mut text = String::new();
         for &word in ip.as_chunks().0 {

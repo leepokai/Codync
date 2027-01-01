@@ -163,7 +163,8 @@ fn confined() -> bool {
     own_token().and_then(|token| read(&token, TokenIsAppContainer, &mut value)).is_ok() && value[0] != 0
 }
 
-/// The sign-in session `process` runs in, which Windows tells anyone.
+/// The sign-in session `process` runs in. Microsoft's page has only an administrator told of other sessions, but Windows
+/// 11, Server 2022 and Server 2025 tell a standard account of them all too.
 fn session(process: u32) -> Option<u32> {
     let (mut list, mut count) = (std::ptr::null_mut(), 0);
     // SAFETY: both are places for the answer.

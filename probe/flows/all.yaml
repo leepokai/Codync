@@ -1,0 +1,40 @@
+appId: com.pokai.Codync.ios.dev
+---
+- takeScreenshot: z1-chat
+- tapOn:
+    id: open-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: z2-bots
+- tapOn:
+    id: close-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn:
+    id: tab-threads
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: z3-new
+- tapOn: "What should it work on.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: z4-new-typing
+- inputText: "Fix the pace chart"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: z5-new-typed
+- tapOn:
+    point: "50%,22%"
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn:
+    id: open-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: z6-threads
+- tapOn: "Add a weekly pace chart.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: z7-thread
+- tapOn: "Message this thread.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: z8-thread-typing
+- tapOn:
+    point: "50%,30%"
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn:
+    id: tab-more
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: z9-more

@@ -156,3 +156,25 @@ onFlowComplete:
           timeout: 10000
       - takeScreenshot: thread-header-chat-again
       - runFlow: subflows/thread-back.yaml
+      # What the chat has open over the whole screen closes when a link leads to another tab, or the page the link asks for
+      # would open under it, and it can be opened again after.
+      - tapOn: "${output.bot.name}, view details"
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: codync-dev://plugins
+            FROM: "Close details"
+            EXPECT: "Credentials"
+      - assertNotVisible: "Close details"
+      - takeScreenshot: thread-header-details-closed
+      - tapOn:
+          id: "tab-bots"
+      - extendedWaitUntil:
+          visible: "Ask ${output.bot.name}"
+          timeout: 10000
+      - assertNotVisible: "Close details"
+      - tapOn: "${output.bot.name}, view details"
+      - extendedWaitUntil:
+          visible: "Close details"
+          timeout: 10000
+      - tapOn: "Close details"

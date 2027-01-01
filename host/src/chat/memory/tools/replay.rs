@@ -2,7 +2,7 @@
 //! Routing, session persistence and real process restarts are separate integration tests.
 use super::{Arc, BotConfig, Entry, Hub, search_history};
 use crate::agent::fallback::Reason;
-use crate::agent::fallback::carry::{Change, Cut, Failed, Recap, catch_up, said, takeover};
+use crate::agent::fallback::carry::{Change, Cut, Failed, Recap, catch_up, rewind_room, said, takeover};
 use crate::chat::calls::context::tests::{bot, folder, hub};
 use crate::prompt::{Element, Tag};
 use crate::store::{EntryKind, Lane};
@@ -127,7 +127,7 @@ fn render(case: &str, entries: &[Entry], live: &str, reader: bool) -> String {
             change,
             said: &history,
             bookmark: reader.then_some(last),
-            room: (change == Change::Rewind).then_some(12_000),
+            room: (change == Change::Rewind).then(|| rewind_room(None)),
             ..Default::default()
         }
         .text(),
@@ -173,7 +173,9 @@ async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]
     let mut bytes = input.len();
     let mut reads = 0_usize;
     if first_action(&input) == Action::Missing && reader {
-        let args = json!({"query":"PR #42"});
+        let query = if input.contains("PR #42") { "PR #42" } else { "PR" };
+        assert!(input.contains(query));
+        let args = json!({"query":query});
         let page = search_history(hub, actor, &args).await.unwrap();
         assert_eq!(page["results"][0]["id"], entries[0].id);
         write!(input, "\nsearch_history({args})\n{page}").unwrap();

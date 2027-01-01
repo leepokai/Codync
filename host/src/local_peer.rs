@@ -62,6 +62,11 @@ impl Link {
             pause = (pause * 2).min(Duration::from_millis(100));
         }
     }
+
+    /// The far end's address, an IPv4 one always as such.
+    pub fn far(self) -> SocketAddr {
+        self.far
+    }
 }
 
 /// `address` without what only says how the socket was made: IPv4 as IPv6 writes it, a flow, a scope.

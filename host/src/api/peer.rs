@@ -15,7 +15,6 @@ const LOOK: Duration = Duration::from_millis(250);
 /// Who calls: the same for every request over one connection.
 #[derive(Clone)]
 pub struct Peer {
-    address: SocketAddr,
     link: Link,
     ours: Arc<OnceCell<bool>>,
 }
@@ -23,16 +22,17 @@ pub struct Peer {
 impl Peer {
     /// The caller at `address`, connected to this host at `here`.
     fn new(here: SocketAddr, address: SocketAddr) -> Self {
-        Self { address, link: Link::new(here, address), ours: Arc::default() }
+        Self { link: Link::new(here, address), ours: Arc::default() }
     }
 
+    /// Its address: `127.0.0.1`, also where `--bind ::` has it as `::ffff:127.0.0.1`.
     pub fn ip(&self) -> IpAddr {
-        self.address.ip()
+        self.link.far().ip()
     }
 
-    /// Whether it runs on this computer: loopback, also as IPv6 writes it (`::ffff:127.0.0.1` under `--bind ::`).
+    /// Whether it runs on this computer.
     pub fn is_local(&self) -> bool {
-        self.ip().to_canonical().is_loopback()
+        self.ip().is_loopback()
     }
 
     /// Whether it runs on this computer for this host's own user, as far as the system tells: root's may (an SSH server's

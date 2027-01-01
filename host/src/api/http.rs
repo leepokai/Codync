@@ -61,15 +61,19 @@ async fn authorized(hub: &Hub, headers: &HeaderMap, peer: &Peer) -> Result<(), A
 
 /// `authorized`, or with a sandboxed session's own token (`sandbox::token_for`) what that one grants.
 async fn admitted(hub: &Hub, headers: &HeaderMap, peer: &Peer) -> Result<Option<Grant>, ApiError> {
-    let given = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
-    let given = given.filter(|given| peer.is_local() && !given.is_empty()).ok_or_else(unauthorized)?;
+    let given = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .filter(|given| peer.is_local() && !given.is_empty())
+        .ok_or_else(unauthorized)?;
     let grant = if crypto::ct_eq(given.as_bytes(), hub.token.as_bytes()) {
         None
+    } else if let Some(grant) = crate::sandbox::check_token(&hub.token, given) {
+        Some(grant)
     } else {
-        Some(crate::sandbox::check_token(&hub.token, given).ok_or_else(|| {
-            report_rejected(hub, Rejected::Token);
-            unauthorized()
-        })?)
+        report_rejected(hub, Rejected::Token);
+        return Err(unauthorized());
     };
     if !peer.is_ours().await {
         report_rejected(hub, Rejected::User);
@@ -108,8 +112,7 @@ fn scoped(hub: &Hub, grant: &Grant, method: &str, mut body: Value) -> Result<Val
 #[derive(Clone, Copy, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Rejected {
-    /// It sent a token this host doesn't hold: most often another user's Codync on the same port, whose terminal UI
-    /// showed only "invalid token".
+    /// It sent a token this host doesn't hold: most often another user's Codync on the same port.
     Token,
     /// Another user runs it.
     User,

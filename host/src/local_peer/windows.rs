@@ -21,8 +21,7 @@ pub(super) type Sid = Vec<u8>;
 
 /// The user this program runs as.
 pub(super) fn own_user() -> io::Result<Sid> {
-    // SAFETY: GetCurrentProcess has no preconditions, and its handle is never closed.
-    user(&own_token(unsafe { GetCurrentProcess() })?)
+    user(&own_token()?)
 }
 
 pub(super) fn holder(link: Link, accounts: &[Sid]) -> Holder {
@@ -110,11 +109,17 @@ fn of_process(process: u32, accounts: &[Sid]) -> Holder {
 fn user_of(process: u32) -> io::Result<Sid> {
     // SAFETY: OpenProcess takes any id, and hands over a handle of its own or none.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process) };
-    user(&own_token(owned(handle)?.as_raw_handle())?)
+    user(&token_of(owned(handle)?.as_raw_handle())?)
+}
+
+/// This program's own token.
+fn own_token() -> io::Result<OwnedHandle> {
+    // SAFETY: GetCurrentProcess has no preconditions, and its handle is never closed.
+    token_of(unsafe { GetCurrentProcess() })
 }
 
 /// The token of `process`, whose handle stays the caller's.
-fn own_token(process: HANDLE) -> io::Result<OwnedHandle> {
+fn token_of(process: HANDLE) -> io::Result<OwnedHandle> {
     let mut token = std::ptr::null_mut();
     // SAFETY: `process` is an open handle, `token` a place for the new one.
     unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) };
@@ -154,9 +159,7 @@ fn user(token: &OwnedHandle) -> io::Result<Sid> {
 /// Whether this program is in an app container, which hides the processes outside it.
 fn confined() -> bool {
     let mut value = [0; 16];
-    // SAFETY: GetCurrentProcess has no preconditions, and its handle is never closed.
-    let token = own_token(unsafe { GetCurrentProcess() });
-    token.and_then(|token| read(&token, TokenIsAppContainer, &mut value)).is_ok() && value[0] != 0
+    own_token().and_then(|token| read(&token, TokenIsAppContainer, &mut value)).is_ok() && value[0] != 0
 }
 
 /// The sign-in session `process` runs in.

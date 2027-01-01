@@ -227,6 +227,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         }
         ThreadHeader(bot, task, pr, state, showsWhere = !talks, tabs, back, actions, showUsage = { showingUsage = true }, showWords = { showingWords = true },
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
+        if (tabs != null) Box(Modifier.padding(top = headerBottom + Space.s4)) { CallBarSlot() }
         Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .staysUnder(headerBottom)
             .then(if (tabs == null) Modifier else Modifier.overTabs(tabs.room))) {

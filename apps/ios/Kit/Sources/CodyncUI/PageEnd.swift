@@ -17,8 +17,8 @@ public extension EnvironmentValues {
 
 public extension View {
     /// A page the row of tabs stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's
-    /// own `box`, and of the fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack,
-    /// none of its pages has the room.
+    /// own `box`, of the fade over it, and of a call's bar at its top. Every page of a stack carries it, one pushed by another
+    /// page too: put on the stack, none of its pages has the room.
     func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())).onTabRow() }
 
     /// Such a page with an end of its own, which stands `overTabs`. It knows the room as it is laid out, so a keyboard moves
@@ -67,7 +67,9 @@ private struct OverTabRow<Box: View>: ViewModifier {
     @Environment(\.tabRowRoom) private var room
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: room > 0 ? Space.s32 : 0) { box.overTabs() }
+        content
+            .safeAreaInset(edge: .bottom, spacing: room > 0 ? Space.s32 : 0) { box.overTabs() }
+            .safeAreaInset(edge: .top, spacing: 0) { CallBarSlot() }
     }
 }
 

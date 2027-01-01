@@ -14,8 +14,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.codync.android.core.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 
 /** The call the UI shows; `notice` is the line under the bar, e.g. why it fell back to on-device voice. */
 data class VoiceCallViewState(val id: String, val botId: String, val state: VoiceState = VoiceState(), val notice: String? = null)
@@ -62,7 +64,7 @@ class VoiceService : Service() {
         if (intent?.action == START) {
             val request = pending?.takeIf { it.id == id }
             if (request == null || session != null) { if (session == null) stopSelf(startId); return START_NOT_STICKY }
-            pending = null; store = request.store; callId = request.id; currentId = request.id
+            pending = null; store = request.store; callId = request.id; current.value = request.id
             if (request.store.state.value.voice?.id != request.id ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 end("Allow microphone access before starting voice chat."); return START_NOT_STICKY
@@ -169,7 +171,7 @@ class VoiceService : Service() {
             try { engine?.awaitEnd() }
             finally {
                 val _ = runCatching { releaseRoute() }
-                if (currentId == id) currentId = null
+                if (current.value == id) current.value = null
                 scope.cancel()
             }
         }
@@ -191,7 +193,8 @@ class VoiceService : Service() {
     companion object {
         private data class Request(val id: String, val botId: String, val store: AppStore)
         private var pending: Request? = null
-        private var currentId: String? = null
+        /** The call whose audio is open. */
+        private val current = MutableStateFlow<String?>(null)
         private const val ID = "codync:voice"
         private const val START = "com.codync.android.voice.START"
         private const val MUTE = "com.codync.android.voice.MUTE"
@@ -199,12 +202,14 @@ class VoiceService : Service() {
         private const val CHANNEL = "codync-voice"
         private const val NOTIFICATION = 308
         internal fun start(context: Context, store: AppStore, id: String, botId: String) {
-            check(pending == null && currentId == null); pending = Request(id, botId, store)
+            check(pending == null && current.value == null); pending = Request(id, botId, store)
             try { ContextCompat.startForegroundService(context, Intent(context, VoiceService::class.java).setAction(START).putExtra(ID, id)) }
             catch (error: Exception) { pending = null; throw error }
         }
+        /** Waits for the last call's audio to close, which takes a moment after it ended. */
+        internal suspend fun awaitClosed() { current.first { it == null } }
         internal fun stop(context: Context, id: String) {
-            if (pending?.id != id && currentId != id) return
+            if (pending?.id != id && current.value != id) return
             if (pending?.id == id) pending = null
             context.stopService(Intent(context, VoiceService::class.java))
         }

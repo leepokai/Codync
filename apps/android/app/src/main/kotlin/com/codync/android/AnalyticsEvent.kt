@@ -11,6 +11,7 @@ import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
 import com.codync.android.core.VersionRefusal
 import com.codync.android.core.VoiceProvider
+import com.codync.android.design.KeyboardGesture
 import com.codync.android.design.LightGlassReason
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
@@ -399,6 +400,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** Frames kept taking too long to draw with light glass too (#347): what is left to lighten isn't the glass. */
     data object DrawingStillSlow : AnalyticsEvent("drawing_still_slow")
+    /** The keyboard was still up a second after a drag down or a tap on empty ground ([by]) should have put it away (iOS
+     *  `keyboardStayed`). */
+    data class KeyboardStayed(val by: KeyboardGesture) : AnalyticsEvent("keyboard_stayed") {
+        override val properties get() = mapOf("by" to JsonPrimitive(by.wire))
+    }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))

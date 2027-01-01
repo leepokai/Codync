@@ -5,8 +5,8 @@ use super::limits::{
     MAX_STROKE_POINTS, MAX_STROKES, NOTE_TONES, SHAPES,
 };
 use super::model::{Branch, Graph, Node, NodeKind, PortType, TriggerKind, field_str, ports};
-use crate::routines::Trigger;
 use anyhow::{Result, bail};
+use codync_schedule::Trigger;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -212,7 +212,8 @@ fn check_trigger(node: &Node) -> Result<()> {
                 bail!(problem("schedule", "the time zone doesn't match the schedule"));
             }
             let cron = Trigger::Cron { expression: expression.clone(), time_zone: time_zone.clone() };
-            cron.validate(crate::store::now_ms()).map_err(|_| problem("schedule", "That schedule isn't valid"))?;
+            cron.validate(chrono::Utc::now().timestamp_millis().max(0))
+                .map_err(|_| problem("schedule", "That schedule isn't valid"))?;
         }
     }
     Ok(())
@@ -314,7 +315,7 @@ pub fn loop_edges(graph: &Graph) -> HashSet<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::routines::Trigger;
+    use codync_schedule::Trigger;
     use serde_json::{Map, json};
 
     fn node(id: &str, kind: NodeKind, fields: Map<String, Value>) -> Node {

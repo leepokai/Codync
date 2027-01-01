@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.codync.android.core.*
+import com.codync.android.design.KeepsKeyboard
 import com.codync.android.design.Palette
 import com.codync.android.design.Space
 import kotlinx.coroutines.Job
@@ -104,6 +105,10 @@ import kotlin.math.hypot
 @Composable internal fun BoxScope.CanvasInput(control: ScreenControl, keyboard: Boolean) {
     val haptics = LocalHapticFeedback.current
     var composing by remember { mutableStateOf(false) }
+    // While the picture is typed on, a drag there is the computer's. Not [keyboard]: that stays on for the page under a question
+    // whose answer is typed meanwhile.
+    var typing by remember { mutableStateOf(false) }
+    KeepsKeyboard(typing)
     Box(Modifier.fillMaxSize().pointerInput(control) {
         screenGestures(control) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     })
@@ -114,6 +119,7 @@ import kotlin.math.hypot
             onText = { AppTouches.touched(); control.typed(it) }
             onKey = { key, modifiers -> AppTouches.touched(); control.pressKey(key, modifiers) }
             onComposingChanged = { composing = it }
+            setOnFocusChangeListener { _, focused -> typing = focused }
             post { requestFocus() }
         }
     }, if (composing) Modifier.align(Alignment.BottomCenter).padding(Space.s16).widthIn(min = 80.dp).heightIn(min = 40.dp)

@@ -17,6 +17,7 @@ pub mod rest;
 
 pub use reason::Reason;
 
+use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Fallback, Store};
 use anyhow::{Result, bail};
@@ -209,6 +210,11 @@ pub fn step_login(f: &Fallback) -> String {
 /// The login step `step` runs on (`login`): whose usage a rest is about, and where its session is parked.
 pub fn login(cfg: &BotConfig, step: usize) -> String {
     fallback_at(cfg, step).map_or_else(|| login::of(cfg), step_login)
+}
+
+/// What the user signs in to for each step of `cfg`'s chain, in order (`login` tells commands apart too).
+pub fn sign_ins(store: &Store, cfg: &BotConfig) -> impl Iterator<Item = Login> {
+    (0..steps(cfg)).map(move |step| Login::of(store, &effective(cfg, step)))
 }
 
 /// For each agent of a list that came in order without what it can't show (a bot's own tools), the saved step it stands for: the n-th step of an agent is the n-th saved one of it.

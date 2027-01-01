@@ -5,6 +5,7 @@ description: Read to find the UI rules, or the design write-up behind a larger f
 
 | When you | Read |
 |---|---|
+| Choose an action or status symbol on any client | [Icons first](icon-first.md) |
 | Change a screen or a button on any client | [UI conventions](ui-conventions.md) |
 | Decide how something looks (color, type, spacing, cards) | [Visual language](visual-language.md) |
 | Show that something is new | [Notification dots](notification-dots.md) |

@@ -1,7 +1,11 @@
 //! Which card in its bot's chat a task that needs the user waits on (`work[].card`), so no client works it out from
 //! the transcript.
 
-use crate::{agent::bot::NETWORK, market::folder_trust, store::Entry};
+use crate::{
+    agent::bot::NETWORK,
+    market::{folder_trust, requests},
+    store::Entry,
+};
 use serde::Serialize;
 
 /// The card, and what it asks: one of `agent` (an agent to sign in to), `tool` (Codync's own words, which clients
@@ -24,8 +28,7 @@ pub(super) fn of(waiting: &[Entry], id: &str, thread: Option<&str>) -> Option<Ta
     let its =
         |card: &&Entry| card.data["task"] == id || thread.is_some_and(|thread| card.data["thread"]["id"] == thread);
     let sign_in = |card: &Entry| card.data["connectionRequest"].is_object();
-    let holds =
-        |card: &&Entry| card.data["connectionRequest"]["entryIds"].as_array().is_some_and(|ids| !ids.is_empty());
+    let holds = |card: &&Entry| requests::held(card).next().is_some();
     let newest = waiting.iter().rfind(its)?;
     let card = if sign_in(newest) { waiting.iter().filter(its).rfind(holds).unwrap_or(newest) } else { newest };
     let text = |v: &serde_json::Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_owned);

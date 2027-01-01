@@ -14,7 +14,6 @@ docs/design/mobile-widgets.md
 docs/design/push-and-live-activity.md
 docs/design/ui-conventions.md
 docs/design/visual-language.md
-docs/design/workflows.md
 docs/features/agent-fallback.md
 docs/features/analytics.md
 docs/features/bot-collaboration.md

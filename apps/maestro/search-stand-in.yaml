@@ -1,0 +1,142 @@
+# A probe, never merged: the More tab's search with a registry that is slow, finds nothing, or fails.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - extensions
+---
+- runFlow: subflows/start-app.yaml
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+    timeout: 60000
+- runFlow: subflows/past-splash.yaml
+- tapOn:
+    id: "tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+# 1. What was found for other words goes the moment the words change.
+- tapOn: "Search"
+- inputText: "one11"
+- extendedWaitUntil:
+    visible: "Quick one(, .*)?"
+    timeout: 60000
+- takeScreenshot: standin-01-first-words
+- inputText: "22"
+- assertNotVisible: "Quick one(, .*)?"
+- assertNotVisible: "Connectors"
+- assertNotVisible: "No results"
+- takeScreenshot: standin-02-other-words-wait
+- extendedWaitUntil:
+    visible: "Slow one(, .*)?"
+    timeout: 90000
+- takeScreenshot: standin-03-other-words-answered
+- tapOn: "Close search"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+# 2. Nothing at all: a spinner until the registry has answered, then No results.
+- tapOn: "Search"
+- inputText: "none33"
+- assertNotVisible: "No results"
+- takeScreenshot: standin-04-nothing-yet
+- extendedWaitUntil:
+    visible: "No results"
+    timeout: 90000
+- assertNotVisible: "Try again"
+- takeScreenshot: standin-05-no-results
+- tapOn: "Close search"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+# 3. The first page has nothing to install and the registry goes on: No results never shows meanwhile.
+- tapOn: "Search"
+- inputText: "late44"
+- takeScreenshot: standin-06-first-page-asked
+- assertNotVisible: "No results"
+- repeat:
+    times: 3
+    commands:
+      - extendedWaitUntil:
+          visible: "nothing is called this"
+          timeout: 4000
+          optional: true
+      - assertNotVisible: "No results"
+- takeScreenshot: standin-07-next-page-asked
+- extendedWaitUntil:
+    visible: "Found on page two(, .*)?"
+    timeout: 90000
+- takeScreenshot: standin-08-next-page-in
+- tapOn: "Close search"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+# 4. The registry fails while the computer is there: closed like this it counts as failed.
+- tapOn: "Search"
+- inputText: "claude"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "The registry didn't answer."
+    timeout: 60000
+- assertVisible: "Try again"
+- assertNotVisible: "No results"
+- takeScreenshot: standin-09-failed
+- tapOn: "Close search"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+# Once more, and Try again asks for the connectors alone; the other lists' rows stay.
+- tapOn: "Search"
+- inputText: "claude"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Try again"
+    timeout: 60000
+- assertVisible: "Claude Code(, .*)?"
+- tapOn: "Try again"
+- assertVisible: "Claude Code(, .*)?"
+- takeScreenshot: standin-10-asks-again
+- scrollUntilVisible:
+    element: "Claude stand-in(, .*)?"
+    timeout: 60000
+- assertNotVisible: "Try again"
+- takeScreenshot: standin-11-answered
+- tapOn: "Close search"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+# 5. The next page fails: what came before it stays, and Try again brings that page.
+- tapOn: "Search"
+- inputText: "many55"
+- extendedWaitUntil:
+    visible: "Row 1(, .*)?"
+    timeout: 60000
+- hideKeyboard
+- scrollUntilVisible:
+    element: "The registry's next page didn't come."
+    timeout: 120000
+- assertVisible: "Row 30(, .*)?"
+- assertVisible: "Try again"
+- takeScreenshot: standin-12-next-page-failed
+- tapOn: "Try again"
+- extendedWaitUntil:
+    visible: "The last row(, .*)?"
+    timeout: 60000
+- assertVisible: "Row 30(, .*)?"
+- assertNotVisible: "Try again"
+- takeScreenshot: standin-13-next-page-in
+- tapOn: "Close search"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+# What was recorded goes up 30 s later at most.
+- extendedWaitUntil:
+    visible: "nothing is called this"
+    timeout: 45000
+    optional: true

@@ -63,5 +63,28 @@ internal class ConnectorCatalog<T>(
 }
 
 /** The registry's connectors this computer can install. */
-internal fun AppStore.connectorCatalog() =
-    ConnectorCatalog<MarketConnector>({ it.name }) { search, cursor -> marketConnectors(search, cursor).let { it.items to it.nextCursor } }
+internal fun AppStore.connectorCatalog(): ConnectorCatalog<MarketConnector> {
+    // A probe, never merged: for these words a stand-in answers, as slow and as broken as the registry can be.
+    val asked = mutableMapOf<String, Int>()
+    fun say(vararg words: Any) = words.joinToString(" ")
+    fun row(vararg words: Any) = say(*words).let { MarketConnector("io.example/" + it.lowercase().replace(' ', '-'), it, options = emptyList()) }
+    suspend fun late(seconds: Int) = kotlinx.coroutines.delay(seconds * 1_000L)
+    return ConnectorCatalog({ it.name }) { search, cursor ->
+        val words = search.lowercase().filter(Char::isLetterOrDigit)
+        val time = asked.getOrDefault(words + cursor.orEmpty(), 0) + 1
+        asked[words + cursor.orEmpty()] = time
+        when (words) {
+            "one11" -> listOf(row("Quick", "one")) to null // interface-text-ok: a probe's stand-in
+            "one1122" -> { late(25); listOf(row("Slow", "one")) to null } // interface-text-ok: a probe's stand-in
+            "none33" -> { late(25); emptyList<MarketConnector>() to null }
+            "late44" -> if (cursor == null) { late(10); emptyList<MarketConnector>() to "2" } else { late(25); listOf(row("Found", "on", "page", "two")) to null } // interface-text-ok: a probe's stand-in
+            "claude" -> { late(5); if (time == 1) throw java.io.IOException(say("The", "registry", "didn't", "answer.")); listOf(row("Claude", "stand-in")) to null } // interface-text-ok: a probe's stand-in
+            "many55" -> when {
+                cursor == null -> (1..30).map { row("Row", it) } to "2" // interface-text-ok: a probe's stand-in
+                time == 1 -> throw java.io.IOException(say("The", "registry's", "next", "page", "didn't", "come.")) // interface-text-ok: a probe's stand-in
+                else -> { late(5); listOf(row("The", "last", "row")) to null } // interface-text-ok: a probe's stand-in
+            }
+            else -> marketConnectors(search, cursor).let { it.items to it.nextCursor }
+        }
+    }
+}

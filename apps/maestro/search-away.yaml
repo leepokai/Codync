@@ -1,0 +1,75 @@
+# A probe, never merged: the computer goes away and comes back while the More tab's search is open.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - extensions
+---
+- runFlow: subflows/start-app.yaml
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+    timeout: 60000
+- runFlow: subflows/past-splash.yaml
+- tapOn:
+    id: "tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: ".*(Offline|Can't reach|No internet).*"
+    timeout: 60000
+    optional: true
+- tapOn: "Search"
+- inputText: "pdf"
+- extendedWaitUntil:
+    visible: "Try again"
+    timeout: 120000
+- assertVisible: "(Can't reach the computer|The computer is offline).*"
+- assertNotVisible: "No results"
+- takeScreenshot: away-1-says-why
+- tapOn: "Try again"
+- takeScreenshot: away-2-asks-again
+- extendedWaitUntil:
+    visible: "(Can't reach the computer|The computer is offline).*"
+    timeout: 120000
+- takeScreenshot: away-3-still-away
+# Closed like this it counts as failed.
+- tapOn: "Close search"
+- extendedWaitUntil:
+    visible:
+      id: "card-extensions"
+    timeout: 20000
+- tapOn: "Search"
+- inputText: "pdf"
+- extendedWaitUntil:
+    visible: "Try again"
+    timeout: 120000
+- setAirplaneMode: disabled
+# Nothing is touched: the page asks again by itself.
+- extendedWaitUntil:
+    visible: "Skills"
+    timeout: 120000
+- extendedWaitUntil:
+    notVisible: "Try again"
+    timeout: 60000
+- takeScreenshot: away-4-back
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Connectors"
+    timeout: 90000
+- takeScreenshot: away-5-connectors
+# What was found stays when it goes away again.
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: "nothing is called this"
+    timeout: 30000
+    optional: true
+- assertVisible: "Connectors"
+- assertNotVisible: "(Can't reach the computer|The computer is offline).*"
+- takeScreenshot: away-6-stays
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible: "nothing is called this"
+    timeout: 45000
+    optional: true

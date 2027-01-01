@@ -3,14 +3,18 @@
 //! (`api::peer`).
 
 #[cfg(target_os = "linux")]
-#[path = "local_peer/linux.rs"]
-mod system;
+mod linux;
 #[cfg(target_os = "macos")]
-#[path = "local_peer/macos.rs"]
-mod system;
+mod macos;
 #[cfg(windows)]
-#[path = "local_peer/windows.rs"]
-mod system;
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(target_os = "macos")]
+use macos as system;
+#[cfg(windows)]
+use windows as system;
 
 use socket2::{SockAddr, Socket};
 use std::io;

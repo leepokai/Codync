@@ -84,6 +84,17 @@ class MirrorDatabaseTest {
         assertFalse("the rest is asked of its computer", mirror.historyComplete("bot") || mirror.hasOlder("bot", 471))
     }
 
+    @Test fun aComputerThatIsAwayAsTheAppOpensIsKnownByItsNameAndItsBotsInItsNetworks() {
+        assertNull("it never said", mirror.networks())
+        val mini = NetworkComputer("mini", "owner", me = true, online = true, agents = listOf(NetworkAgent("scout", "Scout", kind = "codync", bot = "b1")))
+        val home = NetworkInfo("home", key = "k", name = "home", computer = "mini", computers = listOf(mini, NetworkComputer("book", own = true)),
+            rules = listOf(NetworkRule(fromComputer = "book", access = "allow")))
+        mirror.saveNetworks(listOf(home.kept))
+        mirror.close()
+        mirror = MirrorDatabase(context, directory, computer)
+        assertEquals("who else was there is not kept", listOf(home.copy(computers = listOf(mini), rules = emptyList())), mirror.networks())
+    }
+
     @Test fun rpcRepliesAndHelloCannotCheckpointPastUnseenEvents() {
         mirror.apply(MirrorEvent.Hello("database", 100, JsonObject(emptyMap()), null))
         mirror.receive(listOf(entry(90)))

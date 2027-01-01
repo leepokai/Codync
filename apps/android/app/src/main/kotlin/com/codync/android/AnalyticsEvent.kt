@@ -351,6 +351,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class BotDragRefused(val grouped: Boolean) : AnalyticsEvent("bot_drag_refused") {
         override val properties get() = mapOf("grouped" to JsonPrimitive(grouped))
     }
+    /** New group chat, with more than one computer: one got the group, or why bots can't share one, each reason once while the form is
+     *  open (iOS `groupPlaced`, desktop `group_placed`). */
+    data class GroupPlaced(val placement: GroupPlacement, val computers: Int) : AnalyticsEvent("group_placed") {
+        override val properties get() = placement.properties + ("computers" to JsonPrimitive(computers))
+    }
     /** The Threads list moved as a computer's first answer came after launch (iOS `threadListMovedOnOpen`). The `_without_copy`
      *  causes are the reorder-on-open bug fixed in 2.58.1: they fire only on a launch with no saved copy yet. */
     data class ThreadListMovedOnOpen(val cause: ThreadListMove) : AnalyticsEvent("thread_list_moved_on_open") {

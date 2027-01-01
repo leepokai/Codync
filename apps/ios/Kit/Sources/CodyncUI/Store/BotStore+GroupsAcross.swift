@@ -44,6 +44,19 @@ extension BotStore {
         }
     }
 
+    /// The networks this computer is in, as it last said; nil where it never did.
+    var knownNetworks: [NetworkView.Network]? { network?.networks ?? keptNetworks }
+
+    /// The same as this device keeps them, with its own row alone.
+    var ownNetworks: [NetworkView.Network]? {
+        knownNetworks?.map { network in
+            var network = network
+            network.computers = network.computers?.filter(\.me)
+            network.rules = nil
+            return network
+        }
+    }
+
     /// The bots of the user's other computers that a group here can take in. None on a computer that takes none, or while
     /// it doesn't say.
     func groupCandidates() async -> [GroupCandidate] {

@@ -66,6 +66,15 @@ class ConversationKeyboardTest {
         assertFalse(folded)
     }
 
+    /** Past its eight lines the message scrolls in its box, and a drag on it is that. */
+    @Test fun aDragOnALongMessageAboutAnArtifactLeavesTheKeyboardUp() {
+        val message = typeAMessage(ArtifactBox("Weekly report", ArtifactBoxToggle.Draft, { 1f }) {})
+        message.performTextReplacement((1..12).joinToString("\n") { "Point $it" })
+        message.performTouchInput { swipeDown() }
+        message.assertIsFocused()
+        assertTrue(keyboardIsUp())
+    }
+
     /** A message box under a page that scrolls, with the keyboard up for it. */
     private fun typeAMessage(about: ArtifactBox?): SemanticsNodeInteraction {
         val ready = LinkState.Ready(HostRoute.Direct)

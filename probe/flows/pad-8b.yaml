@@ -1,0 +1,36 @@
+appId: com.pokai.Codync.ios.dev
+---
+# An iPad: the list beside the page, upright and on its side.
+- extendedWaitUntil:
+    visible: "Relay.*"
+    timeout: 60000
+- tapOn: "Relay.*"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p1-bots
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p2-typing
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p3-threads
+- tapOn: "Add a weekly pace chart.*"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p4-thread
+- tapOn: "More(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p5-more
+- tapOn:
+    id: card-workflows
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p6-workflows
+- tapOn: "Bots(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p7-side-bots
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p8-side-threads
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: p9-upright-again

@@ -1,0 +1,35 @@
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn:
+    id: open-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Scout.*"
+- extendedWaitUntil:
+    notVisible:
+      id: close-drawer
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ".*weeklyTotals.*"
+    timeout: 30000
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: answer
+- tapOn:
+    id: open-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Ship room.*"
+- extendedWaitUntil:
+    notVisible:
+      id: close-drawer
+    timeout: 30000
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: group
+- tapOn:
+    id: open-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Pacer.*"
+- extendedWaitUntil:
+    notVisible:
+      id: close-drawer
+    timeout: 30000
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: approval

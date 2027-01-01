@@ -181,7 +181,7 @@ struct NewThreadWhere: View {
 struct NewThreadModel<Panel: View>: View {
     let box: BotStore
     let shown: ThreadPick
-    @ViewBuilder let panel: Panel
+    @ViewBuilder let panel: () -> Panel
     @State private var choosing = false
 
     var body: some View {
@@ -192,6 +192,6 @@ struct NewThreadModel<Panel: View>: View {
         .readsModelName(of: shown, from: box)
         .accessibilityLabel(L10n.tr("Model"))
         .accessibilityValue(box.chipName(shown))
-        .codyncSheet(isPresented: $choosing) { panel.environment(box) }
+        .codyncSheet(isPresented: $choosing) { panel().environment(box) }
     }
 }

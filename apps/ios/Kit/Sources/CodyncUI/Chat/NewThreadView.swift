@@ -75,9 +75,7 @@ public struct NewThreadView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             .threadBar { EmptyView() }
             // Words in the box are for whom it showed as they were typed.
-            .onChange(of: box?.composerDraft(for: Self.draftKey).isEmpty == false, initial: true) { _, typed in
-                if typed, picked == nil { picked = choice }
-            }
+            .modifier(WordsInBox(box: box, draftKey: Self.draftKey) { if picked == nil { picked = choice } })
             // Another computer, or no bot any more: its own default agent, then what the last thread without a bot there ran on
             // (while that can still run), unless the user picked already.
             .onChange(of: plain?.computer.id, initial: true) {
@@ -203,5 +201,19 @@ public struct NewThreadView: View {
             if !item.bot.plain { openDetails(item) }
         }
         return true
+    }
+}
+
+/// Tells once words stand in the box, also as it opens. It reads the draft in a body of its own: read in the page's, every letter
+/// typed would draw the page and build its choices' menus again.
+private struct WordsInBox: ViewModifier {
+    let box: BotStore?
+    let draftKey: String
+    let tell: () -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: box?.composerDraft(for: draftKey).isEmpty == false, initial: true) { _, typed in
+            if typed { tell() }
+        }
     }
 }

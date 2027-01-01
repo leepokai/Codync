@@ -36,7 +36,7 @@ An agent taking over can make the first correct move with minimal reading, even 
 |---|---|---|
 | Capture current prompt fixtures and replay costs for each entry point | built | #1995 |
 | Build a host view of the receiving session and authorized source ranges, compare in tests | built | #1999 |
-| Expose scoped read-only sections with provenance and test revocation | building | |
+| Expose scoped read-only sections with provenance and test revocation | built | #2000 |
 | Use the view for manual and automatic switches, returns and interrupted attempts | open | |
 | Apply the same rules to derived sessions, recovery and rollover, verify all consumers and document behavior | open | |
 

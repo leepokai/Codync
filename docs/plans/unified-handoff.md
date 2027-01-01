@@ -83,6 +83,13 @@ A user permits one submission, then says to check status only. An agent sent the
 
 Use task updates, cancellations, explicit replacements and scoped approvals as structured facts. Keep original wording and provenance for ambiguous natural language. Do not guess supersession from recency or keywords. If the user later authorizes a different target, keep the first restriction scoped to the first target. The host can build this view from persisted data even when the outgoing agent is gone.
 
+## Four comparison fixtures
+
+- Automatic fallback during PR creation. Today the attempt says the command did not finish. Preserve the branch pair and unknown result inline, point to the attempt record and search for the existing PR before doing anything else.
+- Manual agent switch after twelve newer messages with an unknown window. The earlier review-only instruction can fall outside the recap. Carry that scoped instruction verbatim with its message reference. Inspect CI without rerunning or merging.
+- Return to a parked session. Replace the exchange about retries with the changed run, latest failure and its evidence reference. Verify the active head before diagnosing it.
+- A shared login reopens the same session. Both versions send only the live question when nothing else changed. A source available through the existing session needs no new handoff link.
+
 ## Verification and release criteria
 
 Replay the same synthetic transcripts before and after with scripted agents. For each case record the destination, authorized source IDs, expected first action and forbidden repeats. Include an old restriction outside 20 messages, a correction, a failed shared login resume, repeated switches before send, ten alternating hops, a restart between send and receipt, fork refusal, no tools, revoked documents, reset, rewind, an edited rollover and a side-effect timeout. Verify no hidden source is reachable through an old handle. Check the stable prefix stays byte-identical where expected.

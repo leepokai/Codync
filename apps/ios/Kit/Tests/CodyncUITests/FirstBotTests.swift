@@ -18,8 +18,8 @@ import Testing
         }
     }
 
-    private func bot(_ id: String, rev: Int) -> String {
-        #"{"type":"bot","rev":\#(rev),"bot":{"id":"\#(id)","name":"\#(id)","rev":\#(rev),"lastAt":\#(rev)}}"#
+    private func bot(_ id: String, rev: Int, createdAt: Int64 = 1) -> String {
+        #"{"type":"bot","rev":\#(rev),"bot":{"id":"\#(id)","name":"\#(id)","rev":\#(rev),"lastAt":\#(rev),"createdAt":\#(createdAt)}}"#
     }
 
     private func hello(rev: Int) -> String { #"{"type":"hello","hostId":"h1","rev":\#(rev),"catchUp":\#(rev)}"# }
@@ -39,6 +39,8 @@ import Testing
         #expect(await until { accounts.roster.count == 2 })
         #expect(accounts.awaitsBots, "the first computer has another")
         #expect(accounts.store(for: second.id)?.awaitsBots == false, "each computer's heading goes by its own bots")
+        #expect(accounts.awaitsBots(of: [first.id]))
+        #expect(!accounts.awaitsBots(of: [second.id]), "the first computer is left out of the list")
 
         await remotes[0].emit(bot("new", rev: 2))
         #expect(await until { !accounts.awaitsBots })
@@ -78,11 +80,31 @@ import Testing
         await remotes[0].set(.connecting)
         #expect(await until { store?.connection == .connecting })
         #expect(!accounts.awaitsBots)
+        store?.listedEmpty()
+        #expect(store?.listedEmptyAt == nil, "nobody can know which bots it has")
         await remotes[0].set(.ready(.direct))
         #expect(await until { await remotes[0].subscribed })
         await remotes[0].emit(hello(rev: 1))
         #expect(await until { store?.connection == .online })
         #expect(accounts.awaitsBots, "it answered: its bots are on their way")
+    }
+
+    /// What counts as the bug of a list that didn't wait (`bot_list_empty_early`), however it came to say so.
+    @Test func noBotsYetWasTooEarlyOnlyWhenTheBotWasThereByThen() async {
+        let (storage, suite) = context()
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let accounts = phone(storage)
+        defer { accounts.retire() }
+        for remote in remotes { #expect(await until { await remote.subscribed }) }
+        let (had, made) = (accounts.store(for: first.id), accounts.store(for: second.id))
+        for store in [had, made] { store?.listedEmpty() }
+        for remote in remotes { await remote.emit(hello(rev: 1)) }
+
+        await remotes[0].emit(bot("old", rev: 1))
+        await remotes[1].emit(bot("new", rev: 1, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000)))
+        #expect(await until { accounts.roster.count == 2 })
+        #expect(had?.listedEmptyAt == nil, "counted, once")
+        #expect(made?.listedEmptyAt != nil, "the first bot, made since")
     }
 
     @Test func botsKeptFromAnEarlierLaunchAreEnough() async {

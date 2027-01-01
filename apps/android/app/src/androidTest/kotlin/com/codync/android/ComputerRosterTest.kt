@@ -79,6 +79,15 @@ class ComputerRosterTest {
         }
     }
 
+    /** One left out of the list isn't waited for: the mark that says it loads would stand there until it answers. */
+    @Test fun aComputerLeftOutOfTheListDoesNotHoldBackTheFirstBot() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        val connecting = AppState(linux, loading = false)
+        assertTrue(connecting.awaitsBots)
+        compose.setContent { Hosted { BotListView(app, listOf(state(mac), connecting), accounts, {}, {}, NewChats({}, null), { _, _ -> }, 0.dp, linux.id, {}, mutableMapOf(), true, {}, emptyList(), {}) } }
+        compose.onNodeWithText("No bots yet").assertIsDisplayed()
+        compose.onNodeWithText("Create your first bot").assertIsDisplayed()
+    }
+
     @Test fun withGroupByComputerOffTheComputersBotsAreOneListAndABotMovesAmongAnothers() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val context = compose.activity
         val hidden = RosterComputers.hidden(context)

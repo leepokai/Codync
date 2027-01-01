@@ -147,8 +147,8 @@ final class AppStore {
     var extensions: [ExtensionsPage] = []
     /// The computer the More tab shows. Nil follows the last active one.
     var extensionsComputer: ComputerID?
-    /// Counts the taps that bring the list in front back to its start.
-    var toStart = 0
+    /// Counts, for each tab, the taps on it that bring its list back to its start.
+    var toStart: [AppTab: Int] = [:]
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
     /// Cold launch with a computer to reach: the splash covers its connect and catch-up. Not over the sign-in

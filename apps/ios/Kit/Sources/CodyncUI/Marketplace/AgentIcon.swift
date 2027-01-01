@@ -45,6 +45,8 @@ public struct AgentIcon: View {
         return image
     }
 
+    static func hasLogo(_ registry: String) -> Bool { exists("agent-" + registry) }
+
     private static func exists(_ name: String) -> Bool {
         UIImage(named: name, in: .module, with: nil) != nil
     }

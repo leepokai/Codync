@@ -408,6 +408,7 @@ impl Hub {
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
+        crate::market::agent_sign_in::watch(self);
         crate::chat::group::across::members::restore(self);
         crate::chat::group::across::reading::restore(self);
         let hub = self.clone();

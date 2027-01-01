@@ -245,6 +245,30 @@ async fn a_run_whose_agent_needs_a_sign_in_waits_for_it_instead_of_retrying() {
     .await;
 }
 
+/// The sign-in card of a routine's run needed the user for good once its bot ran another agent, and the routine went on
+/// waiting for the one it had left (#1861).
+#[tokio::test]
+async fn a_routines_sign_in_card_and_its_wait_go_once_its_bot_moves_to_another_agent() {
+    let host = Host::start().await;
+    let command = common::fixture_command("routine_agent.py", "");
+    let bot = json!({"name": "moves", "backend": "codex", "command": command, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("an id").to_owned();
+    let id = routine_of(&host, &bot, "moves", "SIGNED_OUT", 30).await;
+    deliver(&host, &bot, &id, "payload").await;
+    run(&host, &bot, &id, "failed").await;
+    let waiting = async || common::bot(&host.snapshot().await, &bot)["waiting"].clone();
+    common::eventually("the card needs the user", Duration::from_secs(10), async || waiting().await == 1).await;
+    assert_eq!(listed(&host, &bot, &id).await["needsSetup"]["agent"], "codex");
+    // As the message box's pick leaves it: the agent the bot ran on is its first fallback.
+    let behind = json!([{"backend": "codex", "command": command}]);
+    host.call("updateBot", json!({"id": bot, "backend": "fixture", "fallbacks": behind})).await;
+    assert_eq!(waiting().await, 0, "nobody waits for that sign-in");
+    let entries = common::steer::entries(&host, &bot).await;
+    let card = entries.iter().find(|e| e["data"]["connectionRequest"]["kind"] == "agent").expect("the card");
+    assert_eq!(card["data"]["connectionRequest"]["status"], "cancelled", "{card}");
+    assert!(listed(&host, &bot, &id).await["needsSetup"].is_null(), "the routine runs on the new agent");
+}
+
 /// The host's own database, also while it runs.
 fn database(home: &Path) -> Connection {
     let db = Connection::open(home.join("codync.db")).expect("open the host's database");

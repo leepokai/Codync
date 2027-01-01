@@ -12,6 +12,7 @@ struct StoryTransport: HostTransport {
             await UIStory.report("The UI story has no answer to \(method) \(JSONValue.object(asked).text): add it (docs/guides/ui-screenshots.md)")
             throw HostError.unreachable
         }
+        if method == "setLoginProfileKeys" { try? await Task.sleep(for: .seconds(3)) }
         return try JSONEncoder().encode(answer)
     }
 

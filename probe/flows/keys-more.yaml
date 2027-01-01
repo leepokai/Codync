@@ -1,0 +1,29 @@
+appId: com.pokai.Codync.ios.dev
+---
+# A key saved with the keyboard up, two sheets deep over a page of the More tab, which carries the room of the row of tabs itself.
+- extendedWaitUntil: { visible: { id: tab-more }, timeout: 60000 }
+- tapOn: { id: tab-more }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Extensions.*"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: m1-extensions
+- scrollUntilVisible: { element: "Claude Code.*", timeout: 30000 }
+- tapOn: "Claude Code.*"
+- extendedWaitUntil: { visible: ".*besides the default one.*", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: m2-agent
+- tapOn: ".*besides the default one.*"
+- extendedWaitUntil: { visible: "Edit keys", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: m3-logins
+- tapOn: "Edit keys"
+- extendedWaitUntil: { visible: "Add variable", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Saved \\(type to replace\\)"
+- extendedWaitUntil: { visible: { id: delete }, timeout: 20000 }
+- inputText: "made-up"
+- takeScreenshot: m5-typed
+- tapOn: "Save"
+- takeScreenshot: m6-saving
+- extendedWaitUntil: { visible: "Edit keys", timeout: 12000 }
+- takeScreenshot: m7-saved

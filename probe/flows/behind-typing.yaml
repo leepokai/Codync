@@ -1,0 +1,26 @@
+appId: com.pokai.Codync.ios.dev
+---
+# After a link closed a chat's details, does the box of that chat still bring the keyboard up?
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- scrollUntilVisible: { element: "Relay.*", direction: DOWN, timeout: 30000, visibilityPercentage: 30 }
+- tapOn: "Relay.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Relay, view details"
+- extendedWaitUntil: { visible: "Close details", timeout: 10000 }
+- takeScreenshot: t1-details
+- openLink: codync-dev://plugins
+- tapOn: { text: "Open", optional: true }
+- extendedWaitUntil: { visible: "Credentials", timeout: 30000 }
+- takeScreenshot: t2-link
+- assertNotVisible: "Close details"
+- tapOn: { id: tab-bots }
+- extendedWaitUntil: { visible: "(Ask|Queue a message for) .*", timeout: 10000 }
+- takeScreenshot: t3-back
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: t4-tapped
+- extendedWaitUntil: { visible: { id: delete }, timeout: 15000 }
+- takeScreenshot: t5-keyboard
+- inputText: "Hello"
+- takeScreenshot: t6-typed

@@ -1,0 +1,22 @@
+appId: com.pokai.Codync.ios.dev
+---
+# The same walk with nothing open over the chat: what the box does after a link and the way back.
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- scrollUntilVisible: { element: "Relay.*", direction: DOWN, timeout: 30000, visibilityPercentage: 30 }
+- tapOn: "Relay.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- openLink: codync-dev://plugins
+- tapOn: { text: "Open", optional: true }
+- extendedWaitUntil: { visible: "Credentials", timeout: 30000 }
+- takeScreenshot: u2-link
+- tapOn: { id: tab-bots }
+- extendedWaitUntil: { visible: "(Ask|Queue a message for) .*", timeout: 10000 }
+- takeScreenshot: u3-back
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: u4-tapped
+- extendedWaitUntil: { visible: { id: delete }, timeout: 15000 }
+- takeScreenshot: u5-keyboard
+- inputText: "Hello"
+- takeScreenshot: u6-typed

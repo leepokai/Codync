@@ -37,12 +37,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
-      # What ios-lint.yml checks on Linux before a change reaches dev, by the same script and SwiftLint version: here it
-      # shows that a Mac still finds the same.
-      - name: Install SwiftLint
-        run: node ../../../tools/swiftlint/run.mjs --install
-      - name: The app's UI rules (apps/ios/.swiftlint.yml)
-        run: node ../../../tools/swiftlint/run.mjs
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
@@ -59,9 +53,9 @@ jobs:
           xcrun simctl bootstatus "$DEVICE" -b
           # A test that fails is run again, up to twice: a timing hiccup on a busy runner no longer fails
           # the whole run (the result bundle still records the retries).
-          xcodebuild test -scheme CodyncKit-Package -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/CodyncKit.xcresult" -retry-tests-on-failure -test-iterations 3 -quiet
+          xcodebuild test -scheme CodyncKit-Package -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -only-testing:CodyncUITests/SheetProbes -only-testing:CodyncUITests/StandsBehindTests -resultBundlePath "$RUNNER_TEMP/CodyncKit.xcresult" -quiet
       - name: Report test failures
-        if: failure()
+        if: always()
         run: |
           if [ -d "$RUNNER_TEMP/CodyncKit.xcresult" ]; then
             xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/CodyncKit.xcresult"

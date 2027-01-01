@@ -169,6 +169,19 @@ struct Moved {
 }
 
 impl Relay {
+    /// What the turn before knew is forgotten: a new one starts, whose messages failed on the agents `tried` already.
+    fn new_turn(&mut self, tried: Vec<String>) {
+        self.tried = tried;
+        self.given_up.clear();
+        self.failed.clear();
+        self.signed_out.clear();
+        self.stopped = None;
+        self.held = None;
+        self.sent = false;
+        self.restarted = false;
+        self.must_reopen = None;
+    }
+
     /// What this attempt alone knew is forgotten: a new attempt, or a hidden turn, starts.
     fn new_attempt(&mut self) {
         self.exhausted = false;
@@ -249,12 +262,7 @@ impl Actor {
     /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked to check what
     /// was left and report instead. It stays this turn, so what holds it (`turn_carried`) holds the next agent too.
     pub(super) fn relay_own_turn(&mut self, towards_goal: bool) {
-        self.relay.tried.clear();
-        self.relay.given_up.clear();
-        self.relay.failed.clear();
-        self.relay.signed_out.clear();
-        self.relay.stopped = None;
-        self.relay.held = None;
+        self.relay.new_turn(Vec::new());
         self.relay.sent = true;
         self.relay.new_attempt();
         self.relay.line = None;
@@ -281,15 +289,7 @@ impl Actor {
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: what they already failed on still counts (`passed`).
-            self.relay.tried = tried::kept(&self.hub.store, &self.cfg.id, entries);
-            self.relay.given_up.clear();
-            self.relay.failed.clear();
-            self.relay.signed_out.clear();
-            self.relay.stopped = None;
-            self.relay.held = None;
-            self.relay.sent = false;
-            self.relay.restarted = false;
-            self.relay.must_reopen = None;
+            self.relay.new_turn(tried::kept(&self.hub.store, &self.cfg.id, entries));
         }
         self.relay.goes_on = None;
         self.relay.new_attempt();

@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { answerMcp } from './mcp-server.ts'
-import { api, attach } from './sandbox.ts'
+import { api, attach, rosterRow } from './sandbox.ts'
 
 type Connector = { id: string; name: string; auth?: string; needsReconnect?: boolean }
 
@@ -73,7 +73,6 @@ async function askingBot(page: Page, name: string, id: string) {
   return bot.id
 }
 
-const rosterRow = (page: Page, name: string) => page.locator('.roster-row', { hasText: name })
 const connectButton = (page: Page) => page.locator('.request-card').getByRole('button', { name: 'Connect', exact: true })
 
 /** Connect has opened the sign-in page, and can be pressed again while that waits. */
@@ -137,8 +136,8 @@ test('Connect can be pressed again while its page waits, and a sign-in from else
     for (const asker of askers) {
       await rosterRow(page, asker).click()
       await expectAnswered(page)
+      await expect(rosterRow(page, asker).locator('[data-dot="needsYou"]')).toHaveCount(0)
     }
-    await expect(rosterRow(page, name).locator('[data-dot="needsYou"]')).toHaveCount(0)
   } finally {
     for (const botId of botIds) await api(page, 'deleteBot', { botId }).catch(() => {})
     if (id) await api(page, 'removeConnector', { id }).catch(() => {})

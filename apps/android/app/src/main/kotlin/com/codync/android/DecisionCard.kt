@@ -106,7 +106,7 @@ import kotlinx.serialization.json.booleanOrNull
         .padding(horizontal = Space.s8, vertical = Space.s4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         RowNumber { Symbol("pencil", size = 12.dp, tint = Palette.secondary) }
-        PlainTextField(text, { text = it }, Modifier.weight(1f).onFocusChanged { typing = it.isFocused }.keepsKeyboard().testTag("decision-own"),
+        PlainTextField(text, { text = it }, Modifier.weight(1f).onFocusChanged { typing = it.isFocused }.testTag("decision-own"),
             prompt = "Something else", singleLine = true, imeAction = ImeAction.Send, enabled = enabled,
             actions = KeyboardActions(onSend = { send() }))
         if (text.isNotBlank()) IconButton("Send", "arrow.up", Modifier.testTag("decision-own-send"), enabled = enabled) { send() }

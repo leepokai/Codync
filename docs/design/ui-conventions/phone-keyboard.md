@@ -17,7 +17,7 @@ What was typed stays, a word still being composed (Zhuyin, Pinyin) too.
 
 Left out, because they see to their keyboard themselves:
 
-- **A chat's and a thread's message box**, and the own answer on a choice card: dragging the messages leaves the keyboard up on Android, and takes it along under the finger on iPhone.
+- **A chat's and a thread's message box**: dragging the messages leaves the keyboard up on Android, and takes it along under the finger on iPhone.
 - **Typing on the remote screen or in the bot's browser**: a drag there is the computer's.
 - **A text longer than its box** (a routine's instructions past eight lines): a drag on it scrolls the text. Beside it, the drag puts the keyboard away.
 

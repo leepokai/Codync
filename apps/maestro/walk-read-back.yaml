@@ -1,0 +1,79 @@
+# One walk of what brings the phones' tabs back while a chat or a thread is read back, a picture of each.
+# maestro-run: -e HISTORY_AGENT="$PWD/host/tests/fixtures/history_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - conversation
+onFlowComplete:
+  - runScript:
+      file: walk-read-back.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: walk-read-back.js
+- runFlow: subflows/start-app.yaml
+# A thread, the same way.
+- runFlow: subflows/show-threads.yaml
+- tapOn: ".*${output.thread}.*"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "Reply 16"
+    timeout: 40000
+- assertVisible:
+    id: "tab-more"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: walk-09-thread-newest
+- swipe:
+    start: 50%, 35%
+    end: 50%, 65%
+    duration: 600
+- extendedWaitUntil:
+    notVisible:
+      id: "tab-more"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: walk-10-thread-read-back
+- swipe:
+    start: 50%, 60%
+    end: 50%, 50%
+    duration: 1000
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+    timeout: 10000
+- assertVisible: "Jump to latest"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: walk-11-thread-read-on
+# The same in dark.
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/settings.yaml
+- scrollUntilVisible:
+    element: "Theme"
+    centerElement: true
+- tapOn: "System"
+- tapOn: "Dark"
+- waitForAnimationToEnd:
+    timeout: 2000
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Reply 24"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: walk-12-dark-newest
+- swipe:
+    start: 50%, 35%
+    end: 50%, 65%
+    duration: 600
+- extendedWaitUntil:
+    notVisible:
+      id: "tab-more"
+    timeout: 5000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: walk-13-dark-read-back

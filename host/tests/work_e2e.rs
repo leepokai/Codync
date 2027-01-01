@@ -2500,7 +2500,7 @@ async fn a_bots_own_folder_keeps_a_version_before_and_after_a_turn_and_a_project
 }
 
 /// Saving the folder before a turn had a time limit, reading the version that made had none: the message stood still for
-/// as long as git did.
+/// as long as git did. The saves after it don't wait for that either.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_message_is_answered_though_git_doesnt_say_which_version_its_folder_is_at() {
@@ -2513,8 +2513,9 @@ async fn a_message_is_answered_though_git_doesnt_say_which_version_its_folder_is
     let newest = || git_in(&dir).args(["log", "-1", "--format=%s"]).output().expect("run git").stdout;
     wait("the turn's version", async || (newest() == b"hello\n").then_some(())).await;
 
-    git.hold();
+    git.hold_next();
     host.reply(&bot, "hello again").await;
+    wait("the next turn's version", async || (newest() == b"hello again\n").then_some(())).await;
 }
 
 /// A bot on `work_agent.py` run as Kimi Code, a harness Codync knows (so a sign-in it needs gets a card) that no
@@ -2587,9 +2588,9 @@ async fn a_threads_sign_in_is_asked_in_the_chat_and_its_task_goes_on_in_the_same
     assert_eq!(card["data"]["connectionRequest"]["status"], "ready");
 }
 
-/// A stand-in for the program `name`, in a folder of its own to put first on a host's PATH. While a file named `hold`
-/// sits beside it, it doesn't answer a call whose arguments match `held`, a shell pattern. The folder goes with it, which
-/// lets go of every call still waiting.
+/// A stand-in for the program `name`, in a folder of its own to put first on a host's PATH. A call whose arguments match
+/// `held`, a shell pattern, gets no answer while a file named `hold` sits beside it, and one call alone takes a file named
+/// `next` away and gets none. The folder goes with it, which lets go of every call still waiting.
 #[cfg(unix)]
 struct Held(PathBuf);
 
@@ -2602,7 +2603,9 @@ impl Held {
         let real = real.unwrap_or_else(|| panic!("no {name} on the PATH"));
         let folder = std::env::temp_dir().join(format!("codync-held-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).expect("create the test folder");
-        let wait = format!("while [ -e '{}' ]; do sleep 0.1; done", folder.join("hold").display());
+        let here = folder.display();
+        let asked = format!("[ -e '{here}/hold' ] || mv '{here}/next' '{here}/taken' 2>/dev/null");
+        let wait = format!("if {asked}; then while [ -d '{here}' ]; do sleep 0.1; done; fi");
         let answer = format!("exec '{}' \"$@\"", real.display());
         let script = format!("#!/bin/sh\ncase \"$*\" in {held}) {wait} ;; esac\n{answer}\n");
         let stand_in = folder.join(name);
@@ -2612,8 +2615,14 @@ impl Held {
         Self(folder)
     }
 
+    /// Every call from now on.
     fn hold(&self) {
         std::fs::write(self.0.join("hold"), "").expect("write the test file");
+    }
+
+    /// The next call alone.
+    fn hold_next(&self) {
+        std::fs::write(self.0.join("next"), "").expect("write the test file");
     }
 }
 

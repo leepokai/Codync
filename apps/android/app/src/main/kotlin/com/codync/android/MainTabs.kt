@@ -58,17 +58,17 @@ import kotlinx.coroutines.flow.emptyFlow
 internal enum class AppTab { Bots, Threads, More }
 
 /**
- * The row of tabs over Bots, Threads and More (at [extensions]), with the bot list or the thread list in the [drawer] at their left
+ * The row of tabs over Bots, Threads and More (at [more]), with the bot list or the thread list in the [drawer] at their left
  * (iOS `RootView.tabs`): every tab stays alive, and the row gives way to a keyboard, to a page over a tab's chat or thread, whose own way
  * back is at the top, and while the chat or the thread is read back.
  */
 @Composable internal fun MainTabs(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
-    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: ExtensionsPlace, onExtensions: (ExtensionsPlace) -> Unit,
+    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, more: MorePlace, onMore: (MorePlace) -> Unit,
     tab: AppTab, onTab: (AppTab) -> Unit, drawer: Drawer = rememberDrawer(), chat: @Composable (AppState, ChatOnTabs) -> Unit) {
     val context = LocalContext.current
     var hidden by remember { mutableStateOf(RosterComputers.hidden(context)) }
     val shownIds = ComputerSelection(states.map { it.computer.id }, hidden).shown
-    // What the lists and the extensions are drawn from: a bot's reply coming in changes nothing there.
+    // What the lists and the cards are drawn from: a bot's reply coming in changes nothing there.
     val plain = rememberUnchanged(states.map(AppState::withoutRows))
     val listed = rememberUnchanged(plain.withEachGroupOnce(shownIds))
     val shown = remember(listed, shownIds) { listed.filter { it.computer.id in shownIds } }
@@ -120,7 +120,7 @@ internal enum class AppTab { Bots, Threads, More }
         when {
             picked != tab -> onTab(picked)
             picked == AppTab.Threads -> startThread(NewThreadPlace.Tab)
-            picked == AppTab.More && extensions.page != ExtensionsPage.Cards -> onExtensions(extensions.copy(page = ExtensionsPage.Cards))
+            picked == AppTab.More && more.page != MorePage.Cards -> onMore(more.copy(page = MorePage.Cards))
             else -> taps.tryEmit(Unit)
         }
     }
@@ -137,7 +137,7 @@ internal enum class AppTab { Bots, Threads, More }
     val waiting = app.access.isNotEmpty() && !overBox
     var waitingHeight by remember { mutableStateOf(0.dp) }
     // Over the cards' search box, where that shows.
-    val searching = tab == AppTab.More && extensions.page == ExtensionsPage.Cards && extensions.shown(plain, app) != null
+    val searching = tab == AppTab.More && more.page == MorePage.Cards && more.shown(plain, app) != null
     // A list's last row scrolls clear of the row, of the fade over it and of what waits there.
     val barSpace = room + Space.s32 + if (waiting) waitingHeight + Space.s8 else 0.dp
     // Every bot the drawer lists: the button that opens it speaks for those whose chat the Bots tab doesn't have.
@@ -149,7 +149,7 @@ internal enum class AppTab { Bots, Threads, More }
     // What waits for access, over the box of the page a tab opens with.
     val requests: @Composable () -> Unit = { AccessBanners(app, accounts, app.access.isNotEmpty(), Modifier.padding(bottom = Space.s8)) }
     // Over a tab's first page a swipe is Back.
-    val swipes = if (tab == AppTab.More) extensions.page == ExtensionsPage.Cards else !covering
+    val swipes = if (tab == AppTab.More) more.page == MorePage.Cards else !covering
     DrawerStage(drawer, swipes, bots = {
         ListInDrawer(app, accounts, drawer, AnalyticsScreen.Bots) {
             BotListView(app, listed, accounts, drawer, own.takeIf { tab == AppTab.Bots }, account, manage, create, edit,
@@ -174,7 +174,7 @@ internal enum class AppTab { Bots, Threads, More }
                 ThreadsTab(app, threadsPage, states, shown, starts, accounts, ChatOnTabs(leading, room, requests = requests, reading = threadReading), barSpace,
                     typesThread, typed = { typesThread = false })
             }
-            TabLayer(tab == AppTab.More, taps) { ExtensionsTab(app, listButton, plain, accounts, extensions, onExtensions, barSpace) }
+            TabLayer(tab == AppTab.More, taps) { MoreTab(app, listButton, plain, accounts, more, onMore, barSpace) }
             // Over the layer in front, which is raised itself.
             Box(Modifier.fillMaxSize().zIndex(2f)) {
                 AccessBanners(app, accounts, waiting && !covering, Modifier.align(Alignment.BottomCenter)
@@ -191,10 +191,10 @@ internal enum class AppTab { Bots, Threads, More }
                         AppTab.More -> bots.firstOrNull { it.isIn(own) }?.bot?.dot
                     }
                     val threadDot = threadsDot(threads) { it.bot }.takeIf { tab != AppTab.Threads }
-                    val extensionsDot = NotificationDot.NeedsYou.takeIf { tab != AppTab.More && plain.any(AppState::runWaits) }
+                    val moreDot = NotificationDot.NeedsYou.takeIf { tab != AppTab.More && plain.any(AppState::runWaits) }
                     TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", dot = tabDot(botsDot)),
                         TabItem(AppTab.Threads, "Threads", "checklist", "checklist.bold", tabDot(threadDot)),
-                        TabItem(AppTab.More, "More", "circle.grid.2x2", "circle.grid.2x2.fill", tabDot(extensionsDot))), pick)
+                        TabItem(AppTab.More, "More", "circle.grid.2x2", "circle.grid.2x2.fill", tabDot(moreDot))), pick)
                 }
             }
         }

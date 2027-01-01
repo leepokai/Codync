@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
-class ExtensionLineTest {
+class MoreLineTest {
     private val same = { text: String -> text }
 
     private fun workflows(vararg running: String?) = running.mapIndexed { index, state -> WorkflowSummary("w$index", running = state) }
@@ -13,19 +13,19 @@ class ExtensionLineTest {
         BrowserState.decode(WireJson.parseToJsonElement("""{"supported":true,"setup":{"state":"ready"},"open":[${rows.joinToString(",")}]}"""))!!.open
 
     @Test fun `a run that waits for the user is said before how many workflows there are`() {
-        assertEquals(ExtensionLine("No workflows yet"), ExtensionLine.workflows(emptyList(), same))
-        assertEquals(ExtensionLine("2"), ExtensionLine.workflows(workflows("running", null), same))
-        assertEquals(ExtensionLine("1 needs you", needsYou = true), ExtensionLine.workflows(workflows("approval", null), same))
-        assertEquals(ExtensionLine("2 need you", needsYou = true), ExtensionLine.workflows(workflows("approval", "approval"), same))
+        assertEquals(MoreLine("No workflows yet"), MoreLine.workflows(emptyList(), same))
+        assertEquals(MoreLine("2"), MoreLine.workflows(workflows("running", null), same))
+        assertEquals(MoreLine("1 needs you", needsYou = true), MoreLine.workflows(workflows("approval", null), same))
+        assertEquals(MoreLine("2 need you", needsYou = true), MoreLine.workflows(workflows("approval", "approval"), same))
     }
 
     @Test fun `browsers are counted, and one that asks for the user is said first`() {
         val bot = """{"botId":"a","site":"a.com","control":"bot","asks":false}"""
         val asks = """{"botId":"b","site":"b.com","control":"bot","asks":true}"""
-        assertEquals(ExtensionLine("No open browsers"), ExtensionLine.browsers(emptyList(), same))
-        assertEquals(ExtensionLine("1 open"), ExtensionLine.browsers(browsers(bot), same))
-        assertEquals(ExtensionLine("1 needs you", needsYou = true), ExtensionLine.browsers(browsers(bot, asks), same))
-        assertFalse("the user already has it", ExtensionLine.browsers(browsers("""{"botId":"b","control":"user","asks":true}"""), same).needsYou)
+        assertEquals(MoreLine("No open browsers"), MoreLine.browsers(emptyList(), same))
+        assertEquals(MoreLine("1 open"), MoreLine.browsers(browsers(bot), same))
+        assertEquals(MoreLine("1 needs you", needsYou = true), MoreLine.browsers(browsers(bot, asks), same))
+        assertFalse("the user already has it", MoreLine.browsers(browsers("""{"botId":"b","control":"user","asks":true}"""), same).needsYou)
     }
 
     @Test fun `a computer in two networks counts once, and this one is online`() {
@@ -36,12 +36,12 @@ class ExtensionLineTest {
               {"id": "2", "name": "work", "computers": [
                 {"name": "laptop", "role": "member", "me": true, "online": false}, {"name": "box", "role": "member", "me": false, "online": false}]}]}
         """))
-        assertEquals(ExtensionLine("2 of 3 online"), ExtensionLine.network(view, same))
-        assertEquals(ExtensionLine("No network yet"), ExtensionLine.network(null, same))
+        assertEquals(MoreLine("2 of 3 online"), MoreLine.network(view, same))
+        assertEquals(MoreLine("No network yet"), MoreLine.network(null, same))
     }
 
     @Test fun `the marketplace says what is installed`() {
-        assertEquals(ExtensionLine("Nothing installed"), ExtensionLine.marketplace(0, same))
-        assertEquals(ExtensionLine("6 installed"), ExtensionLine.marketplace(6, same))
+        assertEquals(MoreLine("Nothing installed"), MoreLine.marketplace(0, same))
+        assertEquals(MoreLine("6 installed"), MoreLine.marketplace(6, same))
     }
 }

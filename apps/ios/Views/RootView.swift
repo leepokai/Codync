@@ -164,7 +164,7 @@ struct RootView: View {
                 }
                 .tabDot(dots[.threads])
                 Tab(L10n.tr(AppTab.more.title), systemImage: "circle.grid.2x2", value: AppTab.more) {
-                    ExtensionsTab(others: others).toolbar(bar, for: .tabBar)
+                    MoreTab(others: others).toolbar(bar, for: .tabBar)
                 }
                 .tabDot(dots[.more])
             }
@@ -228,7 +228,7 @@ struct RootView: View {
         switch tab {
         case .bots: app.chatReturns += 1
         case .threads: app.startThread(by: .tab)
-        case .more: app.extensions = []
+        case .more: app.more = []
         }
     }
 

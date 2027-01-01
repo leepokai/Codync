@@ -265,7 +265,7 @@ class LayoutTest {
         val chats = mutableStateOf(own)
         compose.setContent {
             Hosted {
-                MainTabs(app.copy(chats = chats.value), listOf(state), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) { chat, _ ->
+                MainTabs(app.copy(chats = chats.value), listOf(state), accounts, {}, {}, {}, {}, { _, _ -> }, MorePlace(), {}, AppTab.Bots, {}) { chat, _ ->
                     Text("The chat of ${chat.selectedBot}")
                 }
             }
@@ -500,7 +500,7 @@ class LayoutTest {
         val front = mutableStateOf(AppTab.Threads)
         compose.setContent {
             Hosted {
-                MainTabs(app.copy(chats = chats.value), listOf(starting), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, front.value, { front.value = it }) { _, tabs ->
+                MainTabs(app.copy(chats = chats.value), listOf(starting), accounts, {}, {}, {}, {}, { _, _ -> }, MorePlace(), {}, front.value, { front.value = it }) { _, tabs ->
                     tabs.leading?.invoke()
                 }
             }

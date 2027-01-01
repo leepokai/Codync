@@ -67,7 +67,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
     var editor by remember { mutableStateOf<Editing<BotDraft>?>(null) }
     var groupEditor by remember { mutableStateOf<Editing<GroupDraft>?>(null) }
     var tab by rememberSaveable { mutableStateOf(AppTab.Bots) }
-    var extensions by rememberSaveable { mutableStateOf(ExtensionsPlace()) }
+    var more by rememberSaveable { mutableStateOf(MorePlace()) }
     val drawer = rememberDrawer()
     // The last link shown, and the store that counted it: requests count from 0 again in each generation and each process.
     var handledNavigation by rememberSaveable { mutableStateOf(accounts.activityOwnerId to 0) }
@@ -77,7 +77,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
         creating = null; access = null; editor = null; groupEditor = null
     }
     // A new account or a fresh start drops whatever was open for the old one.
-    LaunchedEffect(app.generation) { if (handledGeneration != app.generation) { closeAll(); pairingNew = false; extensions = ExtensionsPlace(); handledGeneration = app.generation } }
+    LaunchedEffect(app.generation) { if (handledGeneration != app.generation) { closeAll(); pairingNew = false; more = MorePlace(); handledGeneration = app.generation } }
     // A chat, notification, widget or link: close every sheet and the drawer, then show what it asks for: usage and the computers as sheets over
     // the tab in front, which stays as it was, the rest on its own tab.
     LaunchedEffect(app.navigationRequest) {
@@ -88,8 +88,8 @@ private data class Editing<T>(val computerId: String, val draft: T)
             when (app.navigationPage) {
                 LinkPage.Bots -> tab = AppTab.Bots
                 LinkPage.Threads -> tab = AppTab.Threads
-                LinkPage.Workflows -> { tab = AppTab.More; extensions = ExtensionsPlace(ExtensionsPage.Workflows, app.navigationComputer) }
-                LinkPage.Marketplace -> { tab = AppTab.More; extensions = ExtensionsPlace(ExtensionsPage.Marketplace, app.navigationComputer) }
+                LinkPage.Workflows -> { tab = AppTab.More; more = MorePlace(MorePage.Workflows, app.navigationComputer) }
+                LinkPage.Marketplace -> { tab = AppTab.More; more = MorePlace(MorePage.Marketplace, app.navigationComputer) }
                 LinkPage.Usage -> showUsage = true
                 LinkPage.Computers -> showComputers = true
             }
@@ -176,7 +176,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
                     }
                     Root.Tabs -> MainTabs(app, states, accounts, account = openAccount, manage = { showComputers = true },
                         newBot = { creating = NewTarget(group = false, computerId = it) }, newGroup = { creating = NewTarget(group = true, computerId = it) },
-                        edit = edit, extensions = extensions, onExtensions = { extensions = it }, tab = tab, onTab = { tab = it }, drawer = drawer) { chat, tabs ->
+                        edit = edit, more = more, onMore = { more = it }, tab = tab, onTab = { tab = it }, drawer = drawer) { chat, tabs ->
                         // A conversation, talking to the computer the bot lives on.
                         accounts.store(chat.computer.id)?.let { store -> ChatScreen(chat, store, { bot -> edit(chat.computer.id, bot) }, tabs) }
                     }

@@ -107,7 +107,7 @@ custom_rules:
     match_kinds: [identifier]
     # The native-navigation screens docs/design/ui-conventions.md names (system Liquid Glass bars), the sheet chrome
     # that hosts .codyncSheet's NavigationStack, and the share extension's root. A new one is added here, on purpose.
-    excluded: '/(ModalChrome|Chrome|BotDetailsView|FolderPage|FolderPicker|ListSearch|ChatView|ModelPanel|ThreadBar|ThreadChatView|MarketplaceView|InstalledView|BrowserManager|WorkflowDetailView|WorkflowRunView|WorkflowsView|ShareViewController|BotsTab|RootView|ThreadsTab|ExtensionsTab|NewThreadView)\.swift$'
+    excluded: '/(ModalChrome|Chrome|BotDetailsView|FolderPage|FolderPicker|ListSearch|ChatView|ModelPanel|ThreadBar|ThreadChatView|MarketplaceView|InstalledView|BrowserManager|WorkflowDetailView|WorkflowRunView|WorkflowsView|ShareViewController|BotsTab|RootView|ThreadsTab|MoreTab|NewThreadView)\.swift$'
     message: "Screens draw their own header: ScreenHeader (CodyncUI/Chrome.swift) or, in a sheet, ModalHeader (CodyncKit Design/). System bars and toolbars belong only to the native-navigation screens in docs/design/ui-conventions.md, listed in this rule's excluded."
     severity: error
   system_list:

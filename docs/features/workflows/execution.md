@@ -34,7 +34,10 @@ Deleting the bot removes its observations.
 ## Nested workflows
 
 Use `workflow("review", args)` or a literal `workflow({scriptPath: ".claude/workflows/review.js"}, args)`.
-Resolve project files first and local titles second. A path never falls back. Resolve at most 16 distinct calls, one
+A literal path can also select `.codync/workflows/review.js`. It never falls back to a local title.
+A name first matches a registered project workflow by title or filename stem. If none matches,
+an unreviewed `review.js` in either directory blocks fallback to a local workflow named `review`.
+Resolve at most 16 distinct calls, one
 level deep. Require unambiguous, enabled, approved scripts accessible to the starter. Bind the selected files, their
 revisions and branches to the starter. A changed dependency requires another review before running.
 The parent supplies its settings, budget and journal. Keep the child's arguments scoped to the call.
@@ -59,7 +62,7 @@ underscores and internal dots. A link cannot supply the directory or the script.
 `approveProjectWorkflow` to pin that file in the computer list. Discovery never runs or approves a script.
 An approved reference has its own id, history, starter and local triggers. Removing it leaves the checkout alone.
 External edits block all new runs until the usual file review approves the new bytes.
-Existing content-only approvals acquire a branch on the first matching read. On upgrade the host pins the current model mapping for older starter approvals before accepting edits or running schedules. A matching starter without a recorded branch acquires it after its first successful preflight. A later branch change requires review even with identical bytes.
+Older content-only approvals for Claude files acquire a branch on the first matching read. On upgrade the host pins the current model mapping for older starter approvals before accepting edits or running schedules. A matching starter without a recorded branch acquires it after its first successful preflight. A later branch change requires review even with identical bytes.
 The host records project review outcomes in `workflow_project_reviewed`.
 For registered files, `previewWorkflowFile` and `approveWorkflowFile` report `workflow_file_reviewed` without paths, IDs or content.
 

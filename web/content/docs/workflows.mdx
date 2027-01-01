@@ -23,7 +23,10 @@ output previews out of these records. Deleting the bot also deletes its records.
 ## Call another workflow
 
 Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.
-Codync looks in the project first, then on this computer. Give each workflow a distinct name.
+Codync looks in the project first. If it finds only an unreviewed `review.js` there, it asks you to review
+the file before it can run and won’t run a local workflow of the same name.
+If both project folders contain `review.js`, choose the file you approved by its path,
+for example `await workflow({ scriptPath: ".codync/workflows/review.js" }, {})`.
 The called workflow shares the caller’s run and token limit. It can’t call a third workflow.
 Changing a project branch or a called script requires a new review before the next run.
 

@@ -881,7 +881,7 @@ fn child(args: &[Expression], interner: &Interner) -> Result<String> {
         && let [PropertyDefinition::Property(key, path)] = obj.properties()
         && key_text(key, interner) == Some("scriptPath")
         && let Some(file) = string_lit(path, interner)
-        && let Some(base) = file.strip_prefix(".claude/workflows/")
+        && let Some(base) = file.strip_prefix(".claude/workflows/").or_else(|| file.strip_prefix(".codync/workflows/"))
         && !base.contains(['/', '\\'])
         && std::path::Path::new(base).extension().is_some_and(|ext| ext == "js")
     {

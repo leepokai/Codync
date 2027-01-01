@@ -118,6 +118,12 @@ fn task_prompts(host: &Host, bot: &str, title: &str) -> Vec<Value> {
     task_prompts_in(&host.workspace(bot), title)
 }
 
+/// Waits until the agent of the thread that does `title` has its brief. A turn whose agent hadn't heard its message yet
+/// starts again as it was after a restart, instead of being told that it was cut off.
+async fn briefed(host: &Host, bot: &str, title: &str) {
+    wait("the thread's brief", async || task_prompts(host, bot, title).pop()).await;
+}
+
 /// The servers the session `prompt` went to was given, by name.
 fn servers_of(host: &Host, bot: &str, prompt: &Value) -> Vec<String> {
     let started = host
@@ -308,7 +314,9 @@ async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not
     let working = task(&host, &bot, "Review", "working").await;
     let thread = working["thread"].clone();
     let pid_file = host.workspace(&bot).join("detached.pid");
-    let pid = wait("the background command", async || std::fs::read_to_string(&pid_file).ok()).await;
+    // There for a moment before its number is in it.
+    let written = async || std::fs::read_to_string(&pid_file).ok().filter(|pid| !pid.is_empty());
+    let pid = wait("the background command", written).await;
     let progress = "Report Review: briefed; no chat; started the review, waiting for it to finish";
     wait("the thread's turn to end", async || {
         finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
@@ -1340,6 +1348,7 @@ async fn a_task_cut_off_by_a_host_restart_picks_up_and_still_reports() {
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD Long one|HOLD:long").await;
     let long = task(&host, &bot, "Long one", "working").await;
+    briefed(&host, &bot, "Long one").await;
     host.reply(&bot, "ADD Next|quick").await;
 
     host.restart(|_| {}).await;
@@ -2499,6 +2508,25 @@ async fn a_bots_own_folder_keeps_a_version_before_and_after_a_turn_and_a_project
     assert!(!project_dir.join(".git").exists(), "a project folder's history is the user's");
 }
 
+/// Saving the folder before a turn had a time limit, reading the version that made had none: the message stood still for
+/// as long as git did. The saves after it don't wait for that either.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_is_answered_though_git_doesnt_say_which_version_its_folder_is_at() {
+    let git = Held::new("git", "*' rev-parse -q --verify HEAD'");
+    let host = Host::start_with(&[(common::PATH_FIRST, git.0.as_os_str())]).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    // With that turn saved nothing is left to save, so the next one waits for the version alone.
+    let dir = host.workspace(&bot);
+    let newest = || git_in(&dir).args(["log", "-1", "--format=%s"]).output().expect("run git").stdout;
+    wait("the turn's version", async || (newest() == b"hello\n").then_some(())).await;
+
+    git.hold_next();
+    host.reply(&bot, "hello again").await;
+    wait("the next turn's version", async || (newest() == b"hello again\n").then_some(())).await;
+}
+
 /// A bot on `work_agent.py` run as Kimi Code, a harness Codync knows (so a sign-in it needs gets a card) that no
 /// machine running the tests has installed, with `fallbacks`.
 async fn kimi_bot(host: &Host, name: &str, fallbacks: Value) -> String {
@@ -2567,6 +2595,70 @@ async fn a_threads_sign_in_is_asked_in_the_chat_and_its_task_goes_on_in_the_same
     assert!(reply(&host, &bot, "Relayed:").await.contains("Login"));
     let card = entry(&host, &bot, "the card", |e| e["id"] == card["id"]).await;
     assert_eq!(card["data"]["connectionRequest"]["status"], "ready");
+}
+
+/// A stand-in for the program `name`, in a folder of its own to put first on a host's PATH. A call whose arguments match
+/// `held`, a shell pattern, gets no answer while a file named `hold` sits beside it, and one call alone takes a file named
+/// `next` away and gets none. The folder goes with it, which lets go of every call still waiting.
+#[cfg(unix)]
+struct Held(PathBuf);
+
+#[cfg(unix)]
+impl Held {
+    fn new(name: &str, held: &str) -> Self {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = std::env::var_os("PATH").expect("a PATH");
+        let real = std::env::split_paths(&path).map(|dir| dir.join(name)).find(|file| file.is_file());
+        let real = real.unwrap_or_else(|| panic!("no {name} on the PATH"));
+        let folder = std::env::temp_dir().join(format!("codync-held-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).expect("create the test folder");
+        let here = folder.display();
+        let asked = format!("[ -e '{here}/hold' ] || mv '{here}/next' '{here}/taken' 2>/dev/null");
+        let wait = format!("if {asked}; then while [ -d '{here}' ]; do sleep 0.1; done; fi");
+        let answer = format!("exec '{}' \"$@\"", real.display());
+        let script = format!("#!/bin/sh\ncase \"$*\" in {held}) {wait} ;; esac\n{answer}\n");
+        let stand_in = folder.join(name);
+        std::fs::write(&stand_in, script).expect("write the test file");
+        std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755))
+            .expect("make the script executable");
+        Self(folder)
+    }
+
+    /// Every call from now on.
+    fn hold(&self) {
+        std::fs::write(self.0.join("hold"), "").expect("write the test file");
+    }
+
+    /// The next call alone.
+    fn hold_next(&self) {
+        std::fs::write(self.0.join("next"), "").expect("write the test file");
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// On a busy Mac `ps` took up to 36 s to list what runs, and a thread waited for it as its turn began and again as it
+/// ended: signed in, its task stood still, and nothing said why.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_task_goes_on_after_its_sign_in_and_is_reported_while_ps_doesnt_answer() {
+    let ps = Held::new("ps", "*");
+    let host = Host::start_with(&[(common::PATH_FIRST, ps.0.as_os_str())]).await;
+    let bot = kimi_bot(&host, "Mika", json!([])).await;
+    let signed_out = flag(&host, &bot, "thread-signedout");
+    host.reply(&bot, "ADD Login|anything").await;
+    task(&host, &bot, "Login", "needsYou").await;
+
+    ps.hold();
+    std::fs::remove_file(signed_out).unwrap();
+    host.reply(&bot, "hello again").await;
+    task(&host, &bot, "Login", "done").await;
+    assert!(reply(&host, &bot, "Relayed:").await.contains("Login"));
 }
 
 #[tokio::test]
@@ -3133,6 +3225,7 @@ async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_keep
     // have (it used to be marked failed). The thread still takes a message afterwards.
     host.reply(&bot, "ADD Long|HOLD:long").await;
     let long = task(&host, &bot, "Long", "working").await;
+    briefed(&host, &bot, "Long").await;
     let waited = tell(&host, &bot, &long, "after the restart?").await;
     host.restart(|_| {}).await;
     // Only the interrupted delegation reports. The queued question gets a local answer.

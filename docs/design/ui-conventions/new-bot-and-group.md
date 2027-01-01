@@ -38,7 +38,7 @@ Only with more than one computer, and then always there, between the name and Me
 | Bots of several | A menu of theirs, offline ones marked and not to be picked | The same, for the chosen one |
 | Bots no computer can have now | That computer; where there is none, "None" on the phones and nothing on the desktop | Why, and what to do about it |
 
-The row and the line under it are as tall as the longest thing each can say (hidden copies of all of it are laid out with them), so neither a name on two lines nor a reason that comes late moves anything. On the phones only the menu says "(offline)": of the computer in the row, the line under it does. A bot that can't join the picked ones is dimmed but still a button: pressing it brings the reason under the rows into sight, and a screen reader says the reason with the row.
+The row and the line under it are as tall as the longest thing each can say (hidden copies of all of it are laid out with them), so neither a name on two lines nor a reason that comes late moves anything. In a desktop window under 637 px high the line takes only the lines it needs: the form is as tall as it gets there whatever it says, and the rows need the room. On the phones only the menu says "(offline)": of the computer in the row, the line under it does. A bot that can't join the picked ones is dimmed but still a button: pressing it brings the reason under the rows into sight, and a screen reader says the reason with the row.
 
 ### The desktop's sheet
 

@@ -192,6 +192,12 @@ textarea.field-box {
 .unseen {
   visibility: hidden;
 }
+/* In a window this low the form is as tall as it gets whatever the text says, so no row moves, and the rows need the room. */
+@media (max-height: 636px) {
+  .steady-text > .unseen {
+    display: none;
+  }
+}
 .import-sheet {
   width: 480px;
   min-height: 0;

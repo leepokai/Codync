@@ -240,6 +240,21 @@ test('a release that failed to install waits until someone asks for it again; a 
   assert.equal(phone.calls.install, 1)
 })
 
+test('what was said of an update stays while the app checks by itself, also when that check fails, and goes once there is no release', async () => {
+  const f = updaterFixture({ prefs: { updateInstalling: asked, updateRelaunchInFront: true } })
+  const said = { kind: 'notInstalled', chosen: true }
+  await f.tick(30_000)
+  assert.equal(f.updates.state.checking, true)
+  assert.deepEqual(f.problem(), said, 'or its dialog would close by itself, and come back once the check ends')
+  await f.emit('error', new Error('network disconnected'))
+  assert.deepEqual(f.problem(), said)
+  f.advance(24 * 3600_000)
+  await f.tick(3600_000)
+  await f.emit('update-not-available')
+  assert.equal(f.calls.check, 2)
+  assert.deepEqual([f.updates.state.availableVersion, f.problem()], [null, null])
+})
+
 test("the advice to move Codync stays when the app's own check finds the release that failed again", async () => {
   const f = updaterFixture({ prefs: { updateInstalling: asked, updateRelaunchInFront: true }, shipIt: { request: true, job: 'idle', log: gaveUp(30) } })
   assert.deepEqual(f.problem(), { kind: 'mustMove', chosen: true })

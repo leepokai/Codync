@@ -614,7 +614,7 @@ mod tests {
         let mode = owner.mode.clone().or_else(|| Some("bypassPermissions".into()));
         hub.store.save_bot(&BotConfig { mode, ..owner.clone() }).expect("saved");
         for id in ["thread-1", "thread-2", "thread-3", "thread-u", "thread-e", "thread-r", "thread-p"] {
-            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/nowhere") };
             hub.store.save_bot(&thread).expect("saved");
         }
         let task = |id: &str, title: &str, status: &str, thread: Option<&str>| {
@@ -670,7 +670,7 @@ mod tests {
     /// sent since goes unanswered too, and its teller hears so instead of waiting on it.
     #[tokio::test]
     async fn a_message_to_a_task_that_ended_as_it_was_sent_goes_unanswered() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         // No fork runs to answer.
         hub.rounds.hold();
         let _told = hub.attach_bot_for_test("thread-2");
@@ -705,7 +705,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_message_reaches_only_a_working_thread_of_the_same_bot() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         let listed = listed(&hub, &config(&hub, "thread-1")).expect("listed");
         assert_eq!(listed["working"], "b · Refactor auth\nc · Docs\nu · Mine\ne · App\nr · Nightly");
 
@@ -725,9 +725,9 @@ mod tests {
         say(&hub, "thread-1", "r").expect("and is talked to");
 
         // Another bot's thread isn't in this box: its id is unknown here.
-        let other = bot("b2", "Noa", "/tmp");
+        let other = bot("b2", "Noa", "/nowhere");
         hub.store.save_bot(&other).expect("saved");
-        let thread = BotConfig { thread_of: Some("b2".into()), ..bot("thread-z", "Noa", "/tmp") };
+        let thread = BotConfig { thread_of: Some("b2".into()), ..bot("thread-z", "Noa", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         let z = json!([{"id": "z", "title": "Z", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
             "startedAt": 1, "thread": "thread-z"}]);
@@ -742,7 +742,7 @@ mod tests {
     /// This computer's own row holds its threads to each other, and no one else: an app's thread keeps its own rows.
     #[tokio::test]
     async fn this_computers_own_row_holds_its_threads_messages() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         let free = say(&hub, "thread-1", "b").expect("sent");
         assert!(free.level == Access::Allow && !free.lead.contains("level="), "as before it: {}", free.lead);
 
@@ -762,14 +762,14 @@ mod tests {
 
     #[tokio::test]
     async fn threads_without_a_bot_never_talk() {
-        let hub = boxed(&BotConfig { plain: true, ..bot("b1", "Agents", "/tmp") });
+        let hub = boxed(&BotConfig { plain: true, ..bot("b1", "Agents", "/nowhere") });
         assert_eq!(refusal(say(&hub, "thread-1", "b")), "excluded");
         assert_eq!(refusal(say(&hub, "thread-u", "a")), "excluded");
     }
 
     #[tokio::test]
     async fn an_apps_thread_messages_any_thread_carrying_its_level_and_answers_come_back() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         // Without allThreads, an app's thread lists only its own app's threads.
         let listed = listed(&hub, &config(&hub, "thread-e")).expect("listed");
         assert_eq!(listed["working"], "No other thread is working.");
@@ -795,7 +795,7 @@ mod tests {
     /// tells another thread goes at Ask too.
     #[tokio::test]
     async fn a_turn_its_own_app_held_passes_nothing_on_above_it() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         tasks::change(&hub, "b1", |tasks| {
             let by = tasks::find(tasks, "e")?.started_by.as_mut().expect("the app's");
             by.level = Level::Allow;
@@ -814,8 +814,8 @@ mod tests {
     /// A row between two apps only makes one direction stricter; at Read or Deny it closes it.
     #[tokio::test]
     async fn a_row_between_two_apps_holds_or_closes_one_direction() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-y", "Mika", "/tmp") };
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-y", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         tasks::change(&hub, "b1", |tasks| {
             let mut other = tasks::find(tasks, "e")?.clone();
@@ -843,7 +843,7 @@ mod tests {
 
     #[tokio::test]
     async fn cant_hold_refuses_delivery_before_a_turn_starts() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         // Target thread's agent is known to have no modes of its own: refuses with `cant_hold`.
         hub.ceilings.note_modes(&config(&hub, "thread-1"), None, true);
         assert_eq!(refusal(say(&hub, "thread-e", "a")), "cant_hold");
@@ -857,7 +857,7 @@ mod tests {
 
     #[tokio::test]
     async fn work_status_hides_other_apps_titles_even_with_all_threads_scope() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         // Add a second app's thread `y` and grant app `c` the allThreads scope.
         let mut tasks = tasks::load(&hub.store, "b1");
         let mut other_app: Task = serde_json::from_value(json!({
@@ -880,7 +880,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_message_records_whether_an_apps_thread_wrote_or_was_told() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         say(&hub, "thread-e", "a").expect("sent under min");
         say(&hub, "thread-1", "e").expect("told down");
         let (e, one) = (config(&hub, "thread-e"), config(&hub, "thread-1"));
@@ -907,7 +907,7 @@ mod tests {
     /// sending (here, to a thread whose actor doesn't run). The chat's tool of that name stays held.
     #[tokio::test]
     async fn an_apps_thread_under_its_ceiling_still_talks_to_any_sibling() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         hub.ceilings.hold("thread-e", Hold::thread(Access::Ask, Access::Allow));
         hub.team.start_turn("thread-e", 0);
         hub.set_runtime("thread-e", |r| r.status = crate::hub::BotStatus::Working);
@@ -926,7 +926,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_conflict_gets_at_most_one_round_of_messages() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         // `b` started later and was told it conflicts with `a`.
         hub.work.overlaps.locked().insert(("a".into(), "b".into()), std::collections::HashSet::new());
         let opened = say(&hub, "thread-2", "a").expect("told").lead;
@@ -942,7 +942,7 @@ mod tests {
     /// `team::limit::rounds`, which a chain reaching it checks).
     #[tokio::test]
     async fn a_thread_messages_its_siblings_with_no_cap_on_how_many() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         for _ in 0..30 {
             say(&hub, "thread-1", "b").expect("no cap");
         }
@@ -959,7 +959,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_thread_on_work_asks_its_bot_and_a_run_or_a_plan_never() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         assert_eq!(why_not(asks_its_bot(&hub, "thread-r")), "not_handed_out", "a routine's run");
         assert_eq!(why_not(asks_its_bot(&hub, "thread-p")), "not_handed_out", "a plan thread");
         let asked = asks_its_bot(&hub, "thread-1").expect("asked");
@@ -969,7 +969,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_apps_question_carries_the_stricter_of_its_level_and_its_turns() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         let level = |id: &str| asks_its_bot(&hub, id).map(|asked| asked.level);
         assert_eq!(level("thread-1").expect("asked"), Access::Allow);
         assert_eq!(level("thread-e").expect("asked"), Access::Ask);
@@ -991,7 +991,7 @@ mod tests {
     /// What a sibling answers is for the thread alone: one whose task is over isn't given it, and nobody else is told.
     #[tokio::test]
     async fn a_siblings_answer_its_thread_cant_take_goes_nowhere_else() {
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         hub.rounds.hold();
         let _told = hub.attach_bot_for_test("thread-2");
         hub.team.start_turn("thread-1", 0);
@@ -1013,7 +1013,7 @@ mod tests {
     /// The brake on rounds counts the handoffs a thread's task came with, which its turn doesn't know of.
     #[tokio::test]
     async fn a_message_to_a_sibling_counts_the_rounds_its_task_came_with() {
-        let mut owner = bot("b1", "Mika", "/tmp");
+        let mut owner = bot("b1", "Mika", "/nowhere");
         owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
         let hub = boxed(&owner);
         let _told = hub.attach_bot_for_test("thread-2");
@@ -1032,7 +1032,7 @@ mod tests {
     #[tokio::test]
     async fn refusals_and_delivered_messages_redact_hidden_thread_titles() {
         use crate::chat::team::conversation;
-        let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        let hub = boxed(&bot("b1", "Mika", "/nowhere"));
         // Add an ended local thread (`z`) and another app's working thread (`y`).
         let mut tasks = tasks::load(&hub.store, "b1");
         let ended_local: Task = serde_json::from_value(json!({
@@ -1049,7 +1049,9 @@ mod tests {
         tasks.push(ended_local);
         tasks.push(other_app);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!(tasks).to_string()).expect("saved");
-        hub.store.save_bot(&BotConfig { thread_of: Some("b1".into()), ..bot("thread-y", "Mika", "/tmp") }).expect("b");
+        hub.store
+            .save_bot(&BotConfig { thread_of: Some("b1".into()), ..bot("thread-y", "Mika", "/nowhere") })
+            .expect("b");
 
         // App thread `thread-e` (without `allThreads`) gets an error on ended local task `z`: title is redacted.
         let err = say(&hub, "thread-e", "z").err().expect("ended");
@@ -1068,7 +1070,7 @@ mod tests {
         assert_eq!(seen_title(&hub.store, &e, &config(&hub, "thread-1")).as_deref(), Some("OAuth"), "allThreads");
 
         // The page of their conversation names each side the same way: nothing of a title the other may not see.
-        let talk = BotConfig { members: vec!["thread-e".into(), "thread-y".into()], ..bot("talk", "x", "/tmp") };
+        let talk = BotConfig { members: vec!["thread-e".into(), "thread-y".into()], ..bot("talk", "x", "/nowhere") };
         let shown = |author: &str, task: &str, title: &str| {
             let mut from = json!({"taskId": task, "title": title, "botId": "b1"});
             hide_title(&hub.store, &talk, author, &mut from);

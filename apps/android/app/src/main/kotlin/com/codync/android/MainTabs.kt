@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -181,9 +182,14 @@ private const val REMOVED_CHAT = "removed"
     }
 }
 
-/** One tab's content, which knows whether it shows ([LocalTabShown]). */
-@Composable private fun TabLayer(selected: Boolean, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().tabLayer(selected)) { CompositionLocalProvider(LocalTabShown provides selected, content) }
+/** One tab's content, which knows whether it shows ([LocalTabShown]); as it hides, a field in it lets go of the keyboard. */
+@Composable internal fun TabLayer(selected: Boolean, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().tabLayer(selected)) {
+        CompositionLocalProvider(LocalTabShown provides selected) {
+            OnLeave(LocalFocusManager.current) { it.clearFocus() }
+            content()
+        }
+    }
 }
 
 /** One tab's content: visible and interactive only while selected; the other sits under it, deaf to touches. */

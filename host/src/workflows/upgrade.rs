@@ -4,6 +4,7 @@ use anyhow::Result;
 use rusqlite::{Transaction, params};
 
 pub(crate) fn migrate_scripts(tx: &Transaction<'_>, first: bool) -> Result<()> {
+    super::worker::migrate_bindings(tx)?;
     if first {
         let now = crate::store::now_ms();
         tx.execute("UPDATE workflow_steps SET status='failed',error='Workflow interrupted by upgrade',ended_at=?1,updated_at=?1 WHERE status IN ('running','approval')",[now])?;

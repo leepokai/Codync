@@ -156,7 +156,7 @@ mod tests {
     use codync_agent::modes::BYPASS;
 
     fn bot(id: &str, extra: &serde_json::Value) -> BotConfig {
-        let mut v = json!({"id": id, "name": id, "backend": "antigravity", "cwd": "/tmp"});
+        let mut v = json!({"id": id, "name": id, "backend": "antigravity", "cwd": "/nowhere"});
         v.as_object_mut().expect("object").extend(extra.as_object().cloned().unwrap_or_default());
         serde_json::from_value(v).expect("a bot")
     }

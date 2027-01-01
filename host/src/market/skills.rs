@@ -481,7 +481,7 @@ mod tests {
             serde_json::from_value(json!({"id": "pdf", "name": "PDF", "source": "custom"})).expect("skill");
         save(&store, "skills", &[pdf]).expect("save skills");
         let mut cfg: crate::store::BotConfig = serde_json::from_value(
-            json!({"id": "a", "name": "a", "backend": "fixture", "command": "true", "cwd": "/tmp", "notify": false}),
+            json!({"id": "a", "name": "a", "backend": "fixture", "command": "true", "cwd": "/nowhere", "notify": false}),
         )
         .expect("bot config");
         store.save_bot(&cfg).expect("save bot");

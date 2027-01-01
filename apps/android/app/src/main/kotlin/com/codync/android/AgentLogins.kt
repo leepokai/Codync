@@ -23,7 +23,7 @@ private sealed interface LoginProfileStep {
 
 /**
  * One agent's login profiles, apart from its setup (iOS `AgentLogins`): the default login with its state, the others
- * with their sign-in and keys, and what every login brings. Marketplace's Login profiles section lists one per agent; an
+ * with their sign-in and keys, and what every login brings. Extensions' Login profiles section lists one per agent; an
  * agent's sheet opens it as a page. The agent's own setup (install, the default sign-in) stays in its sheet, which
  * [openSetup] opens. [startLogin]: the login its MCP card opens on (a bot's own profile id; "": the default login).
  */

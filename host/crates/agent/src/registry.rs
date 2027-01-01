@@ -397,7 +397,7 @@ async fn build_command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
             let bin = uv::bin(&dir, spec).await.ok_or_else(|| anyhow!("{name} has no command to run"))?;
             Ok(spec.command(uvx, &bin))
         }
-        None if needs_node(agent) => bail!("{name} needs Node.js on this computer: add it in Marketplace"),
+        None if needs_node(agent) => bail!("{name} needs Node.js on this computer: add it in Extensions"),
         None => bail!("{name} has no build for this computer (needs uv)"),
     }
 }

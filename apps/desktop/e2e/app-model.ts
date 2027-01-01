@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import type { AgentSetup } from '../src/shared/agent-setups.ts'
 import type { Backend, Hello } from '../src/shared/models.ts'
 import { api, d1, hostAuth, sandbox } from './sandbox.ts'
 
@@ -7,7 +8,7 @@ import { api, d1, hostAuth, sandbox } from './sandbox.ts'
 type Store = { computer: { id: string }; hostName: string; rev: number; bots: Map<string, { id: string; name: string; lead?: boolean; createdAt: number }> }
 type App = {
   computers: { id: string }[]; stores: Map<string, Store>; local: Store | null; changed(): void
-  cloud: { keepInOtherAccount(store: Store): void; reconsiderMove(): void }
+  cloud: { keepInOtherAccount(store: Store): void; reconsiderMove(): void; changed(): void }
 }
 export const other = 'e2e-other-computer'
 
@@ -116,6 +117,38 @@ export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
     host.hello = { ...host.hello, ...Object.fromEntries(keys.map((key) => [key, undefined])) }
     host.changed()
   }, keys)
+}
+
+/** Until the window loads again, shows what a sandbox has none of at the rail: a release to update to at its foot (`update`),
+ * the notice that this computer is in another account (`notice`), and an install that failed (`failedInstall`). */
+export async function showOnRail(page: Page, { update = false, notice = false, failedInstall = false }: { update?: boolean; notice?: boolean; failedInstall?: boolean }) {
+  await exposeConnectedApp(page)
+  // Until the badge has read its state from the main process, which can take a moment longer than the rail.
+  await expect(() => page.evaluate(({ update, notice, failedInstall }) => {
+    type Hook = { memoizedState: unknown; queue: { dispatch(state: object): void } | null; next: Hook | null }
+    type Fiber = { memoizedState: Hook | null; child: Fiber | null; sibling: Fiber | null }
+    const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
+    const local = app?.local as unknown as { setupNotices: AgentSetup[]; changed(): void } | null | undefined
+    if (!app || !local) throw new Error('No app model with a local computer.')
+    if (notice) Object.defineProperty(app.cloud, 'mismatch', { configurable: true, value: { email: null } })
+    else delete (app.cloud as { mismatch?: unknown }).mismatch
+    app.cloud.changed()
+    local.setupNotices = failedInstall ? [{ backend: 'devin', step: 'install', term: 'e2e-failed', command: 'install', state: 'failed', code: 1, elapsed: 0 }] : []
+    local.changed()
+    // A page can't change what the main process says: the badge's state hook is given the release instead.
+    const rail = document.querySelector('.nav-rail') as unknown as Record<string, Fiber>
+    const queue: (Fiber | null)[] = [Object.entries(rail).find(([key]) => key.startsWith('__reactFiber'))?.[1]?.child ?? null]
+    while (queue.length) {
+      const fiber = queue.shift()
+      if (!fiber) continue
+      for (let hook = fiber.memoizedState; hook; hook = hook.next) {
+        const state = hook.memoizedState
+        if (state && typeof state === 'object' && 'availableVersion' in state) return hook.queue?.dispatch({ ...state, supported: update, availableVersion: update ? '99.0.0' : null })
+      }
+      queue.push(fiber.child, fiber.sibling)
+    }
+    throw new Error('The rail has no update badge that has read its state.')
+  }, { update, notice, failedInstall })).toPass({ timeout: 10_000 })
 }
 
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */

@@ -1,7 +1,7 @@
 ---
 description: Read before you change the Android app's parity with the iPhone's, or check the app on a real phone.
 status: building
-updated: 2026-12-28
+updated: 2027-01-01
 ---
 
 # Android parity and acceptance
@@ -92,7 +92,8 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   viewer) is its own action, not offered while that file downloads. A Share whose chat was left mid-download skips
   the sheet (the card shows *Downloaded*); share copies are deleted after a day (`AppStoreFiles.kt`, `AttachmentFiles.kt`).
 - **Pull to refresh** on the roster and in Computer management uses the chat's indicator; iOS uses the system one.
-- **A task's thread** (`ThreadChat.kt`, the chat's form, as the iPhone's `ThreadChatView`): the same rules (`core/Work.kt`), no known gap.
+- **A task's thread** (`ThreadChat.kt`, the chat's form, as the iPhone's `ThreadChatView`): the same rules (`core/Work.kt`), with one
+  known gap: a title the header has no room for gets no line under it, as [the iPhone's does](../features/work/in-the-apps.md#a-threads-page).
 - **The saved conversation across updates**: the mirror is a database of every row paged in, stored as the
   computer sent it, so a new app or host version keeps all of it and takes the events again onto it, as the iPhone
   does with its cursor; Android also reads the bots again. When the host's store schema changes, Android still

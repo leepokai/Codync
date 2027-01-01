@@ -28,6 +28,9 @@ const scriptPage: IconNode = [
   ['path', { d: 'm13.6 12.2 3.2 3.4-3.2 3.4' }],
 ]
 
+// Four circles where Lucide's layout-grid has its squares (circle.grid.2x2).
+const fourCircles: IconNode = [[6.5, 6.5], [17.5, 6.5], [6.5, 17.5], [17.5, 17.5]].map(([cx, cy]) => ['circle', { cx, cy, r: 3.5 }])
+
 // The closest Lucide icon for each SF Symbol, for platforms without SF Symbols (Linux, Windows).
 const map: Record<string, IconNode> = {
   archivebox: L.Archive,
@@ -86,6 +89,7 @@ const map: Record<string, IconNode> = {
   'chevron.left.forwardslash.chevron.right': scriptPage,
   circle: L.Circle,
   'circle.dotted': L.CircleDashed,
+  'circle.grid.2x2': fourCircles,
   clock: L.Clock,
   'clock.arrow.circlepath': L.History,
   cloud: L.Cloud,

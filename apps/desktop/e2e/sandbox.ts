@@ -373,7 +373,7 @@ export async function loginProfilesOf(page: Page, id: string) {
 export const loginProfileRow = (page: Page, id: string) => page.locator(`.login-profile[data-login-profile="${id}"]`)
 
 /** Opens one of the window's pages from its rail (Settings is the account's avatar). */
-export async function openPage(page: Page, name: 'Bots' | 'Threads' | 'Computers' | 'Network' | 'Marketplace' | 'Usage' | 'Settings') {
+export async function openPage(page: Page, name: 'Bots' | 'Threads' | 'Computers' | 'Network' | 'Extensions' | 'Usage' | 'Settings') {
   const entry = page.locator('.nav-rail').getByRole('button', { name, exact: true })
   // The entry of the page already shown folds its list: only another page is clicked to.
   if ((await entry.getAttribute('aria-current')) !== 'page') await entry.click()
@@ -441,9 +441,9 @@ export async function openDetails(page: Page, view: string) {
   return panel
 }
 
-/** Marketplace's Login profiles tab, at the agent's card. */
+/** Extensions' Login profiles tab, at the agent's card. */
 export async function openLoginProfiles(page: Page, agent: { id: string }) {
-  await openPage(page, 'Marketplace')
+  await openPage(page, 'Extensions')
   await page.getByRole('tab', { name: 'Login profiles' }).click()
   const card = page.locator(`[data-agent="${agent.id}"]`)
   await card.scrollIntoViewIfNeeded()
@@ -635,7 +635,7 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
-/** Opens Installed from the Marketplace page and waits until it has slid in: a click on a row still moving can land on the
+/** Opens Installed from the Extensions page and waits until it has slid in: a click on a row still moving can land on the
  * Remove button passing under it. */
 export async function openInstalled(page: Page) {
   await appPage(page).locator('.market-installed').click()

@@ -46,7 +46,7 @@ import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
-// The Marketplace page's building blocks (iOS `MarketRows`): rows, agent cards and logos.
+// The Extensions page's building blocks (iOS `MarketRows`): rows, agent cards and logos.
 
 /**
  * One catalog item: its icon, name and line, then Add (or a check once added). [own]: the app's own words (a connector or a

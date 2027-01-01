@@ -58,7 +58,7 @@ async fn thread(name: &str) -> TurboFixture {
     let mut cfg = turbo_cfg(&format!("thread-{name}"), &dir, Some("owner"), false);
     cfg.mode = Some("default".into());
     let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
-    waits(&mut fixture.actor).await;
+    Box::pin(waits(&mut fixture.actor)).await;
     fixture
 }
 

@@ -1,12 +1,12 @@
 Connectors give your bots tools. Each one is an MCP server: GitHub, Linear, Notion, a database, or anything else that speaks the Model Context Protocol. Skills are written instructions a bot follows for a kind of work, such as a release checklist or a house style for reports.
 
-You add both in **Marketplace**. They install on the computer, so every bot on that computer can use them, and each bot can turn any of them off.
+You add both in **Extensions**. They install on the computer, so every bot on that computer can use them, and each bot can turn any of them off.
 
-## Open Marketplace
+## Open Extensions
 
-- **Desktop app:** click **Marketplace** (a puzzle piece) in the bar of icons at the left of the window. With several computers, choose the computer at the top of the page, or click the Marketplace button on that computer's heading in the bot list; each computer has its own.
-- **iPhone and Android:** open the **Extensions** tab and tap **Marketplace**. With several computers, the button at the top right picks the computer, for Workflows and Network too.
-- **Terminal UI:** press `A`, or pick "Marketplace: agents, connectors, skills…" from the action list. Tab switches between Agents, Connectors and Skills.
+- **Desktop app:** click **Extensions** (four squares) in the bar of icons at the left of the window (under **More** in a low window). With several computers, choose the computer at the top of the page, or click the Extensions button on that computer's heading in the bot list; each computer has its own.
+- **iPhone and Android:** open the **Extensions** tab and tap the **Extensions** card. With several computers, the button at the top right picks the computer, for Workflows and Network too.
+- **Terminal UI:** press `A`, or pick "Extensions: agents, connectors, skills…" from the action list. Tab switches between Agents, Connectors and Skills.
 
 The header names the computer everything installs on. **Credentials** sits on that same row, beside the name. Under the open section, one line says where those items come from and that they install on this computer. Once you've added something, a count under it ("3 installed", **Connectors & skills**) opens your library (on phones both are in the first card, over the sections), where you can sign in to a connector or remove one.
 
@@ -18,7 +18,7 @@ If a connector's sign-in ends, or its service refuses the key you saved (for exa
 
 ## Add a connector from the registry
 
-Marketplace opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
+Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
 
 1. Pick a connector, or press **Add** on its row. Its page opens: the logo, the name, what it lets a bot do, and a **Connection** card that says **Not connected**, **Connected**, **Not signed in** or **Needs** a runtime.
 2. Press **Connect**. If it can run more than one way, or needs keys, those appear first: choose under **Runs** (hosted by the service, or on your computer as a package) and fill in any **Setup** fields, such as an API key. Keys are saved on that computer only. Then press **Connect** again.
@@ -26,11 +26,11 @@ Marketplace opens on one section at a time: **Agents**, **Login profiles**, **Co
 
 Opening a connector's page never connects anything: nothing installs, signs in or runs until you press **Connect**. Once it's connected, the button at the bottom becomes **Disconnect**, which removes the connector and the keys saved for it after you confirm. In the terminal, ↵ on a registry connector opens its form, which says **Not connected**, and ↵ on that form connects it.
 
-Packages run with their own runtime, which must be installed on the computer: npm packages need Node.js (`npx`), PyPI packages need uv (`uvx`), container images need Docker, and NuGet packages need `dnx`. Codync installs the exact version the registry lists. A way to run a connector whose runtime is missing shows **Needs** and the runtime (for example **Needs docker**) and can't be connected. Pick another way, such as Hosted, or install the runtime first. If a connector you added can't start later (its runtime was removed, or Docker is installed but not running, say), the chat says so, with the reason the connector gave, and goes on without it. A connector that fails to start three times in a row is left out of new chats for an hour; checking it in Marketplace brings it back right away once it works, in chats already open too.
+Packages run with their own runtime, which must be installed on the computer: npm packages need Node.js (`npx`), PyPI packages need uv (`uvx`), container images need Docker, and NuGet packages need `dnx`. Codync installs the exact version the registry lists. A way to run a connector whose runtime is missing shows **Needs** and the runtime (for example **Needs docker**) and can't be connected. Pick another way, such as Hosted, or install the runtime first. If a connector you added can't start later (its runtime was removed, or Docker is installed but not running, say), the chat says so, with the reason the connector gave, and goes on without it. A connector that fails to start three times in a row is left out of new chats for an hour; checking it in Extensions brings it back right away once it works, in chats already open too.
 
 MCPB bundles and packages that serve HTTP locally aren't listed. Add those as a custom connector.
 
-If the check fails because a key was wrong, type the correct key on the same page and press **Connect** again: Codync replaces the connector it just saved with the new values. Pressing **Connect** with nothing typed checks the saved connector again, for example after you finished signing in. You can also change a saved key later under **Marketplace → Credentials → Saved connections**.
+If the check fails because a key was wrong, type the correct key on the same page and press **Connect** again: Codync replaces the connector it just saved with the new values. Pressing **Connect** with nothing typed checks the saved connector again, for example after you finished signing in. You can also change a saved key later under **Extensions → Credentials → Saved connections**.
 
 ### Sign in to a hosted connector
 
@@ -67,7 +67,7 @@ If you'd rather use a Composio consumer key, add `https://connect.composio.dev/m
 
 A bot can search the registry and ask you to connect something. The request shows up as a card in the chat:
 
-- **Connect a connector:** press **Connect**. The connector's page opens as if you'd picked it in Marketplace; press **Connect** there. When it's done, the connector is turned on for that bot and the bot is told.
+- **Connect a connector:** press **Connect**. The connector's page opens as if you'd picked it in Extensions; press **Connect** there. When it's done, the connector is turned on for that bot and the bot is told.
 - **Connect an app:** the card shows the app's name and logo (such as Gmail or Slack). Press **Connect** to sign in to it through Composio (see [Apps through Composio](/docs/connectors-and-skills#apps-through-composio)); the card then says **Connected**.
 - **Provide a secret:** the card names the connector and the field the bot needs. Type the value (or a 1Password `op://` reference) and press **Connect**. The value goes to that connector, is saved on the computer, and never appears in the conversation or reaches the bot.
 
@@ -78,13 +78,13 @@ The cards themselves hold no credentials. You can answer them in the iPhone app,
 - Keys, headers and sign-in tokens are encrypted in Codync's database on the computer. The encryption key is held by the system: Keychain on macOS, Credential Manager on Windows, and on Linux a Secret Service keyring (such as GNOME Keyring) that is unlocked in your user session.
 - Codync never falls back to plain text. If the keyring is locked or missing, you get an error instead.
 - Once unlocked, the key stays in the host's memory until the host stops. Locking the keyring afterwards doesn't remove it; stop the host to do that.
-- After the host restarts, it reads the key again the first time something needs it: you open **Marketplace**, a bot with connectors takes a turn, or an agent that uses keys saved in Codync starts, also just to list its models. If the keychain or keyring is locked then, the system may ask you to unlock it. A [routine](/docs/routines) that runs on a schedule, or [dreaming](/docs/memory#dreaming), can be that first time, so it may ask while you aren't using Codync.
+- After the host restarts, it reads the key again the first time something needs it: you open **Extensions**, a bot with connectors takes a turn, or an agent that uses keys saved in Codync starts, also just to list its models. If the keychain or keyring is locked then, the system may ask you to unlock it. A [routine](/docs/routines) that runs on a schedule, or [dreaming](/docs/memory#dreaming), can be that first time, so it may ask while you aren't using Codync.
 - Your phone sends values to the computer over its end-to-end encrypted connection. Lists in the apps show only whether a value is set.
 - Bots reach connectors through Codync on the computer, which adds the saved values when the connector runs, so the values aren't handed to the agent. This isn't a sandbox: programs running as your user on that computer, including the agent's own shell commands, aren't kept away from them.
 - Credentials don't sync between computers. A copy of Codync's data moved to another machine can't decrypt them, so back up the system keychain along with it.
 - If they can't be read anymore (bots say *the key to this computer's saved credentials is missing*, as after moving to a new computer without the old keychain), open the **Computers** page on that computer and, under **Reset** at the bottom, choose **Reset** next to **Saved credentials** and confirm twice, or run **Reset saved credentials…** from the terminal app's command palette. It deletes the keys, connectors, connected apps, voice keys and saved logins Codync kept there; enter them again afterwards. Agents signed in on their own stay signed in.
 
-**Marketplace → Credentials** shows where values are stored, lets you replace a connection's saved values (they stay hidden; bots that use the connection switch to the new values on their next turn and carry on with the conversation), and connects 1Password: paste a service account token and use `op://vault/item/field` references in any credential field. Give that service account access to one dedicated vault only. The 1Password CLI must be installed on the computer.
+**Extensions → Credentials** shows where values are stored, lets you replace a connection's saved values (they stay hidden; bots that use the connection switch to the new values on their next turn and carry on with the conversation), and connects 1Password: paste a service account token and use `op://vault/item/field` references in any credential field. Give that service account access to one dedicated vault only. The 1Password CLI must be installed on the computer.
 
 ## Turn connectors and skills on or off per bot
 
@@ -98,7 +98,7 @@ The bot picks up the change on its next turn, in the same conversation. A connec
 
 On a Codex bot, a connector named like an MCP server in your own Codex config (for example `notion`, after `codex mcp add notion`) reaches the bot as `codync-notion`, so the bot gets both: Codex keeps its own entry and skips any other server with that name.
 
-What that agent already brings is on its own page, not the bot's. For an agent with login profiles (Claude Code, Codex…), open **Marketplace → Login profiles** and look under **Brought in by default** on that agent's card; on a phone, the **Login profiles** row in the agent's sheet opens the same lists. For any other agent, open **Marketplace → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. **Skills** lists at most 200 from each folder the agent keeps skills in.
+What that agent already brings is on its own page, not the bot's. For an agent with login profiles (Claude Code, Codex…), open **Extensions → Login profiles** and look under **Brought in by default** on that agent's card; on a phone, the **Login profiles** row in the agent's sheet opens the same lists. For any other agent, open **Extensions → Agents**, choose the agent, and look under **Sign in**. **Skills**, **Connectors**, **Rules** and **Plugins** each show a count and open to the list. The section is left out when the agent has none of them. Those rows are read only. **Skills** lists at most 200 from each folder the agent keeps skills in.
 
 Claude Code and Codex also show an **MCP servers** card there, in place of the Connectors row: the servers that one login brings, since another account brings other ones (Claude Code's `claude.ai` connectors, Codex's ChatGPT apps). Pick a login in the card's title row (it starts on the default login; opened from a bot's model panel or settings, on that bot's login). The account's servers come first, then the ones from your own setup, each marked *Connected*, *Needs authentication*, *Failed* (tap it for the reason) or *Not checked*. Reading them takes a few seconds, so the card shows the last result at once and **Refresh** reads again. In the terminal, the same lists open from **What the agent brings** on the agent's sign-in sheet; ←/→ picks the login and `r` reads again.
 
@@ -108,7 +108,7 @@ This list shows what the login brings, even when a bot skips those servers. To c
 
 A skill is a folder with a `SKILL.md` file: a name, a line saying when to use it, and the instructions. A bot with a skill on is told its name, its description and where its instructions are, so it can read them when the work calls for it.
 
-- **Install one:** the **Skills** section of Marketplace lists Anthropic's published skills. Press **Add**. Click any skill to read its instructions first.
+- **Install one:** the **Skills** section of Extensions lists Anthropic's published skills. Press **Add**. Click any skill to read its instructions first.
 - **Write your own:** in the **Skills** section, choose **Your own skill**, above the list, and fill in **Name**, **When to use it** and **Instructions**.
 - **Let a bot write one:** ask a bot to save how it did something as a skill. A bot may also save one on its own after working out something you're likely to want again. The chat shows "Saved the skill …" or "Updated the skill …". A skill a bot writes is on for that bot only; turn it on for other bots in their settings. A bot can change only the skills it wrote, and you can remove any skill from your library.
 

@@ -38,7 +38,8 @@ onFlowComplete:
     timeout: 10000
 - runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
-    visible: "Marketplace(, .*)?"
+    visible:
+      id: "card-extensions"
     timeout: 10000
 - assertNotVisible: "Hold a workflow to pin it on the bot list."
 - takeScreenshot: ${maestro.platform}-workflow-pinned-cards

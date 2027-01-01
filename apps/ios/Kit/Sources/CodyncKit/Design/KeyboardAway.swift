@@ -45,6 +45,8 @@ private struct KeyboardAwayListener: UIViewRepresentable {
     var stayed: (KeyboardGesture) -> Void = { _ in }
     /// What is typed in, or was last.
     private weak var field: UIView?
+    /// Whether the keyboard is on the screen: a hardware keyboard types without it.
+    private var isUp = false
     /// The finger, and when and where it came down.
     private weak var finger: UITouch?
     private var touched: TimeInterval = 0
@@ -65,6 +67,7 @@ private struct KeyboardAwayListener: UIViewRepresentable {
             NotificationCenter.default.addObserver(self, selector: #selector(editingBegan), name: name, object: nil)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardCame), name: UIResponder.keyboardDidShowNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoves), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
     }
 
     func listen(in window: UIWindow?) {
@@ -79,6 +82,12 @@ private struct KeyboardAwayListener: UIViewRepresentable {
     /// A sign-in's terminal and a web page are typed in without saying so.
     @objc private func keyboardCame() {
         if field?.isFirstResponder != true { field = tap.view?.typedIn }
+    }
+
+    /// One that goes, or that a hardware keyboard stands in for, moves below the screen, if iOS tells of it at all.
+    @objc private func keyboardMoves(_ note: Notification) {
+        guard let screen = note.object as? UIScreen, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        isUp = end.minY < screen.bounds.maxY
     }
 
     @objc private func tapped() { putAway(.tap) }
@@ -97,7 +106,7 @@ private struct KeyboardAwayListener: UIViewRepresentable {
     public func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         // Whatever is touched next may ask for the keyboard again.
         check?.cancel()
-        guard let field, field.isFirstResponder, !Self.leftOut.contains(field) else { return false }
+        guard isUp, let field, field.isFirstResponder, !Self.leftOut.contains(field) else { return false }
         finger = touch
         touched = touch.timestamp
         landed = touch.location(in: nil)

@@ -39,16 +39,25 @@ private final class Finger: UITouch {
     let away = KeyboardAway()
     let field: UIView & UITextInput
 
-    init(field: UIView & UITextInput = UITextField()) {
+    init(field: UIView & UITextInput = UITextField(), keyboardUp: Bool = true) {
         self.field = field
         window = phoneWindow(controller)
         field.frame = CGRect(x: 20, y: 80, width: 350, height: 44)
         controller.view.addSubview(field)
         away.listen(in: window)
         field.becomeFirstResponder()
+        if keyboardUp { keyboard(up: true) }
     }
 
     func close() { window.isHidden = true }
+
+    /// The keyboard comes up or goes below the screen, as iOS tells of it.
+    func keyboard(up: Bool) {
+        let screen = window.screen, height: CGFloat = up ? 300 : 0
+        NotificationCenter.default.post(name: UIResponder.keyboardWillChangeFrameNotification, object: screen, userInfo: [
+            UIResponder.keyboardFrameEndUserInfoKey: CGRect(x: 0, y: screen.bounds.maxY - height, width: screen.bounds.width, height: height),
+        ])
+    }
 
     /// What a finger on `view` can have the keyboard go by.
     func heard(on view: UIView) -> [KeyboardGesture] {
@@ -145,6 +154,18 @@ private final class Finger: UITouch {
         #expect(page.heard(on: page.controller.view) == [.tap, .drag])
         page.field.resignFirstResponder()
         #expect(page.heard(on: page.controller.view).isEmpty)
+    }
+
+    /// A hardware keyboard types without the one on the screen, so there a drag down is the sheet's at once.
+    @Test func nothingIsHeardWhileNoKeyboardIsOnTheScreen() {
+        let page = TypedPage(keyboardUp: false)
+        defer { page.close() }
+        #expect(page.field.isFirstResponder)
+        #expect(page.heard(on: page.controller.view).isEmpty, "iOS needn't tell of a keyboard that never came")
+        page.keyboard(up: true)
+        #expect(page.heard(on: page.controller.view) == [.tap, .drag], "the hardware keyboard was taken away")
+        page.keyboard(up: false)
+        #expect(page.heard(on: page.controller.view).isEmpty, "and is there again")
     }
 
     @Test func whatWasTypedStaysAHalfComposedWordToo() {

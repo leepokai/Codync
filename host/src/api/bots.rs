@@ -68,6 +68,17 @@ async fn steer_task(hub: &Arc<Hub>, steer: Steer, b: &Value) -> Result<Value> {
     Ok(json!({}))
 }
 
+/// Makes the bot or group a client sent. Apart from [`call`], where what it holds while it waits would be room every
+/// method's future takes (clippy's `large_futures`).
+async fn create(hub: &Arc<Hub>, mut b: Value) -> Result<Value> {
+    // Only a bot's `create_bot` records who made one.
+    b["createdBy"] = Value::Null;
+    let cfg = crate::agent::new_bot::with_defaults(hub, b).await?;
+    across::members::hear_of(hub, &cfg).await;
+    let hub = hub.clone();
+    tokio::task::spawn_blocking(move || hub.create_bot(cfg)).await?
+}
+
 pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -> Result<ControlFlow<Value, Value>> {
     if let Some(steer) = Steer::of_method(method) {
         return Ok(ControlFlow::Break(steer_task(hub, steer, &b).await?));
@@ -328,15 +339,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             json!({"entries":shown})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
-        "createBot" => {
-            let mut b = b;
-            // Only a bot's `create_bot` records who made one.
-            b["createdBy"] = Value::Null;
-            let cfg = crate::agent::new_bot::with_defaults(hub, b).await?;
-            across::members::hear_of(hub, &cfg).await;
-            let hub = hub.clone();
-            json!({"bot": tokio::task::spawn_blocking(move || hub.create_bot(cfg)).await??})
-        }
+        "createBot" => json!({"bot": create(hub, b).await?}),
         // Bots from another app's export file on this computer (`import`).
         "previewImport" => crate::import::preview(&b).await?,
         "importBots" => crate::import::apply(hub, &b).await?,

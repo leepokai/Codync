@@ -12,8 +12,31 @@ mod system;
 #[path = "local_peer/windows.rs"]
 mod system;
 
+use socket2::{SockAddr, Socket};
+use std::io;
+use std::mem::MaybeUninit;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
+
+/// How long to look for a caller's end of its connection: it has been there since it called, unless it hung up.
+const LOOK: Duration = Duration::from_millis(250);
+
+/// Whether one of this user's programs made the connection `end` took, as far as the system tells: root's may call (an
+/// SSH server's far end), and may use any user's files anyway. Not once it is gone, since another program may have its
+/// address by then.
+pub(crate) async fn made_by_ours(end: &Socket) -> bool {
+    let address = |address: io::Result<SockAddr>| address.ok().and_then(|address| address.as_socket());
+    let (Some(near), Some(far)) = (address(end.local_addr()), address(end.peer_addr())) else { return false };
+    let holder = Link::new(near, far).settled(LOOK).await;
+    matches!(holder, Holder::Ours | Holder::Root | Holder::Untold) && is_open(end)
+}
+
+/// Whether the connection of `end`, which doesn't block, is still there.
+fn is_open(end: &Socket) -> bool {
+    // On Windows only reading tells; elsewhere what came before the end can still be read.
+    let read = end.peek(&mut [MaybeUninit::uninit()]);
+    end.peer_addr().is_ok() && !read.is_err_and(|error| error.kind() != io::ErrorKind::WouldBlock)
+}
 
 /// Who holds the far end of a [`Link`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,11 +85,6 @@ impl Link {
             pause = (pause * 2).min(Duration::from_millis(100));
         }
     }
-
-    /// The far end's address, an IPv4 one always as such.
-    pub fn far(self) -> SocketAddr {
-        self.far
-    }
 }
 
 /// `address` without what only says how the socket was made: IPv4 as IPv6 writes it, a flow, a scope.
@@ -94,6 +112,7 @@ fn accounts() -> Vec<system::Sid> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use socket2::{Domain, Type};
     use std::net::{TcpListener, TcpStream};
 
     /// A connection of this very process, taken by `accept` or left in the listener's queue.
@@ -130,6 +149,30 @@ mod tests {
         let (taken, _) = listener.accept().expect("taken");
         drop((taken, stream));
         assert_ne!(link.holder(), Holder::Ours);
+    }
+
+    #[tokio::test]
+    async fn a_caller_that_hung_up_is_not_the_next_one_at_its_address() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
+        let here = listener.local_addr().expect("bound");
+        let call = |from: SocketAddr| {
+            let caller = Socket::new(Domain::IPV4, Type::STREAM, None).expect("a socket");
+            caller.bind(&from.into()).expect("its address is free");
+            caller.connect(&here.into()).expect("connected");
+            let (end, from) = listener.accept().expect("taken");
+            end.set_nonblocking(true).expect("set");
+            (caller, Socket::from(end), from)
+        };
+        let (caller, end, from) = call(SocketAddr::from(([127, 0, 0, 1], 0)));
+        assert!(made_by_ours(&end).await);
+        // It ends at once, with something of it left to read.
+        caller.send(b"call").expect("sent");
+        caller.set_linger(Some(Duration::ZERO)).expect("set");
+        drop(caller);
+        let (_next, its_end, _) = call(from);
+        assert_eq!(Link::new(here, from).holder(), Holder::Ours, "the next caller's end");
+        assert!(!is_open(&end) && !made_by_ours(&end).await);
+        assert!(made_by_ours(&its_end).await);
     }
 
     #[tokio::test]

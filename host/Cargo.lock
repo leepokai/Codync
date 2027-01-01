@@ -1220,6 +1220,7 @@ dependencies = [
  "serde_yaml_ng",
  "sha2 0.11.3",
  "shlex",
+ "socket2",
  "tar",
  "tokio",
  "tokio-stream",

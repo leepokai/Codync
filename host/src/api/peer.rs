@@ -1,55 +1,55 @@
 //! The program at the other end of a connection to this host.
 
-use crate::local_peer::{Holder, Link};
+use crate::local_peer::made_by_ours;
 use axum::extract::connect_info::Connected;
 use axum::serve::IncomingStream;
-use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
-use std::time::Duration;
+use futures::FutureExt as _;
+use futures::future::{BoxFuture, Shared};
+use socket2::{SockRef, Socket};
+use std::net::IpAddr;
 use tokio::net::TcpListener;
-use tokio::sync::OnceCell;
-
-/// How long to look for a caller's end of its connection: it has been there since it called, unless it hung up.
-const LOOK: Duration = Duration::from_millis(250);
 
 /// Who calls: the same for every request over one connection.
 #[derive(Clone)]
 pub struct Peer {
-    link: Link,
-    ours: Arc<OnceCell<bool>>,
+    ip: IpAddr,
+    ours: Shared<BoxFuture<'static, bool>>,
 }
 
 impl Peer {
-    /// The caller at `address`, connected to this host at `here`.
-    fn new(here: SocketAddr, address: SocketAddr) -> Self {
-        Self { link: Link::new(here, address), ours: Arc::default() }
+    /// The caller at `ip`; `end` is this host's end of its connection, given for one on this computer.
+    fn new(ip: IpAddr, end: Option<Socket>) -> Self {
+        let ours = async move {
+            match end {
+                Some(end) => made_by_ours(&end).await,
+                None => false,
+            }
+        };
+        Self { ip, ours: ours.boxed().shared() }
     }
 
     /// Its address: `127.0.0.1`, also where `--bind ::` has it as `::ffff:127.0.0.1`.
     pub fn ip(&self) -> IpAddr {
-        self.link.far().ip()
+        self.ip
     }
 
     /// Whether it runs on this computer.
     pub fn is_local(&self) -> bool {
-        self.ip().is_loopback()
+        self.ip.is_loopback()
     }
 
-    /// Whether it runs on this computer for this host's own user, as far as the system tells: root's may (an SSH server's
-    /// far end), and may use any user's files anyway. The system is asked once per connection.
+    /// Whether it runs on this computer for this host's own user ([`made_by_ours`]), asked once per connection.
     pub async fn is_ours(&self) -> bool {
-        let ask = async || {
-            self.is_local() && matches!(self.link.settled(LOOK).await, Holder::Ours | Holder::Root | Holder::Untold)
-        };
-        *self.ours.get_or_init(ask).await
+        self.ours.clone().await
     }
 }
 
 impl Connected<IncomingStream<'_, TcpListener>> for Peer {
     fn connect_info(stream: IncomingStream<'_, TcpListener>) -> Self {
-        let address = *stream.remote_addr();
-        // Its own address is gone only with the connection, and then there is no caller to find.
-        Self::new(stream.io().local_addr().unwrap_or(address), address)
+        let ip = stream.remote_addr().ip().to_canonical();
+        // A second handle on the connection, closed once the answer is known.
+        let end = ip.is_loopback().then(|| SockRef::from(stream.io()).try_clone());
+        Self::new(ip, end.and_then(Result::ok))
     }
 }
 
@@ -57,7 +57,8 @@ impl Connected<IncomingStream<'_, TcpListener>> for Peer {
 impl Peer {
     /// A caller at `address` that isn't there.
     pub(super) fn at(address: &str) -> Self {
-        Self::new(SocketAddr::from(([127, 0, 0, 1], 19222)), address.parse().expect("an address"))
+        let address: std::net::SocketAddr = address.parse().expect("an address");
+        Self::new(address.ip().to_canonical(), None)
     }
 }
 

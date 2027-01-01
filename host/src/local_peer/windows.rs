@@ -25,15 +25,13 @@ pub(super) fn own_user() -> io::Result<Sid> {
 }
 
 pub(super) fn holder(link: Link, accounts: &[Sid]) -> Holder {
-    let mut shown = false;
-    for connection in [u32::from(AF_INET), u32::from(AF_INET6)].into_iter().flat_map(connections) {
-        if (connection.local, connection.remote) == (link.far, link.near) {
-            return of_process(connection.process, accounts);
-        }
-        shown |= (connection.local, connection.remote) == (link.near, link.far);
+    let mut open = [u32::from(AF_INET), u32::from(AF_INET6)].into_iter().flat_map(connections).peekable();
+    // Tables without a row say nothing.
+    if open.peek().is_none() {
+        return Holder::Untold;
     }
-    // Tables that lack the near end too say nothing.
-    if shown { Holder::Nobody } else { Holder::Untold }
+    let far = open.find(|connection| (connection.local, connection.remote) == (link.far, link.near));
+    far.map_or(Holder::Nobody, |connection| of_process(connection.process, accounts))
 }
 
 struct Connection {

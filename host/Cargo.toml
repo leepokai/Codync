@@ -68,6 +68,8 @@ ignore = "0.4"
 # 2.0, not newer: boa_engine 0.21 requires icu_normalizer ~2.0.
 icu_normalizer = { version = "2.0", default-features = false, features = ["compiled_data"] }
 shlex = "2.0.1"
+# Already built for tokio; a second handle on a connection, to ask whose it is (`api::Peer`, `local_peer`).
+socket2 = "0.6.5"
 tar = "0.4.46"
 tokio = { version = "1.53.1", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }

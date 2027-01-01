@@ -13,13 +13,17 @@ pub(super) fn holder(link: Link, accounts: &[u32]) -> Holder {
     let lines = ["/proc/net/tcp", "/proc/net/tcp6"]
         .into_iter()
         .filter_map(|table| File::open(table).ok())
-        .flat_map(|table| BufReader::new(table).lines().map_while(Result::ok));
+        // The first line names the columns.
+        .flat_map(|table| BufReader::new(table).lines().skip(1).map_while(Result::ok));
     in_table(lines, link, accounts)
 }
 
 fn in_table(lines: impl Iterator<Item = String>, link: Link, accounts: &[u32]) -> Holder {
     let (near, far) = (written(link.near), written(link.far));
-    let mut shown = false;
+    let mut lines = lines.peekable();
+    if lines.peek().is_none() {
+        return Holder::Untold;
+    }
     for line in lines {
         let mut fields = line.split_ascii_whitespace().skip(1);
         let (Some(local), Some(remote)) = (fields.next(), fields.next()) else { continue };
@@ -30,10 +34,8 @@ fn in_table(lines: impl Iterator<Item = String>, link: Link, accounts: &[u32]) -
             let inode = fields.nth(1).and_then(|inode| inode.parse().ok());
             return of_socket(user, inode, accounts);
         }
-        shown |= is(&near, local) && is(&far, remote);
     }
-    // A table that lacks the near end too says nothing.
-    if shown { Holder::Nobody } else { Holder::Untold }
+    Holder::Nobody
 }
 
 /// Who holds the socket the table gives this `user` and `inode`. One no program has open (not taken yet, or closed) has
@@ -102,9 +104,11 @@ mod tests {
     }
 
     #[test]
-    fn a_table_without_the_near_end_tells_nothing() {
+    fn only_tables_without_a_line_tell_nothing() {
         let link = Link::new("127.0.0.1:50000".parse().expect("valid"), "127.0.0.1:19222".parse().expect("valid"));
-        let header = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode";
-        assert_eq!(in_table([header.to_owned()].into_iter(), link, &[ME]), Holder::Untold);
+        assert_eq!(in_table(std::iter::empty(), link, &[ME]), Holder::Untold);
+        let another =
+            "  0: 0100007F:0277 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 7000 1";
+        assert_eq!(in_table([another.to_owned()].into_iter(), link, &[ME]), Holder::Nobody, "both ends are gone");
     }
 }

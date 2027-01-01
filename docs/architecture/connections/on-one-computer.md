@@ -17,11 +17,13 @@ It is about one connection (`local_peer::Link`, its two addresses).
 | macOS | As `lsof` does, among the sockets this user's programs have open. Only root is shown another user's, so an end none of them has is another user's | Another user's |
 | Windows | `GetExtendedTcpTable` names the process, its token the user | Another user's |
 
-It takes a few milliseconds. Three answers are neither yes nor no:
+It takes a few milliseconds. Then the host looks once more whether the connection is still open (`local_peer::made_by_ours`): a program that hangs up frees its address, and whoever is found there may be the next one.
+
+Three answers are neither yes nor no:
 
 - **Nobody.** The caller has hung up, or the system doesn't show its end yet: the host asks again for 250 ms, then refuses.
 - **Root.** The host answers it: root can read every user's files anyway, and calls through Tailscale's SSH server or WSL 2's localhost relay come as root's.
-- **Untold.** Where the system keeps the answer to itself (an app container, a kernel that leaves the tables empty), the token alone decides.
+- **Untold.** Where the system keeps the answer to itself (an app container, a sandbox that hides other programs, a kernel whose tables hold no line at all), the token alone decides. One program that can't be looked at, or a connection missing from tables that hold others, is no such case.
 
 ## What follows
 

@@ -317,6 +317,7 @@ import kotlinx.coroutines.launch
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) ComposerButton.Stop else ComposerButton.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
+                overMessages = draftKey != NEW_THREAD_DRAFT,
                 field = Modifier.focusRequester(focus).semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true, camera = { focusManager.clearFocus(); camera = true }) },
                 accessory = accessory) {
@@ -450,12 +451,13 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
  * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot
  * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
  * (focus, pasted files). [marks]: the command words of a text to draw as capsules ([CommandCapsules]), their logos by [agentRegistry].
- * [fold]: over an artifact's page, folds the box away, by a button beside the text. [calls]: a chat's box, whose button is
- * the call button at times, behind this guard.
+ * [fold]: over an artifact's page, folds the box away, by a button beside the text. [overMessages]: they are read and dragged
+ * while one is typed, so the keyboard stays up for that. [calls]: a chat's box, whose button is the call button at times,
+ * behind this guard.
  */
 @Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: ComposerButton, canSend: Boolean, enabled: Boolean = true, calls: CallGuard? = null,
     marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, fold: (() -> Unit)? = null,
-    dictating: Boolean = false, bar: @Composable () -> Unit = {},
+    overMessages: Boolean = fold == null, dictating: Boolean = false, bar: @Composable () -> Unit = {},
     leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
     // Only the dictation bar until there are words to show above it. The field stays, unseen: what a keyboard types goes in,
     // and it keeps the focus.
@@ -472,8 +474,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         Row(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier.weight(1f, fill = false)) {
             BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8)
                 .canDoWith(Type.body.line()).then(field).then(sendKey).keepsSwipesWhileTyping()
-                // An artifact's page is read once the message about it is written; a chat's messages all along.
-                .then(if (fold == null) Modifier.keepsKeyboard() else Modifier.keepsKeyboardWhileScrolled { capsuleLayer.scroll.maxValue > 0 }),
+                .then(if (overMessages) Modifier.keepsKeyboard() else Modifier.keepsKeyboardWhileScrolled { capsuleLayer.scroll.maxValue > 0 }),
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),

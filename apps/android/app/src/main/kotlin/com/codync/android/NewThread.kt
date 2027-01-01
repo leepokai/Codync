@@ -2,7 +2,6 @@ package com.codync.android
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -135,7 +132,6 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     var choosingModel by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var composerHeight by remember { mutableIntStateOf(0) }
-    val focus = LocalFocusManager.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // A chat's page: the button to the thread list over the stage, its top edge soft as the chat's.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
@@ -162,9 +158,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
                 failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s16), style = Type.caption, color = Palette.danger) }
             }
         }) {
-            // As a tap on a chat: the keyboard goes, which had the tabs' place.
-            NewThreadIntro(bot, plain, agent.login, top + GLASS_HEADER_HEIGHT, composerHeight,
-                Modifier.fillMaxSize().pointerInput(focus) { detectTapGestures { focus.clearFocus() } })
+            NewThreadIntro(bot, plain, agent.login, top + GLASS_HEADER_HEIGHT, composerHeight, Modifier.fillMaxSize())
         }
     CodyncSheet(choosingModel, { choosingModel = false }) {
         // With a bot: the thread's model on the agent and login its threads start on, which stay.

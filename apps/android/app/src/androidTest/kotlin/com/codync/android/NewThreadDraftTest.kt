@@ -28,6 +28,7 @@ class NewThreadDraftTest {
     private var plains by mutableStateOf(emptySet<String>())
     /** What its computers have under way (`AppState.busy`). */
     private var busy by mutableStateOf(emptySet<String>())
+    @Volatile private var keyboardIsUp = false
     private val box get() = compose.onNodeWithContentDescription("What should it work on?")
 
     @Test fun aNewThreadsWordsGoAlongToAnotherComputerAndItsOwnWait() = withScoutAndPacer { scouts, pacers ->
@@ -56,6 +57,15 @@ class NewThreadDraftTest {
         choices.forEach { it.assertIsNotEnabled() }
         compose.runOnUiThread { busy = emptySet() }
         choices.forEach { it.assertIsEnabled() }
+    }
+
+    /** It has no messages to read while one is typed, so the keyboard goes as on any other page (iOS `KeyboardAwayTests`). */
+    @Test fun aDragDownPutsItsKeyboardAway() = withScoutAndPacer { _, _ ->
+        box.performClick().assertIsFocused()
+        compose.waitUntil(5_000) { keyboardIsUp }
+        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.15f, endY = height * 0.35f) }
+        box.assertIsNotFocused()
+        compose.waitUntil(5_000) { !keyboardIsUp }
     }
 
     @Test fun withoutABotItCanLeaveAComputerThatWentAway() {
@@ -96,7 +106,10 @@ class NewThreadDraftTest {
                 store.state.collectAsState().value.copy(actualConnection = LinkState.Ready(HostRoute.Direct), bots = listOf(Bot(bot, bot)), busy = busy)
             }
             val starts = ThreadStarts(states.map { WorkingBot(it, it.bots.single()) }, states.filter { it.computer.id in plains })
-            Hosted { NewThreadPage(app.copy(lastNewThread = null), starts, states, accounts, ChatOnTabs({}), typing = false, typed = {}) }
+            Hosted {
+                HearsKeyboard { keyboardIsUp = it }
+                NewThreadPage(app.copy(lastNewThread = null), starts, states, accounts, ChatOnTabs({}), typing = false, typed = {})
+            }
         }
         test(scouts, pacers)
     }

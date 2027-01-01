@@ -1,5 +1,9 @@
 package com.codync.android
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
@@ -76,12 +82,26 @@ internal fun deleteMessage(bot: Bot, tr: (String) -> String): String = bot.owned
     }
 }
 
-/** A group's page, where it is changed or only read (iOS `GroupPage`): its [faces] over the groups of rows. */
-@Composable internal fun GroupPage(faces: @Composable () -> Unit, groups: @Composable ColumnScope.() -> Unit) =
+/**
+ * A group's page, where it is made, changed or only read (iOS `GroupPage`): its [faces] over the groups of rows. Over the
+ * page, where it is seen however far down that is, the [error] that kept it from being saved.
+ */
+@Composable internal fun GroupPage(faces: @Composable () -> Unit, error: String? = null, groups: @Composable ColumnScope.() -> Unit) = Column {
+    AnimatedVisibility(error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+        Text(tr(error.orEmpty()), Modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s8), style = Type.footnote,
+            color = Palette.danger, textAlign = TextAlign.Center)
+    }
     CardForm(padding = PaddingValues(start = Space.s20, end = Space.s20, top = Space.s8, bottom = Space.s24)) {
         Box(Modifier.align(Alignment.CenterHorizontally)) { faces() }
         groups()
     }
+}
+
+/** The bots a group has or can take in, over how they answer, and a [note] on the ones picked (iOS `MembersSection`). */
+@Composable internal fun MembersSection(note: String? = null, rows: CardRows.() -> Unit) {
+    val words = listOfNotNull(note, "The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.")
+    CardSection("Members", footer = words.map { tr(it) }.joinToString("\n\n"), modifier = Modifier.animateContentSize(Motion.layoutSize), rows = rows)
+}
 
 /** Who is in [group], which another computer ([owner]) has: it is changed there (iOS `GroupElsewhereView`). */
 @Composable internal fun GroupElsewhere(state: AppState, group: Bot, owner: GroupOwner, store: AppStore) {

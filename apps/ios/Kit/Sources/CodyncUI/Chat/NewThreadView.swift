@@ -28,6 +28,8 @@ public struct NewThreadView: View {
     @State private var error: String?
     /// The thread it started, shown in this page's place.
     @State private var started: ThreadTarget?
+    /// The thread is on its way: it goes as it was sent, so its choices can't change.
+    @State private var sending = false
 
     /// One draft per computer for the new thread, whoever it's with.
     private static let draftKey = "thread/new"
@@ -75,9 +77,7 @@ public struct NewThreadView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             .threadBar { EmptyView() }
             // Words in the box are for whom it showed as they were typed.
-            .onChange(of: box?.composerDraft(for: Self.draftKey).isEmpty == false, initial: true) { _, typed in
-                if typed, picked == nil { picked = choice }
-            }
+            .modifier(WordsInBox(box: box, draftKey: Self.draftKey) { if picked == nil { picked = choice } })
             // Another computer, or no bot any more: its own default agent, then what the last thread without a bot there ran on
             // (while that can still run), unless the user picked already.
             .onChange(of: plain?.computer.id, initial: true) {
@@ -122,6 +122,7 @@ public struct NewThreadView: View {
                         NewThreadModel(box: box, shown: botRunsOn ?? agent) { modelPanel(on: box) }
                     }
                 }
+                .disabled(sending)
                 Composer(botId: choice.botId ?? "", replyingTo: .constant(nil),
                          start: ComposerStart(draftKey: Self.draftKey, ready: bot != nil || (plain != nil && !agent.login.backend.isEmpty), send: send))
                     .environment(box)
@@ -139,13 +140,7 @@ public struct NewThreadView: View {
 
     /// Starts it as `next` says. On another computer the words in the box go along, and what was typed for that one waits here.
     private func choose(_ next: NewThreadChoice) {
-        if let box, let other = accounts.store(for: next.computerId), other !== box {
-            let words = box.composerDraft(for: Self.draftKey)
-            if !words.isEmpty {
-                box.setComposerDraft(other.composerDraft(for: Self.draftKey), for: Self.draftKey)
-                other.setComposerDraft(words, for: Self.draftKey)
-            }
-        }
+        if let box, let other = accounts.store(for: next.computerId), other !== box { box.moveComposerDraft(Self.draftKey, to: other) }
         picked = next
     }
 
@@ -154,7 +149,7 @@ public struct NewThreadView: View {
     @ViewBuilder private func modelPanel(on box: BotStore) -> some View {
         if let login = botRunsOn?.login {
             ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: botModel.id, options: botModel.options,
-                       seats: box.readySeats(on: login).filter { $0.login == login }, pickSeat: { _ in })
+                       seats: box.readySeats(on: login).filter { $0.login == login })
         } else {
             ModelPanel(backend: agent.login.backend, loginProfile: agent.login.loginProfile, model: $agent.model.id, options: $agent.model.options,
                        mode: Binding(get: { approval?.mode ?? AgentMode.auto }, set: { approval = ThreadSetup.Approval(mode: $0) }),
@@ -172,9 +167,7 @@ public struct NewThreadView: View {
     /// result and not from what the panel was drawn with.
     private var botModel: Binding<ThreadSetup.Model> {
         Binding(get: { botRunsOn?.model ?? ThreadSetup.Model(id: nil) }, set: { model in
-            guard var next = choice, let login = botRunsOn?.login else { return }
-            next.model = ThreadPick(login: login, model: model)
-            choose(next)
+            if let choice, let bot { choose(bot.bot.choosing(model, in: choice)) }
         })
     }
 
@@ -183,8 +176,10 @@ public struct NewThreadView: View {
         guard let choice, let box else { return false }
         let setup = choice.botId == nil
             ? .plain(agent.login, home: choice.cwd ?? box.plainThreadFolder, model: agent.model.id, options: agent.model.options, approval: approval)
-            : bot?.bot.setup(for: choice, takesPlace: box.hello?.threadPlace == true)
+            : bot?.bot.setup(for: choice, takesPlace: box.placesThreads)
         error = nil
+        sending = true
+        defer { sending = false }
         let botId: String, taskId: String
         do {
             (botId, taskId) = try await box.startThread(botId: choice.botId, text: text, setup: setup)
@@ -193,7 +188,7 @@ public struct NewThreadView: View {
             return false
         }
         accounts.lastNewThread = choice
-        box.setComposerDraft("", for: Self.draftKey)
+        box.clearComposerDraft(Self.draftKey, sent: text)
         let task = await box.threadStarted(botId: botId, taskId: taskId)
         guard !Task.isCancelled, let item = accounts.item(box.computer.id, botId: botId) else { return true }
         if let task {
@@ -203,5 +198,19 @@ public struct NewThreadView: View {
             if !item.bot.plain { openDetails(item) }
         }
         return true
+    }
+}
+
+/// Tells once words stand in the box, also as it opens. It reads the draft in a body of its own: read in the page's, every letter
+/// typed would draw the page and build its choices' menus again.
+private struct WordsInBox: ViewModifier {
+    let box: BotStore?
+    let draftKey: String
+    let tell: () -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: box?.composerDraft(for: draftKey).isEmpty == false, initial: true) { _, typed in
+            if typed { tell() }
+        }
     }
 }

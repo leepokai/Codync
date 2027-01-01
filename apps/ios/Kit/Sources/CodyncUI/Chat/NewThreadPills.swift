@@ -39,7 +39,7 @@ struct NewThreadWho: View {
         let rows = computers.enumerated().flatMap { at, computer in
             let own = bots.filter { $0.ref.computerId == computer.id }.map(row)
             guard computers.count > 1 else { return own }
-            return [MenuItem(computer.name, icon: ComputerGlyph.symbol(computer.device), divider: at > 0, verbatim: true, enabled: false) {}] + own
+            return [MenuItem(computer.name, icon: ComputerBadge.symbol(computer.device), divider: at > 0, verbatim: true, enabled: false) {}] + own
         }
         guard let plain = plains.first(where: { $0.computer.id == choice.computerId }) ?? plains.first else { return rows }
         return rows + [MenuItem("No bot", icon: "app.dashed", selected: choice.botId == nil, divider: !rows.isEmpty) {
@@ -114,11 +114,11 @@ struct NewThreadWhere: View {
         }
     }
 
-    /// Without a bot: the computers that can start one so.
+    /// Without a bot: the computers that can start one so, while there is another than `box` (which may have gone away).
     private var computers: [MenuItem] {
-        guard bot == nil, plains.count > 1 else { return [] }
+        guard bot == nil, plains.contains(where: { $0 !== box }) else { return [] }
         return plains.map { store in
-            MenuItem(store.hostName, icon: ComputerGlyph.symbol(store.computer.device), selected: store === box, verbatim: true) {
+            MenuItem(store.hostName, icon: ComputerBadge.symbol(store.computer.device), selected: store === box, verbatim: true) {
                 if store !== box { choose(NewThreadChoice(computerId: store.computer.id)) }
             }
         }
@@ -149,7 +149,7 @@ struct NewThreadWhere: View {
         }
     }
 
-    private var offersPlace: Bool { box.hello?.threadPlace == true && bot?.offersPlace(for: choice) == true }
+    private var offersPlace: Bool { box.placesThreads && bot?.offersPlace(for: choice) == true }
     private var inWorktree: Bool { offersPlace && bot?.place(for: choice) == .worktree }
 
     /// Side by side is there only as the bot's own way, for the user to come back to.
@@ -181,7 +181,7 @@ struct NewThreadWhere: View {
 struct NewThreadModel<Panel: View>: View {
     let box: BotStore
     let shown: ThreadPick
-    @ViewBuilder let panel: Panel
+    @ViewBuilder let panel: () -> Panel
     @State private var choosing = false
 
     var body: some View {
@@ -192,6 +192,6 @@ struct NewThreadModel<Panel: View>: View {
         .readsModelName(of: shown, from: box)
         .accessibilityLabel(L10n.tr("Model"))
         .accessibilityValue(box.chipName(shown))
-        .codyncSheet(isPresented: $choosing) { panel.environment(box) }
+        .codyncSheet(isPresented: $choosing) { panel().environment(box) }
     }
 }

@@ -619,7 +619,7 @@ struct Composer: View {
     private func send(_ start: ComposerStart) {
         let text = draft
         starting = Task {
-            if await start.send(text), !Task.isCancelled { draft = "" }
+            if await start.send(text), !Task.isCancelled, draft == text { draft = "" }
             starting = nil
         }
     }

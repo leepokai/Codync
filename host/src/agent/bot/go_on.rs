@@ -59,21 +59,19 @@ impl Actor {
             self.stop_requested = false;
             self.cancel_deadline = None;
         }
+        if over {
+            if to == StoppedTo::ApplyMode {
+                self.report_applied(ModeApplied::Ended);
+            }
+            return Some(done);
+        }
         match to {
-            StoppedTo::ApplyMode if over => self.report_applied(ModeApplied::Ended),
-            _ if over => {}
-            StoppedTo::ApplyMode => {
-                self.go_on_in_mode(text, done_tx).await;
-                return None;
-            }
-            StoppedTo::StartAgain { reopens } => {
-                self.start_again(reopens, text, done_tx).await;
-                return None;
-            }
+            StoppedTo::ApplyMode => self.go_on_in_mode(text, done_tx).await,
+            StoppedTo::StartAgain { reopens } => self.start_again(reopens, text, done_tx).await,
             // It fails, which moves it on (`fall_back`).
             StoppedTo::MoveOn => return Some(Err(super::WentSilent.into())),
         }
-        Some(done)
+        None
     }
 
     /// Whether the turn that was being stopped had ended before the stop reached its agent, so it ends as any turn does.

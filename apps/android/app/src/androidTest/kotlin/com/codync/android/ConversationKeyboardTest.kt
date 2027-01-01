@@ -28,6 +28,8 @@ import org.junit.Test
 class ConversationKeyboardTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Volatile private var keyboardIsUp = false
+
     @Test fun conversationTapClearsFocusButButtonTapKeepsIt() {
         compose.activity.setContent {
             Hosted {
@@ -53,7 +55,7 @@ class ConversationKeyboardTest {
         val message = typeAMessage(about = null)
         dragDown()
         message.assertIsFocused()
-        assertTrue(keyboardIsUp())
+        assertTrue(keyboardIsUp)
     }
 
     /** An artifact has its page's height back, and the box over it stays open. */
@@ -62,7 +64,7 @@ class ConversationKeyboardTest {
         val message = typeAMessage(ArtifactBox("Weekly report", ArtifactBoxToggle.Draft, { 1f }) { folded = true })
         dragDown()
         message.assertIsNotFocused()
-        compose.waitUntil(5_000) { !keyboardIsUp() }
+        compose.waitUntil(5_000) { !keyboardIsUp }
         assertFalse(folded)
     }
 
@@ -72,7 +74,7 @@ class ConversationKeyboardTest {
         message.performTextReplacement((1..12).joinToString("\n") { "Point $it" })
         message.performTouchInput { swipeDown() }
         message.assertIsFocused()
-        assertTrue(keyboardIsUp())
+        assertTrue(keyboardIsUp)
     }
 
     /** A message box under a page that scrolls, with the keyboard up for it. */
@@ -82,6 +84,7 @@ class ConversationKeyboardTest {
         val store = previewStore()
         compose.activity.setContent {
             Hosted {
+                HearsKeyboard { keyboardIsUp = it }
                 Column(Modifier.fillMaxSize().imePadding()) {
                     Box(Modifier.weight(1f)) {
                         ConversationList(rememberLazyListState(), listOf(ArrivingRow("message", false)), 1, false, PaddingValues(0.dp)) {
@@ -94,11 +97,9 @@ class ConversationKeyboardTest {
         }
         val message = compose.onNode(hasSetTextAction())
         message.performClick().assertIsFocused()
-        compose.waitUntil(5_000) { keyboardIsUp() }
+        compose.waitUntil(5_000) { keyboardIsUp }
         return message
     }
 
     private fun dragDown() = compose.onRoot().performTouchInput { swipeDown(startY = height * 0.15f, endY = height * 0.35f) }
-
-    private fun keyboardIsUp() = compose.activity.window.decorView.showsKeyboard()
 }

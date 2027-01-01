@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -180,11 +181,7 @@ class LayoutTest {
     /** No drawer closes there and no tab changes over the list, which is all that closes its menus elsewhere. */
     @Test fun aLinkClosesWhatTheListBesideThePageHasOpen() = compose.withPreviewAccounts(computer) { accounts ->
         val context = mutableStateOf(app)
-        compose.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 1000.dp))) {
-                Hosted { CodyncApp(context.value, mapOf(computer.id to starting), accounts) }
-            }
-        }
+        compose.setContent { Wide { CodyncApp(context.value, mapOf(computer.id to starting), accounts) } }
         val ofTheBar = compose.onNodeWithText("New group chat")
         val ofARow = compose.onNodeWithText("Edit profile")
         fun openBars() = compose.onNodeWithContentDescription("New").performClick()
@@ -200,6 +197,38 @@ class LayoutTest {
         openBars()
         ofTheBar.assertIsDisplayed()
     }
+
+    /** Nobody closes that list, which is when it takes up what came and moved elsewhere. */
+    @Test fun theListBesideThePageCatchesUpByItself() = compose.withPreviewAccounts(computer) { accounts ->
+        fun working(vararg titles: String) = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = titles.mapIndexed { at, title ->
+            WorkTask("task-$at", title = title, status = WorkStatus.Waiting, createdAt = at + 1L)
+        })))
+        val roster = mutableStateOf(working("Fix the login"))
+        compose.setContent { Wide { CodyncApp(app, mapOf(computer.id to roster.value), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        compose.onNodeWithText("Fix the login").assertIsDisplayed()
+        val newer = compose.onAllNodesWithText("Write the notes")
+        compose.runOnUiThread { roster.value = working("Fix the login", "Write the notes") }
+        compose.waitForIdle()
+        newer.assertCountEquals(0)
+        // Once nobody has touched the app for 10 seconds.
+        compose.waitUntil(60_000) { newer.fetchSemanticsNodes().isNotEmpty() }
+        newer.onFirst().assertIsDisplayed()
+    }
+
+    @Test fun theListAndThePageBesideItSayNothingTwice() = compose.withPreviewAccounts(computer) { accounts ->
+        val asked = app.copy(access = mapOf("studio" to AccessTicket("request", Long.MAX_VALUE, "123456", "studio", "key")))
+        val outdated = starting.copy(bots = emptyList(), hello = buildJsonObject { put("version", "2.0.0") })
+        compose.setContent { Wide { CodyncApp(asked, mapOf(computer.id to outdated), accounts) } }
+        val inTheList = hasAnyAncestor(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Bot list"))
+        // Each is found once: what has to be known first in the list, what waits for an answer on the page.
+        compose.onNodeWithText("Update Codync on Acceptance computer").assertIsDisplayed().assert(inTheList)
+        compose.onNodeWithText("Approve on Your computer").assertIsDisplayed().assert(!inTheList)
+    }
+
+    /** In a window with room for the list beside the page. */
+    @Composable private fun Wide(content: @Composable () -> Unit) =
+        DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 1000.dp))) { Hosted(content) }
 
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
         // A cold start: the link is counted while the account loads, before the tabs first show.

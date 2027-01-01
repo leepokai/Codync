@@ -74,12 +74,14 @@ pub fn add_routine(hub: &Arc<Hub>, bot: &str, routine: &str, run: &str, name: &s
 /// under `work.`, where every key is a bot's box (`tasks::bots`) and goes at the next start when no such bot lives.
 const LAST_START: &str = "user.lastStart";
 
-/// How a thread of the user's with `cfg` starts on `setup`, of what the apps open the next one with: with whom, its folder, its
-/// place, and the agent, login and model it runs on. Its approvals are its own.
+/// How a thread of the user's with `cfg` starts on `setup`, of what the apps open the next one with: with whom, the folder
+/// it works in, the place it asks for, and the agent, login and model it runs on. Its approvals are its own.
 fn start_of(cfg: &BotConfig, setup: &Setup) -> String {
     let run = setup.over(&crate::agent::fallback::threads(cfg));
     let on = (&run.backend, &run.login_profile, &run.model, &run.model_options);
-    json!([cfg.id, setup.cwd, setup.remote, setup.place, on]).to_string()
+    // One that names no folder, here or on another computer, works in its bot's default one (`Task::folder`).
+    let default = setup.remote.is_none().then(|| crate::agent::workspace::work_folder(cfg));
+    json!([cfg.id, setup.cwd.as_deref().or(default), setup.remote, setup.place, on]).to_string()
 }
 
 /// A thread the user starts with `bot` themselves (`startThread`): `text`, their first message, waits in its box as
@@ -436,6 +438,25 @@ mod tests {
         ] {
             assert!(!same(&ada, &other), "{other:?}");
         }
+    }
+
+    #[test]
+    fn a_users_thread_that_names_no_folder_starts_as_the_last_one_only_in_the_same_default_folder() {
+        let ada = |projects: &[&str]| BotConfig {
+            projects: projects.iter().copied().map(str::to_owned).collect(),
+            ..crate::chat::calls::context::tests::bot("ada", "Ada", "/ada")
+        };
+        let none = Setup::default();
+        let named = |cwd: &str| Setup { cwd: Some(cwd.to_owned()), ..Setup::default() };
+        let last = start_of(&ada(&["/site"]), &none);
+        assert_ne!(start_of(&ada(&["/shop", "/site"]), &none), last, "its bot's default project is another one now");
+        assert_ne!(start_of(&ada(&[]), &none), last, "its bot has no project any more");
+        assert_eq!(start_of(&ada(&["/site", "/shop"]), &none), last, "the same default project");
+        assert_eq!(start_of(&ada(&["/site"]), &named("/site")), last, "the default project, named");
+        assert_eq!(start_of(&ada(&["/shop", "/site"]), &named("/site")), last, "the last one's, now no default");
+        assert_eq!(start_of(&ada(&[]), &named("/ada")), start_of(&ada(&[]), &none), "its bot's own folder, named");
+        let there = Setup { remote: crate::remote_work::folder::parse("vps:/srv/app"), ..Setup::default() };
+        assert_eq!(start_of(&ada(&["/shop"]), &there), start_of(&ada(&["/site"]), &there), "one on another computer");
     }
 
     #[test]

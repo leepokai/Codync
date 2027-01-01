@@ -93,6 +93,9 @@ impl Actor {
                     self.take_card_down(&card);
                 }
             }
+            Cmd::Decision { entry_id, choice, reply, .. } if self.silence.asks_on(&entry_id) => {
+                self.answer_silence(&choice, reply).await;
+            }
             Cmd::Decision { entry_id, choice, by, reply } => {
                 reply.answer(|| {
                     // `request_decision`'s card is open: a press on it is the asker's next message.
@@ -456,8 +459,8 @@ impl Actor {
     /// Stops the running turn, for the user's Stop.
     pub(super) async fn stop_turn(&mut self) {
         self.stop_requested = true;
-        // A turn already stopping to go on in another mode ends too (`apply_mode`).
-        self.stopped_for_mode = false;
+        // A turn already stopping to go on ends too (`go_on`).
+        self.stopped_to = None;
         // A host that dies from here neither resumes the turn nor takes its agent over: what the user stopped stays
         // stopped. Both are written before the stop goes out.
         self.set_inflight(false);
@@ -467,6 +470,7 @@ impl Actor {
 
     /// Has the agent end the running turn: its open cards go, its process too when it doesn't end in time.
     pub(super) async fn wind_down(&mut self) {
+        self.silence_over(crate::analytics::SilenceEnd::Stopped);
         self.keep_row().await;
         let deadline = *self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();

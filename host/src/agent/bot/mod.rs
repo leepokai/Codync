@@ -37,6 +37,7 @@ mod fast_mode;
 mod files;
 mod folder_trust;
 mod fork;
+mod go_on;
 mod handover;
 mod held;
 mod held_up;
@@ -68,6 +69,8 @@ mod session;
 mod side_turn;
 pub(crate) use side_turn::SideTurn;
 mod sign_in;
+mod silence;
+pub use silence::WentSilent;
 mod start_failure;
 mod steer;
 mod subagents;
@@ -249,10 +252,11 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
-        stopped_for_mode: false,
+        stopped_to: None,
         goes_on: None,
         cancel_deadline: None,
         heard: Instant::now(),
+        silence: silence::Silence::new(),
         exit_tail: None,
         agent_error: None,
         tools_missing: None,
@@ -783,18 +787,21 @@ struct Actor {
     /// line drawn under it.
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
     stopped_for_message: bool,
-    /// *Stop and apply now* stopped the turn: it goes on in the mode the user picked once it ends (`apply_mode`).
+    /// The turn goes on after the stop that is under way, as this says (`go_on`).
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
-    stopped_for_mode: bool,
-    /// The next `start_turn` carries on in this turn, which stopped for a mode (`apply_mode`).
+    stopped_to: Option<go_on::StoppedTo>,
+    /// The next `start_turn` carries on in this turn, which stopped for this (`go_on`).
     #[handoff(derived = "set and read as one turn goes on, before a hand-over can come")]
-    goes_on: Option<i64>,
+    goes_on: Option<(i64, crate::agent::fallback::carry::Cut)>,
     /// A cancelled turn still running past this stops its agent process.
     #[handoff(live = "a stop the agent hasn't answered ties it to the host (`Tie::Cancel`)")]
     cancel_deadline: Option<Instant>,
     /// When the agent last sent an update, or the turn began.
     #[handoff(derived = "the take-over, as the turn's quiet time starts again")]
     heard: Instant,
+    /// How long the running turn's agent has said nothing, and the card that says so (`silence`).
+    #[handoff(derived = "the take-over, as the turn's quiet time starts again; its card expires with the host")]
+    silence: silence::Silence,
     /// Last stderr lines of an agent process that just exited.
     #[handoff(derived = "read as an agent exits, which ends what a host could hand over")]
     exit_tail: Option<String>,
@@ -945,9 +952,7 @@ impl Actor {
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done =
             crate::agent::auth::prompt_result(&self.hub, &self.cfg, &self.cfg.cwd, done, self.session_model()).await;
-        if std::mem::take(&mut self.stopped_for_mode) && self.go_on_in_mode(&done, &text, done_tx).await {
-            return;
-        }
+        let Some(done) = self.ends_as(done, &text, done_tx).await else { return };
         if let Err(error) = &done
             && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
@@ -1051,6 +1056,7 @@ impl Actor {
                     self.tend_own_turn().await;
                     self.tend_detached().await;
                     self.tend_wake(&done_tx).await;
+                    self.tend_silence();
                     self.release_idle().await;
                     // The idle check may have queued a rebase; a compaction in place that ended without its answer
                     // leaves what waited for it.
@@ -1442,10 +1448,11 @@ for line in sys.stdin:
             asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
-            stopped_for_mode: false,
+            stopped_to: None,
             goes_on: None,
             cancel_deadline: None,
             heard: std::time::Instant::now(),
+            silence: super::silence::Silence::new(),
             exit_tail: None,
             agent_error: None,
             tools_missing: None,

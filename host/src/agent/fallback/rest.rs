@@ -36,6 +36,7 @@ const SIGNED_OUT: i64 = 60 * MINUTE;
 /// Signed out of one it can't sign in to (not in `backends::HARNESSES`), or the key of one of its providers refused:
 /// only the user outside Codync helps, so look again soon.
 const SIGNED_OUT_ELSEWHERE: i64 = 10 * MINUTE;
+/// It didn't start, or said nothing for long.
 const NOT_STARTING: i64 = 5 * MINUTE;
 /// A usage window this full is used up (`models_chain::model_limited`'s).
 pub const USED_UP: f64 = 99.5;
@@ -102,7 +103,7 @@ fn wait(before: Option<Rest>, login: &str, reason: Reason, now: i64, resets_at: 
         Reason::OutOfCredits => OUT_OF_CREDITS,
         Reason::SignedOut if codync_agent::backends::harness(login::backend_of(login)).is_some() => SIGNED_OUT,
         Reason::SignedOut | Reason::ProviderAuth => SIGNED_OUT_ELSEWHERE,
-        Reason::NotStarting => NOT_STARTING,
+        Reason::NotStarting | Reason::Silent => NOT_STARTING,
         Reason::RateLimited | Reason::Overloaded => BACKOFF[(failures as usize - 1).min(BACKOFF.len() - 1)],
     };
     Some((wait, failures))

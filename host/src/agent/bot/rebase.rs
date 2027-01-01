@@ -441,6 +441,8 @@ impl Actor {
         let now = now_ms();
         let last = std::mem::replace(&mut self.ticked_at, now);
         if last == 0 || now - last > WOKE_AFTER_MS {
+            // The time asleep is no silence of the agent's, and Windows' clock counts it.
+            self.silence.starts_over();
             self.rebase_if_due(RebaseCause::Wake, done_tx).await;
         }
     }

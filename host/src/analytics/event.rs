@@ -984,6 +984,8 @@ pub enum Event {
     ModeSwitchedInTurn,
     /// *Stop and apply now*: a turn stopped to go on in the mode picked (`outcome`, `analytics::ModeApplied`).
     ModeAppliedNow,
+    /// Nothing had come from a turn's agent for so long that a card said so (`outcome`, `analytics::SilenceEnd`).
+    TurnWentSilent,
     /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
     /// stored model was cleared.
     BotModelDropped,
@@ -1477,6 +1479,7 @@ impl Event {
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::ModeSwitchedInTurn => "mode_switched_in_turn",
             Self::ModeAppliedNow => "mode_applied_now",
+            Self::TurnWentSilent => "turn_went_silent",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",
             Self::CardKept => "card_kept",

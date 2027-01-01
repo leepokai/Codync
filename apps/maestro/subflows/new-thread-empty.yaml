@@ -5,8 +5,8 @@ appId: com.pokai.Codync.ios.dev
 ---
 - runFlow:
     when:
-      visible: "(Say hello|Thread folder .*)"
+      visible: "(Say hello|Thread (folder|place) .*)"
     commands:
-      - tapOn: "(Say hello|Thread folder .*)"
+      - tapOn: "(Say hello|Thread (folder|place) .*)"
       - eraseText
       - assertVisible: "What should it work on\\?"

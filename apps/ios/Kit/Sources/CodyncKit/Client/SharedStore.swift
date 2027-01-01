@@ -49,8 +49,8 @@ public enum SharedStore {
             self.suite = suite
         }
 
-        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "composerDrafts", "composerDraftFiles", "computerOrder", "shortcutLeadComputer",
-                                        "shareRecipients"]
+        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "lastNewThread", "composerDrafts", "composerDraftFiles",
+                                        "computerOrder", "shortcutLeadComputer", "shareRecipients"]
         /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
         fileprivate static let pushedPrefix = "pushedWaiting."
@@ -136,6 +136,12 @@ public enum SharedStore {
         public var lastComputerId: ComputerID? {
             get { defaults.string(forKey: key("lastComputerId")) }
             nonmutating set { defaults.set(newValue, forKey: key("lastComputerId")) }
+        }
+
+        /// Who the last thread started here was with and where it works, for the next one to start from.
+        public var lastNewThread: NewThreadChoice? {
+            get { read(NewThreadChoice.self, "lastNewThread") }
+            nonmutating set { write(newValue, "lastNewThread") }
         }
 
         /// Deep links carry the context they were made in, so an old widget or activity

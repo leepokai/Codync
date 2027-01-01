@@ -1,5 +1,6 @@
-import type { WorktreeMode } from '../../../shared/models.ts'
-import type { ThreadPlace, ThreadSetup } from '../../../shared/work.ts'
+import { sameLogin, threadsAgent } from '../../../shared/fallbacks.ts'
+import type { Bot, WorktreeMode } from '../../../shared/models.ts'
+import { sameModel, type ThreadPlace, type ThreadSetup } from '../../../shared/work.ts'
 
 /** The folder a new thread with `bot` works in when none is picked: its default project, else its own folder. */
 export const defaultFolder = (bot: { cwd: string; projects: string[] }) => bot.projects[0] ?? bot.cwd
@@ -33,4 +34,22 @@ export function sentSetup(setup: ThreadSetup, { offered, plain, home, hostChoose
   const { place, ...rest } = setup
   const cwd = plain && !hostChooses ? (rest.cwd ?? home) : rest.cwd
   return { ...rest, ...(cwd === undefined ? {} : { cwd }), ...(offered && place ? { place } : {}) }
+}
+
+type Own = Parameters<typeof threadsAgent>[0] & Pick<Bot, 'worktreeMode'>
+
+/** What of a started thread's `setup` the next one opens with (the phones' `NewThreadChoice`): its folder and, with a `bot`, the place and the
+ * model (named with its threads' agent) that aren't the bot's own. Without a bot its computer keeps what it ran on (`lastPlainThread`). */
+export function keptSetup({ cwd, remote, place, backend, loginProfile, model }: ThreadSetup, bot: Own | null): ThreadSetup {
+  if (!bot) return { cwd }
+  const on = threadsAgent(bot)
+  const own = { backend: on.backend, loginProfile: on.loginProfile ?? '' }
+  const picked = model && sameLogin({ backend: backend ?? own.backend, loginProfile: loginProfile ?? own.loginProfile }, own) && !sameModel(model, { id: on.model, options: on.modelOptions })
+  return { cwd, remote, place: place === (remote ? 'here' : modePlace(bot.worktreeMode)) ? undefined : place, ...(picked ? { ...own, model } : {}) }
+}
+
+/** What a new thread with `bot` opens with of a kept setup: its model only while the bot's threads start on the agent and login it names. */
+export function openedSetup({ backend = '', loginProfile, model, ...where }: ThreadSetup, bot: Own | null): ThreadSetup {
+  const on = bot && threadsAgent(bot)
+  return on && model && sameLogin({ backend, loginProfile }, { backend: on.backend, loginProfile: on.loginProfile ?? '' }) ? { ...where, model } : where
 }

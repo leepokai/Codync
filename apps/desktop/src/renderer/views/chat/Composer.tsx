@@ -9,6 +9,7 @@ import { Dialog, Sheet, usePresence } from '../../components/Overlay'
 import { VoiceChatSettingsView } from '../settings/VoiceChatSettingsView'
 import { HStack, VStack } from '../../components/Stack'
 import { arrowsOnTab } from '../../lib/arrows-on-tab'
+import { errorText } from '../../lib/error-text'
 import { useModel } from '../../lib/observable'
 import type { OutgoingFile } from '../../store/outgoing-files'
 import { useTr } from '../../lib/use-language'
@@ -222,8 +223,9 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     if (command) return run(command)
     const sent = () => {
       cancelReply?.()
-      setDraft('')
-      attach.clear()
+      // What went leaves the box; what was added while a new thread was on its way stays for the next one.
+      if (drafts.get(draftKey).startsWith(draft)) setDraft(drafts.get(draftKey).slice(draft.length).trimStart())
+      attach.sent(files)
       if (about) about.sent()
       else field.current?.focus()
     }
@@ -232,7 +234,8 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
     const waits = thread?.send(draft, files)
     if (!waits) return sent()
     setStarting(true)
-    void waits.then(sent, () => {}).finally(() => setStarting(false))
+    // Its page says why it didn't go, or the app once that page was left.
+    void waits.then(sent, (error: unknown) => { if (!field.current) store.setError(errorText(error)) }).finally(() => setStarting(false))
   }
   const submitLater = useSubmitAfterRender(submit)
   useVoiceShortcut(dictation, draft, submitLater, () => field.current?.focus())

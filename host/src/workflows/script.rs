@@ -478,7 +478,7 @@ pub fn json_str(text: &str) -> Value {
 pub(super) mod tests {
     use super::*;
     use crate::workflows::model::Point;
-    use crate::workflows::walk::tests::{calls, lines};
+    use codync_workflow::walk::fixtures::{calls, lines};
     use std::collections::BTreeSet;
 
     fn manual(id: &str) -> Node {
@@ -816,7 +816,7 @@ pub(super) mod tests {
         "a>o t>b c.yes>o a>c",
     ];
 
-    /// The canvas with these lines (see `walk::tests::lines`). A step's id says what it is.
+    /// The canvas with these lines (see `walk::fixtures::lines`). A step's id says what it is.
     pub fn canvas(written: &str) -> Graph {
         let edges = lines(written);
         let mut nodes: Vec<Node> = Vec::new();

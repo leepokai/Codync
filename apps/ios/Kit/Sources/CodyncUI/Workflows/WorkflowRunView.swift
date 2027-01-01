@@ -69,7 +69,6 @@ struct WorkflowRunView: View {
         .background(Palette.background)
         .navigationTitle(run.map { $0.source == "claude" ? "Claude Code" : WorkflowCopy.runTitle($0.number) } ?? soloStep.map(shownTitle) ?? "")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar(.hidden, for: .tabBar)
         .task(id: model.workflowRunReload) { await reload() }
         .tracked(.screenViewed(target.screen))
     }
@@ -419,9 +418,9 @@ struct WorkflowRunsList: View {
         .background(Palette.background)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .navigationDestination(item: $opened) { route in
             WorkflowRunView(target: route.target)
+                .overTabRow()
                 .environment(model)
         }
         .task { await reload(before: nil) }

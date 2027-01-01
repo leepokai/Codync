@@ -90,7 +90,7 @@ For example, Sunday at 14:20 in Taipei is `20 14 * * 0` with `Asia/Taipei`.
 The host computes and displays the next occurrence and [words the schedule](routines/schedule-wording.md). Calendar parsing uses
 [Croner](https://docs.rs/croner/5/croner/) 5, with chrono-tz for named zones.
 
-Every cron goes through one parser, `parse_cron` in `host/src/routines/schedule.rs`, which keeps reading what
+Every cron goes through one parser, `parse_cron` in `host/crates/schedule/src/lib.rs`, which keeps reading what
 Codync saved under croner 3: a step from one number (`5/15`) runs to the field's end, an empty list entry
 (`1,,15`) is skipped, and a time list or range (`0 9,18 * * *`) runs once in a repeated fall-back hour, like a
 single time. Around daylight-saving changes (tested in `America/New_York`, and `Asia/Taipei`, which has none):
@@ -430,7 +430,7 @@ schedule in a style the editors don't offer (every few minutes, several days,
 monthly) opens as Custom with its cron unchanged; switching to Custom starts from
 the cron the host compiled (empty while the host is still checking the last change).
 Cron generation, parsing, validation, timezone checks, descriptions and next-run
-calculation all live in `host/src/routines/editor.rs` and `schedule.rs`. The Swift
+calculation all live in `host/src/routines/editor.rs` and `host/crates/schedule/src/lib.rs`. The Swift
 draft is only a Codable form DTO. The editor debounces preview requests, discards
 stale responses, shows host errors and disables Save until the current draft is
 validated. Save sends the form to the host, which independently compiles and
@@ -449,7 +449,7 @@ Rust regression tests cover default cron creation, preset round trips, arbitrary
 minute selection, timezone validation, custom expression preservation, existing
 interval and expired one-shot preservation, and next occurrences across month
 boundaries, plus the croner 3 forms that still read, the forms croner 5 rejects with their categories, DST in
-`America/New_York` and `Asia/Taipei` (`schedule.rs`), and the start-up pause with its notice (`tests.rs`). The
+`America/New_York` and `Asia/Taipei` (`codync-schedule`), and the start-up pause with its notice (`tests.rs`). The
 desktop's `e2e/routine-cron.spec.ts` saves and edits a custom cron and checks its next run and a refused cron. An
 isolated HTTP integration test previews, saves and reloads the same
 form and verifies direct saves reject invalid drafts. Swift tests cover wire DTO

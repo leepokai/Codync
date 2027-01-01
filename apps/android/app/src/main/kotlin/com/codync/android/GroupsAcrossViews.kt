@@ -63,21 +63,22 @@ internal suspend fun AppStore.offeredBots(): List<RemoteBot>? =
 
 /**
  * Over the bots of a computer that a group can take in: its name, who else reads the group then, and the [note] on them all
- * while it is [away]. The note's room is kept all along, over the name, so that no row moves when the computer goes or comes back.
+ * while it is [away]. The note's room is kept all along, over the name, so that no row moves when the computer goes or comes
+ * back; not in a large text, where it would leave a quarter of the screen empty.
  */
 @Composable internal fun CandidatesHeading(computer: String, cloud: Boolean, note: String? = null, away: Boolean = false) = Column {
-    if (note != null && !away) Text(note, Modifier.alpha(0f).clearAndSetSemantics {}, style = Type.caption)
-    Text(computer, style = Type.footnote.medium, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (note != null && !away && !largeText()) Text(note, Modifier.alpha(0f).clearAndSetSemantics {}, style = Type.caption)
+    Text(computer, style = Type.footnote.medium, color = Palette.secondary)
     if (cloud) Text(tr("A cloud computer: its provider can read what is said in the group."), style = Type.caption, color = Palette.tertiary)
     if (note != null && away) Text(note, style = Type.caption, color = Palette.tertiary)
 }
 
-/** A member or candidate: avatar, name (what it says of itself under it), and a trailing control. */
+/** A member or candidate: avatar, its whole name (two can begin alike) over what it says of itself, and a trailing control. */
 @Composable internal fun MemberRow(bot: Bot, bots: List<Bot>, line: String? = null, dimmed: Boolean = false, trailing: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
         BotAvatar(bot, bots, 32.dp)
         Column(Modifier.weight(1f)) {
-            Text(bot.name, style = Type.body, color = if (dimmed) Palette.secondary else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(bot.name, style = Type.body, color = if (dimmed) Palette.secondary else Palette.text)
             if (line != null) Text(line, style = Type.caption, color = Palette.secondary)
         }
         trailing()

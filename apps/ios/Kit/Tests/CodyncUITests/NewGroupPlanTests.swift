@@ -107,8 +107,8 @@ import UIKit
         #expect(offer().asks == [ids[1]], "who is away can't be asked")
     }
 
-    /// Its name gets a line under it then.
-    @Test(arguments: [DynamicTypeSize.large, .accessibility5]) func noRowMovesAsAComputerFallsAsleep(size: DynamicTypeSize) async throws {
+    /// Its name gets a line under it then. The larger sizes keep no room for that one (`GroupRowTests`).
+    @Test(arguments: [DynamicTypeSize.large, .xxxLarge]) func noRowMovesAsAComputerFallsAsleep(size: DynamicTypeSize) async throws {
         let all = await [Reached("mini", others: [("book", true)]), Reached("book", others: [("mini", true)])]
         defer { all.forEach { $0.retire() } }
         /// Where the last row of the page is: the faces, the name and the computer come before the members, which are mini, its bot, book and its bot.

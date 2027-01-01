@@ -93,3 +93,28 @@ import UIKit
         #expect(await !form.remote.calls.contains("createBot"))
     }
 }
+
+/// The rows a group's page shares with a new group's form, as wide as on a phone of 375 points.
+@MainActor struct GroupRowTests {
+    private func height(_ row: some View, _ size: DynamicTypeSize) -> CGFloat {
+        UIHostingController(rootView: row.dynamicTypeSize(size)).sizeThatFits(in: CGSize(width: 303, height: 3000)).height
+    }
+
+    /// Two that begin alike differ in what a single line would cut.
+    @Test(arguments: [DynamicTypeSize.large, .accessibility5]) func aLongNameTakesTheLinesItNeeds(size: DynamicTypeSize) throws {
+        let long = "Release coordination for both phones and the desktop"
+        let bot = { (name: String) in try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"r","name":"\#(name)"}"#.utf8)) }
+        #expect(try height(MemberRow(bot: bot(long)) {}, size) > height(MemberRow(bot: bot("Scout")) {}, size))
+        #expect(height(CandidatesHeading(computer: long, cloud: false), size) > height(CandidatesHeading(computer: "mini", cloud: false), size))
+    }
+
+    @Test func aComputersNameKeepsRoomForItsNoteButInALargeText() {
+        let heading = { (note: String?, away: Bool, size: DynamicTypeSize) in
+            height(CandidatesHeading(computer: "book", cloud: false, note: note, away: away), size)
+        }
+        let note = "Asked once book is back"
+        #expect(heading(note, false, .xxxLarge) == heading(note, true, .xxxLarge), "no row moves as it comes")
+        #expect(heading(note, false, .accessibility1) == heading(nil, false, .accessibility1), "nothing stands empty")
+        #expect(heading(note, true, .accessibility1) > heading(nil, false, .accessibility1))
+    }
+}

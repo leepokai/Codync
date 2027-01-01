@@ -2,13 +2,19 @@ package com.codync.android
 
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import com.codync.android.core.*
 import com.codync.android.design.AppLanguage
@@ -118,12 +124,14 @@ class NewGroupComputersTest {
         stays()
     }
 
-    @Test fun noRowMovesInTheLargestTextWithANameOfTwoLines() {
-        val book = "Book on the kitchen table"
-        computers = listOf(computer("Mini", "home", listOf("Scout"), other(book)), computer(book, "home", listOf("Tests"), other("Mini")))
+    @Test fun longNamesAreWrittenOutInTheLargestTextAndNoRowMoves() {
+        val (mini, book) = "Mini on the kitchen table in the city" to "Mini on the kitchen table at the sea"
+        val bots = listOf("Release coordination for both phones", "Release coordination for the desktop")
+        computers = listOf(computer(mini, "home", listOf(bots[0]), other(book)), computer(book, "home", listOf(bots[1]), other(mini)))
         show(textScale = 2f)
+        for (name in bots + mini + book) assertWrittenOut(name)
         val before = places()
-        // Mini alone, both, the long name alone, nobody.
+        // The first alone, both, the second alone, nobody.
         for (bot in rows + rows) {
             row(bot).performScrollTo().performClick()
             assertEquals("no row moved", before, places())
@@ -169,6 +177,26 @@ class NewGroupComputersTest {
         assertEquals("it waits for the page to close", another, stores.getValue("Work").state.value.error)
     }
 
+    /** The room is for the line that comes as the computer goes. In a large text it would stand empty over a quarter of the screen. */
+    @Test fun aComputersNameKeepsRoomForItsNoteButInALargeText() {
+        val note = "Asked once Book is back"
+        compose.setContent {
+            Hosted {
+                Column {
+                    for (scale in listOf(1f, 2f)) CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                        Box(Modifier.testTag("there $scale")) { CandidatesHeading("Book", cloud = false, note) }
+                        Box(Modifier.testTag("away $scale")) { CandidatesHeading("Book", cloud = false, note, away = true) }
+                        Box(Modifier.testTag("bare $scale")) { CandidatesHeading("Book", cloud = false) }
+                    }
+                }
+            }
+        }
+        fun tall(heading: String) = compose.onNodeWithTag(heading).fetchSemanticsNode().size.height
+        assertEquals("no row moves as it comes", tall("away 1.0"), tall("there 1.0"))
+        assertEquals("nothing stands empty", tall("bare 2.0"), tall("there 2.0"))
+        assertTrue(tall("away 2.0") > tall("there 2.0"))
+    }
+
     private fun show(textScale: Float = 1f, german: Map<String, String> = emptyMap()) {
         stores = computers.associate { it.computer.id to previewStore(it.computer) }
         compose.setContent {
@@ -198,6 +226,12 @@ class NewGroupComputersTest {
 
     private fun change(name: String, to: (AppState) -> AppState) =
         compose.runOnIdle { computers = computers.map { if (it.computer.name == name) to(it) else it } }
+
+    private fun assertWrittenOut(name: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(name, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(layouts)) }
+        assertTrue("$name is cut", !layouts.single().hasVisualOverflow)
+    }
 
     private fun row(said: String) = compose.onNodeWithContentDescription(said)
     private fun choice(name: String) = hasText(name) and hasClickAction() and isSelectable()

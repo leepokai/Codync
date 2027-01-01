@@ -134,9 +134,9 @@ How each client opens one and what its header holds: [conversation details](../.
   **Queued**, and in the tray over the box on the phones, as a chat's.
 - **A thread that takes no message** has no box and one quiet line where its result has another owner: *Read only:
   another bot's request*, or *a routine's run* on a host before `hello.routineRunsTalk`; **Stop** is beside it while it
-  runs. A thread that is gone has neither. Known limit on Android's **Threads** tab (read in the code): one dropped on
+  runs. A thread that is gone has neither. Known limit on the phones' **Threads** tab (read in the code): one dropped on
   another device while the tab has it stays as it was last seen, its box too, until another one is opened
-  (`ThreadsPlace.page`).
+  (Android `ThreadsPlace.page`, iPhone `ThreadChatView.current`).
 
 In the terminal the box takes the keys with `i` or `↵` and gives them back with `Esc`, so the page's letters type while
 it has them; `↵` sends, `⇧↵` or `^j` starts a new line, and what waits takes the chat's `S` (now), `D` (remove) and

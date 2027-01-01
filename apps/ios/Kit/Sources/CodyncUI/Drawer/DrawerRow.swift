@@ -64,7 +64,8 @@ public struct PinnedWorkflowRow: View {
         } beside: {} now: {
             // Cut in the middle: the id tells two of the same name apart.
             place.truncationMode(.middle)
-            WorkflowOutcome(workflow: workflow)
+            // The dot says it already while it needs the user: VoiceOver reads it once.
+            WorkflowOutcome(workflow: workflow).accessibilityHidden(workflow.needsYou)
         }
     }
 

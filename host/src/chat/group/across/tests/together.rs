@@ -207,23 +207,37 @@ async fn what_it_says_holds_those_who_read_it() {
     two.ends().await;
 }
 
-/// The desk is off, so whoever asks it waits as long as a new group may.
+/// The desk is off, so whoever asks it waits as long as a group may.
 #[tokio::test]
-async fn a_new_group_waits_briefly_for_a_bot_unknown_here_and_for_nothing_else() {
+async fn a_group_waits_briefly_for_a_bot_unknown_here_and_for_nothing_else() {
     const WAIT: Duration = Duration::from_secs(5);
     let two = Two::new().await;
     two.desk.network.slots()[0].node.shutdown().await;
+    let saves = async |method: &str, group: Value| {
+        let asked = Instant::now();
+        let saved = crate::api::dispatch(&two.laptop, &Caller::Local, method, group).await;
+        (saved.map_or_else(|error| error.to_string(), |_| "saved".into()), asked.elapsed())
+    };
     let makes = async |bot: &str| {
         let group = json!({"name": "Other", "kind": "group", "members": ["l"], "remoteMembers": [{"id": bot}]});
-        let asked = Instant::now();
-        let made = crate::api::dispatch(&two.laptop, &Caller::Local, "createBot", group).await;
-        (made.map_or_else(|error| error.to_string(), |_| "made".into()), asked.elapsed())
+        saves("createBot", group).await
     };
+    let edits = async |bot: &str| saves("updateBot", json!({"id": two.group, "remoteMembers": [{"id": bot}]})).await;
+
     let (made, took) = makes(REVIEWER).await;
-    assert!(made == "made" && took < WAIT, "the laptop knows it: {made} after {took:?}");
-    let (refused, took) = makes("ghost@desk").await;
-    assert_eq!(refused, "ghost@desk is no Codync bot");
-    assert!(took >= WAIT && took < 2 * WAIT, "the desk may have made it just now: {took:?}");
+    assert!(made == "saved" && took < WAIT, "the laptop knows it: {made} after {took:?}");
+    let (made, edited) = tokio::join!(makes("ghost@desk"), edits("ghost@desk"));
+    for (refused, took) in [made, edited] {
+        assert_eq!(refused, "ghost@desk is no Codync bot");
+        assert!(took >= WAIT && took < 2 * WAIT, "the desk may have made it just now: {took:?}");
+    }
+
+    // One the group has stays in it, also when a restart since made the laptop forget the desk's bots.
+    let mut cfg = two.cfg();
+    cfg.remote_members[0].id = "forgotten@desk".into();
+    two.laptop.store.save_bot(&cfg).unwrap();
+    let (edited, took) = edits("forgotten@desk").await;
+    assert!(edited == "saved" && took < WAIT, "{edited} after {took:?}");
 
     // No answer makes one of these a bot the group can have.
     let (refused, took) = makes("ghost@dask").await;
@@ -235,7 +249,7 @@ async fn a_new_group_waits_briefly_for_a_bot_unknown_here_and_for_nothing_else()
     let events = two.laptop.analytics.take_events();
     let members = events.iter().filter(|event| event["event"] == "group_remote_member");
     let unknown = members.filter(|event| event["properties"]["what"] == "unknown").count();
-    assert_eq!(unknown, 1, "only the bot the desk was asked for");
+    assert_eq!(unknown, 2, "only the groups the desk was asked for");
     two.ends().await;
 }
 

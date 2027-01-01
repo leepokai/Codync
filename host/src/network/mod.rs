@@ -35,7 +35,7 @@ pub use handles::{MAX_LEN, MAX_NUMBERED, handle, numbered};
 const KV_HANDLES: &str = "network_handles";
 /// How long what the other computers offer is good for before a listing asks them again.
 const FRESH_FOR: Duration = Duration::from_mins(1);
-/// How long the others have to answer a listing that never heard from them, or a new group with a bot unknown here.
+/// How long the others have to answer a listing that never heard from them, or a group that gets a bot unknown here.
 const FIRST_LOOK: Duration = Duration::from_secs(5);
 
 /// Why what the other computers offer is to be asked again.

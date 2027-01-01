@@ -44,17 +44,28 @@ pub fn settle(hub: &Hub, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result
     Ok(())
 }
 
-/// Asks the other computers what they offer if the new group `cfg` has a bot [`Unheard`] of here. A computer tells of a
-/// bot it just made only when it is asked, while an app that reaches that computer too knows the bot already.
-pub async fn hear_of(hub: &Hub, cfg: &BotConfig) {
-    let unheard = |member: &RemoteMember| found(hub, &member.id).is_err_and(|error| error.is::<Unheard>());
-    if !cfg.remote_members.iter().any(unheard) {
-        return;
+/// Makes or changes a group as a client asked, with `save`. Refused for a bot [`Unheard`] of here, asks the other
+/// computers what they offer and tries once more: a computer tells of a bot it just made only when it is asked, while
+/// an app that reaches that computer too knows the bot already. `save` changes nothing until [`settle`] took them all.
+pub async fn asking_others(
+    hub: &Arc<Hub>,
+    save: impl Fn(&Arc<Hub>) -> Result<Value> + Send + Sync + 'static,
+) -> Result<Value> {
+    let save = Arc::new(save);
+    let attempt = || {
+        let (hub, save) = (hub.clone(), save.clone());
+        tokio::task::spawn_blocking(move || save(&hub))
+    };
+    let unheard = |saved: &Result<Value>| saved.as_ref().is_err_and(anyhow::Error::is::<Unheard>);
+    let mut saved = attempt().await?;
+    if unheard(&saved) {
+        hub.network.ask_others().await;
+        saved = attempt().await?;
+        if unheard(&saved) {
+            analytics::group_remote_member(hub, GroupMember::Unknown);
+        }
     }
-    hub.network.ask_others().await;
-    if cfg.remote_members.iter().any(unheard) {
-        analytics::group_remote_member(hub, GroupMember::Unknown);
-    }
+    saved
 }
 
 /// The bots of the user's other computers that a group of this one can take in, by the address each joins with, for the

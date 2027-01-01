@@ -82,7 +82,7 @@ pub enum GroupMember {
     /// Its computer couldn't take the question: an older Codync, another account, no such bot.
     Failed,
     Removed,
-    /// Unknown here, also once the other computers were asked, so the new group with it isn't made.
+    /// Unknown here, also once the other computers were asked, so the group it was put in isn't saved.
     Unknown,
 }
 

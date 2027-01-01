@@ -239,7 +239,10 @@ pub(super) fn review_file(store: &Store, id: &str, approval: Option<(&str, i64)>
     graph::validate(&applied.graph, &|bot| bot_state(store, bot))?;
     let Some((expected, base)) = approval else {
         let summary = store.with_immediate(|tx| metadata(tx, id))?.context("Workflow not found")?;
-        return Ok(json!({"digest":digest,"revision":summary["revision"],"script":script,"graph":applied.graph}));
+        let changed = store.with_immediate(|tx| Ok(definitions::approved(tx, id)?.as_ref() != Some(&digest)))?;
+        return Ok(
+            json!({"digest":digest,"revision":summary["revision"],"script":script,"graph":applied.graph,"changed":changed}),
+        );
     };
     anyhow::ensure!(expected == digest, "This workflow was edited somewhere else");
     change(store, |tx| {

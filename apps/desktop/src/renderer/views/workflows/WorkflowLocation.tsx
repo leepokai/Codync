@@ -18,7 +18,7 @@ export function WorkflowLocation({ location, move, fail }: {
   const [projects, setProjects] = useState<string[] | null>(null)
   const [target, setTarget] = useState<string | null | undefined>()
   const [busy, setBusy] = useState(false)
-  if (!store.isLoopback) return <Text size="caption" tone="secondary" truncate>{location.project ?? tr('This computer')}</Text>
+  if (!store.isLoopback || location.readOnly) return <Text size="caption" tone="secondary" truncate>{location.project ?? tr('This computer')}</Text>
   async function choose() {
     setBusy(true)
     try {

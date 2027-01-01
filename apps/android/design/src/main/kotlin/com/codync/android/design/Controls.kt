@@ -266,11 +266,12 @@ import kotlin.math.roundToInt
     }
 }
 
-/** Shows the current choice in a pill with a chevron and opens the menu: `ChoicePicker`. An option [offered] leaves out is listed, dimmed. */
+/** Shows the current choice in a pill with a chevron and opens the menu: `ChoicePicker`. The pill says [shown] where that isn't the
+ *  whole label of its choice; an option [offered] leaves out is listed, dimmed. */
 @Composable fun <T> ChoicePicker(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier,
-    label: String? = null, enabled: Boolean = true, offered: (T) -> Boolean = { true }) {
+    label: String? = null, enabled: Boolean = true, shown: String? = null, offered: (T) -> Boolean = { true }) {
     val rows = options.map { (id, text) -> id to tr(text) }
-    val current = rows.firstOrNull { it.first == selection }?.second ?: tr("Choose")
+    val current = shown ?: rows.firstOrNull { it.first == selection }?.second ?: tr("Choose")
     DropdownMenu({ rows.map { (id, text) -> MenuItem(text, selected = id == selection, enabled = offered(id)) { select(id) } } }, modifier,
         enabled = enabled, label = label?.let { "${tr(it)}: $current" }) { ChoicePill(current) }
 }

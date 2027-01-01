@@ -118,18 +118,22 @@ public struct ChoicePicker<ID: Hashable>: View {
     let options: [(id: ID, label: String)]
     /// A line under each option in the menu.
     var detail: ((ID) -> String)?
+    /// What the pill says, where that isn't the whole label of its choice.
+    var shown: String?
     /// Whether an option can be picked now.
     var isEnabled: (ID) -> Bool
 
     public init(selection: Binding<ID>, options: [(id: ID, label: String)], detail: ((ID) -> String)? = nil,
-                isEnabled: @escaping (ID) -> Bool = { _ in true }) {
+                shown: String? = nil, isEnabled: @escaping (ID) -> Bool = { _ in true }) {
         _selection = selection
         self.options = options
         self.detail = detail
+        self.shown = shown
         self.isEnabled = isEnabled
     }
 
     public var body: some View {
+        let current = shown ?? L10n.tr(options.first { $0.id == selection }?.label ?? "Choose")
         DropdownMenu {
             options.map { option in
                 MenuItem(option.label, selected: option.id == selection,
@@ -137,14 +141,14 @@ public struct ChoicePicker<ID: Hashable>: View {
             }
         } label: {
             HStack(spacing: Space.s6) {
-                Text(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose")).lineLimit(2).multilineTextAlignment(.leading)
+                Text(current).lineLimit(2).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
             }
             .font(.body)
             .foregroundStyle(Palette.text)
             .outlinedPill()
         }
-        .help(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose"))
+        .help(current)
     }
 }
 

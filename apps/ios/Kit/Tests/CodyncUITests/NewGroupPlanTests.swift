@@ -30,7 +30,7 @@ import UIKit
 
     func sleep() async {
         await remote.set(.hostOffline(lastSeen: nil))
-        #expect(await until { self.store.connection != .online })
+        #expect(await until(10) { self.store.connection != .online })
     }
 
     func retire() {
@@ -101,7 +101,7 @@ import UIKit
             window.rootViewController = UIHostingController(rootView: NewGroupView(stores: all.map(\.store)).dynamicTypeSize(size))
             window.makeKeyAndVisible()
             var row: CGRect?
-            #expect(await until {
+            #expect(await until(10) {
                 window.layoutIfNeeded()
                 guard let list = window.firstList, list.numberOfSections == 4, list.numberOfItems(inSection: 3) == 4 else { return false }
                 row = list.layoutAttributesForItem(at: IndexPath(item: 3, section: 3))?.frame
@@ -111,13 +111,15 @@ import UIKit
         }
         let awake = try #require(await last())
         await all[1].sleep()
-        #expect(await last() == awake)
+        let asleep = await last()
+        #expect(asleep == awake)
     }
 
-    /// From nothing picked to a group that can't be made.
+    /// From nothing picked to a group that can't be made, and one whose computer fell asleep.
     @Test(arguments: [DynamicTypeSize.large, .accessibility5]) func noRowMovesAsTheComputerIsDecided(size: DynamicTypeSize) async throws {
-        let all = await [Reached("mini", others: [("book", true)]), Reached("book", others: [("mini", true)])]
-        let strangers = await [Reached("mini", others: []), Reached("book", others: [])]
+        let book = "MacBook Pro in the kitchen"
+        let all = await [Reached("mini", others: [(book, true)]), Reached(book, others: [("mini", true)])]
+        let strangers = await [Reached("mini", others: []), Reached(book, others: [])]
         defer { (all + strangers).forEach { $0.retire() } }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 3000))
         defer { window.isHidden = true }
@@ -129,7 +131,7 @@ import UIKit
             window.rootViewController = UIHostingController(rootView: page.listStyle(.insetGrouped).dynamicTypeSize(size))
             window.makeKeyAndVisible()
             var top: CGFloat?
-            #expect(await until {
+            #expect(await until(10) {
                 window.layoutIfNeeded()
                 top = window.firstList?.layoutAttributesForItem(at: IndexPath(item: 0, section: 1))?.frame.minY
                 return (top ?? 0) > 0
@@ -137,11 +139,20 @@ import UIKit
             return top
         }
         let empty = try #require(await height(plan(all)))
-        #expect(await height(plan(all, picked: ["mini"])) == empty)
-        #expect(await height(plan(all, picked: ["mini", "book"])) == empty)
-        let refused = plan(strangers, picked: ["mini", "book"])
+        for picked in [["mini"], [book], ["mini", book]] {
+            let top = await height(plan(all, picked: picked))
+            #expect(top == empty, "with \(picked) picked")
+        }
+        let refused = plan(strangers, picked: ["mini", book])
         #expect(refused.home.computer == nil)
-        #expect(await height(refused) == empty)
+        let stopped = await height(refused)
+        #expect(stopped == empty)
+
+        await all[1].sleep()
+        let asleep = plan(all, picked: ["mini", book], chosen: book)
+        #expect(asleep.home.computer?.live == false)
+        let away = await height(asleep)
+        #expect(away == empty)
     }
 }
 

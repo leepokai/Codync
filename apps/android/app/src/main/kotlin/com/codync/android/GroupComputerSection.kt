@@ -27,15 +27,17 @@ import com.codync.android.design.*
     Column(verticalArrangement = Arrangement.spacedBy(Space.s10)) {
         CardSection {
             row {
-                ValueRow("Computer") {
-                    Box(contentAlignment = Alignment.CenterEnd) {
-                        // As tall as the menu of them all would be, whichever of the three shows.
-                        for (place in offer.places) Hidden { ChoicePill(choiceName(place.computer, tr)) }
+                Box(contentAlignment = Alignment.CenterStart) {
+                    // As tall as the row gets, whatever it says.
+                    Hidden { ValueRow("Computer", "Pick a bot first") }
+                    for (place in offer.places) Hidden { ValueRow("Computer") { ChoicePill(place.computer.name) } }
+                    ValueRow("Computer") {
                         when {
                             on == null -> Text(tr(if (picked) "None" else "Pick a bot first"), style = Type.body, color = Palette.tertiary)
+                            // Only the menu says which computers are offline: of the one in the pill the line under the row does.
                             home.options.size > 1 -> ChoicePicker(on.id, home.options.map { it.id to choiceName(it, tr) }, choose,
-                                label = "Computer", offered = { id -> home.options.any { it.id == id && it.live } })
-                            else -> Text(on.name, style = Type.body, color = Palette.secondary)
+                                label = "Computer", shown = on.name, offered = { id -> home.options.any { it.id == id && it.live } })
+                            else -> Text(on.name, style = Type.body, color = Palette.secondary, maxLines = 2)
                         }
                     }
                 }

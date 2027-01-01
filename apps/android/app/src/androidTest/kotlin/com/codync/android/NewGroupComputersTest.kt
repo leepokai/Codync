@@ -2,11 +2,14 @@ package com.codync.android
 
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.unit.Density
 import com.codync.android.core.*
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -22,7 +25,7 @@ import org.junit.Test
  */
 class NewGroupComputersTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val rows = listOf("Scout, Mini", "Writer, Mini", "Scout, Book", "Tests, Book", "Deploy, Work")
+    private val rows get() = computers.flatMap { at -> at.bots.map { "${it.name}, ${at.computer.name}" } }
     private var computers by mutableStateOf(listOf(
         computer("Mini", "home", listOf("Scout", "Writer"), other("Book")),
         computer("Book", "home", listOf("Scout", "Tests"), other("Mini")),
@@ -109,9 +112,25 @@ class NewGroupComputersTest {
         stays()
     }
 
-    private fun show() {
+    @Test fun noRowMovesInTheLargestTextWithANameOfTwoLines() {
+        val book = "Book on the kitchen table"
+        computers = listOf(computer("Mini", "home", listOf("Scout"), other(book)), computer(book, "home", listOf("Tests"), other("Mini")))
+        show(textScale = 2f)
+        val before = places()
+        // Mini alone, both, the long name alone, nobody.
+        for (bot in rows + rows) {
+            row(bot).performScrollTo().performClick()
+            assertEquals("no row moved", before, places())
+        }
+    }
+
+    private fun show(textScale: Float = 1f) {
         val stores = computers.associate { it.computer.id to previewStore(it.computer) }
-        compose.setContent { Hosted { NewGroupView(computers.map { it to stores.getValue(it.computer.id) }) } }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale)) {
+                Hosted { NewGroupView(computers.map { it to stores.getValue(it.computer.id) }) }
+            }
+        }
     }
 
     private fun computer(name: String, network: String, bots: List<String>, vararg others: NetworkComputer): AppState {

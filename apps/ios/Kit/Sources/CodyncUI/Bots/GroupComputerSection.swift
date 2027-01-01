@@ -11,7 +11,15 @@ struct GroupComputerSection: View {
 
     var body: some View {
         Section {
-            ValueRow("Computer") { value }
+            ZStack(alignment: .leading) {
+                // As tall as the row gets, whatever it says.
+                Group {
+                    ValueRow("Computer") { Text(L10n.tr("Pick a bot first")) }
+                    ForEach(plan.offer.places) { place in ValueRow("Computer") { picker(place.computer) } }
+                }
+                .hidden()
+                ValueRow("Computer") { value }
+            }
         } footer: {
             SteadyText(shown: line, longest: lines)
                 .font(.caption)
@@ -20,16 +28,20 @@ struct GroupComputerSection: View {
     }
 
     @ViewBuilder private var value: some View {
-        if home.options.count > 1 {
-            ChoicePicker(selection: Binding(get: { home.computer?.id ?? "" }, set: { chosen = $0 }),
-                         options: home.options.map { ($0.id, $0.live ? $0.name : L10n.fill(L10n.tr("{name} (offline)"), ["name": $0.name])) },
-                         isEnabled: { id in home.options.contains { $0.id == id && $0.live } })
-                .accessibilityLabel(L10n.tr("Computer"))
-        } else if let computer = home.computer {
-            Text(verbatim: computer.name)
+        if let computer = home.computer {
+            if home.options.count > 1 { picker(computer) } else { Text(verbatim: computer.name).lineLimit(2) }
         } else {
             Text(L10n.tr(picked ? "None" : "Pick a bot first")).foregroundStyle(Palette.tertiary)
         }
+    }
+
+    /// Only its menu says which computers are offline: of the one in the pill the line under the row does.
+    private func picker(_ computer: GroupHomes.Computer) -> some View {
+        ChoicePicker(selection: Binding(get: { computer.id }, set: { chosen = $0 }),
+                     options: home.options.map { ($0.id, $0.live ? $0.name : L10n.fill(L10n.tr("{name} (offline)"), ["name": $0.name])) },
+                     shown: computer.name, isEnabled: { id in home.options.contains { $0.id == id && $0.live } })
+            .accessibilityLabel(L10n.tr("Computer"))
+            .accessibilityValue(computer.name)
     }
 
     private var line: String? {

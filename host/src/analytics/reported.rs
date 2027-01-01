@@ -739,6 +739,8 @@ pub enum AppUpdateError {
     AppRunning,
     /// macOS's installer never got to it.
     NotRun,
+    /// macOS's installer began and never ended: a shutdown or a logout killed it.
+    Interrupted,
     #[serde(other)]
     Other,
 }
@@ -2005,6 +2007,10 @@ mod tests {
             ),
             (
                 json!({"event": "app_update_failed", "app": "desktop", "stage": "swap", "error": "not_run", "manual": true}),
+                Event::AppUpdateFailed,
+            ),
+            (
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "swap", "error": "interrupted", "manual": false}),
                 Event::AppUpdateFailed,
             ),
             (

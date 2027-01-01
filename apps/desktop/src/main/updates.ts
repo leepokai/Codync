@@ -31,10 +31,23 @@ const REQUEST_WAIT = 10 * 60_000
 /** How long an install may take before an old copy that is open counts as its failure. */
 const INSTALL_WAIT = 120_000
 
-/** The install the app restarts or quits for: the release, the version that asked for it, and when. */
-interface PendingInstall { version: string; from: string; at: number }
+/** The install the app closes for: the release, the version that asked for it, when, and whether the app was quitting anyway. */
+interface PendingInstall { version: string; from: string; at: number; onQuit: boolean }
 
 const pendingInstall = () => prefs.get('updateInstalling') as PendingInstall | undefined
+
+/** An install that left the release out: the version that asked for it is open again. */
+function missedInstall() {
+  const install = pendingInstall()
+  return install?.from === app.getVersion() ? { ...install, why: swapFailure(install.at) } : null
+}
+
+/**
+ * Whether nothing is wrong with a release that isn't in place: the app was quitting anyway, and the installer was stopped
+ * by the Mac shutting down, or by someone who opened Codync again.
+ */
+const onlyStopped = ({ onQuit, why }: { onQuit: boolean; why: AppUpdateError }) =>
+  onQuit && (why === 'interrupted' || why === 'not_run' || why === 'app_running')
 
 /** Whether this is an old copy, opened so soon that the installer may still be at work. */
 const openedMeanwhile = (install: PendingInstall) => install.from === app.getVersion() && Date.now() - install.at < INSTALL_WAIT
@@ -135,7 +148,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     app.on('before-quit', (event) => {
       if (!this.state.staged || this.prepared) return
       event.preventDefault()
-      void this.prepare().then((ready) => (ready ? app.quit() : this.emit('quitCanceled')))
+      void this.prepare(true).then((ready) => (ready ? app.quit() : this.emit('quitCanceled')))
     })
 
     setTimeout(() => this.scheduled(), 30_000)
@@ -145,22 +158,20 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     }, 3600_000)
   }
 
-  /** The first start after an install: the version that asked for it, open again, means the release isn't in place. */
+  /** The first start after an install: says so when the release isn't in place, and holds back one that failed. */
   private afterInstall(chosen: boolean) {
-    const pending = pendingInstall()
-    const failed = pending?.from === app.getVersion()
+    const missed = missedInstall()
     // Before the wait below, or this copy could close for the release by itself meanwhile.
-    if (failed) prefs.set('updateFailed', pending.version)
+    if (missed && !onlyStopped(missed)) prefs.set('updateFailed', missed.version)
     // Only macOS tells whether its installer still runs (`yieldsToInstall`); elsewhere this may be an old copy opened
     // beside it. It says so once the installer has had its time, or at its next start when it closes before that.
-    if (failed && !isMac && openedMeanwhile(pending)) return void setTimeout(() => this.afterInstall(chosen), INSTALL_WAIT)
-    if (pending) prefs.set('updateInstalling', undefined)
+    if (missed && !isMac && openedMeanwhile(missed)) return void setTimeout(() => this.afterInstall(chosen), INSTALL_WAIT)
+    if (pendingInstall()) prefs.set('updateInstalling', undefined)
     if (chosen) prefs.set('updateRelaunchInFront', false)
-    if (!failed) return
-    const why = swapFailure(pending.at)
-    this.track({ event: 'app_update_failed', stage: 'swap', error: why, manual: chosen })
+    if (!missed) return
+    this.track({ event: 'app_update_failed', stage: 'swap', error: missed.why, manual: chosen })
     // A check may have found a newer one during the wait.
-    this.set({ availableVersion: this.state.availableVersion ?? pending.version, error: notInstalled(why, chosen) })
+    this.set({ availableVersion: this.state.availableVersion ?? missed.version, error: notInstalled(missed.why, chosen) })
   }
 
   setAutoCheck(on: boolean) {
@@ -311,7 +322,8 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     }, 30_000)
   }
 
-  private prepare(): Promise<boolean> {
+  /** `onQuit`: the app was quitting anyway, rather than for the release. */
+  private prepare(onQuit = false): Promise<boolean> {
     if (this.prepared) return Promise.resolve(true)
     const generation = this.updateGeneration
     this.preparing ??= (async () => {
@@ -323,7 +335,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
         }
         this.prepared = true
         // Both installer paths (Restart, and Quit with a staged update) pass here right before quitting.
-        prefs.set('updateInstalling', { version: this.state.availableVersion, from: app.getVersion(), at: Date.now() })
+        prefs.set('updateInstalling', { version: this.state.availableVersion, from: app.getVersion(), at: Date.now(), onQuit })
         this.set({ error: null })
         return true
       } catch (error) {
@@ -357,7 +369,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
 /** What a person is told of a release that didn't install. Only a Mac runs an app from where it can't be replaced. */
 const notInstalled = (why: AppUpdateError, chosen: boolean): UpdateProblem => ({ kind: isMac && why === 'read_only' ? 'mustMove' : 'notInstalled', chosen })
 
-/** Whether the app closed for this release once and opened again without it (`Updates.afterInstall`). */
+/** Whether this release failed to install once (`Updates.afterInstall`). */
 const failedBefore = (version: string | null) => version !== null && version === prefs.get('updateFailed')
 
 /** autoUpdater reports a failed check or download through its 'error' event as well, handled in the constructor. */

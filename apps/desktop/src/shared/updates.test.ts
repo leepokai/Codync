@@ -82,7 +82,7 @@ test('the Update badge downloads the release if needed, then restarts into it', 
   await f.ready(release)
   assert.equal(f.calls.install, 1, 'restarts without a second click')
   assert.equal(f.preferences.get('updateRelaunchInFront'), true)
-  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now() })
+  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now(), onQuit: false })
 
   const staged = updaterFixture()
   await staged.ready(release)
@@ -143,8 +143,10 @@ test('another device asking this computer to update downloads the release and re
 })
 
 const asked = { version: release.version, from: '2.11.2', at: Date.UTC(2026, 9, 9) - 60_000 }
-/** The line macOS's installer leaves as it gives up, half a minute after it was asked. Swedish writes a date as it does, in local time. */
-const gaveUp = (code: number) => `${new Date(asked.at + 30_000).toLocaleString('sv')}.401 ShipIt[5463:14075] Installation error: Error Domain=NSPOSIXErrorDomain Code=${code} "x" UserInfo={}\n`
+/** A line of macOS's installer, half a minute after it was asked. Swedish writes a date as it does, in local time. */
+const logged = (text: string) => `${new Date(asked.at + 30_000).toLocaleString('sv')}.401 ShipIt[5463:14075] ${text}\n`
+/** What it leaves as it gives up. */
+const gaveUp = (code: number) => logged(`Installation error: Error Domain=NSPOSIXErrorDomain Code=${code} "x" UserInfo={}`)
 
 test('an older copy opened while the installer runs quits and reopens the app once it stops', () => {
   const f = updaterFixture({ prefs: { updateInstalling: asked }, shipIt: { request: true, job: 'running' } })
@@ -238,6 +240,38 @@ test('a release that failed to install waits until someone asks for it again; a 
   await phone.ready(release)
   await phone.tick(30_000)
   assert.equal(phone.calls.install, 1)
+})
+
+test('a release still installs by itself after a shutdown stopped its install; one the app closed for, or that failed, waits', async () => {
+  // The app closes with the release ready, and opens again a minute later without it, as the installer's log tells.
+  const closed = async (how: 'quit' | 'idle', log: string) => {
+    const before = updaterFixture()
+    before.advance(asked.at - before.now())
+    await before.ready(release)
+    if (how === 'idle') await before.tick(30_000)
+    else before.app.emit('before-quit', { preventDefault() {} })
+    await settle()
+    const f = updaterFixture({ prefs: Object.fromEntries(before.preferences), shipIt: { request: true, job: 'none', log } })
+    assert.deepEqual(f.problem(), { kind: 'notInstalled', chosen: false }, 'it always says so')
+    await f.tick(30_000)
+    await f.emit('update-available', release)
+    return f
+  }
+  const began = logged('Beginning installation')
+  for (const [stopped, log, error] of [
+    ['at work', began, 'interrupted'],
+    ['before it began', '', 'not_run'],
+    ['by Codync opened again meanwhile', logged('Installation cancelled: Error Domain=SQRLInstallerErrorDomain Code=-9 "x"'), 'app_running'],
+  ] as const) {
+    const f = await closed('quit', log)
+    assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'swap', error, manual: false }], stopped)
+    assert.equal(f.calls.download, 1, stopped)
+    await f.ready(release)
+    await f.tick(30_000)
+    assert.equal(f.calls.install, 1, stopped)
+  }
+  assert.equal((await closed('idle', began)).calls.download, 0, 'or the app would close for it every day')
+  assert.equal((await closed('quit', began + gaveUp(13))).calls.download, 0, 'the installer itself gave up')
 })
 
 test('what was said of an update stays while the app checks by itself, also when that check fails, and goes once there is no release', async () => {
@@ -390,7 +424,7 @@ test('installer error restarts the stopped host and retry prepares it again', as
   await f.ready(release)
   f.updates.check()
   await settle()
-  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now() })
+  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now(), onQuit: false })
   await f.emit('error', new Error('signature rejected'))
   assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'install', error: 'signature', manual: true }])
   assert.equal(f.calls.resume, 1)
@@ -498,7 +532,7 @@ test('Quit with a staged update waits for the host then retries Quit once', asyn
   await settle()
   assert.equal(f.calls.quit, 1)
   assert.equal(f.calls.install, 0)
-  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now() }, 'an old copy opened while it installs yields')
+  assert.deepEqual({ ...f.preferences.get('updateInstalling') as object }, { version: release.version, from: '2.11.2', at: f.now(), onQuit: true }, 'an old copy opened while it installs yields')
   f.app.emit('before-quit', { preventDefault: () => assert.fail('prepared Quit must proceed') })
 })
 

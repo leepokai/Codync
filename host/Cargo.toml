@@ -90,7 +90,6 @@ resvg = { version = "0.51", default-features = false }
 zip = { version = "9.2.0", default-features = false, features = ["deflate"] }
 listeners = "0.6.1"
 mdns-sd = "0.21.7"
-boa_engine = "0.21.1"
 serde_yaml_ng = "0.10.0"
 
 [dev-dependencies]

@@ -116,29 +116,52 @@ fn a_silent_login_rests_for_five_minutes_or_the_one_model_whose_provider_is_sile
     assert_eq!(rested(&cfg), (key_of(&cfg), 5 * 60_000), "OpenCode's other providers may answer");
 }
 
-/// An agent that failed a turn may take it once more when its rest ends before the turn does. The one the user gave up
-/// on may not: they had the turn go on without it.
-#[tokio::test]
-async fn a_turn_doesnt_go_back_to_the_agent_the_user_gave_up_on() {
+/// Bot `id`, which has a second agent, in a turn that its first one has.
+async fn with_a_next_agent(id: &str) -> (TurboFixture, mpsc::UnboundedSender<Done>, mpsc::UnboundedReceiver<Done>) {
     crate::agent::init_runtime();
-    let dir = fixture_dir("silent-given-up");
-    let mut cfg = turbo_cfg("silent-given-up", &dir, None, false);
+    let dir = fixture_dir(id);
+    let mut cfg = turbo_cfg(id, &dir, None, false);
     cfg.fallbacks = vec![Fallback {
         backend: cfg.backend.clone(),
         command: Some(format!("python3 -X utf8 -u '{}'", dir.join("turbo_acp.py").display())),
         ..Fallback::default()
     }];
     let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-    let actor = &mut fixture.actor;
-    let (lane, (done_tx, _done_rx)) = (actor.lane.clone(), mpsc::unbounded_channel());
+    let (actor, (done_tx, done_rx)) = (&mut fixture.actor, mpsc::unbounded_channel());
+    let lane = actor.lane.clone();
     actor.start_turn(lane, &["m1".into()], "count the walnuts", false, &done_tx).await.expect("the turn starts");
+    (fixture, done_tx, done_rx)
+}
 
+fn out_of_usage() -> anyhow::Error {
+    RpcError { code: -32603, message: "out of usage".into(), kind: Some("rate_limit".into()) }.into()
+}
+
+/// An agent that failed a turn may take it once more when its rest ends before the turn does. The one the user gave up
+/// on may not: they had the turn go on without it.
+#[tokio::test]
+async fn a_turn_doesnt_go_back_to_the_agent_the_user_gave_up_on() {
+    let (mut fixture, done_tx, _done_rx) = Box::pin(with_a_next_agent("silent-given-up")).await;
+    let actor = &mut fixture.actor;
     assert!(actor.next_agent_after(Reason::Silent).is_some(), "the card offers the next agent");
     assert!(Box::pin(actor.fall_back(&WentSilent.into(), &done_tx)).await, "which takes the turn");
     end_rest(&actor.hub, &actor.base);
     assert_eq!(actor.next_agent_after(Reason::Silent), None, "a card of this one offers no way back");
-    let limit = RpcError { code: -32603, message: "out of usage".into(), kind: Some("rate_limit".into()) };
-    assert!(!Box::pin(actor.fall_back(&limit.into(), &done_tx)).await, "and no failure leads there");
+    assert!(!Box::pin(actor.fall_back(&out_of_usage(), &done_tx)).await, "and no failure leads there");
     let events = actor.hub.analytics.take_events();
     assert!(events.iter().all(|event| event["event"] != "fallback_missed"), "as it should be: {events:?}");
+}
+
+/// The agent the turn left first may have come back by the time the next one has been silent for so long. The card then
+/// has both ways, and the user picked the one that keeps the turn where it is.
+#[tokio::test]
+async fn an_agent_started_again_keeps_the_turn_though_the_one_before_it_can_answer_again() {
+    let (mut fixture, done_tx, _done_rx) = Box::pin(with_a_next_agent("silent-stays")).await;
+    let actor = &mut fixture.actor;
+    assert!(Box::pin(actor.fall_back(&out_of_usage(), &done_tx)).await, "the next agent takes the turn");
+    assert_eq!(actor.step(), Some(1));
+    end_rest(&actor.hub, &actor.base);
+    assert!(actor.next_agent_after(Reason::Silent).is_some(), "the card offers to go back to the first one");
+    Box::pin(actor.start_again("", &done_tx)).await;
+    assert_eq!(actor.step(), Some(1), "the agent that was started again has the message");
 }

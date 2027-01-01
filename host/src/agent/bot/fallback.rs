@@ -114,6 +114,8 @@ pub(super) struct Relay {
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
+    /// The same, but on the agent the turn has (`resend_attempt`), also when one before it can answer again by now.
+    stays: bool,
     /// The turn's prompt went out to one of them ([`Actor::prompt_goes_out`]).
     sent: bool,
     /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
@@ -169,6 +171,19 @@ struct Moved {
 }
 
 impl Relay {
+    /// What the turn before knew is forgotten: a new one starts, whose messages failed on the agents `tried` already.
+    fn new_turn(&mut self, tried: Vec<String>) {
+        self.tried = tried;
+        self.given_up.clear();
+        self.failed.clear();
+        self.signed_out.clear();
+        self.stopped = None;
+        self.held = None;
+        self.sent = false;
+        self.restarted = false;
+        self.must_reopen = None;
+    }
+
     /// What this attempt alone knew is forgotten: a new attempt, or a hidden turn, starts.
     fn new_attempt(&mut self) {
         self.exhausted = false;
@@ -249,12 +264,7 @@ impl Actor {
     /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked to check what
     /// was left and report instead. It stays this turn, so what holds it (`turn_carried`) holds the next agent too.
     pub(super) fn relay_own_turn(&mut self, towards_goal: bool) {
-        self.relay.tried.clear();
-        self.relay.given_up.clear();
-        self.relay.failed.clear();
-        self.relay.signed_out.clear();
-        self.relay.stopped = None;
-        self.relay.held = None;
+        self.relay.new_turn(Vec::new());
         self.relay.sent = true;
         self.relay.new_attempt();
         self.relay.line = None;
@@ -281,15 +291,7 @@ impl Actor {
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: what they already failed on still counts (`passed`).
-            self.relay.tried = tried::kept(&self.hub.store, &self.cfg.id, entries);
-            self.relay.given_up.clear();
-            self.relay.failed.clear();
-            self.relay.signed_out.clear();
-            self.relay.stopped = None;
-            self.relay.held = None;
-            self.relay.sent = false;
-            self.relay.restarted = false;
-            self.relay.must_reopen = None;
+            self.relay.new_turn(tried::kept(&self.hub.store, &self.cfg.id, entries));
         }
         self.relay.goes_on = None;
         self.relay.new_attempt();
@@ -297,7 +299,8 @@ impl Actor {
         self.relay.attempt = Some(Attempt::new(lane.clone(), entries.to_vec(), text.to_owned()));
         self.keep_turn();
         let now = now_ms();
-        let target = self.pick_step(now);
+        let stays = std::mem::take(&mut self.relay.stays);
+        let target = self.step().filter(|_| stays).unwrap_or_else(|| self.pick_step(now));
         self.left_signed_out_before(target, now);
         let from = self.cfg.clone();
         let was = self.step();
@@ -930,6 +933,7 @@ impl Actor {
         let Some(attempt) = self.relay.attempt.clone() else { return false };
         self.close_attempt(true);
         self.relay.retrying = true;
+        self.relay.stays = true;
         match self.start_turn(attempt.lane, &attempt.entries, &attempt.text, false, done_tx).await {
             Ok(()) if attempt.entries.is_empty() => self.turn_text = self.room_words(),
             Ok(()) => {}

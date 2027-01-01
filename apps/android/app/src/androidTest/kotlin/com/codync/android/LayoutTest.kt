@@ -5,6 +5,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import android.graphics.Bitmap
@@ -36,6 +38,8 @@ class LayoutTest {
         connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = (1..5).map {
             Bot("bot-$it", "Bot $it", lastMessage = "A recent reply", unread = if (it == 1) 12 else 0)
         })
+    /** Reached, and able to start a thread: the Threads tab waits for nothing. */
+    private val starting = state.copy(hello = buildJsonObject { put("startThread", true) })
     private val computers = hasContentDescription("Computers,", substring = true)
 
     @Test fun theBotListShowsFiveRowsAndKeepsActionsOnDemand() = compose.withPreviewAccounts(computer) { accounts ->
@@ -120,9 +124,11 @@ class LayoutTest {
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
         // A cold start: the link is counted while the account loads, before the tabs first show.
         val context = mutableStateOf(app.copy(loading = true))
-        compose.setContent { Hosted { CodyncApp(context.value, mapOf(computer.id to state), accounts) } }
+        compose.setContent { Hosted { CodyncApp(context.value, mapOf(computer.id to starting), accounts) } }
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Threads) }
         compose.onNode(tab("Threads")).assertIsSelected()
+        // No thread was opened yet: the tab has a new one.
+        compose.onNodeWithText("New thread with Bot 1").assertIsDisplayed()
         // Usage and the computers open as sheets over the tab in front, which stays as it was.
         compose.runOnUiThread { context.value = app.copy(navigationRequest = 2, navigationPage = LinkPage.Usage) }
         compose.onNodeWithText("Usage").assertIsDisplayed()
@@ -218,6 +224,125 @@ class LayoutTest {
         compose.onNode(tab("Bots")).assertDoesNotExist()
         keyboard(0)
         compose.onNode(tab("Bots")).assertIsDisplayed()
+    }
+
+    @Test fun theThreadsTabKeepsItsThreadWhileANewOneIsLeftWithoutAWord() = compose.withPreviewAccounts(computer) { accounts ->
+        // It waits behind others, so there is nothing to load yet.
+        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+        val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
+        compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+        compose.setContent {
+            // What the tab shows is the account's.
+            val live by accounts.state.collectAsState()
+            Hosted { CodyncApp(app.copy(threads = live.threads), mapOf(computer.id to busy), accounts) }
+        }
+        val thread = compose.onNodeWithTag("thread-title")
+        compose.onNode(tab("Threads")).performClick()
+        thread.assertIsDisplayed()
+        // The tabs stay under a thread. A second tap opens a new one in its place.
+        compose.onNode(tab("Threads")).performClick()
+        compose.onNodeWithText("New thread with Bot 1").assertIsDisplayed()
+        thread.assertDoesNotExist()
+        compose.onNode(tab("Bots")).performClick()
+        compose.onNode(tab("Threads")).performClick()
+        thread.assertIsDisplayed()
+    }
+
+    @Test fun aNewThreadSaysWhoItIsWithInTheMiddleOnlyWhereThatHasRoomWhole() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to starting), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        val intro = compose.onNodeWithText("New thread with Bot 1")
+        // What TalkBack finds in the page's bar instead.
+        val spoken = compose.onNodeWithContentDescription("New thread with Bot 1")
+        intro.assertIsDisplayed()
+        spoken.assertIsNotDisplayed()
+        // All but the box and the choices over it, as on a small phone.
+        keyboard(compose.activity.window.decorView.height * 7 / 10)
+        intro.assertIsNotDisplayed()
+        spoken.assertIsDisplayed()
+        compose.onNodeWithContentDescription("What should it work on?").assertIsDisplayed()
+        keyboard(0)
+        intro.assertIsDisplayed()
+        spoken.assertIsNotDisplayed()
+    }
+
+    @Test fun aLongNewThreadStaysUnderTheButtonToTheList() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to starting), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        keyboard(compose.activity.window.decorView.height * 6 / 10)
+        compose.onNodeWithContentDescription("What should it work on?").performTextInput((1..8).joinToString("\n") { "Line $it of what it should do" })
+        // The choices over the box end at that button, and the box keeps its row of buttons.
+        val list = compose.onNodeWithTag("open-drawer").getUnclippedBoundsInRoot()
+        val who = compose.onNodeWithTag("thread-who").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$who starts under $list", who.top >= list.bottom)
+        compose.onNodeWithContentDescription("Send").assertIsDisplayed()
+    }
+
+    @Test fun aNewThreadsBoxIsEmptyOnceItsWordsWentWithTheThreadTheyStarted() = compose.withPreviewAccounts(computer) { accounts ->
+        val store = requireNotNull(accounts.store(computer.id))
+        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+        val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
+        val box = compose.onNodeWithContentDescription("What should it work on?")
+        fun holds(words: String) = box.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(words)))
+        fun type(words: String) {
+            box.performTextInput(words)
+            compose.runOnIdle { assertEquals(words, store.state.value.drafts[NEW_THREAD_DRAFT]?.text) }
+        }
+        fun leaveForTheThread() {
+            compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+            compose.waitForIdle()
+            box.assertDoesNotExist()
+        }
+        // The tab in front, tapped again.
+        fun startAnother() = compose.onNode(tab("Threads")).performClick()
+        // The computer has them ([beginThread]).
+        fun wordsWent() = compose.runOnUiThread { store.editDraft(NEW_THREAD_DRAFT, "") }
+        compose.setContent {
+            val live by accounts.state.collectAsState()
+            val kept by store.state.collectAsState()
+            Hosted { CodyncApp(app.copy(threads = live.threads), mapOf(computer.id to busy.copy(drafts = kept.drafts)), accounts) }
+        }
+        compose.onNode(tab("Threads")).performClick()
+        leaveForTheThread()
+        startAnother()
+        type("Add a test")
+        // Come back to while they are still on their way, sent from the page before.
+        leaveForTheThread()
+        startAnother()
+        holds("Add a test")
+        wordsWent()
+        holds("")
+        // They went while another thread was in the tab.
+        type("And the docs")
+        leaveForTheThread()
+        wordsWent()
+        startAnother()
+        holds("")
+    }
+
+    @Test fun aConversationGoesBackToTheThreadItWasOpenedFrom() = compose.withPreviewAccounts(computer) { accounts ->
+        val own = listOf(ShownChat(computer.id, "bot-1"))
+        val conversation = own + ShownChat(computer.id, "bot-2")
+        val chats = mutableStateOf(own)
+        val front = mutableStateOf(AppTab.Threads)
+        compose.setContent {
+            Hosted {
+                MainTabs(app.copy(chats = chats.value), listOf(starting), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, front.value, { front.value = it }) { _, tabs ->
+                    tabs.leading()
+                }
+            }
+        }
+        fun show(next: List<ShownChat>, tab: AppTab) {
+            compose.runOnUiThread { chats.value = next }
+            // The tab follows what the account shows.
+            compose.runOnIdle { front.value = tab }
+        }
+        for (from in listOf(AppTab.Threads, AppTab.Bots)) {
+            show(own, from)
+            show(conversation, AppTab.Bots)
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.runOnIdle { assertEquals(from, front.value) }
+        }
     }
 
     /** Tells the app of a keyboard [height] px tall: the emulator's own may stay away. */

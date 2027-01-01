@@ -30,7 +30,7 @@ A card is needed as long as one of these is true:
 
   For a fallback this holds only until an agent above it answers a turn. That the agent above could try again isn't enough: one that comes back only to fail would take the card away and bring it back each time.
 
-A [routine that waits for a login](../routines.md#failed-runs-routinesretryrs) goes by the same rule, so it doesn't wait for a sign-in whose card is gone, and its card stays as long as it waits.
+A [routine that waits for a login](../routines.md#failed-runs-routinesretryrs) goes by the same rule, so it doesn't wait for a sign-in whose card is gone, and its card stays as long as it waits. As the host starts, both go for a fallback once its runs would start above it.
 
 ## When a card goes
 

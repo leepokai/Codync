@@ -3,7 +3,8 @@
 //! notice a sign-in done outside Codync), and the user is told once. It runs again as soon as its login works: a
 //! sign-in finished in Codync, any turn on that login that went through, the agent installed, the bot moved to
 //! another agent, or the user running it or switching it back on. Also once an agent above that login in the bot's chain
-//! answers, as its runs start there (`market::agent_sign_in::unneeded`, by the rule the login's card goes by).
+//! answers, or could as the host starts, as its runs start there (`market::agent_sign_in::unneeded`, by the rule the
+//! login's card goes by).
 use super::{Arc, Hub, LockExt, Routine, Routines, State, Status, cancel_run, now_ms};
 use crate::agent::login_profiles::Login;
 use serde::{Deserialize, Serialize};
@@ -86,7 +87,8 @@ pub enum Via {
     User,
     /// Its agent is installed now.
     Installed,
-    /// Its bot moved to another agent, or no longer runs that one.
+    /// Its bot moved to another agent, or no longer runs that one: also found as the host starts, its runs starting
+    /// above that agent.
     AgentChanged,
 }
 
@@ -219,6 +221,12 @@ impl Routines {
     /// `bot`'s routines that wait for a login they no longer need (`over`) run again from their next fire.
     pub fn stop_waiting_for(&self, store: &crate::store::Store, bot: &str, via: Via, over: impl Fn(&Login) -> bool) {
         self.stop_waiting(store, via, |r| r.bot_id == bot && r.setup_wait.as_ref().is_some_and(|w| over(&w.login())));
+    }
+
+    /// The bots with a routine that waits for its agent.
+    pub fn waiting_bots(&self) -> std::collections::BTreeSet<String> {
+        let state = self.state.locked();
+        state.routines.iter().filter(|r| r.setup_wait.is_some()).map(|r| r.bot_id.clone()).collect()
     }
 
     /// Whether a routine of `bot`'s that is on waits for `login`.

@@ -158,15 +158,7 @@ pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<St
 pub(super) fn answered(hub: &Hub, cfg: &BotConfig) {
     let (store, bot, key) = (&hub.store, cfg.owner(), fallback::key_of(cfg));
     let took = |chain: &BotConfig| fallback::step_of(chain, &key);
-    let row = store.bot(bot).unwrap_or_else(|error| {
-        tracing::warn!(bot, error = format!("{error:#}"), "couldn't tell which routines still need a login");
-        None
-    });
-    if let Some(threads) = row.map(|row| fallback::threads(&row.config))
-        && let Some(step) = took(&threads)
-    {
-        hub.routines.stop_waiting_for(store, bot, Via::Answered, |login| !needs(store, &threads, login, Some(step)));
-    }
+    end_waits(hub, bot, Via::Answered, took);
     let_go(hub, |card| {
         let kept = !card.is_of(bot)
             || !card.chains().any(|chain| took(chain).is_some())
@@ -175,6 +167,21 @@ pub(super) fn answered(hub: &Hub, cfg: &BotConfig) {
         let found = if of_thread(&card.entry).is_some() { Stage::Over } else { Stage::Answered };
         Ok((!kept).then(|| card.stage(store, found)))
     });
+}
+
+/// Ends the waits of `bot`'s routines for the logins below the step that takes their runs (`takes`; none: unknown, and
+/// they stay), and for those its threads no longer run.
+fn end_waits(hub: &Hub, bot: &str, via: Via, takes: impl Fn(&BotConfig) -> Option<usize>) {
+    let store = &hub.store;
+    let row = store.bot(bot).unwrap_or_else(|error| {
+        tracing::warn!(bot, error = format!("{error:#}"), "couldn't tell which routines still need a login");
+        None
+    });
+    if let Some(threads) = row.map(|row| fallback::threads(&row.config))
+        && let Some(step) = takes(&threads)
+    {
+        hub.routines.stop_waiting_for(store, bot, via, |login| !needs(store, &threads, login, Some(step)));
+    }
 }
 
 /// Looks for cards nobody needs, now and every ten minutes: neither a change nor an answer tells of a task that ended, a
@@ -193,14 +200,19 @@ pub fn watch(hub: &Arc<Hub>) {
 }
 
 /// Lets go of the cards nobody needs, found at `stage`. As the host starts, also of one for a fallback while turns would
-/// start above it, unless a routine waits for that login; not later, as an agent above that only comes back to fail
-/// again would have the card back each time.
+/// start above it, and routines stop waiting for that login: an older version left both as their bot moved to another
+/// agent (#1861). Not later, as an agent above that only comes back to fail again would have the card back each time.
 fn look(hub: &Hub, stage: Stage) {
     let (store, now) = (&hub.store, now_ms());
     let starts = |chain: &BotConfig| match stage {
         Stage::Left => fallback::first_step(store, chain, now, |_| false),
         _ => None,
     };
+    if let Stage::Left = stage {
+        for bot in hub.routines.waiting_bots() {
+            end_waits(hub, &bot, Via::AgentChanged, starts);
+        }
+    }
     let waited_for = |card: &Card| card.chains().any(|chain| hub.routines.wait_for(chain.owner(), &card.login));
     let_go(hub, |card| {
         let kept = card.needed(store, starts) || card.holds(store)? || waited_for(card);
@@ -423,13 +435,29 @@ mod tests {
     async fn the_card_of_a_login_a_routine_waits_for_stays_with_it() {
         let hub = hub();
         let cfg = bot(&hub);
+        thread_card(&hub, "bot", "thread-run", "gone");
+        hub.store.delete_bot("thread-run").unwrap();
+        crate::routines::setup::wait_for_test(&hub, "bot", &own("gone"));
+        look(&hub, Stage::Over);
+        assert_eq!(waiting(&hub), ["gone"]);
+        answered(&hub, &cfg);
+        assert!(!hub.routines.wait_for("bot", &own("gone")), "its next run starts on the bot's own agent");
+        assert_eq!(waiting(&hub), [] as [String; 0]);
+    }
+
+    /// An older version left a routine waiting for the agent its bot had moved off, which stays behind the new one, and
+    /// the card with it (#1861).
+    #[tokio::test]
+    async fn a_routine_left_waiting_for_an_agent_below_the_bots_own_runs_again_as_the_host_starts() {
+        let hub = hub();
+        bot(&hub);
         thread_card(&hub, "bot", "thread-run", "low");
         hub.store.delete_bot("thread-run").unwrap();
         crate::routines::setup::wait_for_test(&hub, "bot", &own("low"));
+        let left = || (waiting(&hub).len(), hub.routines.wait_for("bot", &own("low")));
+        look(&hub, Stage::Over);
+        assert_eq!(left(), (1, true), "the agent above it may only have come back to fail again");
         look(&hub, Stage::Left);
-        assert_eq!(waiting(&hub), ["low"]);
-        answered(&hub, &cfg);
-        assert!(!hub.routines.wait_for("bot", &own("low")), "its next run starts on the bot's own agent");
-        assert_eq!(waiting(&hub), [] as [String; 0]);
+        assert_eq!(left(), (0, false));
     }
 }

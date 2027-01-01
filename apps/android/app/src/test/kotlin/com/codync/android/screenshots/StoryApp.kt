@@ -385,7 +385,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     /** One-off: with the keyboard up in each field that shows, what a drag down and a tap beside it do. */
     fun walkKeyboard(name: String) {
         val names = fields().map(::called)
-        val lines = names.withIndex().filterNot { (_, label) -> CHAT_BOX.containsMatchIn(label) }.map { (i, label) ->
+        val lines = names.withIndex().reversed().filterNot { (_, label) -> CHAT_BOX.containsMatchIn(label) }.map { (i, label) ->
             val nth = names.take(i).count { it == label }
             val results = listOf("drag edge", "drag middle", "tap").map { how ->
                 val said = try { gesture(label, nth, how) } catch (e: Throwable) { "ERROR ${e.javaClass.simpleName} ${e.message?.replace("\n", " ")?.take(90)}" }

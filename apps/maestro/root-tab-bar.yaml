@@ -25,6 +25,18 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar
+# A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does.
+- swipe:
+    start: 30%, 40%
+    end: 85%, 40%
+    duration: 300
+- extendedWaitUntil:
+    visible:
+      id: "close-drawer"
+    timeout: 10000
+- takeScreenshot: root-tab-bar-swiped-open
+- runFlow: subflows/close-drawer.yaml
+- assertVisible: "Ask ${output.bot.name}"
 - runFlow: subflows/show-threads.yaml
 - tapOn: "New thread"
 - extendedWaitUntil:

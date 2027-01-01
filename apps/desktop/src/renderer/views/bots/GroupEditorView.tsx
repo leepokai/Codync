@@ -81,9 +81,9 @@ export function GroupEditorView({ group }: { group: Bot }) {
       <IconButton title={fill(tr('Remove {name}'), { name: bot.name })} icon="xmark" className="group-remove" onClick={leave} />
     </MemberRow>
   )
-  /** A bot not in it yet, which a click adds. */
-  const candidate = (bot: Bot, join: () => void, line?: string) => (
-    <Action key={bot.id} className="whole-row group-choice press" aria-label={fill(tr('Add {name}'), { name: bot.name })} onClick={join}>
+  /** A bot not in it yet, which a click adds; one of another `computer` is read out with that. */
+  const candidate = (bot: Bot, join: () => void, computer?: string, line?: string) => (
+    <Action key={bot.id} className="whole-row group-choice press" aria-label={fill(tr('Add {name}'), { name: bot.name })} aria-description={computer && fill(tr('On {computer}'), { computer })} onClick={join}>
       <MemberRow bot={bot} line={line} dimmed>
         <Icon name="plus.circle" size={18} color="var(--secondary)" />
       </MemberRow>
@@ -124,7 +124,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
             candidates.map((bot) => candidate(bot, () => toggle(bot.id))),
             byComputer(elsewhere).flatMap(({ computer, bots }) => [
               <CandidatesHeading key={computer} computer={computer} bots={bots} />,
-              ...bots.map((bot) => candidate(asBot(bot), () => toggleRemote(bot), bot.online ? undefined : fill(tr('Asked once {computer} is back'), { computer }))),
+              ...bots.map((bot) => candidate(asBot(bot), () => toggleRemote(bot), computer, bot.online ? undefined : fill(tr('Asked once {computer} is back'), { computer }))),
             ]),
           ] : candidates.length + elsewhere.length ? (
             <Action className="whole-row group-choice press" onClick={() => setAdding(true)}>

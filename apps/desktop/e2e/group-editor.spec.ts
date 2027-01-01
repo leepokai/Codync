@@ -155,6 +155,32 @@ test("a group's long name and description are read whole in its editor, and its 
   }
 })
 
+test("a bot of another computer that a group's editor offers is read out with its computer", async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const made: string[] = []
+  try {
+    made.push((await echoBot(page, `Far editor e2e ${stamp}`)).id)
+    const name = `Far editor group ${stamp}`
+    made.push((await api<{ bot: Group }>(page, 'createBot', { name, description: '', kind: 'group', members: [...made] })).bot.id)
+    const { tell } = await holdGroupBots(page)
+    await tell([{ id: 'far-1@laptop', name: 'Far 1', about: '', computer: 'laptop', online: true, cloud: false }])
+    await rosterRow(page, name).click()
+    const members = page.locator('.details-members')
+    if (!(await members.isVisible())) await page.locator('.title-pill').click()
+    await members.getByRole('button', { name: 'Add Member', exact: true }).click()
+
+    const editor = editorOf(page)
+    await editor.getByRole('button', { name: 'Add Member', exact: true }).click()
+    await expect(editor.getByText('laptop', { exact: true })).toBeVisible()
+    await expect(editor.getByRole('button', { name: 'Add Far 1', exact: true })).toHaveAccessibleDescription('On laptop')
+  } finally {
+    await page.reload().catch(() => {}) // Asks its computer itself again.
+    for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
 test("Edit Profile in the sidebar opens a group's own editor, a hidden one's too, and a bot's settings for a bot", async ({}, info) => {
   const { browser, page } = await attach()
   const stamp = Date.now()

@@ -2,7 +2,7 @@
 //! The view owns no transcript: each construction reads the permitted lane again.
 use super::{Actor, Entry, Lane, READ, Store, unheard};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Destination {
     Continuing,
     Returning(i64),
@@ -101,6 +101,6 @@ mod tests {
         };
         assert_eq!(range(reset.seq), [(known.id, known.rev), (update.id.clone(), update.rev)]);
         assert_eq!(range(known.seq), [(update.id, update.rev)]);
-        assert!(range(update.seq).is_empty());
+        assert_eq!(range(update.seq), [] as [(String, i64); 0]);
     }
 }

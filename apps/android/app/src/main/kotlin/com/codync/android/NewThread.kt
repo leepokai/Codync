@@ -185,7 +185,8 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     // It opens as it has room, and fades when that changes.
     val seen = fits?.let { animateFloatAsState(if (it) 1f else 0f, Motion.fade(), label = "Intro").value }
     Layout(listOf<@Composable () -> Unit>({
-        Column(Modifier.padding(horizontal = Space.s24), Arrangement.spacedBy(Space.s12), Alignment.CenterHorizontally) {
+        // Clear of the bar and of the box, too.
+        Column(Modifier.padding(horizontal = Space.s24, vertical = Space.s8), Arrangement.spacedBy(Space.s12), Alignment.CenterHorizontally) {
             if (bot != null) BotAvatar(bot.bot, bot.state.bots, 72.dp)
             else if (plain != null) AgentIcon(agentRegistry(plain, login.backend), 56.dp)
             if (words != null) Text(words, Modifier.semantics { heading() }, style = Type.title2.semibold, color = Palette.text, textAlign = TextAlign.Center)

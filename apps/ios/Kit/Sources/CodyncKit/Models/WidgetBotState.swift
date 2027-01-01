@@ -21,4 +21,8 @@ public struct WidgetBotState: Equatable, Sendable {
         line = bot.isBusyOutside ? bot.outsideLine() : ""
         lastAt = bot.lastAt
     }
+
+    public func recoversOutsideChange(_ bot: Bot, computerId: ComputerID) -> Bool {
+        id == bot.id && self.computerId == computerId && status != bot.outsideStatus && bot.outsideStatus != bot.status
+    }
 }

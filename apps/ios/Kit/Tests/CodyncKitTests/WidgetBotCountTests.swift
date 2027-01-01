@@ -32,6 +32,9 @@ func botsWidgetCountLeavesGroupRoomsOut(familyName: String) throws {
         let next = WidgetBotState(bot, computerId: "mac")
         #expect(shown != next)
         #expect(next.status == status)
+        #expect(shown.recoversOutsideChange(bot, computerId: "mac") == (status != "idle"))
+        #expect(!next.recoversOutsideChange(bot, computerId: "mac"))
+        #expect(!shown.recoversOutsideChange(bot, computerId: "other"))
         shown = next
     }
     bot.lastMessage = "A new chat preview"

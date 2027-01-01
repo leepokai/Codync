@@ -6,7 +6,15 @@ public enum UsageWidgets {
     static let kinds = ["CodyncUsage", "CodyncProviderUsage", "CodyncClaudeUsage", "CodyncCodexUsage"]
 
     public static func reload() {
-        for kind in kinds { WidgetCenter.shared.reloadTimelines(ofKind: kind) }
+        reload(using: reloadKind)
+    }
+
+    static func reloadKind(_ kind: String) {
+        WidgetCenter.shared.reloadTimelines(ofKind: kind)
+    }
+
+    static func reload(using notify: (String) -> Void) {
+        for kind in kinds { notify(kind) }
     }
 
     public static func select(_ id: ComputerID, in storage: SharedStore.Context) {

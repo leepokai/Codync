@@ -559,8 +559,7 @@ enum BotsWidgetFeed {
         // Count the handled case once per transition, without recording the bot or its activity.
         if let shown, scope == currentScope, shown.count == signature.count,
            zip(shown, visible).contains(where: { old, item in
-               old.id == item.bot.id && old.computerId == item.ref.computerId &&
-                   old.status != item.bot.outsideStatus && item.bot.outsideStatus != item.bot.status
+               old.recoversOutsideChange(item.bot, computerId: item.ref.computerId)
            }) {
             Analytics.shared.capture(.widgetOutsideStatusRecovered)
         }

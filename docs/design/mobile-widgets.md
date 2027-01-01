@@ -4,26 +4,16 @@ description: Read before you change the iPhone's onboarding, widgets, Live Activ
 
 # Mobile onboarding 與 Widgets 設計
 
-連線與部署另見 [Cloudflare 測試](../guides/cloudflare-testing.md)。
+小工具顯示最近收到的 Bot 與 Thread 狀態。系統決定實際刷新時間，實機背景更新仍待驗證。排查刷新請看[資料與互動](#資料與互動)，測試連線或部署請看 [Cloudflare 測試](../guides/cloudflare-testing.md)。
 
 ## Contents
 
-- [參考方向](#參考方向)
 - [Onboarding 與帳號](#onboarding-與帳號)
 - [Widget 與 App 內預覽](#widget-與-app-內預覽)
 - [Live Activity 與 Dynamic Island](#live-activity-與-dynamic-island)
 - [資料與互動](#資料與互動)
 - [驗證](#驗證)
 - [Halftone 與 Thinking Orbs](#halftone-與-thinking-orbs)
-
-## 參考方向
-
-透過 iPhone Mirroring 參考兩款 App：
-
-- **Nowdex 的狀態首頁**：小型 provider 圖示、緊湊的用量卡片、細刻度進度條、標籤靠左／數值靠右、次要重置時間。
-- **Nomo 的 Home 設定頁**：簡短介紹、依實際狀態完成的設定清單、加入 widget 與編輯 widget 的分段教學。
-
-只參考上述頁面，未使用其程式碼或素材。
 
 ## Onboarding 與帳號
 

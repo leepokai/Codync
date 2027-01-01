@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import android.content.Context
 import androidx.compose.ui.draw.clip
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -439,11 +441,13 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
 @Composable fun PlainTextField(text: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, minLines: Int = 1, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     imeAction: ImeAction = ImeAction.Default, enabled: Boolean = true, keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction),
-    actions: KeyboardActions = KeyboardActions.Default) {
+    actions: KeyboardActions = KeyboardActions.Default, visualTransformation: VisualTransformation = VisualTransformation.None) {
     AsTyped(keyboard) {
-        BasicTextField(text, onChange, modifier.keepsSwipesWhileTyping(), enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
-            textStyle = style.copy(color = style.color.takeOrElse { Palette.text }), cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
-            decorationBox = plainDecoration(text.isEmpty(), prompt, style, singleLine))
+        var lines by remember { mutableIntStateOf(0) }
+        BasicTextField(text, onChange, modifier.keepsSwipesWhileTyping().keepsKeyboardWhileScrolled { lines > maxLines }, enabled = enabled, singleLine = singleLine,
+            minLines = minLines, maxLines = maxLines, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }), cursorBrush = SolidColor(Palette.accent),
+            keyboardOptions = keyboard, keyboardActions = actions, visualTransformation = visualTransformation, onTextLayout = { lines = it.lineCount },
+            decorationBox = plainDecoration(text.isEmpty(), prompt, style, maxLines))
     }
 }
 
@@ -454,15 +458,15 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     AsTyped(keyboard) {
         BasicTextField(value, onChange, modifier.keepsSwipesWhileTyping(), singleLine = singleLine, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }),
             cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
-            decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, singleLine))
+            decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, if (singleLine) 1 else Int.MAX_VALUE))
     }
 }
 
-private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, singleLine: Boolean): @Composable (@Composable () -> Unit) -> Unit = { field ->
+private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, maxLines: Int): @Composable (@Composable () -> Unit) -> Unit = { field ->
     val centered = style.textAlign == TextAlign.Center
     // A centered field spans its width, so its placeholder and empty cursor sit in the middle too.
     Box(contentAlignment = Alignment.CenterStart, propagateMinConstraints = centered) {
-        if (empty) Text(tr(prompt), style = style, color = Palette.tertiary, maxLines = if (singleLine) 1 else Int.MAX_VALUE)
+        if (empty) Text(tr(prompt), style = style, color = Palette.tertiary, maxLines = maxLines)
         field()
     }
 }

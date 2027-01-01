@@ -336,6 +336,8 @@ private final class KeyProxyField: UITextField, UITextFieldDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         delegate = self
+        // A drag on the picture is the computer's, with the keyboard up too.
+        KeyboardAway.leftOut.add(self)
         alpha = 0.02
         tintColor = .clear
         textColor = UIColor(Palette.text)

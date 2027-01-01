@@ -4,16 +4,16 @@ description: Read before you change the iPhone's onboarding, widgets, Live Activ
 
 # Mobile onboarding 與 Widgets 設計
 
-更新：2026-09-26。本文件描述 iOS onboarding、WidgetKit 與 ActivityKit 的目前設計。連線與部署另見 [Cloudflare 測試](../guides/cloudflare-testing.md)。
+小工具顯示最近收到的 Bot 與 Thread 狀態。系統決定實際刷新時間，實機背景更新仍待驗證。排查刷新請看[資料與互動](#資料與互動)，測試連線或部署請看 [Cloudflare 測試](../guides/cloudflare-testing.md)。
 
-## 參考方向
+## Contents
 
-透過 iPhone Mirroring 觀察已安裝的兩個 app，沿用它們已建立的資訊層級：
-
-- **Nowdex 的狀態首頁**：小型 provider 圖示、緊湊的用量卡片、細刻度進度條、標籤靠左／數值靠右、次要重置時間。
-- **Nomo 的 Home 設定頁**：簡短介紹、依實際狀態完成的設定清單、加入 widget 與編輯 widget 的分段教學。
-
-這次觀察到的是上述頁面，未完整操作兩款 app 的內部 widget 選擇頁。Codync 以自己的 SwiftUI 元件、角色圖示與教學重建這些模式，沒有匯入兩款 app 的程式碼、影片或素材。
+- [Onboarding 與帳號](#onboarding-與帳號)
+- [Widget 與 App 內預覽](#widget-與-app-內預覽)
+- [Live Activity 與 Dynamic Island](#live-activity-與-dynamic-island)
+- [資料與互動](#資料與互動)
+- [驗證](#驗證)
+- [Halftone 與 Thinking Orbs](#halftone-與-thinking-orbs)
 
 ## Onboarding 與帳號
 
@@ -23,7 +23,7 @@ description: Read before you change the iPhone's onboarding, widgets, Live Activ
 4. 完成後才顯示帳號入口；切換到沒有電腦的帳號，或解除配對後，入口仍保留，避免無法切回原帳號。
 5. 「帳號」代表 Codync 的 Google／Clerk 登入身分。帳號與 computer 是不同概念。
 
-目前完成條件沿用現有的配對資料儲存事件，不代表已驗證雲端登入或 host 當下在線。Welcome、配對與帳號電腦的選擇由 RootView 和帳號狀態共同決定。
+RootView 依帳號狀態選頁。完成配對不代表已登入或 host 在線。
 
 ## Widget 與 App 內預覽
 
@@ -96,7 +96,8 @@ Dynamic Island 固定黑底，文字採淺色；Lock Screen 卡片配合系統�
 - 切換帳號時由既有 App 流程重載 widgets；非同步用量請求保留原 storage context，避免舊回應寫入新帳號。
 - 切換或移除目前電腦時清除舊用量、bot 快取與偏好 URL；更新同一台電腦的地址則保留快取。
 - App 與 widget 的非同步用量回應都核對原始帳號 context 與 computer ID，避免切換途中收到的舊資料覆蓋新電腦。
-- Bot 新增、改名、活動變化、隱藏、刪除與清空都會更新 widget feed；刷新判斷包含 widget 實際顯示的欄位。
+- Bot 名單、名稱、活動、`outside.status`（含 Thread）、摘要或頭像改變時刷新。Android 連續收到狀態時先發布第一筆，再每隔至少 350 ms 發布最新一筆。
+- iOS 的最後使用電腦或其用量改變時，App 會一起通知 Usage、Provider、Claude 與 Codex。
 - Bot 連結帶有帳號與電腦範圍，舊 widget 的連結不會直接開啟其他帳號的 bot。
 - Provider widget 點擊開啟 Usage。Bot 的中尺寸可點擊個別 bot。
 - Widgets 顯示最近回報的狀態；即時聊天與審批在 App 完成。WidgetKit 排程由系統決定，不保證即時更新。
@@ -106,7 +107,7 @@ Dynamic Island 固定黑底，文字採淺色；Lock Screen 卡片配合系統�
 
 在 `apps/ios/Kit` 以 iOS 模擬器執行 `../../../tools/xcodebuild.sh test -scheme CodyncKit-Package` 檢查共用邏輯。系統 WidgetKit／ActivityKit 預覽在 `apps/ios/Widgets/WidgetPreviews.swift`。
 
-實機仍需分別確認加入 Home／Lock Screen widget、編輯 provider、跨帳號切換、背景刷新，以及 Live Activity／APNs 更新。共用圖片與 build 成功不等於這些系統整合已通過。[歷史檢查紀錄](../archive/mobile-widgets-verification-2026-09-26.md) 保留當時的測試範圍與操作限制。
+實機仍需分別確認加入 Home／Lock Screen widget、編輯 provider、跨帳號切換、背景刷新，以及 Live Activity／APNs 更新。[歷史檢查紀錄](../archive/mobile-widgets-verification-2026-09-26.md)。
 
 ## Halftone 與 Thinking Orbs
 

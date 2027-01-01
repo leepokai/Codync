@@ -2,9 +2,10 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// Computer management: every computer this iPhone can use or ask for — paired here and in the
-/// account, merged by computer ID — and the way to pair another.
+/// Computer management: every computer this iPhone can use or ask for — paired here and in the account, merged by
+/// computer ID — and the way to pair another. A page of the Account sheet (`pushed`), or a sheet of its own from a list's filter menu or a link.
 struct ComputersView: View {
+    var pushed = false
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
     @Environment(\.dismissModal) private var dismissModal
@@ -54,7 +55,7 @@ struct ComputersView: View {
             if let cloudMachine = accounts.cloudMachine { CloudComputerSection(store: cloudMachine) }
         }
         .refreshable { await refreshCloud() }
-        .page("Computer management", icon: "gearshape")
+        .page("Computer management", pushed: pushed, icon: "gearshape")
         .tracked(.screenViewed(.computers))
         .task { await refreshCloud() }
         .codyncSheet(isPresented: $addingComputer) {

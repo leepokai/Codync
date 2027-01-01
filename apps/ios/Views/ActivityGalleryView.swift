@@ -137,7 +137,6 @@ struct LockWidgetGalleryView: View {
             }
             .padding(Space.s20).frame(maxWidth: 560).frame(maxWidth: .infinity)
         }
-        .background(Palette.background)
         .page("Lock Screen widgets", pushed: true)
     }
 }

@@ -33,7 +33,7 @@ class LiveManagementTest {
             compose.runOnUiThread { store.openBot(null) }
             compose.onNodeWithContentDescription("New").performClick()
             compose.onNodeWithText("New group chat").performClick()
-            // The member tiles, not the roster rows behind the sheet (those share the bot's name).
+            // The form's rows, not the roster's behind the sheet (those share the bot's name).
             compose.onNode(hasContentDescription(member.name) and isSelectable()).performScrollTo().performClick().assertIsSelected()
             compose.onNode(hasContentDescription(parent.name) and isSelectable()).performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithContentDescription("Create").performClick()

@@ -1,16 +1,16 @@
 //! One run: a snapshot of the graph, then steps until only a bot or a person is left.
 
 use super::graph::BotState;
-use super::graph::loop_edges;
 use super::limits::{MAX_RUN_PAGE, MAX_STEPS, MAX_TEXT};
 use super::model::{Branch, Graph, Node, NodeKind, OutputTarget, RunSource, RunStatus, StepStatus, field_str, new_id};
 use super::store;
-use super::walk::{self, Action, Recorded};
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::remote::push::{AlertKind, Words, WorkflowLink};
 use crate::store::{EntryKind, Lane, Store, now_ms, run_session_key};
 use anyhow::{Context as _, Result, bail};
+use codync_workflow::walk::{Action, Recorded};
+use codync_workflow::{condition_branch, next_steps, scope_of};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -166,7 +166,11 @@ fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -
     let NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     let scope = scope_of(snapshot, from)?;
     let mut frozen = serde_json::to_value(snapshot)?;
-    frozen["returnNodes"] = json!(super::script::returned_agents(summary["script"].as_str().unwrap_or(""), snapshot));
+    frozen["returnNodes"] = json!(super::script::returned_agents(
+        crate::workflows::executor::known_harness,
+        summary["script"].as_str().unwrap_or(""),
+        snapshot
+    ));
     check_ready(snapshot, &scope)?;
     let run_id = new_id();
     let now = now_ms();
@@ -210,58 +214,6 @@ fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -
     dispatch_pushes(hub, &effects);
     hub.emit_workflow(json!({"type": "workflow", "change": "run", "workflowId": id, "runId": run_id}));
     run_detail(hub, &run_id)
-}
-
-fn scope_of(graph: &Graph, from: Option<&str>) -> Result<HashSet<String>> {
-    let steps: HashSet<String> = graph.nodes.iter().filter(|n| n.kind.is_step()).map(|n| n.id.clone()).collect();
-    let Some(from) = from else { return Ok(steps) };
-    if !steps.contains(from) {
-        bail!("That step is not in this workflow");
-    }
-    let forward = walk(graph, from, true);
-    let kind = graph.nodes.iter().find(|n| n.id == from).map(|n| n.kind);
-    if kind == Some(NodeKind::Trigger) {
-        let mut scope = forward;
-        scope.extend(walk_back(graph, &scope));
-        Ok(scope.into_iter().filter(|id| steps.contains(id)).collect())
-    } else {
-        Ok(forward.into_iter().filter(|id| steps.contains(id)).collect())
-    }
-}
-
-fn walk(graph: &Graph, start: &str, forward: bool) -> HashSet<String> {
-    let mut seen = HashSet::from([start.to_owned()]);
-    let mut queue = vec![start.to_owned()];
-    while let Some(id) = queue.pop() {
-        for edge in &graph.edges {
-            let next = if forward { edge.from == id } else { edge.to == id };
-            let other = if forward { edge.to.clone() } else { edge.from.clone() };
-            if next && seen.insert(other.clone()) {
-                queue.push(other);
-            }
-        }
-    }
-    seen
-}
-
-fn walk_back(graph: &Graph, seeds: &HashSet<String>) -> HashSet<String> {
-    let mut seen = HashSet::new();
-    let mut queue: Vec<String> = seeds.iter().cloned().collect();
-    while let Some(id) = queue.pop() {
-        for edge in &graph.edges {
-            if edge.to != id {
-                continue;
-            }
-            let other = graph.nodes.iter().find(|n| n.id == edge.from);
-            if other.is_some_and(|n| n.kind == NodeKind::Trigger) {
-                continue;
-            }
-            if seen.insert(edge.from.clone()) {
-                queue.push(edge.from.clone());
-            }
-        }
-    }
-    seen
 }
 
 /// A manual run with steps can start from those steps. A blank canvas, a script, or a
@@ -384,22 +336,15 @@ pub fn advance(hub: &Hub, run_id: &str) -> Result<Effects> {
         }
         let graph: Graph = serde_json::from_str(&run.graph)?;
         let steps = load_steps(&hub.store, run_id)?;
-        let open = steps.iter().any(|s| s.status.is_open());
         let actions = if run.status == "stopping" {
             Vec::new()
         } else {
-            let scope: HashSet<String> =
-                graph.nodes.iter().filter(|n| n.kind.is_step()).map(|n| n.id.clone()).collect();
-            walk::next_actions(&graph, &recorded(&steps), &scope_for_run(&graph, &run, &steps), &loop_edges(&graph))
-                .into_iter()
-                .filter(|action| scope.contains(action_node(action)))
-                .collect()
+            next_steps(&graph, &recorded(&steps), &scope_for_run(&graph, &run, &steps))
         };
         if actions.is_empty() {
             settle_run(hub, &run, &steps, &mut effects)?;
             return Ok(effects);
         }
-        let _ = open;
         for action in actions {
             apply(hub, &run, &graph, &action, &mut effects)?;
         }
@@ -483,19 +428,6 @@ fn apply(hub: &Hub, run: &RunRow, graph: &Graph, action: &Action, effects: &mut 
             }
         }
     }
-}
-
-fn condition_branch(node: &Node, input: &str) -> Branch {
-    let op = field_str(&node.fields, "op").unwrap_or("");
-    let value = field_str(&node.fields, "value").unwrap_or("");
-    let yes = match op {
-        "contains" => input.contains(value),
-        "equals" => input == value,
-        "regex" => regex::Regex::new(value).is_ok_and(|re| re.is_match(input)),
-        "empty" => input.trim().is_empty(),
-        _ => false,
-    };
-    if yes { Branch::Yes } else { Branch::No }
 }
 
 /// `started`: the output step's input, as `Action::Start` handed it over.
@@ -589,22 +521,18 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
                 Ok(())
             })?;
         }
-    } else if steps.iter().any(|s| s.status == StepStatus::Running) {
+    } else if let Some(status) = codync_workflow::pending(steps.iter().map(|s| s.status)) {
         hub.store.with_immediate(|tx| {
             Ok(tx.execute(
-                "UPDATE workflow_runs SET status = 'running', updated_at = ?2 WHERE id = ?1",
-                params![run.id, now_ms()],
+                "UPDATE workflow_runs SET status = ?2, updated_at = ?3 WHERE id = ?1",
+                params![run.id, status.as_str(), now_ms()],
             )?)
         })?;
-        return Ok(());
-    } else if steps.iter().any(|s| s.status == StepStatus::Approval) {
-        hub.store.with_immediate(|tx| {
-            Ok(tx.execute(
-                "UPDATE workflow_runs SET status = 'approval', updated_at = ?2 WHERE id = ?1",
-                params![run.id, now_ms()],
-            )?)
-        })?;
-        hub.emit_workflow(json!({"type": "workflow", "change": "run", "workflowId": run.workflow, "runId": run.id}));
+        if status == RunStatus::Approval {
+            hub.emit_workflow(
+                json!({"type": "workflow", "change": "run", "workflowId": run.workflow, "runId": run.id}),
+            );
+        }
         return Ok(());
     }
     let steps = load_steps(&hub.store, &run.id)?;
@@ -663,23 +591,8 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
 
 /// The run's status and error, read from each node's latest attempt: a retried step's older attempt no longer counts.
 fn outcome(stopping: bool, steps: &[StepRow]) -> (RunStatus, Option<String>) {
-    // Rows are in attempt order: a row is its node's latest when no later row has the same node.
-    // Kept in row order so the first failed step's error is stable.
-    let latest: Vec<&StepRow> = steps
-        .iter()
-        .enumerate()
-        .filter(|(i, s)| !steps[i + 1..].iter().any(|t| t.node_id == s.node_id))
-        .map(|(_, s)| s)
-        .collect();
-    let failed = latest.iter().find(|s| s.status == StepStatus::Failed);
-    let status = if stopping || (failed.is_none() && latest.iter().any(|s| s.status == StepStatus::Stopped)) {
-        RunStatus::Stopped
-    } else if failed.is_some() {
-        RunStatus::Failed
-    } else {
-        RunStatus::Done
-    };
-    (status, failed.and_then(|s| s.error.clone()))
+    let (status, failed) = codync_workflow::outcome(stopping, steps.iter().map(|s| (s.node_id.as_str(), s.status)));
+    (status, failed.and_then(|index| steps[index].error.clone()))
 }
 
 /// What a new step row holds about its node: where it stands, what went in and came out.
@@ -1422,7 +1335,7 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
     hub.store.with_immediate(|tx| {
         let snapshot: String =
             tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
-        super::script::draws(&snapshot)?;
+        super::script::draws(crate::workflows::executor::known_harness, &snapshot)?;
         if row.kind == "agent" && super::budget::exhausted(tx, run_id)? {
             return Err(crate::analytics::Refused::error("budget", "Workflow token budget exhausted"));
         }
@@ -1592,7 +1505,7 @@ fn upstream_text(store: &Store, workflow: &str, graph: &Graph, node: &str) -> Re
 mod tests {
     use super::*;
     use crate::analytics::tests::queued;
-    use crate::workflows::script::tests::{body, canvas};
+    use crate::workflows::script::fixtures::{body, canvas};
 
     #[test]
     fn only_an_explicit_script_run_can_overlap_an_open_run() {

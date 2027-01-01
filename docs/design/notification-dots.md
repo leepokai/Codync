@@ -45,13 +45,13 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
 
 - Never a number. When several apply, one shows: **amber > red > white**.
 - The three are one family: the same size and visual weight (a filled circle, no ring or icon), and a thread row's
-  status marks use the same dots. Size: 10 points in the phones' lists (rows, headings), 8 on a tab (phones) and
+  status marks use the same dots. Size: 10 points in the phones' lists (rows, headings), 9 on a tab (phones) and 8
   everywhere on the desktop (rows, headings, rail).
-- A tab's dot is a small unread dot at its icon's top-right corner, clear of the glyph. The iPhone draws it as the tab
-  badge's text, a `●` at a 10-point font (8 points across) on a clear badge (`TabDots.swift`), since the system bar
-  draws a badge's fill at its own large size; Android's tab bar draws an 8 dp circle. VoiceOver reads an iPhone tab's
-  dot as its `●`: the Liquid Glass bar ignores every accessibility label and value set on the item, its buttons or the
-  badge text (TalkBack says the dot's meaning).
+- A tab's dot stands at its icon's top-right corner in a ring of 2 in the page's color, which keeps it clear of the
+  glyph ([the row of tabs](ui-conventions/phone-navigation.md#the-row-of-tabs)). VoiceOver and TalkBack say its meaning
+  after the tab's name. An iPad keeps the system's bar along the top, where a dot is the tab badge's text, a `●` at a
+  10-point font (8 points across) on a clear badge (`TabDots.swift`): that bar draws a badge's fill at its own large size,
+  and VoiceOver reads the dot as its `●`, whatever label the item has.
 - A bot's chat has white and amber; red is for threads (a chat's failed turn says so in its row's preview line, in
   danger ink).
 - Stopping a thread of one's own isn't news: it ends without a red dot.
@@ -110,8 +110,8 @@ sign-in and another holds the task's message, that one.
   - The failed or stopped mark is the coral `dotFailed` on every thread row, not the saturated danger red.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
-  Threads dot counts only threads the user started. The Bots tab counts the bots' chats, not a workflow pinned there. The phones' Extensions tab has the
-  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#extensions),
+  Threads dot counts only threads the user started. The Bots tab counts the bots' chats, not a workflow pinned there. The phones' More tab has the
+  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#more),
   or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
   has the highest dot of the pages under it, and its menu shows each page's.
 - **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the

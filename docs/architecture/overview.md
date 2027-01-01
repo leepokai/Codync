@@ -6,6 +6,8 @@ description: Read when you need to know which part of Codync owns something, how
 
 Codync keeps agents and their working files on a computer. Clients address that computer's bots; the host owns execution, transcripts and authorization.
 
+Prefer [independent Rust crates](rust-crates.md) for cohesive, separable features. Keep dependencies one-way and test each library without the host.
+
 ## Contents
 
 - [Runtime paths](#runtime-paths)

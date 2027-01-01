@@ -2470,7 +2470,6 @@
   "Something else": "Altro",
   "Summarizing the earlier conversation…": "Riepilogo della conversazione precedente…",
   "Support": "Supporto",
-  "Switch account": "Cambia account",
   "Switch back": "Torna al precedente",
   "System": "Sistema",
   "System credential store": "Archivio credenziali di sistema",
@@ -4545,5 +4544,8 @@
   "Next field": "Campo successivo",
   "{count} open": "Aperti: {count}",
   "{online} of {count} online": "{online} di {count} online",
-  "No network yet": "Ancora nessuna rete"
+  "No network yet": "Ancora nessuna rete",
+  "Codync is still on version {version}": "Codync è ancora alla versione {version}",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "L'aggiornamento non è stato installato. Riprova oppure scarica di nuovo Codync da codync.dev. I tuoi bot e le tue chat restano.",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "Codync non può aggiornarsi da dove si trova ora. Spostalo nella cartella Applicazioni, aprilo da lì e aggiorna di nuovo."
 }

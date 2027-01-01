@@ -18,12 +18,12 @@ struct AccountSwitcherButton: View {
                     .foregroundStyle(Palette.secondary)
             }
         }
-        .accessibilityLabel(L10n.tr("Switch account"))
+        .accessibilityLabel(L10n.tr("Account"))
         .accessibilityValue(account.email ?? L10n.tr("Local pairing"))
     }
 }
 
-/// Who you're signed in as, and the other accounts on this iPhone.
+/// The Account sheet: the ways to Settings and Computers, who you're signed in as, and the other accounts on this iPhone.
 struct AccountSwitcherView: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountSession.self) private var account
@@ -31,22 +31,18 @@ struct AccountSwitcherView: View {
     @State private var confirmDelete = false
     @State private var pairing = false
     @State private var addingAccount = false
+    @State private var opened: Page?
+
+    private enum Page { case settings, computers }
 
     var body: some View {
         CardForm {
-            Button { pairing = true } label: {
-                HStack(spacing: Space.s12) {
-                    Image(systemName: "qrcode.viewfinder").font(.system(size: 22))
-                    Text(L10n.tr("Scan a computer's code")).font(.body.weight(.medium))
-                    Spacer(minLength: Space.s8)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
-                }
-                .foregroundStyle(Palette.text)
-                .padding(Space.s16)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-                .contentShape(Rectangle())
+            CardSection {
+                Button { opened = .settings } label: { RowLabel("Settings", systemImage: "gearshape.fill", chevron: true) }
+                Button { opened = .computers } label: { RowLabel("Computers", systemImage: "desktopcomputer", chevron: true) }
+                Button { pairing = true } label: { RowLabel("Scan a computer's code", systemImage: "qrcode.viewfinder", chevron: true) }
             }
-            .buttonStyle(PressScale())
+            .buttonStyle(.plain)
 
             profile
                 .frame(maxWidth: .infinity)
@@ -94,6 +90,12 @@ struct AccountSwitcherView: View {
         .animation(Motion.fade, value: account.errorMessage)
         .tracked(.screenViewed(.account))
         .onChange(of: account.userID) { _, _ in withAnimation(Motion.layout) { addingAccount = false } }
+        .navigationDestination(item: $opened) { page in
+            switch page {
+            case .settings: SettingsView()
+            case .computers: ComputersView(pushed: true)
+            }
+        }
         .codyncSheet(isPresented: $pairing) { PairingView(inModal: true) }
         .confirmation(account.email.map { L10n.fill(L10n.tr("Sign out of {name}?"), ["name": $0]) } ?? "Sign out of this account?", isPresented: $confirmSignOut,
                       message: "This iPhone stops getting the account's notifications and keeps its computers, so signing back in needs no scan. To take it off them, use Start over in Settings instead.") {

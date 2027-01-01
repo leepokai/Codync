@@ -53,6 +53,7 @@ import androidx.annotation.DrawableRes
     "chart.bar.doc.horizontal" -> R.drawable.sf_chart_bar_doc_horizontal
     "chart.bar.fill" -> R.drawable.sf_chart_bar_fill
     "checklist" -> R.drawable.sf_checklist
+    "checklist.bold" -> R.drawable.sf_checklist_bold
     "checkmark" -> R.drawable.sf_checkmark
     "checkmark.circle" -> R.drawable.sf_checkmark_circle
     "checkmark.circle.fill" -> R.drawable.sf_checkmark_circle_fill

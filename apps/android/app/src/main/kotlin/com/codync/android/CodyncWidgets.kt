@@ -73,7 +73,7 @@ import com.codync.android.design.characterAvatarBitmap
 import kotlin.math.roundToInt
 
 // The Home Screen widgets, drawn like the iOS widgets (CodyncKit `WidgetCards.swift`) and the
-// State tab's previews: Provider usage, Usage limits, Bots and Team.
+// State page's previews: Provider usage, Usage limits, Bots and Team.
 
 class ProviderWidget : CodyncWidget(WidgetKind.Provider)
 /** Claude Code's or Codex's usage, without a provider to choose (iOS `ClaudeUsageWidget`, `CodexUsageWidget`). */
@@ -408,7 +408,7 @@ internal fun widgetIntent(context: Context, feed: WidgetFeed, bot: WidgetBot? = 
     return intent
 }
 
-/** The launcher's picker preview: the State tab's sample data. */
+/** The launcher's picker preview: the State page's sample data. */
 internal fun sampleFeed(translate: (String) -> String): WidgetFeed = WidgetFeed(computerId = "sample", bots = WidgetPreview.bots(translate),
     botsAt = System.currentTimeMillis(), usage = WidgetPreview.usage, usageAt = System.currentTimeMillis())
 

@@ -4,26 +4,28 @@ import UIKit
 @testable import CodyncKit
 @testable import CodyncUI
 
-/// A group's form in a window, over the computer that has the group.
+/// A group's form in a window, over the computer that has the group, or has only its bot where the group is a new one.
 @MainActor private final class GroupForm {
     let remote = FakeRemote(.ready(.direct))
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     private let store: BotStore
     private let suite: String
 
-    init(name: String) async throws {
+    init(name: String? = nil) async throws {
         let (storage, suite) = context()
         self.suite = suite
         store = BotStore(computer: randomComputer("Mac"), storage: storage) { [remote] _ in remote }
         store.setActive(true)
         #expect(await until { await self.remote.subscribed })
         await remote.emit(botEvent("r", name: "Reviewer", rev: 1))
-        await remote.emit(#"{"type":"bot","bot":{"id":"g","kind":"group","name":"\#(name)","rev":2,"members":["r"]}}"#)
-        #expect(await until { self.store.bot("g") != nil })
-        let group = try #require(store.bot("g"))
-        window.rootViewController = UIHostingController(rootView: NavigationStack { GroupEditorView(group: group) }.environment(store))
+        if let name { await remote.emit(#"{"type":"bot","bot":{"id":"g","kind":"group","name":"\#(name)","rev":2,"members":["r"]}}"#) }
+        #expect(await until { self.store.bot(name == nil ? "r" : "g") != nil })
+        let group = store.bot("g")
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            if let group { GroupEditorView(group: group) } else { NewGroupView() }
+        }.environment(store))
         window.makeKeyAndVisible()
-        #expect(await until { self.window.firstTextView?.text == name })
+        #expect(await until { self.window.firstTextView?.text == name ?? "" })
     }
 
     /// The name's field, the first on the page, with the cursor at its end.
@@ -72,5 +74,22 @@ import UIKit
         field.insertText(" planning\nfor May")
         #expect(await until { field.text == "Sprint planning for May" })
         #expect(field.isFirstResponder)
+    }
+}
+
+@MainActor @Suite(.serialized) struct NewGroupTests {
+    /// The bots are picked first, and a keyboard would stand over them.
+    @Test func theKeyboardWaitsForATapOnTheName() async throws {
+        let form = try await GroupForm()
+        defer { form.close() }
+        #expect(await !until(1) { form.window.firstTextView?.isFirstResponder == true })
+        let field = try form.name()
+        // The line break goes once the form has taken the name in, so the Return after it is an edit of its own.
+        field.insertText("Sprint\n")
+        #expect(await until { field.text == "Sprint" })
+        field.insertText("\n")
+        #expect(await until { !field.isFirstResponder })
+        #expect(field.text == "Sprint", "Return ends the typing and creates nothing")
+        #expect(await !form.remote.calls.contains("createBot"))
     }
 }

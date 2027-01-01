@@ -5,7 +5,6 @@
 use super::process::Process;
 use crate::LockExt;
 use crate::events::Update;
-use crate::stdin::Stdin;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -108,7 +107,7 @@ pub enum Incoming {
 
 /// Where messages to the agent go: its stdin, or the socket of the shim that holds it ([`shimmed`]).
 enum Sink {
-    Pipe(Stdin),
+    Pipe(crate::stdin::Stdin),
     #[cfg(unix)]
     Shim(tokio::net::unix::OwnedWriteHalf),
 }
@@ -120,14 +119,7 @@ impl Sink {
         let written = match self {
             Self::Pipe(stdin) => stdin.write(line).await,
             #[cfg(unix)]
-            Self::Shim(socket) => {
-                let line = crate::shim::frame(&crate::shim::ToShim::Line { line });
-                async {
-                    socket.write_all(&line).await?;
-                    socket.flush().await
-                }
-                .await
-            }
+            Self::Shim(socket) => socket.write_all(&crate::shim::frame(&crate::shim::ToShim::Line { line })).await,
         };
         match written {
             // The agent exited before reading it.
@@ -415,7 +407,7 @@ impl Acp {
         // queue would stall this reader, and with it the response — a deadlock.
         let (tx, rx) = mpsc::unbounded_channel();
         let pending = Pending::default();
-        let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Pipe(Stdin::new(stdin))))));
+        let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Pipe(crate::stdin::Stdin::new(stdin))))));
 
         let tail = Arc::new(std::sync::Mutex::new(VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES)));
         let stderr_read = {

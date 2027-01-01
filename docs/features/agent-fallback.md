@@ -187,6 +187,7 @@ on the same account). Which failure moves to the next model on that login, and w
 |---|---|
 | `signedOut`, `outOfCredits`, `notStarting`, `silent`, `modeMissing` | The login: every step on it is passed over, and the login rests (but for `modeMissing`) |
 | `modelMissing`, `optionRefused` | That step alone, skipped without a rest |
+| `outOfCredits` with [some left](agent-fallback/error-words.md) | The model: a cheaper one may answer |
 | `providerAuth` | The model: the login stays signed in, and bots on its other providers go on |
 | `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits`, `silent` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that this turn can take, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
 

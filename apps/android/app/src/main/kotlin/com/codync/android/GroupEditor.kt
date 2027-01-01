@@ -1,5 +1,8 @@
 package com.codync.android
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +71,7 @@ import com.codync.android.design.*
                 store.saveGroup(draft) { dismiss() }
             }
         }
-        GroupPage({ GroupAvatar(faces.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) }, 84.dp) }, state.error) {
+        GroupPage({ GroupAvatar(faces.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) }, 84.dp) }) {
             CardSection {
                 row { GroupNameField(draft.name, defaultName) { draft = draft.copy(name = it) } }
                 row {
@@ -94,6 +97,9 @@ import com.codync.android.design.*
                 } else if (candidates.isNotEmpty() || others.isNotEmpty()) row({ adding = true }) { AddRow("plus") { Text(tr("Add Member")) } }
             }
             GroupLimits(draft.limits) { draft = draft.copy(limits = it) }
+            AnimatedVisibility(state.error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+                Text(tr(state.error.orEmpty()), style = Type.footnote, color = Palette.danger)
+            }
             CardSection { row({ confirmDelete = true }) { Text(tr("Delete group chat"), color = Palette.danger) } }
         }
     }

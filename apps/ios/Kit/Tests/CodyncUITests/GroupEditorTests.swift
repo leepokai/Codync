@@ -76,3 +76,17 @@ import UIKit
         #expect(field.isFirstResponder)
     }
 }
+
+@MainActor @Suite(.serialized) struct NewGroupTests {
+    /// The bots are picked first, and a keyboard would stand over them.
+    @Test func theKeyboardWaitsForATapOnTheName() async throws {
+        let form = try await GroupForm()
+        defer { form.close() }
+        #expect(await !until(1) { form.window.firstTextView?.isFirstResponder == true })
+        let field = try form.name()
+        field.insertText("Sprint\n")
+        #expect(await until { !field.isFirstResponder })
+        #expect(field.text == "Sprint", "Return ends the typing and creates nothing")
+        #expect(await !form.remote.calls.contains("createBot"))
+    }
+}

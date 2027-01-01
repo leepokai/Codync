@@ -170,15 +170,12 @@ textarea.field-box {
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
-  width: 84px;
+  width: 68px;
   padding: var(--space-2) 0;
   transition: transform var(--press);
 }
-/* A bot is picked by its name, so it stands there whole, over as many lines as it takes. */
 .create-member-name {
   max-width: 100%;
-  text-align: center;
-  overflow-wrap: anywhere;
 }
 .create-footer {
   padding: var(--space-12) var(--space-20) var(--space-20);

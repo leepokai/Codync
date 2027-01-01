@@ -54,7 +54,7 @@ public struct GroupEditorView: View {
                         .disabled(!canSave)
                 }
             }
-            GroupPage(faces: everyone, error: error) {
+            GroupPage(faces: everyone) {
                 Section {
                     GroupNameField(name: $name, prompt: defaultName)
                     TextField(L10n.tr("What this group works on"), text: $about, axis: .vertical)
@@ -63,6 +63,9 @@ public struct GroupEditorView: View {
                 }
                 memberGroup
                 if limits != nil { limitGroup }
+                if let error {
+                    Section {} footer: { Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger) }
+                }
                 if let group = model.bots[groupId] {
                     Section {
                         Button(L10n.tr("Delete group chat"), role: .destructive) { confirmDelete = group }

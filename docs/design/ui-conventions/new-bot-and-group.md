@@ -8,7 +8,7 @@ Both open from the + menu on every client, as one short sheet. What they don't a
 | | New bot | New group chat |
 |---|---|---|
 | Phones | Its avatar, the centered name, then the shapes and colors as wrapping centered grids, the picked one ringed | [The group's own page](#a-new-group-on-the-phones) |
-| Desktop (`NewBotView.tsx`) | The same | In the same layout: the picked bots' faces, the centered name, then the bots as a wrapping centered grid, each a face with its name under it, ringed when picked. The name wraps and is never cut |
+| Desktop (`NewBotView.tsx`) | The same | In the same layout: the picked bots' faces, the centered name, then the bots as a wrapping centered grid, each a face with its name under it, ringed when picked |
 | Terminal (`view/forms.rs`) | The bot settings form | The form a group is edited in, without what the group works on |
 
 ## A new group on the phones
@@ -19,4 +19,4 @@ It looks like the page the group is changed on later, in the same parts: `GroupP
 - **No row moves while bots are picked.** The name made of them stays on one line in the empty field. What there is to say of the ones picked (a bot on another computer takes part once it is allowed there) stands under the rows, over how the group answers.
 - **It opens with the keyboard down.** The bots are what matters, the name may stay empty, and the keyboard would cover the rows. New bot opens with the keyboard up: its name is the one thing typed there.
 - **Return ends the typing**, as in the editor. Only the checkmark in the header creates the group, so a name can be typed first and the bots picked after it.
-- **Why it couldn't be created** stands under the title, as in the editor why it couldn't be saved: in sight however far down the page is.
+- **Why it couldn't be created** stands under the title, in sight however many bots there are.

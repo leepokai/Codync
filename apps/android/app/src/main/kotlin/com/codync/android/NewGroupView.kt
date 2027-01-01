@@ -1,10 +1,15 @@
 package com.codync.android
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.GroupDraft
@@ -42,7 +48,12 @@ import com.codync.android.design.*
                 store.saveGroup(GroupDraft(name = name, members = here.map(Bot::id), remote = remote.ifEmpty { null })) { dismiss() }
             }
         }
-        GroupPage({ GroupAvatar(picked.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) }, 84.dp) }, state.error) {
+        // Over the rows, in sight however many there are.
+        AnimatedVisibility(state.error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {
+            Text(tr(state.error.orEmpty()), Modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s8), style = Type.footnote,
+                color = Palette.danger, textAlign = TextAlign.Center)
+        }
+        GroupPage({ GroupAvatar(picked.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) }, 84.dp) }) {
             CardSection { row { GroupNameField(name, picked.joinToString(", ") { it.name }.ifEmpty { "Name your group" }) { name = it } } }
             MembersSection("A bot on another computer takes part once you allow it there.".takeIf { remote.isNotEmpty() }) {
                 if (bots.isEmpty() && offered.isEmpty()) row {

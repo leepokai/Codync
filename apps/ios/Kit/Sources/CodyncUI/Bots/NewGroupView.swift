@@ -31,13 +31,24 @@ public struct NewGroupView: View {
                         .disabled(members.isEmpty)
                 }
             }
-            GroupPage(faces: picked, error: error) {
+            if let error {
+                // Over the rows, in sight however many there are.
+                Text(L10n.tr(error))
+                    .font(.footnote)
+                    .foregroundStyle(Palette.danger)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, Space.s20)
+                    .padding(.vertical, Space.s8)
+                    .transition(.opacity)
+            }
+            GroupPage(faces: picked) {
                 Section {
                     GroupNameField(name: $name, prompt: picked.isEmpty ? L10n.tr("Name your group") : defaultName)
                 }
                 memberGroup
             }
         }
+        .background(Palette.background)
         .task { offered = await model.groupCandidates() }
     }
 

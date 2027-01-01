@@ -5,41 +5,28 @@ import SwiftUI
 /// of the Usage screen's.
 struct GroupPage<Groups: View>: View {
     let faces: [Bot]
-    /// Why it couldn't be saved, over the page, where it is seen however far down that is.
-    var error: String?
     @ViewBuilder let groups: Groups
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let error {
-                Text(L10n.tr(error))
-                    .font(.footnote)
-                    .foregroundStyle(Palette.danger)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, Space.s20)
-                    .padding(.vertical, Space.s8)
-                    .transition(.opacity)
+        List {
+            Section {
+                GroupAvatar(members: faces, size: 84)
+                    .frame(maxWidth: .infinity)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
             }
-            List {
-                Section {
-                    GroupAvatar(members: faces, size: 84)
-                        .frame(maxWidth: .infinity)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
-                }
-                groups.listRowBackground(Palette.surface)
-            }
-            .listStyle(.insetGrouped)
-            .buttonStyle(RowPress())
-            .scrollContentBackground(.hidden)
-            .scrollIndicators(.hidden)
-            .scrollDismissesKeyboard(.interactively)
-            .contentMargins(.top, Space.s8, for: .scrollContent)
-            // A computer's name over its bots is a row lower than the others.
-            .environment(\.defaultMinListRowHeight, 0)
-            .animation(Motion.reduced(Motion.layout, reduceMotion), value: faces.map(\.id))
+            groups.listRowBackground(Palette.surface)
         }
+        .listStyle(.insetGrouped)
+        .buttonStyle(RowPress())
+        .scrollContentBackground(.hidden)
+        .scrollIndicators(.hidden)
+        .scrollDismissesKeyboard(.interactively)
+        .contentMargins(.top, Space.s8, for: .scrollContent)
+        // A computer's name over its bots is a row lower than the others.
+        .environment(\.defaultMinListRowHeight, 0)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: faces.map(\.id))
         .background(Palette.background)
     }
 }

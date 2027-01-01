@@ -110,7 +110,7 @@ function MemberChoices({ bots, members, toggle }: { bots: Bot[]; members: string
             <span className={`swatch ${on ? 'on' : ''}`}>
               <BotAvatar bot={bot} size={44} animated={false} />
             </span>
-            <Text size="caption" tone={on ? 'text' : 'secondary'} className="create-member-name">{bot.name}</Text>
+            <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{bot.name}</Text>
           </ToggleAction>
         )
       })}

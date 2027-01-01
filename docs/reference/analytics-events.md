@@ -36,6 +36,8 @@ host answers and sends it once the host is up.
 
 | Event | Sent by | When | Properties |
 |---|---|---|---|
+| `widget_updates_coalesced` | Android app | Intermediate updates were skipped and the newest pending state was delivered to the widget collector. Once per collection. For system refresh limits, see [mobile widgets](../design/mobile-widgets.md). | none |
+| `widget_outside_status_recovered` | iOS app | A bot in the same roster position changes its outside status independently of the chat. The app requests a redraw. This counts handled transitions. For what a redraw request can confirm, see [widget refresh limits](../design/mobile-widgets.md). | none |
 | `app_opened` | host `track` (desktop, TUI), iOS, Android | Desktop: each launch, once the host answers. TUI: each start. Phones: each return to the foreground. | desktop `at_login` (opened by the login item); phones `notifications` (`allowed`/`denied`/`not_asked`), `widgets` (count on the Home Screen) |
 | `window_opened` | host `track` (desktop) | The chat window is shown after being hidden (tray, dock, shortcut, second launch). A long-running menu bar app opens it many times per launch. | — |
 | `composer_pageup_scrolled_chat` | host `track` (desktop) | A PageUp in a message box found the conversation's view with spare scroll (the composer-measuring-copy bug returned, [#620](https://github.com/leepokai/Codync/pull/620)); at most once per box | — |

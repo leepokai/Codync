@@ -118,7 +118,7 @@ struct WidgetGalleryView: View {
                     sectionLabel("Choose the look")
                     SegmentedChoice(selection: Binding(
                         get: { usageIconStyle },
-                        set: { usageIconStyle = $0; WidgetCenter.shared.reloadTimelines(ofKind: "CodyncProviderUsage") }
+                        set: { usageIconStyle = $0; UsageWidgets.reload() }
                     ), options: [(UsageIconStyle.character.rawValue, "Character"), (UsageIconStyle.original.rawValue, "Original icon")])
                     Text(L10n.tr("Applies to Usage in the app and in widgets."))
                         .font(.caption).foregroundStyle(Palette.secondary)

@@ -1,7 +1,6 @@
 package com.codync.android
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -80,8 +79,7 @@ import com.codync.android.design.*
                         style = Type.subheadline.copy(color = Palette.secondary))
                 }
             }
-            CardSection("Members", footer = "The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.",
-                modifier = Modifier.animateContentSize(Motion.layoutSize)) {
+            MembersSection {
                 for (bot in picked) row { MemberRow(bot, state.bots) { RemoveButton(bot.name) { toggle(bot.id) } } }
                 for (bot in remote) row { MemberRow(bot.face, state.bots, bot.standing(group?.remoteMembers.orEmpty(), translator())) { RemoveButton(bot.name) { toggle(bot) } } }
                 if (adding) {
@@ -108,11 +106,14 @@ import com.codync.android.design.*
     DeleteGroupDialog(group, confirmDelete, { confirmDelete = false }) { group?.let { store.deleteBot(it) { dismiss() } } }
 }
 
-/** A group's name, whole however long: the field wraps, but what it holds is one line, and Return ends the typing. */
+/**
+ * A group's name, whole however long: the field wraps, but what it holds is one line, and Return ends the typing. What it is
+ * called until then ([prompt]) stays on one line, so that the rows under it don't move as bots are picked.
+ */
 @Composable internal fun GroupNameField(name: String, prompt: String, change: (String) -> Unit) {
     val focus = LocalFocusManager.current
     PlainTextField(name, { typed -> OneLine.edited(name, typed)?.let(change) ?: focus.clearFocus() }, Modifier.fillMaxWidth(), prompt,
-        imeAction = ImeAction.Done, actions = KeyboardActions(onDone = { focus.clearFocus() }))
+        maxLines = if (name.isEmpty()) 1 else Int.MAX_VALUE, imeAction = ImeAction.Done, actions = KeyboardActions(onDone = { focus.clearFocus() }))
 }
 
 /** Takes the member called [name] out, its glyph at the rows' edge, and no taller than the face. */

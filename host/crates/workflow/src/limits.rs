@@ -14,3 +14,8 @@ pub const MAX_PASSES: i64 = 20;
 pub const NOTE_TONES: [&str; 6] = ["yellow", "green", "blue", "violet", "orange", "gray"];
 pub const SHAPES: [&str; 4] = ["rectangle", "ellipse", "diamond", "triangle"];
 pub const ALIGNS: [&str; 3] = ["leading", "center", "trailing"];
+pub const MAX_PHASE_TITLE: usize = 80;
+pub const MAX_DESCRIPTION: usize = 2_000;
+pub const MAX_SCRIPT_CHARS: usize = 524_288;
+/// Parser nesting. Deeper source is rejected before the recursive parser runs.
+pub const SCRIPT_PARSE_DEPTH: usize = 64;

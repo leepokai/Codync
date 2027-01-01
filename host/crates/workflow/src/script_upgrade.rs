@@ -6,7 +6,7 @@ use std::ops::Range;
 
 type Edit = (Range<usize>, String);
 
-pub(in crate::workflows) fn convert(source: &str) -> Result<String> {
+pub fn convert(known: fn(&str) -> bool, source: &str) -> Result<String> {
     let (_, body) = parts(source)?;
     let mut input = tokens(body);
     let Some(first) = input.next().transpose()? else { return Ok(source.into()) };
@@ -106,7 +106,7 @@ pub(in crate::workflows) fn convert(source: &str) -> Result<String> {
         start = span.end;
     }
     converted.push_str(&body[start..]);
-    super::parse::check(&converted, &|_| crate::workflows::graph::BotState::Ok)
+    super::parse::check(known, &converted, &|_| crate::graph::BotState::Ok)
         .context("line 1: converted script needs review")?;
     Ok(converted)
 }
@@ -136,7 +136,9 @@ fn arguments(items: &[Part<'_>], open: usize) -> Result<Vec<Range<usize>>> {
 
 #[cfg(test)]
 mod tests {
-    use super::convert;
+    fn convert(source: &str) -> anyhow::Result<String> {
+        super::convert(|_| true, source)
+    }
     fn old(body: &str) -> String {
         format!(
             "export const meta = {{name:'T'}}\nexport default async function ({{ agent, output, pipeline }}) {{\n{body}\n}}"

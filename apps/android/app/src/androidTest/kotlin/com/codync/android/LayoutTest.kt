@@ -23,6 +23,8 @@ import androidx.core.view.WindowInsetsCompat
 import com.codync.android.core.*
 import com.codync.android.design.TAB_ROW_HEIGHT
 import com.codync.android.design.Text
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -344,6 +346,41 @@ class LayoutTest {
         wordsWent()
         startAnother()
         holds("")
+    }
+
+    @Test fun aNewThreadsWordsGoAlongToAnotherComputerWhereOthersWaited() {
+        val other = Computer("fixture-computer-00002", "Other computer", "fixture-2")
+        compose.withPreviewAccounts(computer, other) { accounts ->
+            val (here, there) = listOf(computer, other).map { requireNotNull(accounts.store(it.id)) }
+            fun draft(store: AppStore) = store.state.value.drafts[NEW_THREAD_DRAFT]?.text
+            runBlocking { for (store in listOf(here, there)) store.state.first { !it.loading } }
+            compose.runOnUiThread { there.editDraft(NEW_THREAD_DRAFT, "For the other one") }
+            compose.setContent {
+                val live by accounts.state.collectAsState()
+                val drafts = listOf(here, there).associate { store -> store.state.collectAsState().value.let { it.computer.id to it.drafts } }
+                Hosted {
+                    CodyncApp(app.copy(threads = live.threads, computers = listOf(computer, other)), mapOf(
+                        computer.id to starting.copy(drafts = drafts.getValue(computer.id)),
+                        other.id to starting.copy(computer = other, bots = listOf(Bot("bot-9", "Bot 9")), drafts = drafts.getValue(other.id))), accounts)
+                }
+            }
+            val box = compose.onNodeWithContentDescription("What should it work on?")
+            fun holds(words: String) = box.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(words)))
+            fun pick(bot: String) {
+                compose.onNodeWithTag("thread-who").performClick()
+                compose.onNodeWithText(bot).performClick()
+            }
+            compose.onNode(tab("Threads")).performClick()
+            box.performTextInput("Add a test")
+            pick("Bot 9")
+            holds("Add a test")
+            compose.runOnIdle { assertEquals("Add a test" to "For the other one", draft(there) to draft(here)) }
+            // The thread started there took them along.
+            compose.runOnUiThread { there.editDraft(NEW_THREAD_DRAFT, "") }
+            holds("")
+            pick("Bot 1")
+            holds("For the other one")
+        }
     }
 
     @Test fun aConversationGoesBackToTheThreadItWasOpenedFrom() = compose.withPreviewAccounts(computer) { accounts ->

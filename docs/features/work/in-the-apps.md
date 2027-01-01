@@ -122,15 +122,19 @@ How each client opens one and what its header holds: [conversation details](../.
 - **The message box** (**Message this thread**) shows where the host says `talk`, with + for files where it says
   `talkFiles`. Each client keeps a draft per task, apart from the chat's. The phones have no dictation there; the
   desktop has.
-- **A new thread's box on the phones** has one draft per computer, whoever the thread is with. Once the thread has come,
-  its page takes this one's place, and the next **New thread** opens empty. Known limits when the user goes back before
-  that (read in the code, not tried on a phone): the thread still starts once the computer has the message, and the next
-  **New thread** can show the words just sent, so that Send would start a second thread with them.
+- **A new thread's box on the phones** ([its page](../../design/ui-conventions/new-thread.md)) has one draft per
+  computer, whoever the thread is with; its words go along to a bot on another computer. Once the thread has come, its
+  page takes this one's place, and the next **New thread** opens empty, or with the words typed while the thread was on
+  its way. Known limits when the user goes back before that (read in the code, not tried on a phone): the thread still
+  starts once the computer has the message, and the next **New thread** can show the words just sent, so that Send would
+  start a second thread with them.
   - **Android** empties the draft only once the thread has come, or 10 seconds after the computer took the message
-    (`THREAD_START_MILLIS`). A page opened before that keeps the words: its box (`ThreadComposer`) reads the draft as it
-    opens and doesn't follow it afterwards, which a chat's box does.
-  - **iPhone** empties it as soon as the computer took the message, and the box follows. A page left before that stops
-    waiting for the answer, so the words stay in the draft.
+    (`THREAD_START_MILLIS`). Known limit: with words typed meanwhile it isn't emptied, and the words sent stay in front
+    of them. A page opened before that keeps the words: its box (`ThreadComposer`) reads the draft as it opens and as
+    the thread goes to another computer, and doesn't follow it otherwise, which a chat's box does.
+  - **iPhone** empties it as soon as the computer took the message, unless something was typed in that moment, and the
+    box follows: words typed from then on stand alone. A page left before that stops waiting for the answer, so the
+    words stay in the draft.
 - **A message that waits** offers **Edit**, **Send now** and **Remove**: under its bubble on the desktop, which reads
   **Queued**, and in the tray over the box on the phones, as a chat's.
 - **A thread that takes no message** has no box and one quiet line where its result has another owner: *Read only:

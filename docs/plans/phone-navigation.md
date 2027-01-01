@@ -29,6 +29,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: The drawer's header is laid out by us from system glass buttons. Why: a system toolbar 331 to 354 points wide drops the title, or folds Search and New into a menu.
 - 2026-12-31: A swipe is judged by where it would come to rest, never by a limit on its speed. Why: a limit missed gentle flicks in the prototype.
 - 2026-12-31: The parts go tab bar first, drawer after. Why: each step leaves a whole app, and the drawer then has one bar to move instead of the system's.
+- 2027-01-01: The desktop's ＋ over its thread list opens a new thread as the last one started there was too, and each device keeps its own. Why: one button works by one rule on every client, and the choice names a computer, so no one host could keep it for all of them.
 
 ## Parts
 

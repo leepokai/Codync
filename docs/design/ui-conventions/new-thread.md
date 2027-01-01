@@ -21,10 +21,11 @@ follow are in `NewThreadChoice` (CodyncKit, Android's `core`).
 | Pill | What its menu has |
 | --- | --- |
 | **Choose a bot**: who it is with | The bots that can start one, under their computer's name once they are on several. Then **No bot**, where a computer has `threadsWithoutBot`. |
-| **Workspace**: where it works. A folder's symbol (the network's, for one on another computer), the folder, and a branch when it gets a worktree | Without a bot, first the computers that can start one, where there is another than its own (which may have gone away). The folders: with a bot its projects, its default first, and its own; without one **Own folder**, a folder of its own (on an older host the home folder). **Browse other folders**: the `FolderPicker`, with the computer's recent folders and, with a bot, its other computers. In a git project of the bot, or in a folder on another computer, **Here** or **New worktree** (`hello.threadPlace`), with **Side by side** first where that is the bot's worktree mode. |
+| **Workspace**: where it works. A folder's symbol (the network's, for one on another computer), the folder, and a branch when it gets a worktree | Without a bot, first the computers that can start one, where there is another than its own (which may have gone away). The folders: with a bot its projects, its default first, and its own; without one **Own folder**, a folder of its own (on an older host the home folder). **Browse other folders**: the `FolderPicker`, with the computer's recent folders and, with a bot, its other computers. In a git project of the bot, or in a folder on another computer, **Here** or **New worktree** (`hello.threadPlace`). In such a project **Side by side** stands first where that is the bot's worktree mode. |
 | **Model**: what it runs on | The model panel. Without a bot, every agent ready on that computer, and the mode. With one, the models of the agent and login its threads start on (with Thread settings on, its threads' agent); the bot's own setup stays. |
 
-With a bot the permissions are picked on the desktop only.
+With a bot the permissions are picked on the desktop only. Known limit: the iPhone's menu shows three lines of **Side by
+side**'s explanation, so its end is cut at the largest text size before the accessibility ones.
 
 ## What it opens with
 
@@ -45,9 +46,10 @@ the model picked. It is kept for each account once the computer took the thread 
 
 `startThread`: with a bot only what was picked (`{cwd?, remote?, place?, model?}`), without one its whole `setup` (agent,
 login, folder, model with its settings, and mode). The send button is a spinner meanwhile (greyed on Android), and the
-three choices are off and faint: the thread goes as it was sent. Once the thread is there the page becomes its chat, so Back
-returns to the list; with none within 10 seconds it is the list, then the bot's Details (a thread without a bot: the
-list). A failure shows under the box in danger ink and keeps the text.
+three choices are off and faint: the thread goes as it was sent. Words typed meanwhile stay in the box, on Android behind
+the sent ones ([each phone's box](../../features/work/in-the-apps.md#a-threads-page)). Once the thread is there the page
+becomes its chat, so Back returns to the list; with none within 10 seconds it is the list, then the bot's Details (a
+thread without a bot: the list). A failure shows under the box in danger ink and keeps the text.
 
 ## On the desktop
 

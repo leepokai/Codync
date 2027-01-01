@@ -1,7 +1,7 @@
 //! Connection requests remain actionable in a terminal. Secrets stay in masked setup fields.
 use super::app::{After, App, Editor, Entry, Overlay};
 use super::l10n::{fill, tr};
-use super::manage::{Fields, Input, Reconnect, Submit, choice_label, missing_runtime, reconnect};
+use super::manage::{Fields, Input, Submit, choice_label, connect_signs_in, missing_runtime};
 use serde_json::{Value, json};
 
 const LINK_COPIED: &str = "Sign-in link copied. Finish in the browser, then Enter checks. Ctrl+X cancels.";
@@ -238,8 +238,7 @@ impl App {
                 }
                 f.inputs.clear();
                 f.cursor = 0;
-                // It never signed in, or its server refused the sign-in it holds: checking that again can't mend it.
-                if connector["auth"] == "signedOut" || reconnect(&connector) == Some(Reconnect::SignIn) {
+                if connect_signs_in(&connector) {
                     c.step = Step::Authorize;
                     f.choices = vec!["Sign in".into(), "Check again".into()];
                     f.choice = 0;

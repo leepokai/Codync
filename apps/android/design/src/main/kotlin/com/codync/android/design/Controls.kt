@@ -78,6 +78,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
@@ -502,9 +503,11 @@ private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, si
         val end = chevron.measure(Constraints())
         val gap = Space.s4.roundToPx()
         val said = words.measure(constraints.copy(minWidth = 0, minHeight = 0).offset(horizontal = -end.width - gap))
-        layout(said.width + gap + end.width, constraints.maxHeight) {
-            said.placeRelative(0, (constraints.maxHeight - said.height) / 2)
-            end.placeRelative(said.width + gap, (constraints.maxHeight - end.height) / 2)
+        // Its own 34, or what its parts take where only its width is asked for: the height is unbounded then.
+        val height = constraints.constrainHeight(maxOf(said.height, end.height))
+        layout(said.width + gap + end.width, height) {
+            said.placeRelative(0, (height - said.height) / 2)
+            end.placeRelative(said.width + gap, (height - end.height) / 2)
         }
     }
 }

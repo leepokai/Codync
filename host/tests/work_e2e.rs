@@ -118,6 +118,12 @@ fn task_prompts(host: &Host, bot: &str, title: &str) -> Vec<Value> {
     task_prompts_in(&host.workspace(bot), title)
 }
 
+/// Waits until the agent of the thread that does `title` has its brief. A turn whose agent hadn't heard its message yet
+/// starts again as it was after a restart, instead of being told that it was cut off.
+async fn briefed(host: &Host, bot: &str, title: &str) {
+    wait("the thread's brief", async || task_prompts(host, bot, title).pop()).await;
+}
+
 /// The servers the session `prompt` went to was given, by name.
 fn servers_of(host: &Host, bot: &str, prompt: &Value) -> Vec<String> {
     let started = host
@@ -308,7 +314,9 @@ async fn a_task_whose_thread_ends_its_turn_while_its_background_work_runs_is_not
     let working = task(&host, &bot, "Review", "working").await;
     let thread = working["thread"].clone();
     let pid_file = host.workspace(&bot).join("detached.pid");
-    let pid = wait("the background command", async || std::fs::read_to_string(&pid_file).ok()).await;
+    // There for a moment before its number is in it.
+    let written = async || std::fs::read_to_string(&pid_file).ok().filter(|pid| !pid.is_empty());
+    let pid = wait("the background command", written).await;
     let progress = "Report Review: briefed; no chat; started the review, waiting for it to finish";
     wait("the thread's turn to end", async || {
         finals(&host, &bot, &thread).await.contains(&progress.into()).then_some(())
@@ -1340,6 +1348,7 @@ async fn a_task_cut_off_by_a_host_restart_picks_up_and_still_reports() {
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD Long one|HOLD:long").await;
     let long = task(&host, &bot, "Long one", "working").await;
+    briefed(&host, &bot, "Long one").await;
     host.reply(&bot, "ADD Next|quick").await;
 
     host.restart(|_| {}).await;
@@ -3216,6 +3225,7 @@ async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_keep
     // have (it used to be marked failed). The thread still takes a message afterwards.
     host.reply(&bot, "ADD Long|HOLD:long").await;
     let long = task(&host, &bot, "Long", "working").await;
+    briefed(&host, &bot, "Long").await;
     let waited = tell(&host, &bot, &long, "after the restart?").await;
     host.restart(|_| {}).await;
     // Only the interrupted delegation reports. The queued question gets a local answer.

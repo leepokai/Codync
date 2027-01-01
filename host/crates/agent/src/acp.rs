@@ -12,8 +12,9 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
-use tokio::process::ChildStdin;
+#[cfg(unix)]
+use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{mpsc, oneshot};
 
 #[cfg(unix)]
@@ -28,6 +29,7 @@ pub mod claude;
 pub mod codebuddy;
 pub mod copilot;
 pub(crate) mod exit;
+pub mod failure_words;
 pub mod first_session;
 mod kimi;
 mod late_stop;
@@ -109,30 +111,26 @@ pub enum Incoming {
 
 /// Where messages to the agent go: its stdin, or the socket of the shim that holds it ([`shimmed`]).
 enum Sink {
-    Pipe(ChildStdin),
+    Pipe(crate::stdin::Stdin),
     #[cfg(unix)]
     Shim(tokio::net::unix::OwnedWriteHalf),
 }
 
 impl Sink {
-    /// One message as written: a line on stdin, a `Line` message to a shim.
-    fn bytes(&self, msg: &Value) -> Result<Vec<u8>> {
-        match self {
-            Self::Pipe(_) => {
-                let mut line = serde_json::to_vec(msg)?;
-                line.push(b'\n');
-                Ok(line)
+    /// Writes one message: a line on stdin, a `Line` message to a shim, which reads whatever its agent does.
+    async fn write(&mut self, msg: &Value) -> Result<()> {
+        let line = serde_json::to_string(msg)?;
+        let written = match self {
+            Self::Pipe(stdin) => stdin.write(line).await,
+            #[cfg(unix)]
+            Self::Shim(socket) => socket.write_all(&crate::shim::frame(&crate::shim::ToShim::Line { line })).await,
+        };
+        match written {
+            // The agent exited before reading it.
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
+                Err(Failure::error(FailureKind::Exited, "agent process exited"))
             }
-            #[cfg(unix)]
-            Self::Shim(_) => Ok(crate::shim::frame(&crate::shim::ToShim::Line { line: serde_json::to_string(msg)? })),
-        }
-    }
-
-    fn stream(&mut self) -> &mut (dyn AsyncWrite + Send + Unpin) {
-        match self {
-            Self::Pipe(stdin) => stdin,
-            #[cfg(unix)]
-            Self::Shim(socket) => socket,
+            written => Ok(written?),
         }
     }
 }
@@ -159,19 +157,8 @@ impl Writer {
             return Ok(false);
         }
         let sink = sink.as_mut().ok_or_else(|| Failure::error(FailureKind::Exited, "agent stopped"))?;
-        let line = sink.bytes(&msg)?;
-        let stream = sink.stream();
-        let written = async {
-            stream.write_all(&line).await?;
-            stream.flush().await
-        };
-        match written.await {
-            // The agent exited before reading it.
-            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
-                Err(Failure::error(FailureKind::Exited, "agent process exited"))
-            }
-            r => Ok(r.map(|()| true)?),
-        }
+        sink.write(&msg).await?;
+        Ok(true)
     }
 }
 
@@ -435,7 +422,7 @@ impl Acp {
         // queue would stall this reader, and with it the response — a deadlock.
         let (tx, rx) = mpsc::unbounded_channel();
         let pending = Pending::default();
-        let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Pipe(stdin)))));
+        let writer = Arc::new(Writer(tokio::sync::Mutex::new(Some(Sink::Pipe(crate::stdin::Stdin::new(stdin))))));
 
         let tail = Arc::new(std::sync::Mutex::new(VecDeque::<String>::with_capacity(exit::STDERR_TAIL_LINES)));
         let stderr_read = {

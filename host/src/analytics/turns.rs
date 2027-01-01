@@ -271,6 +271,32 @@ pub fn stop_forced(
     );
 }
 
+/// How a turn's start that waited on its agent went on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StalledStart {
+    /// The agent did what was asked of it, after the user allowed it.
+    Allowed,
+    /// The user turned it down.
+    TurnedDown,
+    /// The agent gave it up by itself.
+    Failed,
+    /// It never answered.
+    Timeout,
+    /// The user (or what else ends a turn) stopped the start.
+    Stopped,
+}
+
+/// `session_start_stalled`: before `agent` heard a turn's prompt, it kept `request` (an ACP session method, without
+/// `session/`) waiting: `asked`, a card asked the user something first, or it didn't answer.
+pub fn session_start_stalled(hub: &Hub, agent: &str, request: &str, outcome: StalledStart, seconds: u64, asked: bool) {
+    capture(
+        hub,
+        Event::SessionStartStalled,
+        obj(json!({"agent": agent, "request": request, "outcome": outcome, "seconds": seconds, "asked": asked})),
+    );
+}
+
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
 /// `login_profile`: the step it left or the one taking over runs on a login profile (never which). `step`: whether
 /// the next step is another model on the same login or another login. `done_bytes`: the size of what the agent taking
@@ -295,6 +321,8 @@ pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
     NotResent,
+    /// An agent the turn failed on could answer again (it signed in, its limit reset), and the turn ended all the same.
+    CameBack,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.

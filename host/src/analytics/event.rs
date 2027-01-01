@@ -212,6 +212,9 @@ pub enum Event {
     TurnStopped,
     /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
     StopForced,
+    /// Before it heard a turn's prompt, the agent asked the user something or didn't answer (`agent::bot::opening`):
+    /// such a turn couldn't be answered or stopped until 2.67.1.
+    SessionStartStalled,
     TurnFinished,
     /// A reply said something and then passed too ("Done. (pass)"), so the token was cut from it (`agent::bot::turn`);
     /// it was shown until 2.65.0.
@@ -395,6 +398,8 @@ pub enum Event {
     WorkflowReplayed,
     /// Final result of one scripted agent call, excluding schema retries.
     WorkflowStepRan,
+    /// Whether the host accepted a request to retry a workflow step.
+    WorkflowStepRetried,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
@@ -625,6 +630,9 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
+    /// A message of the user's still waited as the agent began its second turn by itself in the running one (`agent`,
+    /// `chat`): turns of its own go ahead of it.
+    OwnTurnBeforeMessage,
     /// An agent told to stop in two rounds it began after the user's Stop began a third (`agent`): that didn't end its goal.
     OwnTurnAfterStop,
     /// The user pressed Stop again, in a turn the agent began by itself right after a Stop pressed between two (`agent`,
@@ -871,6 +879,9 @@ pub enum Event {
     PlanViewed,
     /// A plan thread's plan opened as a tab of the desktop's panel, or found no tab for it.
     PlanTabOpened,
+    /// In a low desktop window More took the place of four of the rail's pages; one was opened from it.
+    RailMoreShown,
+    RailMoreUsed,
     /// Group by computer or Group by status was switched on the desktop's Bots or Threads list.
     ListLayoutChanged,
     /// A folded Threads heading showed a coral mark: whose thread gave it and whether bot threads' status shows.
@@ -1103,6 +1114,7 @@ impl Event {
             Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",
             Self::StopForced => "stop_forced",
+            Self::SessionStartStalled => "session_start_stalled",
             Self::TurnFinished => "turn_finished",
             Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",
@@ -1186,6 +1198,7 @@ impl Event {
             Self::WorkflowWorktree => "workflow_worktree",
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
+            Self::WorkflowStepRetried => "workflow_step_retried",
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
@@ -1276,6 +1289,7 @@ impl Event {
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",
+            Self::OwnTurnBeforeMessage => "own_turn_before_message",
             Self::OwnTurnAfterStop => "own_turn_after_stop",
             Self::StopBetweenRoundsLost => "stop_between_rounds_lost",
             Self::ThreadSettled => "thread_settled",
@@ -1398,6 +1412,8 @@ impl Event {
             Self::PreviewOpened => "preview_opened",
             Self::PlanViewed => "plan_viewed",
             Self::PlanTabOpened => "plan_tab_opened",
+            Self::RailMoreShown => "rail_more_shown",
+            Self::RailMoreUsed => "rail_more_used",
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",

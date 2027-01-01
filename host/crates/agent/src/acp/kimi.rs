@@ -254,7 +254,7 @@ mod tests {
             let (answer, waits) = oneshot::channel();
             self.asked += 1;
             let compaction = Asked::by(method, params);
-            self.pending.locked().insert(self.asked, Waiter { answer, compaction });
+            self.pending.locked().insert(self.asked, Waiter { answer, prompt: method == "session/prompt", compaction });
             waits
         }
 

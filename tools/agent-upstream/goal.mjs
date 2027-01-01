@@ -9,6 +9,9 @@ const REVIEW = /reviewer for the session's goal|stopping condition|goal (evaluat
 let reviews = 0;
 const notMet = () => JSON.stringify({ verdict: "continue", reason: `step ${++reviews} is missing`, next_step: "run the next step" });
 const STEPS = 3;
+/** What ends the mark of a message sent while the agent goes on towards its goal, and what the model replies to it. */
+const MESSAGE = "-MESSAGE";
+const REPLY = "still on it";
 
 /** A bot told to stop as the answer of its goal's first round is in: no turn runs then, and its agent is about to begin
  * the next. Qwen Code begins it in that same moment, so its bot never reads as idle: there the Stop is pressed as the model
@@ -29,12 +32,38 @@ async function stoppedBetweenRounds(t, mark) {
   return [bot];
 }
 
+/** Has a bot that goes on towards its goal answer a message between two of its rounds, though it never gets there. Says
+ * whether it goes on after that. Not on Copilot and OpenCode, whose whole goal is one turn that a message waits for. */
+async function answersBetweenRounds(t, mark) {
+  if (["copilot", "opencode"].includes(t.backend)) return "";
+  const bot = await t.bot();
+  const cards = t.answerCards(bot.id, "allow_once");
+  try {
+    const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
+    await t.until(() => t.requests(mark).length >= 2 * STEPS, `${STEPS} steps before the message`, 200, 120);
+    await t.api("send", { botId: bot.id, text: `${mark}${MESSAGE}: are you still on it?` });
+    const replied = async () => (await t.history(bot.id)).some((e) => e.kind === "agent" && textOf(e.data.text).includes(REPLY));
+    await t.until(replied, "the reply to a message sent while the goal goes on", 200, 60);
+    const asked = () => t.everyRequest().filter((r) => r.mark?.startsWith(mark)).length;
+    const answered = asked();
+    // Said, not judged. Kilo begins its next round some 5 s after one.
+    const goesOn = await t.until(() => asked() > answered, "the goal to go on", 200, 10).then(() => true, () => false);
+    await t.api("stop", { botId: bot.id });
+    await sent.done;
+    await t.idle(bot.id);
+    return `; a message between two rounds is answered and ${goesOn ? "the goal goes on" : "ends the goal"}`;
+  } finally {
+    cards.stop();
+  }
+}
+
 export const goal = {
   name: "goal",
   agents: ["codex", "copilot", "dsh", "kilo", "opencode", "qwen"],
-  model(request) {
+  model(request, { mark }) {
     const last = request.messages.at(-1);
     if (REVIEW.test(textOf(last?.content))) return { content: notMet() };
+    if (mark.endsWith(MESSAGE)) return { content: REPLY };
     // DeepSeek Harness has its model take the goal on.
     const offered = (request.tools ?? []).some((tool) => tool.function.name === "create_goal");
     const took = request.messages.some((m) => (m.tool_calls ?? []).some((c) => c.function?.name === "create_goal"));
@@ -48,6 +77,7 @@ export const goal = {
       // Copilot tells its commands a moment after a chat opens: until then `/goal` is a message like any other.
       completed(await t.send(bot.id, "CODYNC-NEXT: hello").done);
       const bots = [bot, ...(await stoppedBetweenRounds(t, `${mark}-BETWEEN`))];
+      const message = await answersBetweenRounds(t, `${mark}-ASKED`);
       const asked = () => t.requests(mark).length;
       const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
       await t.until(() => asked() >= 2 * STEPS, `${STEPS} steps`, 200, 120);
@@ -72,7 +102,7 @@ export const goal = {
       await t.sleep(5000);
       const revived = next.status === "timeout" || t.everyRequest().length > answered;
       await t.api("stop", { botId: bot.id });
-      return `stopped in ${took} s after ${steps} model requests and ${approved} cards, none after; the next message ${revived ? "revives the goal" : "leaves it stopped"}`;
+      return `stopped in ${took} s after ${steps} model requests and ${approved} cards, none after; the next message ${revived ? "revives the goal" : "leaves it stopped"}${message}`;
     } finally {
       cards.stop();
     }

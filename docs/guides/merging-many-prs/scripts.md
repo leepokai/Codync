@@ -56,7 +56,7 @@ Each script's first lines say how to use it, and its test stands beside it (`<na
 | `pr-prove.mjs` | A bug fix whose test proves nothing | CI, on each pull request titled `fix` ([Prove](../test-stack/ci-jobs.md#the-prove-check)) |
 | `ci-burn-in.mjs` | A new flaky test shows up later, on somebody else's pull request | CI, when a pull request changes desktop specs or Android flows ([burn-in](../test-stack/ci-jobs.md#burn-in)) |
 | `claude-review.py` | The model that reviews must not be able to post, or to run the code it reads. This checks its answer and posts it from a job of its own | CI, once for each pull request ([the reviewers](../after-code-change/reviewers.md#the-reviewers)) |
-| `ui-screenshots/post.mjs` | A screen changes and nobody looks. It shows each one before and after, and asks for a reason | The agent that settles the reviews ([UI screenshots](../after-code-change.md#ui-screenshots)) |
+| `ui-screenshots/run.mjs` and `text-fit.mjs` | A change to a shared style moves screens nobody opened, or a longer word runs out of its box. The first shows which screens differ, the second which texts don't fit | Anyone, by hand ([UI screenshots](../ui-screenshots.md)) |
 | `flaky-report.mjs` | Guessing which test is flaky. It ranks them from CI's logs | Anyone, by hand ([ranking](../test-stack/flaky.md#ranking-flaky-tests)) |
 
 ## Refusing a mistake

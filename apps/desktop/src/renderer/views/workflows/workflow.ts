@@ -56,6 +56,7 @@ export interface Graph {
 }
 
 export interface WorkflowSummary {
+  starterOwner?: string
   location?: { project?: string; file: string }
   id: string
   title: string
@@ -105,6 +106,7 @@ export interface WorkflowStep {
   phase?: string | null
   agents?: string[]
   moreStates?: Record<string, number>
+  canRetry?: boolean
   foldedUnder?: string
   id: string
   nodeId: string
@@ -124,7 +126,13 @@ export interface WorkflowStep {
   title: string
 }
 
+// Older hosts offered Retry on every failed canvas node.
+export function canRetryNode(step: Pick<WorkflowStep, 'canRetry' | 'status'>): boolean {
+  return step.canRetry ?? step.status === 'failed'
+}
+
 export interface RunDetail extends RunSummary {
+  workflowId?: string
   graph: Graph
   steps: WorkflowStep[]
 }

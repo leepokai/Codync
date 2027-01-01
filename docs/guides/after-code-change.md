@@ -10,7 +10,7 @@ Every code change of our own goes through this, from the moment it is written. I
 
 1. **Write it, simplify it, make it work.** Our own change at the [standard or full tier](after-code-change/tiers-and-tests.md#tiers) first goes through Claude Code's built-in `/simplify`: it cleans up only the lines the diff adds or changes (reuse, simplification, efficiency), behavior identical, and writes what would touch code outside the diff in the pull request's Notes instead of changing it. It looks for no bugs and checks nothing itself, so the tests of what it touched run again and none of the steps after it is skipped. A light change, and someone else's pull request (the [local reviewer](after-code-change/reviewers.md#the-local-reviewer) refactors there), skip it. Then walk the flows you changed end to end, on this computer, and fix what fails: three rounds at most, then stop and report. A computer walks [its own app](test-stack/who-tests-what.md), while Android's side and the host's Rust tests run [in cloud CI](test-stack/in-the-cloud.md#in-a-change): the branch is pushed, only the flows and tests the change picks run there meanwhile, and the pull request waits for both. A flow `dev` already fails is noted and left alone. No pull request until it passes.
 2. **Pull request into `dev`.** CI's fast checks (formatting, clippy, lint, typecheck, builds, unit tests, the host tests of what changed, `Prove`), Claude, Codex and Greptile [review it at once](after-code-change/reviewers.md#the-reviewers); the slow jobs (the e2e and the host's whole test suite) wait for [the final gate](pr-loops.md#the-outer-loop-final-gate). No push waits for tests on this computer, but for [Rust that only macOS runs](pr-loops.md#macos-own-rust-tests-before-a-push), on a Mac.
-3. **Settle what they found**, all together: one agent merges duplicates, checks each finding against the code, fixes the real bugs, gaps and red checks in one pass, pushes them [once](pr-loops.md#one-push-a-round), and replies to the rest. It starts once every check and reviewer is in, so one round takes everything. Rounds go on, with no cap, until no real finding or red check is left: each later round looks at what the last push brought, and nits and false alarms are answered and don't hold it. The [screens the change alters](#ui-screenshots) are explained here too. It stops and reports, unmerged, only on a finding that needs the user, a real one it couldn't fix, or a round that changed nothing on the same commit. A clean first round ends here.
+3. **Settle what they found**, all together: one agent merges duplicates, checks each finding against the code, fixes the real bugs, gaps and red checks in one pass, pushes them [once](pr-loops.md#one-push-a-round), and replies to the rest. It starts once every check and reviewer is in, so one round takes everything. Rounds go on, with no cap, until no real finding or red check is left: each later round looks at what the last push brought, and nits and false alarms are answered and don't hold it. It stops and reports, unmerged, only on a finding that needs the user, a real one it couldn't fix, or a round that changed nothing on the same commit. A clean first round ends here.
 4. **Walk it again**, only if those fixes changed code and only the flows they touched (Android's in the cloud again; each push has run the Rust tests of what changed), three rounds of fixing at most, then **docs**, on the final code. A commit from either is pushed and passes the gate like any other. Then [the final gate](pr-loops.md#the-outer-loop-final-gate) (made on Linux or Windows, [a Mac walks](test-stack/who-tests-what.md#a-mac-walks-what-only-it-builds) what only it builds meanwhile): the slow jobs the reviews deferred run on the settled head; a failed slow job is rerun once by the gate itself (a pass is flaky and merges), and a real failure is fixed and pushed, back to step 3 and then a new final gate. The docs step is handed what the walk and the reviews found: limits and platform differences they confirmed that the change doesn't fix go on the feature's page in `docs/features/` (and the manual when users meet them), never an unverified one as fact; a feature page that says something else needs its [manual page changed or a reason](user-docs.md#the-check); a change that builds a plan's last part writes what now stands in `docs/features/<feature>.md` and [moves the plan to the archive](writing-docs/plans.md#finish-or-drop-one), the record of its decisions.
 5. **Merge**, once [the gate](clean-code/pull-requests.md#into-dev-through-a-pull-request) passes on that head, the final gate included, then remove the worktree by script, the last command: `python3 -I tools/cleanup-dev-leftovers.py --after-merge <worktree>` removes it with its branch, sandbox and test devices as soon as its agent and task are done there ([cleaning up leftovers](dev-app/cleaning-up.md)); one with work the merge doesn't hold stays, and the report says why. It stops and reports instead while a Mac's walk is missing, or when a failure isn't this change's (`dev` has it too: that one is left alone) or a finding needs a product decision, and it never merges on a walk in which no check ran (every one `not_run`).
 
@@ -18,7 +18,6 @@ Every code change of our own goes through this, from the moment it is written. I
 
 - [Terminology](#terminology)
 - [Evidence](#evidence)
-- [UI screenshots](#ui-screenshots)
 - [Running it](#running-it)
 - [Review rounds and the final gate](#review-rounds-and-the-final-gate)
 - [The reviewers](#the-reviewers)
@@ -53,6 +52,8 @@ The pull request's *Evidence* table lists claim, evidence and who ran it. The wo
 
 ### Screenshots
 
+**A change to what an app shows has pictures of the screens it alters, before and after.** Whoever makes it takes them while walking it, of those screens only. Android's come from cloud CI, both sides from one run: add `--pictures` to the walk's [cloud command](test-stack/in-the-cloud.md#run-it). It draws all of the app's main screens and brings back the ones that differ, in [`before/` and `after/`](ui-screenshots.md#android-in-the-cloud): attach those the change is about. Nothing draws or compares an app's screens by itself: for a change that may move others too (a shared style, a component many pages use), [run the comparison](ui-screenshots.md#running-it).
+
 Screenshots and recordings never go into git, on any branch: a pushed picture stays in every clone for good. GitHub stores them instead, uploaded from the command line:
 
 ```sh
@@ -74,22 +75,6 @@ gh pr edit <n> --body-file body.md --attach ./after.png       # ![…](./after.p
 | CI's *Tool tests* | The same as the hook, over every commit of a pull request into `dev` |
 | *PR validation* | Added images and videos outside those folders, outside pull requests too |
 | The repository ruleset *No screenshot branches* | Creating a `pr-assets/…` branch on GitHub, for everyone, admins included; deleting an old one is allowed |
-
-## UI screenshots
-
-CI draws the desktop and Android apps' main screens before and after the change and lists on the pull request which ones differ ([UI screenshots](ui-screenshots.md)). The agent that runs the pull request looks at every one of them and says whether it is meant:
-
-```sh
-node tools/ui-screenshots/post.mjs <n>       # lists the changed screens and saves each, before and after side by side
-node tools/ui-screenshots/post.mjs <n> --meant 'chat-*, thread: the composer has the same sides as a card' --not-meant 'usage: …'
-```
-
-- **The full iPhone comparison is [optional](ui-screenshots.md#the-iphone).** Keep the [screenshots of the UI change](#screenshots).
-- **One the change doesn't mean is a finding like any other**: fix it, push, and explain the rest from the new pictures.
-- **A text that doesn't fit its box** fails a check of its own (`desktop-text`, `android-text`): [what to do](ui-screenshots.md#text-that-fits).
-- **Every changed screen needs a reason**, or nothing is posted. `*` lets one reason cover the screens one change of style moves. `--not-meant` is for a difference nobody wanted that stays, with why.
-- **The comment shows them**: for each reason up to three of its screens, before and after. A push that changes the pictures again asks for new reasons, and the older comment is folded away.
-- **Nothing is held up by it.** While a change is unexplained, the gate's line says `pictures=unexplained:android,desktop`, and it passes all the same: most changes are meant, and the pictures are there so that somebody looks.
 
 ## Running it
 

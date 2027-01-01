@@ -7,7 +7,7 @@
 /** Set to why, it lets one command run Android here. */
 export const SWITCH = 'CODYNC_ANDROID_HERE'
 
-const CLOUD = 'Commit, push, and run it there: `node tools/cloud-tests.mjs --tags <tags>`, or `--flows <file>.yaml`, `--instrumented <Class>`, `--gradle all` (docs/guides/test-stack/in-the-cloud.md).'
+const CLOUD = 'Commit, push, and run it there: `node tools/cloud-tests.mjs --tags <tags>`, or `--flows <file>.yaml`, `--instrumented <Class>`, `--gradle all`, `--pictures`, `--text-fit` (docs/guides/test-stack/in-the-cloud.md).'
 
 /** Why `what` (an emulator, Gradle) doesn't start here, and what to do instead; null in CI, and with a reason given. */
 export function androidRefusal(what, env = process.env) {

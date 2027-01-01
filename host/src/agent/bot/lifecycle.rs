@@ -314,14 +314,21 @@ impl Actor {
         self.kill_agent().await;
     }
 
-    /// Stops the agent's process: what it ran in the background goes with it (`background_lost`).
+    /// Stops the agent's process: what it ran in the background goes with it (`background_lost`). Whole, also where a
+    /// turn's start that waits on it is cut short (`open_session`).
     pub(super) async fn kill_agent(&mut self) {
         let Some(conn) = self.conn.take() else { return };
         self.forget_row();
-        conn.acp.kill().await;
         self.background_lost();
-        if let Some(locks) = conn.locks {
-            crate::sandbox::restore(&self.hub, &self.cfg, locks, crate::sandbox::Ran::Thread).await;
+        let (hub, cfg) = (self.hub.clone(), self.cfg.clone());
+        let stopped = tokio::spawn(async move {
+            conn.acp.kill().await;
+            if let Some(locks) = conn.locks {
+                crate::sandbox::restore(&hub, &cfg, locks, crate::sandbox::Ran::Thread).await;
+            }
+        });
+        if let Err(error) = stopped.await {
+            tracing::error!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't stop the agent");
         }
     }
 
@@ -392,7 +399,7 @@ impl Actor {
     }
 
     /// Ends session `sid` by `method`, which its agent takes.
-    async fn end_session(&mut self, sid: &str, method: &str) {
+    async fn end_session(&mut self, sid: &str, method: &'static str) {
         let closed = self.session_request(method, json!({ "sessionId": sid })).await;
         let Some(conn) = self.conn.as_mut() else { return };
         match closed {

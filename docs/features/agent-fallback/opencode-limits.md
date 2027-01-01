@@ -33,7 +33,7 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
   says "Resets 3:00 PM" on the model's own row. There, and on the phones' rows, only a usage limit gives a time; any
   other rest says why ("Out of credits", or "Provider refused" for a refused key or model). The desktop's and the
   terminal's rows say "Resting until 3:00 PM" then. The terminal says nothing where a model is picked.
-- **Many logins.** Each login in the list is tried once per turn, in order, and rests by itself, however many there are.
+- **Many logins.** Each login in the list is tried in order and rests by itself, however many there are.
 - **How long.** The times of the [table of reasons](../agent-fallback.md#when-the-bot-moves-on-fallbackreason): OpenCode
   has no usage reading per provider, so a used-up quota rests an hour at a time, or until the time its provider's words
   give as "Resets in 2h" (`refusal::resets_in_ms`; "Try again in 3 hours" isn't read). `retryAfterMs` isn't either:

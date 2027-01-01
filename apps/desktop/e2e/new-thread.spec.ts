@@ -9,7 +9,7 @@ import { api, attach, freezeHost, openPage, rosterRow, setPref, withPrefs, workB
 test('a + while a new thread is on its way leaves its page: it says why the thread did not start, and what is added meanwhile waits for the next one', async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
-  const restorePrefs = await withPrefs(page, { lastNewThread: null })
+  const restorePrefs = await withPrefs(page, { lastNewThread: null, threadsGroup: 'bot', foldedThreadSections: [] })
   const name = `On its way e2e ${Date.now()}`
   const gone = mkdtempSync(join(tmpdir(), 'codync-e2e-gone-'))
   const start = page.locator('.new-thread')
@@ -20,6 +20,7 @@ test('a + while a new thread is on its way leaves its page: it says why the thre
   try {
     botId = (await workBot(page, name)).id
     const ref = { computerId: (await rosterRow(page, name).getAttribute('data-roster-row'))!.replace(`/${botId}`, ''), botId }
+    const heading = start.getByRole('heading', { name: `New thread with ${name}` })
     const box = start.getByRole('textbox')
     const send = start.getByRole('button', { name: 'Send', exact: true })
     const plus = page.locator('.sidebar-header').getByRole('button', { name: 'New thread', exact: true })
@@ -35,7 +36,7 @@ test('a + while a new thread is on its way leaves its page: it says why the thre
     const open = async (setup: object) => {
       await setPref(page, 'lastNewThread', { ref, setup })
       await plus.click()
-      await expect(start.getByRole('heading', { name: `New thread with ${name}` })).toBeVisible()
+      await expect(heading).toBeVisible()
     }
 
     // Refused: its folder went away.
@@ -81,6 +82,22 @@ test('a + while a new thread is on its way leaves its page: it says why the thre
     await expect(box).toHaveAttribute('data-value', 'and then the drafts')
     await expect(chip('later.txt')).toBeVisible()
     await expect(chip('sent.txt')).toHaveCount(0)
+
+    // Sent from the + beside the bot's name: the header's leaves that page too, though alone it would open as the last thread was, with No bot.
+    await setPref(page, 'lastNewThread', { ref: { ...ref, botId: '' }, setup: {} })
+    await plus.click()
+    await expect(heading).toHaveCount(0)
+    const group = page.locator('aside.sidebar').getByRole('group', { name, exact: true })
+    await group.locator('.thread-section-toggle').hover()
+    await group.getByRole('button', { name: 'New thread', exact: true }).click()
+    await expect(heading).toBeVisible()
+    thaw = freezeHost()
+    await box.press('Enter')
+    await plus.click()
+    await expect(send).toBeDisabled()
+    await expect(heading).toBeVisible()
+    thaw()
+    await expect(page.locator('.thread-chat')).toContainText('and then the drafts')
   } finally {
     thaw?.()
     // A new thread's files are kept whoever it is with.

@@ -1,7 +1,7 @@
 ---
 description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved.
 status: building
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Phone navigation: three tabs, a drawer and a card page

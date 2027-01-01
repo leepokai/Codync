@@ -74,13 +74,9 @@ struct WorkflowRunView: View {
     }
 
     private func subtitle(_ run: WorkflowRunDetail) -> String {
-        if run.summary.isOpen { return L10n.tr(WorkflowCopy.status(run.status) ?? "Running") }
-        guard let ended = run.endedAt, let status = WorkflowCopy.status(run.status) else {
-            return L10n.tr(WorkflowCopy.status(run.status) ?? run.status)
-        }
-        let time = AppFormat.dateTime(Date(milliseconds: ended))
-        let duration = WorkflowCopy.duration(from: run.startedAt, to: ended)
-        return L10n.tr("\(status) · \(time) · \(duration)")
+        let time = AppFormat.dateTime(Date(milliseconds: run.endedAt ?? run.startedAt))
+        guard let ended = run.endedAt else { return time }
+        return "\(time) · \(WorkflowCopy.duration(from: run.startedAt, to: ended))"
     }
 
     private func orderedSteps(_ run: WorkflowRunDetail) -> [WorkflowStep] {
@@ -116,41 +112,39 @@ struct WorkflowRunView: View {
     private func stepCard(_ step: WorkflowStep) -> some View {
         let open = expanded.contains(step.id)
         let inputOpen = expandedInput.contains(step.id)
+        let logo = stepLogo(step)
         let live = step.status == "running" || step.status == "stopping"
         return VStack(alignment: .leading, spacing: Space.s10) {
             HStack(alignment: .center, spacing: Space.s10) {
-                Image(systemName: kindSymbol(step.kind))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Palette.text)
-                    .frame(width: 32, height: 32)
-                    .background(Palette.background, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
+                RunMark(status: step.status)
                 WordsRow {
                     Text(shownTitle(step))
                         .font(.body.weight(.medium))
                         .foregroundStyle(Palette.text)
-                        .lineLimit(2)
+                        .lineLimit(step.status == "approval" ? nil : 2)
                 } beside: {
-                    RunStatusPill(status: step.status)
+                    if let logo, let name = step.agents?.first {
+                        AgentIcon(registry: logo, size: 16).accessibilityElement().accessibilityLabel(name)
+                    }
+                    if let start = step.startedAt, let end = step.endedAt {
+                        Text(WorkflowCopy.duration(from: start, to: end))
+                            .font(.caption.monospacedDigit()).foregroundStyle(Palette.secondary)
+                    }
                 }
             }
-            if let start = step.startedAt, let end = step.endedAt {
-                Text(WorkflowCopy.duration(from: start, to: end)).font(.caption).foregroundStyle(Palette.secondary)
-            }
-            if let agents = step.agents, !agents.isEmpty {
+            if let agents = step.agents, !agents.isEmpty, logo == nil {
                 Text(agents.joined(separator: " → ")).font(.caption).foregroundStyle(Palette.secondary)
             }
             if step.status == "approval" {
-                WrapLayout(spacing: Space.s10, lineSpacing: Space.s8, fill: .greedy) {
-                    Button(L10n.tr("Approve")) { Task { await decide(step, approved: true) } }
-                        .buttonStyle(.primary)
-                    Button(L10n.tr("Reject")) { Task { await decide(step, approved: false) } }
-                        .buttonStyle(.secondary)
+                if !step.input.isEmpty, step.input != shownTitle(step) { quote(step.input) }
+                HStack(spacing: Space.s10) {
+                    IconButton("Reject", systemImage: "xmark") { Task { await decide(step, approved: false) } }
+                    IconButton("Approve", systemImage: "checkmark") { Task { await decide(step, approved: true) } }
                 }
                 .disabled(busy || model.isOffline)
             }
             if let run, run.canRetry(step) {
-                Button(L10n.tr("Retry")) { Task { await control(run, retry: step.id) } }
-                    .buttonStyle(.primary)
+                IconButton("Retry", systemImage: "arrow.clockwise") { Task { await control(run, retry: step.id) } }
                     .disabled(busy || model.isOffline)
             }
             if step.status == "failed", let message = step.error, !message.isEmpty {
@@ -159,7 +153,7 @@ struct WorkflowRunView: View {
             if step.supportsActivity == true {
                 StepActivity(step: step.id, status: step.status).id(step.id)
             }
-            if !step.input.isEmpty {
+            if !step.input.isEmpty, step.status != "approval" {
                 disclosure(L10n.tr(inputOpen ? "Hide input" : "Show input"), open: inputOpen) {
                     withAnimation(Motion.reduced(Motion.layout, reduceMotion)) {
                         if inputOpen { expandedInput.remove(step.id) } else { expandedInput.insert(step.id) }
@@ -216,24 +210,19 @@ struct WorkflowRunView: View {
         return "\(verb) · \(time) · \(WorkflowCopy.duration(from: started, to: ended))"
     }
 
+    private func stepLogo(_ step: WorkflowStep) -> String? {
+        guard let names = step.agents, names.count == 1,
+              let backend = model.hello?.backends.first(where: { $0.name == names.first }) else { return nil }
+        let registry = model.agentRegistry(backend.id)
+        return AgentIcon.hasLogo(registry) ? registry : nil
+    }
+
     private func shownTitle(_ step: WorkflowStep) -> String {
         switch step.title {
         case "Agent", "Notification", "Prompt", "Condition", "Approval", "Chat", "Manual", "Schedule", "Webhook", "Note":
             L10n.tr(step.title)
         default:
             step.title
-        }
-    }
-
-    private func kindSymbol(_ kind: String) -> String {
-        switch kind {
-        case "trigger": "bolt.fill"
-        case "prompt": "text.alignleft"
-        case "agent": "person.fill"
-        case "condition": "arrow.triangle.branch"
-        case "approval": "checkmark.seal"
-        case "output": "bell.fill"
-        default: "note.text"
         }
     }
 
@@ -333,7 +322,10 @@ private struct RunMark: View {
 
     private var symbol: String? {
         switch status {
-        case "done": "checkmark.circle.fill"
+        case "done": "checkmark"
+        case "skipped": "forward.end"
+        case "stopped": "stop.circle"
+        case "lost": "exclamationmark.triangle"
         case "failed": "xmark.circle.fill"
         case "approval": "exclamationmark.circle.fill"
         case "running", "stopping": nil
@@ -342,27 +334,6 @@ private struct RunMark: View {
     }
 }
 
-/// Status word on a faint wash of the same ink.
-private struct RunStatusPill: View {
-    let status: String
-
-    var body: some View {
-        let ink = RunTone.ink(status)
-        HStack(spacing: Space.s4) {
-            if let mark = RunTone.mark(status) {
-                Image(systemName: mark).font(.caption2.weight(.bold))
-            }
-            Text(L10n.tr(WorkflowCopy.status(status) ?? status))
-                .font(.caption.weight(.medium))
-        }
-        .foregroundStyle(ink)
-        .padding(.horizontal, Space.s8)
-        .padding(.vertical, Space.s4)
-        .background(ink.opacity(0.14), in: Capsule())
-    }
-}
-
-/// How far the run has got. The track is the dim ink; the fill is the status color.
 private struct RunProgress: View {
     var fraction: Double
     var status: String
@@ -382,7 +353,7 @@ private struct RunProgress: View {
 private enum RunTone {
     static func ink(_ status: String) -> Color {
         switch status {
-        case "done": Palette.added
+        case "done": Palette.secondary
         case "failed": Palette.danger
         case "approval": Palette.attention
         case "running", "stopping": Palette.accent
@@ -390,14 +361,7 @@ private enum RunTone {
         }
     }
 
-    static func mark(_ status: String) -> String? {
-        switch status {
-        case "done": "checkmark.circle.fill"
-        case "failed": "xmark.circle.fill"
-        case "approval": "exclamationmark.circle.fill"
-        default: nil
-        }
-    }
+
 }
 
 /// Recent runs, 20 at a time. The next page asks for 20 more.
@@ -486,16 +450,17 @@ private struct StepActivity: View {
     let status: String
     @Environment(BotStore.self) private var model
     @State private var open = false
+    @State private var firstRead = true
     @State private var text = ""
     @State private var before: Int64?
     @State private var cursor: Int64?
     @State private var error: String?
 
     var body: some View {
-        DisclosureGroup(L10n.tr("Activity"), isExpanded: $open) {
+        DisclosureGroup(isExpanded: $open) {
             if open {
                 VStack(alignment: .leading, spacing: Space.s8) {
-                    if let before { Button(L10n.tr("Load earlier messages")) { cursor = before } }
+                    if let before { IconButton("Load earlier messages", systemImage: "arrow.up") { cursor = before } }
                     if let error { Text(L10n.tr(error)).foregroundStyle(Palette.danger) }
                     Text(text).textSelection(.enabled)
                 }
@@ -504,7 +469,9 @@ private struct StepActivity: View {
                     guard let client = model.client else { return }
                     do {
                         repeat {
-                            let page = try await client.workflowLog(step, before: cursor)
+                            let opened = firstRead
+                            firstRead = false
+                            let page = try await client.workflowLog(step, before: cursor, opened: opened)
                             try Task.checkCancellation()
                             text = page.0.isEmpty ? L10n.tr("No messages yet.") : page.0
                             before = page.1
@@ -519,7 +486,9 @@ private struct StepActivity: View {
                     }
                 }
             }
+        } label: {
+            Label(L10n.tr("Activity"), systemImage: "text.bubble").labelStyle(.iconOnly)
         }
-        .onChange(of: open) { _, value in if !value { cursor = nil } }
+        .onChange(of: open) { _, value in if !value { cursor = nil; firstRead = true } }
     }
 }

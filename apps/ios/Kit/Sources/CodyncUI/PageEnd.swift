@@ -2,6 +2,8 @@ import CodyncKit
 import SwiftUI
 
 public extension EnvironmentValues {
+    /// Where the row of tabs begins, from the end of the screen; 0 where there is no row.
+    @Entry var tabRowTop: CGFloat = 0
     /// How far the row of tabs reaches over the end of a page it stands on.
     @Entry var tabRowRoom: CGFloat = 0
     /// A keyboard is on the screen, which needs the room of what can wait.
@@ -12,21 +14,25 @@ public extension View {
     /// A page the row of tabs stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's
     /// own `box`, and of the fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack,
     /// none of its pages has the room.
-    func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())) }
+    func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View { modifier(OverTabRow(box: box())).onTabRow() }
 
-    /// What stands at the end of a page the row is on, under what waits for an answer: it leaves the row its `room`, and the
-    /// page ends there in its own color. Nil: the row isn't on the page.
-    @ViewBuilder func overTabs(room: CGFloat?) -> some View {
-        if let room {
-            VStack(spacing: 0) {
-                AccessBanners()
-                self
-                Color.clear.frame(height: room)
-            }
-            .frame(maxWidth: .infinity)
-            .background(alignment: .bottom) { if room > 0 { TabGround(room: room) } }
-        } else {
-            self
+    /// Such a page with an end of its own, which stands `overTabs`. It knows the room as it is laid out, so a keyboard moves
+    /// its end in one go: measured afterwards, the room comes some frames late and the end jumps by it.
+    func onTabRow() -> some View { modifier(OnTabRow()) }
+
+    /// The end of a page the row is on, under what waits for an answer: it leaves the row its room. Not `on` one, it stands
+    /// as it is.
+    @ViewBuilder func overTabs(_ on: Bool = true) -> some View { if on { modifier(OverTabs()) } else { self } }
+}
+
+private struct OnTabRow: ViewModifier {
+    @Environment(\.tabRowTop) private var top
+
+    func body(content: Content) -> some View {
+        GeometryReader { page in
+            content
+                .environment(\.tabRowRoom, max(0, top - page.safeAreaInsets.bottom))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -36,16 +42,26 @@ private struct OverTabRow<Box: View>: ViewModifier {
     @Environment(\.tabRowRoom) private var room
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: room > 0 ? Space.s32 : 0) { box.overTabs(room: room) }
+        content.safeAreaInset(edge: .bottom, spacing: room > 0 ? Space.s32 : 0) { box.overTabs() }
     }
 }
 
-/// The page's own color under the row, into which the page fades over it (behind the lower half of a box there), so nothing
-/// runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
-private struct TabGround: View {
-    let room: CGFloat
+private struct OverTabs: ViewModifier {
+    @Environment(\.tabRowRoom) private var room
 
-    var body: some View {
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            AccessBanners()
+            content
+            Color.clear.frame(height: room)
+        }
+        .frame(maxWidth: .infinity)
+        .background(alignment: .bottom) { if room > 0 { ground } }
+    }
+
+    /// The page ends in its own color under the row, and fades into it over the row (behind the lower half of a box there), so
+    /// nothing runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
+    private var ground: some View {
         VStack(spacing: 0) {
             LinearGradient(colors: [Palette.background.opacity(0), Palette.background], startPoint: .top, endPoint: .bottom)
                 .frame(height: Space.s32)

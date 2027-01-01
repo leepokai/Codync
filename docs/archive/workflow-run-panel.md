@@ -1,10 +1,12 @@
 ---
 description: Read before changing the canvas overlay for workflow steps without visible nodes, including activity and completion status.
-status: proposed
+status: built
 updated: 2027-01-01
 ---
 
 # Workflow canvas run panel
+
+**Now:** [Workflow run steps and activity](../features/workflows.md#what-a-run-does).
 
 ## Goal
 
@@ -13,18 +15,19 @@ Find the current step, a failure or a pending decision at a glance while keeping
 ## Decided
 
 - 2027-01-01: The maintainer wants repeated green Done labels removed. Use a quiet neutral check with the localized status in its accessible name. Distinguish skipped, rejected, stopped and failed outcomes from success. Why: Repeated success labels compete with the step that needs attention.
-- 2027-01-01: Keep the existing canvas design system, execution order and permissions. This is a presentation proposal awaiting review. Why: A layout change should preserve familiar controls and behavior.
+- 2027-01-01: Keep the existing canvas design system, execution order and permissions. Why: A layout change should preserve familiar controls and behavior.
+
+- 2027-01-01: Use the approved 320 px canvas panel, one open activity and [icons first](../design/icon-first.md). Why: Keep the canvas readable and the current step easy to find.
 
 ## Parts
 
 | Part | State | Pull request |
 |---|---|---|
-| Compact run list, activity disclosure and equivalent step states on supported clients | open | |
+| Compact run list, activity disclosure and equivalent step states on supported clients | built | #1977 |
 
 ## Open decisions
 
-- How much space should the list reserve? Recommended: start at 320 px on desktop, constrained by the available canvas, with an option to collapse to the current status. Wrap metadata at larger text sizes.
-- Where should activity open? Recommended: expand one row in place to keep the surrounding steps visible and avoid a second overlay.
+None.
 
 ## Not doing
 

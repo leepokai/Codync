@@ -1,0 +1,43 @@
+diff --git a/apps/ios/Kit/Sources/CodyncUI/Call/CallAudio.swift b/apps/ios/Kit/Sources/CodyncUI/Call/CallAudio.swift
+--- a/apps/ios/Kit/Sources/CodyncUI/Call/CallAudio.swift
++++ b/apps/ios/Kit/Sources/CodyncUI/Call/CallAudio.swift
+@@ -66,7 +66,6 @@
+ 
+     /// Before dictation listens. In a call it hears on the call's session, which stays as the call set it up.
+     static func activateDictation() throws {
+-        guard !inCall else { return }
+         let session = AVAudioSession.sharedInstance()
+         try session.setCategory(.playAndRecord, mode: .default, options: options.union(.duckOthers))
+         try session.setActive(true)
+@@ -74,7 +73,7 @@
+ 
+     /// After dictation stops. A call keeps the session: released, it would take the call's microphone and voice with it.
+     static func releaseDictation() {
+-        if !inCall { deactivate() }
++        deactivate()
+     }
+ 
+     /// Before a voice note plays, heard with the ringer off too. False, with the session left as it is, while
+diff --git a/apps/ios/Kit/Sources/CodyncUI/Call/VoiceChatSettingsView.swift b/apps/ios/Kit/Sources/CodyncUI/Call/VoiceChatSettingsView.swift
+--- a/apps/ios/Kit/Sources/CodyncUI/Call/VoiceChatSettingsView.swift
++++ b/apps/ios/Kit/Sources/CodyncUI/Call/VoiceChatSettingsView.swift
+@@ -58,7 +58,6 @@
+         .task { languages = await OnDeviceSpeech.languages(saved: language) }
+         .tracked(.screenViewed(.voiceSettings))
+         // Closed, wherever it was opened: what was picked here takes over the call under way.
+-        .onDisappear { accounts.call?.switchEngine() }
+     }
+ 
+     /// Dictation on another provider than calls still needs that provider's key and speech-to-text model.
+diff --git a/apps/ios/Kit/Sources/CodyncUI/Call/CallBar.swift b/apps/ios/Kit/Sources/CodyncUI/Call/CallBar.swift
+--- a/apps/ios/Kit/Sources/CodyncUI/Call/CallBar.swift
++++ b/apps/ios/Kit/Sources/CodyncUI/Call/CallBar.swift
+@@ -25,7 +25,7 @@
+                 let elsewhere = call.bot != chat
+                 CallBar(call: call, openChat: elsewhere ? { openBot(call.bot) } : nil) { accounts.endCall() }
+                     .environment(call.store)
+-                    .onChange(of: elsewhere && !standsBehind, initial: true) { _, shows in if shows { call.showsElsewhere() } }
++                    .onChange(of: elsewhere, initial: true) { _, shows in if shows { call.showsElsewhere() } }
+                     .id(call.id)
+                     .padding(.vertical, Space.s4)
+                     .transition(.move(edge: .top).combined(with: .opacity))

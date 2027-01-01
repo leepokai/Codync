@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -29,7 +28,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentMode
 import com.codync.android.core.LinkState
@@ -173,23 +171,13 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     }
 }
 
-/**
- * Who it's with, in the page's middle: [bot], or without one the agent [login] runs on [plain]. Gone where it doesn't fit whole,
- * as over a small phone's keyboard: the choices under it say the same.
- */
+/** Who it's with, in the page's middle: [bot], or without one the agent [login] runs on [plain]. */
 @Composable private fun NewThreadIntro(bot: WorkingBot?, plain: AppState?, login: Login, modifier: Modifier) {
     val name = bot?.bot?.name ?: plain?.let { backendName(it, login.backend) }
-    Layout({
-        Column(verticalArrangement = Arrangement.spacedBy(Space.s12), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (bot != null) BotAvatar(bot.bot, bot.state.bots, 72.dp)
-            else if (plain != null) AgentIcon(agentRegistry(plain, login.backend), 56.dp)
-            if (name != null) Text(fill(tr("New thread with {name}"), "name" to name), Modifier.semantics { heading() },
-                style = Type.title2.semibold, color = Palette.text, textAlign = TextAlign.Center)
-        }
-    }, modifier) { (intro), room ->
-        val whole = intro.measure(Constraints(maxWidth = room.maxWidth))
-        layout(room.maxWidth, room.maxHeight) {
-            if (whole.height <= room.maxHeight) whole.place((room.maxWidth - whole.width) / 2, (room.maxHeight - whole.height) / 2)
-        }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s12, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (bot != null) BotAvatar(bot.bot, bot.state.bots, 72.dp)
+        else if (plain != null) AgentIcon(agentRegistry(plain, login.backend), 56.dp)
+        if (name != null) Text(fill(tr("New thread with {name}"), "name" to name), Modifier.semantics { heading() },
+            style = Type.title2.semibold, color = Palette.text, textAlign = TextAlign.Center)
     }
 }

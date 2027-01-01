@@ -71,7 +71,7 @@ private struct PageView: View {
                          following: $page.following, readsBack: $page.readsBack)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 Color.clear.frame(height: 48).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { page.box = $0 }
-                    .overTabs(room: 38, readsBack: $page.readsBack)
+                    .overTabs(readsBack: $page.readsBack)
             }
             .environment(\.tabRowRoom, 38)
             .environment(\.keyboardIsUp, page.hasKeyboard)

@@ -86,6 +86,7 @@ fn listed(keep: impl Fn(u32) -> bool) -> Result<Vec<JobProcess>> {
                 pid: entry.th32ProcessID,
                 parent: entry.th32ParentProcessID,
                 name: String::from_utf16_lossy(&entry.szExeFile[..end]),
+                ..JobProcess::default()
             });
         }
         // SAFETY: the snapshot and writable entry remain valid during iteration.

@@ -393,7 +393,7 @@ public struct ThreadChatView: View {
             BrowserCapsuleSlot(id: task.thread ?? "", name: model.bot(botId)?.name ?? "") { composer(task, queued: queued) }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: task.background.isEmpty)
-        .overTabs(room: tabs?.room, readsBack: tabs?.readsBack)
+        .overTabs(tabs != nil, readsBack: tabs?.readsBack)
     }
 
     @ViewBuilder private func composer(_ task: WorkTask, queued: [Entry]) -> some View {

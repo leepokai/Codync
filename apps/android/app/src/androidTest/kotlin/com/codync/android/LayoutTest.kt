@@ -377,6 +377,18 @@ class LayoutTest {
         spoken.assertIsNotDisplayed()
     }
 
+    @Test fun aLongNewThreadStaysUnderTheButtonToTheList() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to starting), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        keyboard(compose.activity.window.decorView.height * 6 / 10)
+        compose.onNodeWithContentDescription("What should it work on?").performTextInput((1..8).joinToString("\n") { "Line $it of what it should do" })
+        // The choices over the box end at that button, and the box keeps its row of buttons.
+        val list = compose.onNodeWithTag("open-drawer").getUnclippedBoundsInRoot()
+        val who = compose.onNodeWithTag("thread-who").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("$who starts under $list", who.top >= list.bottom)
+        compose.onNodeWithContentDescription("Send").assertIsDisplayed()
+    }
+
     @Test fun aNewThreadsBoxIsEmptyOnceItsWordsWentWithTheThreadTheyStarted() = compose.withPreviewAccounts(computer) { accounts ->
         val store = requireNotNull(accounts.store(computer.id))
         val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)

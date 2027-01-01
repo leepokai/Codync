@@ -82,7 +82,6 @@ import com.codync.android.core.toldLine
 import com.codync.android.core.quickAction
 import com.codync.android.core.whereLine
 import com.codync.android.design.*
-import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.CancellationException
 
@@ -148,13 +147,13 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     }
     val answered = shown
     val pr = if (answered != null && answered.second == task.pr) answered.first.pr else task.pr
-    DisposableEffect(threadId) {
+    DisposableEffect(store, threadId) {
         threadId?.let(store::watchThread)
         onDispose { threadId?.let(store::closeThread) }
     }
     // Nor is it read while the drawer covers it.
     val read = onScreen && !LocalStandsAside.current
-    DisposableEffect(threadId, read) {
+    DisposableEffect(store, threadId, read) {
         if (threadId == null || !read) return@DisposableEffect onDispose {}
         store.showThread(threadId)
         onDispose { store.hideThread(threadId) }
@@ -229,6 +228,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         if (tabs != null) Box(Modifier.padding(top = headerBottom + Space.s4)) { CallBarSlot() }
         Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
+            .staysUnder(headerBottom)
             .then(if (tabs == null) Modifier else Modifier.overTabs(tabs.room))) {
             tabs?.requests?.invoke()
             ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
@@ -296,19 +296,19 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     online: Boolean, stop: () -> Unit) = Column {
     BackgroundCapsule(task)
     task.thread?.let { BrowserCapsule(it, bot.name, state, store) }
-    ThreadBox(bot, task, state, store, talks, queued, online, stop)
+    ThreadBox(bot, task, state, store, talks, queued, online, stop, Modifier.weight(1f, fill = false))
 }
 
 @Composable private fun ThreadBox(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
-    online: Boolean, stop: () -> Unit) {
+    online: Boolean, stop: () -> Unit, modifier: Modifier) {
     val live = task.status.live
     val readOnly = readOnlyLine(task, state.routineRunsTalk)
     val draftKey = threadDraftKey(bot.id, task.id)
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
         working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot) { message, clear -> store.sendToThread(bot.id, task.id, message, draftKey); clear() }
-    else if (readOnly != null) Row(Modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
+        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot, modifier = modifier) { message, clear -> store.sendToThread(bot.id, task.id, message, draftKey); clear() }
+    else if (readOnly != null) Row(modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)
         // It can't be written to, but a run under way can still be stopped.

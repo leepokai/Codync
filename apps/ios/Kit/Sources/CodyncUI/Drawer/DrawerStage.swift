@@ -36,7 +36,7 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
                 .environment(\.isWidePage, drawer.hasWidePage)
                 // Until it is back in its place: what is read or tapped by name before that is somewhere else by then.
                 .accessibilityHidden(drawer.isShown)
-                .background { HiddenTabs(hidden: drawer.isShown) }
+                .background { HiddenTabs(drawer: drawer, hidden: drawer.isShown) }
                 .overlay { if drawer.isShown { PageEdge(open: open, tapped: drawer.isOpen ? { drawer.close() } : nil) } }
                 .overlay(alignment: .leading) {
                     if drawer.stands { Palette.border.frame(width: 0.5).ignoresSafeArea() }
@@ -50,31 +50,37 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
         .onGeometryChange(for: CGSize.self) {
             CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom)
         } action: { drawer.fit($0) }
+        // Its list was told by then (`standsBehind`).
+        .onChange(of: drawer.isLeft) { drawer.isLeft = false }
         .gesture(DrawerSwipe(drawer: drawer))
     }
 
     /// One of its lists, kept in its place while the other shows.
     private func panel(_ kind: AnalyticsEvent.DrawerList, _ list: some View, open: CGFloat) -> some View {
         let shown = drawer.shows(kind)
+        let inFront = shown && (drawer.isOpen || drawer.stands)
         return list
             .environment(\.standsStill, !shown)
+            .environment(\.standsBehind, !inFront || drawer.isLeft)
             .frame(width: drawer.width)
             .offset(x: (open - 1) * 34)
             // Out of the way too, not only clear: a UI test finds its rows by where they are.
             .animation(nil) { $0.opacity(shown ? 1 : 0).offset(x: shown ? 0 : -2 * drawer.width) }
             .allowsHitTesting(shown)
-            .accessibilityHidden(!(shown && (drawer.isOpen || drawer.stands)))
+            .accessibilityHidden(!inFront)
             .accessibilityAction(.escape) { drawer.close() }
     }
 }
 
 /// Hides the page's tabs from VoiceOver, which SwiftUI's own way doesn't: the system keeps them in a controller of their own.
 private struct HiddenTabs: UIViewControllerRepresentable {
+    let drawer: Drawer
     let hidden: Bool
 
     func makeUIViewController(context _: Context) -> UIViewController {
         let place = UIViewController()
         place.view.isUserInteractionEnabled = false
+        drawer.ground = place.view
         return place
     }
 

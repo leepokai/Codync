@@ -26,7 +26,7 @@ use tokio::time::Instant;
 const AT_START: Duration = Duration::from_secs(10);
 /// How long what had its moment is killed for, before it is given up on.
 const KILLING: Duration = Duration::from_secs(15);
-/// How long the processes are listed again for when that fails, as it may on a computer too busy to run `ps`.
+/// How long the processes are listed again for when that fails, as it may on a computer short of files or memory.
 const LOOKING: Duration = Duration::from_secs(15);
 /// The longest [`end_agents`] takes.
 pub(super) const ENDING: Duration = Duration::from_secs(LOOKING.as_secs() + NESTED_GRACE.as_secs() + KILLING.as_secs());
@@ -305,20 +305,20 @@ mod tests {
         end_tree(command, &started(command).expect("no one's any more")).await;
     }
 
-    /// `ps` can fail on a computer too busy to run it: what is left is looked for again, and stays named till it's found.
+    /// The processes can't always be listed: what is left is looked for again, and stays named till it's found.
     #[tokio::test]
     async fn an_agent_that_cant_be_looked_for_keeps_its_record() {
         let record = new_record();
         let (mut leader, [server, command]) = leaves_two(&record, "0").await;
         leader.wait().await.expect("it exits");
-        let fails = || async { anyhow::bail!("ps failed") };
+        let fails = || async { anyhow::bail!("not now") };
         assert_eq!(end_listed(&record, Duration::ZERO, fails).await, Left { found: 1, running: 1 });
         assert!(record.exists() && started(server).is_some());
 
         let tries = std::cell::Cell::new(0);
         let fails_once = || async {
             tries.set(tries.get() + 1);
-            anyhow::ensure!(tries.get() > 1, "ps failed");
+            anyhow::ensure!(tries.get() > 1, "not now");
             list_processes().await
         };
         assert_eq!(end_listed(&record, LOOKING, fails_once).await, Left { found: 1, running: 0 });

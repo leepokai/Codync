@@ -58,7 +58,7 @@ internal val DrawerList.title: String get() = when (this) {
     DrawerList.Threads -> "Thread list"
 }
 
-/** The page this is in stands aside for the drawer: what comes to a chat there isn't read yet (iOS `standsAside`). */
+/** The drawer or another page lies over the page this is in: what comes to a chat there isn't read yet (iOS `standsAside`). */
 internal val LocalStandsAside = compositionLocalOf { false }
 
 /**
@@ -77,7 +77,7 @@ internal val LocalStandsAside = compositionLocalOf { false }
         DrawerPanel(drawer, DrawerList.Bots, bots)
         if (drawer.listsThreads) DrawerPanel(drawer, DrawerList.Threads, threads)
         Box(Modifier.fillMaxSize().absolutePadding(left = if (drawer.stands) Drawer.WIDTH else 0.dp).absoluteOffset { IntOffset(drawer.x.roundToInt(), 0) }) {
-            Box(Modifier.fillMaxSize().readOut(!drawer.isShown)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, LocalStandsAside provides drawer.isOpen, content = page) }
+            Box(Modifier.fillMaxSize().readOut(!drawer.isShown)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, LocalStandsAside provides drawer.isShown, content = page) }
             if (drawer.isShown) PageEdge(drawer)
             if (drawer.stands) Box(Modifier.fillMaxHeight().width(0.5.dp).background(Palette.border))
         }

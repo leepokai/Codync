@@ -59,6 +59,9 @@ struct CodyncApp: App {
                 }
                 // No scroll indicators anywhere in the app.
                 .scrollIndicators(.never)
+                // An iPhone keeps its narrow layout: a large one counts as wide while the screen viewer, the one page that turns
+                // with it (`OrientationLock`), is held sideways, and an iPad's bar of tabs would show as the viewer fades out.
+                .transformEnvironment(\.horizontalSizeClass) { if UIDevice.current.userInterfaceIdiom == .phone { $0 = .compact } }
                 .onChange(of: app.account.userID, initial: true) { _, userID in
                     app.switchAccount(to: userID)
                 }
@@ -140,8 +143,6 @@ final class AppStore {
     /// The Bots tab's chat, or the Threads tab's thread, is read back.
     var chatReadsBack = false
     var threadReadsBack = false
-    /// Counts the taps on the Bots tab in front, which bring its chat to its newest message.
-    var chatReturns = 0
     /// The new thread's box is to take the keyboard, once.
     var typesThread = false
     /// The bot or group being made, from the bot list or an empty Bots tab.
@@ -153,6 +154,8 @@ final class AppStore {
     var more: [MorePage] = []
     /// The computer the More tab shows. Nil follows the last active one.
     var moreComputer: ComputerID?
+    /// Counts, for each tab, the taps on it that bring its page back to its start (the Bots tab's chat, to its newest message).
+    var toStart: [AppTab: Int] = [:]
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
     /// Cold launch with a computer to reach: the splash covers its connect and catch-up. Not over the sign-in
@@ -219,7 +222,8 @@ final class AppStore {
     /// The sheet on its way up, over the tabs or over another one.
     private static var risingSheet: UIViewController? {
         let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        return sequence(first: window?.rootViewController) { $0?.presentedViewController }.compactMap(\.self).first(where: \.isBeingPresented)
+        guard let root = window?.rootViewController else { return nil }
+        return sequence(first: root, next: \.presentedViewController).first(where: \.isBeingPresented)
     }
 
     /// Opens a bot's chat on the Bots tab, in place of the page that may stand over it.
@@ -309,6 +313,7 @@ final class AppStore {
     private func leavePlaces() {
         tab = .bots
         drawer.close(.left)
+        drawer.fillsScreen = false
         chatCovered = false
         threadCovered = false
         typesThread = false

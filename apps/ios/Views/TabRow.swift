@@ -9,7 +9,6 @@ struct TabRow: View {
     let choose: (AppTab) -> Void
     @Environment(AppStore.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var row
 
     /// One tab's place: taller than the ground drawn in it, so a thumb finds it.
     private static let place = CGSize(width: 86, height: PageEnd.row)
@@ -18,9 +17,8 @@ struct TabRow: View {
     /// What is left under the row, down to the screen's end. `kept` is what the system keeps free there: over the home
     /// indicator's 34 the row stands lower than the system's own bar.
     static func gap(over kept: CGFloat) -> CGFloat { max(Space.s8, kept - Space.s14) }
-    /// How far the row reaches over what is free of a keyboard: `covered` is what the keyboard and the system take of the
-    /// screen's end together.
-    static func room(over kept: CGFloat, covered: CGFloat) -> CGFloat { max(0, gap(over: kept) + place.height - max(kept, covered)) }
+    /// Where the row begins, from the screen's end.
+    static func top(over kept: CGFloat) -> CGFloat { gap(over: kept) + place.height }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -34,6 +32,14 @@ struct TabRow: View {
                     .accessibilityAddTraits(tab == app.tab ? .isSelected : [])
                     .accessibilityShowsLargeContentViewer { Label { Text(L10n.tr(tab.title)) } icon: { tab.symbol(chosen: true) } }
             }
+        }
+        // One ground, which slides, behind the buttons and in none of them: a tapped button's label moves with an animation
+        // of the button's own, also with Reduce Motion.
+        .background(alignment: .leading) {
+            Capsule().fill(Palette.fieldStrong)
+                .frame(width: Self.ground.width, height: Self.ground.height)
+                .frame(width: Self.place.width)
+                .padding(.leading, Self.place.width * CGFloat(AppTab.allCases.prefix { $0 != app.tab }.count))
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: app.tab)
         .accessibilityElement(children: .contain)
@@ -54,8 +60,6 @@ struct TabRow: View {
                 }
             }
             .animation(Motion.fade, value: dots[tab])
-            .frame(width: Self.ground.width, height: Self.ground.height)
-            .background { if chosen { Capsule().fill(Palette.fieldStrong).matchedGeometryEffect(id: "chosen", in: row) } }
             .frame(width: Self.place.width, height: Self.place.height)
             .contentShape(Rectangle())
     }
@@ -96,7 +100,7 @@ private struct WithTabRow: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.tabRowRoom, width == .regular ? 0 : TabRow.room(over: kept, covered: covered))
+            .environment(\.tabRowTop, width == .regular ? 0 : TabRow.top(over: kept))
             .environment(\.keyboardIsUp, keyboardIsUp)
             .overlay {
                 let gone = width == .regular || away || app.readsBack || keyboardIsUp

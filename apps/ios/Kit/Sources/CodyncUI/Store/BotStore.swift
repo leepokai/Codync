@@ -57,6 +57,19 @@ public final class BotStore {
     var answers: Bool { mismatch == nil && (connection == .online || connection == .connecting && !unanswered) }
     /// Its bots are on their way for the first time.
     public var awaitsBots: Bool { !caughtUp && !keepsBots && answers }
+    /// When the Bots list last said *No bots yet* of it (ms); nil again once that is counted as said too early.
+    @ObservationIgnored private(set) var listedEmptyAt: Int64?
+
+    /// The Bots list says *No bots yet* of it. One that doesn't answer isn't noted: nobody can know there.
+    public func listedEmpty() { if answers { listedEmptyAt = Int64(Date.now.timeIntervalSince1970 * 1000) } }
+
+    /// A bot came: was it there when the list said that there is none? A minute is for the computer's clock.
+    func checkListedEmpty() {
+        guard let said = listedEmptyAt, roster.contains(where: { $0.createdAt < said - 60_000 }) else { return }
+        listedEmptyAt = nil
+        Analytics.shared.capture(.botListEmptyEarly)
+    }
+
     /// This events stream has delivered its whole catch-up; false again as soon as the stream stops or is replaced.
     var streamCaughtUp = false
     /// Online and caught up on this stream: the roster matches the host, so the icon badge stops using

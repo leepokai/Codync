@@ -632,9 +632,9 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
   names (`agent::bot::recall::sweep`). *New session* leaves a message Send now handed to the agent where it is. The box: [composer](../guides/composer.md#queued-messages).
 - Bot-to-bot requests and the replies to them occupy separate turns in the same queue (replies waiting together are one turn); user messages are only folded together up to the next request or reply. Neither feeds dreaming. See [bot collaboration](bot-collaboration.md).
 - A request's turn (the recipient's, in [their conversation](bot-collaboration.md#how-a-message-runs)) isn't resumed after a restart: the request fails or, if it hadn't started, is sent again. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
-- Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on
-  the next turn). A Stop that Kilo obeys but doesn't answer ends after about a second instead
-  ([Kilo](../upstream-agents/kilo.md)). An agent that holds up [a turn's start](chat-messages/turn-start.md)
+- Stop sends `session/cancel`; an agent still running 15 seconds later, one that hangs and reads nothing too, is
+  stopped (it resumes its session on the next turn). A Stop that Kilo obeys but doesn't answer ends after about a
+  second instead ([Kilo](../upstream-agents/kilo.md)). An agent that holds up [a turn's start](chat-messages/turn-start.md)
   has three minutes, and a Stop ends that start at once. Computer changes, and a connector turned off, restart an agent that can resume sessions before its next
   turn; one that can't keeps its session, and its next new session gets them. A connector turned on (or back after a
   pause) restarts it the same way on an agent that defers its MCP tools behind tool search (Claude Code: it tells the
@@ -644,7 +644,7 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
   idle* on, a TTL that can hold its condition, an agent that can reopen its session), or in a thread or group chat once
   its cache is gone (`Actor::tools_wait`); else it restarts now as well
   (`agent::bot::tools_change`,
-  `market::told`). A Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
+  `market::told`). A Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`, `request_app`) comes at once on every agent. An edit to a
   connector the bot has on restarts that one too, once its turn ends, told the conversation so far ([connector
   credentials](connector-credentials.md)).
 - **Warm reopen.** An agent stopped while its session's cache still holds (its idle stop, a crash, a host restart)

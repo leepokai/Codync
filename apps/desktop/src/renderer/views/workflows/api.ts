@@ -63,8 +63,8 @@ export const workflowProjects = (client: HostClient) => client.call<{ projects: 
 export const moveWorkflowFile = (client: HostClient, id: string, baseRevision: number, project: string | null) =>
   client.call('moveWorkflowFile', { id, baseRevision, project })
 
-export const workflowActivity = (client: HostClient, stepId: string, before?: number) =>
-  client.call<{ text: string; before: number | null }>('workflowStepEntries', { stepId, before })
+export const workflowActivity = (client: HostClient, stepId: string, before?: number, opened = false) =>
+  client.call<{ text: string; before: number | null }>('workflowStepEntries', { stepId, before, opened })
 
 export type ReviewChoice = { id: string; baseRevision: number; starter: string; overrides: { workflow?: { id: string }; steps: Record<string, { id: string }> } }
 export type Reviewed = {
@@ -87,4 +87,23 @@ export const workflowDefaults = async (client: HostClient) => {
 export const saveWorkflowDefaults = async (client: HostClient, modelNames: WorkflowModels, stepsAtOnce: number) => {
   await client.call('setWorkflowModelNames', { modelNames })
   await client.call('setWorkflowStepsAtOnce', { stepsAtOnce })
+}
+
+export type WorkflowFile = { path?: string; root: string; file: string; workflowId?: string | null }
+export type FilePreview = { script: string; digest: string; revision?: number; graph?: Graph; changed?: boolean }
+export const projectFiles = async (client: HostClient) => {
+  const { reviewFiles, unavailable } = await client.call<{ reviewFiles?: WorkflowFile[]; unavailable: string[] }>('workflowProjectFiles', {})
+  if (!reviewFiles) throw new Error('Update Codync on that computer.')
+  return { reviewFiles, unavailable }
+}
+export const previewFile = (client: HostClient, source: WorkflowFile) =>
+  source.workflowId
+    ? client.call<FilePreview>('previewWorkflowFile', { id: source.workflowId })
+    : client.call<FilePreview>('previewProjectWorkflow', { root: source.root, file: source.file })
+export const approveFile = async (client: HostClient, source: WorkflowFile, preview: FilePreview) => {
+  if (source.workflowId) {
+    await client.call('approveWorkflowFile', { id: source.workflowId, digest: preview.digest, baseRevision: preview.revision })
+    return source.workflowId
+  }
+  return (await client.call<{ id: string }>('approveProjectWorkflow', { root: source.root, file: source.file, digest: preview.digest })).id
 }

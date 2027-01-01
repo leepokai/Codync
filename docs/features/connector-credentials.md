@@ -177,23 +177,24 @@ an error the host writes from that status (never the server's text or a URL), th
   (`credentialUpdateConnector`, which then verifies), installs the connector again, or removes it; a URL or header
   edit moves the revision, so the old outcome isn't shown.
 
-The `connectors` listing carries `health` (`{state, status, error, at}` or null) and `needsReconnect`: true when the
-OAuth sign-in ended or the health is `rejected`. Every client shows **Reconnect** for it on the library row and the
-connector's page: an OAuth connector signs in again, a key connector opens the key editor (`credentialUpdateConnector`,
+The `connectors` listing carries `health` (`{state, status, error, at}`, null while nothing went wrong) and
+`needsReconnect`: true when the OAuth sign-in ended or the health is `rejected`. Every client shows **Reconnect** for it
+on the library row and the connector's page: an OAuth connector signs in again, a key connector opens the key editor (`credentialUpdateConnector`,
 over the E2E channel from a phone), and one with nothing to re-enter is checked again. `auth` keeps its old meaning.
 A change is reported as `connector_health_changed` (`from` `rejected` to `ok` is a server taking the same credential back; after a Reconnect the recorded state is cleared first, so its first success is not reported).
 
 ## Conversation requests
 
 The built-in `connectors` MCP offers search_connectors, list_connectors,
-request_connection, request_app (Composio), and request_secret. Requests become
+request_connection, request_app ([apps through Composio](marketplace/apps.md)), and request_secret. Requests become
 notice entries with structured connectionRequest data. They identify the requesting
 bot, service, destination field, purpose and status; they contain no credentials.
 
 Clients submit values through connectorRequestFinish. The host validates the
 request, destination, requesting bot and 24-hour expiry, stores credentials,
 verifies availability, enables the connector for that bot, and queues a non-secret
-acknowledgement in the original conversation. Repeated completed submissions
+acknowledgement in the original conversation ([in a thread](marketplace/apps.md#when-a-bot-asks-for-an-app),
+its work goes on). Repeated completed submissions
 return the completed entry. Verification failures remain pending so the user can
 correct credentials and retry. Current clients offer no way to cancel a request
 (it stays until it's done); `cancel: true` remains for older clients, and a

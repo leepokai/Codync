@@ -84,7 +84,7 @@ private struct NewThread: View {
 
     var body: some View {
         NavigationStack {
-            NewThreadView(bots: accounts.item(computer, botId: "b1").map { [$0] } ?? [], plains: [], room: 0, typing: .constant(false))
+            NewThreadView(bots: accounts.item(computer, botId: "b1").map { [$0] } ?? [], plains: [], typing: .constant(false))
         }
     }
 }

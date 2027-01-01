@@ -6,7 +6,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -36,6 +39,11 @@ class DrawerRowTest {
         val workflow = WorkflowSummary("a1b2c3d4e5f6", "Nightly release", lastRun = WorkflowLastRun(status = "failed"), location = WorkflowLocation("nightly.ts", "site"))
         compose.setContent { Hosted { PinnedWorkflowRow(workflow, reached) } }
         for (said in listOf("Nightly release", "site · a1b2c3d4", "Failed")) compose.onNodeWithText(said).assertIsDisplayed()
+    }
+
+    @Test fun aPinnedWorkflowThatNeedsTheUserIsReadAsSuchOnce() {
+        compose.setContent { Hosted { PinnedWorkflowRow(WorkflowSummary("nightly", "Nightly release", running = "approval"), reached) } }
+        compose.onAllNodes(hasText("Needs you") or hasContentDescription("Needs you")).assertCountEquals(1)
     }
 
     @Test fun aPinnedWorkflowIsFaintWhileItsComputerCantBeReached() {

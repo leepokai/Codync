@@ -99,7 +99,7 @@ public struct ChatView: View {
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
-            .overTabs(room: tabs?.room, readsBack: tabs?.readsBack)
+            .overTabs(tabs != nil, readsBack: tabs?.readsBack)
         }
         .overlay(alignment: .top) {
             VStack(spacing: Space.s4) {
@@ -479,20 +479,18 @@ public struct ChatView: View {
 
 /// What a chat has from the tabs it is the first page of.
 public struct ChatOnTabs {
-    /// Whether a page opened from the chat stands over it, for the tabs' row to give way. Set to false, that page closes.
+    /// Whether a page opened from the chat stands over it or a call is on, for the tabs' row to give way. Set to false, that
+    /// page closes.
     let covered: Binding<Bool>
     /// Whether its conversation is read back, for the row to give way too.
     let readsBack: Binding<Bool>
     /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
-    /// What the tabs' row takes over the chat's end.
-    let room: CGFloat
 
-    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, returns: Int = 0, room: CGFloat) {
+    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, returns: Int = 0) {
         self.covered = covered
         self.readsBack = readsBack
         self.returns = returns
-        self.room = room
     }
 }
 

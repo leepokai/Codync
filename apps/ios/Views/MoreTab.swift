@@ -40,6 +40,7 @@ struct MoreTab: View {
                         MoreResults(query: words, found: $found, opened: opened(from:)) { app.more = [.workflow($0.id)] }
                     }
                 }
+                .returnsToStart(app.toStart[.more, default: 0])
             }
             .overTabRow {
                 // Without a computer there is nothing to search.
@@ -111,6 +112,7 @@ struct MoreTab: View {
 /// The cards: a name, one line that says what would make somebody open it, and its icon.
 private struct MoreCards: View {
     let open: (MorePage) -> Void
+    @Environment(AppStore.self) private var app
     @Environment(BotStore.self) private var store
     @Environment(AccountStore.self) private var accounts
     @Environment(\.isWidePage) private var isWide
@@ -122,19 +124,22 @@ private struct MoreCards: View {
         let online = store.connection == .online
         let columns = isWide ? 4 : textSize.isAccessibilitySize ? 1 : 2
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(spacing: Space.s12), count: columns), spacing: Space.s12) {
-                card("Workflows", .workflows, line(.workflows(store.workflows), known: !store.workflows.isEmpty)) {
-                    Image("workflow").resizable().frame(width: 28, height: 28)
+            VStack(spacing: 0) {
+                ListStart()
+                LazyVGrid(columns: Array(repeating: GridItem(spacing: Space.s12), count: columns), spacing: Space.s12) {
+                    card("Workflows", .workflows, line(.workflows(store.workflows), known: !store.workflows.isEmpty)) {
+                        Image("workflow").resizable().frame(width: 28, height: 28)
+                    }
+                    card("Browser", .browser, .browsers(openBrowsers)) { Image(systemName: "globe").font(.system(size: 27)) }
+                    card("Network", .network, line(.network(store.network), known: store.network != nil)) {
+                        Image.codyncNetwork.resizable().frame(width: 30, height: 30)
+                    }
+                    card("Extensions", .marketplace, line(.marketplace(installed: store.installedCount), known: store.installedCount > 0)) {
+                        Image(systemName: "square.grid.2x2").font(.system(size: 27))
+                    }
                 }
-                card("Browser", .browser, .browsers(openBrowsers)) { Image(systemName: "globe").font(.system(size: 27)) }
-                card("Network", .network, line(.network(store.network), known: store.network != nil)) {
-                    Image.codyncNetwork.resizable().frame(width: 30, height: 30)
-                }
-                card("Extensions", .marketplace, line(.marketplace(installed: store.installedCount), known: store.installedCount > 0)) {
-                    Image(systemName: "square.grid.2x2").font(.system(size: 27))
-                }
+                .padding(Space.s16)
             }
-            .padding(Space.s16)
         }
         .scrollEdgeEffectStyle(.soft, for: .top)
         .task(id: online) {

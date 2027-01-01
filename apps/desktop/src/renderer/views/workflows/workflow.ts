@@ -57,7 +57,7 @@ export interface Graph {
 
 export interface WorkflowSummary {
   starterOwner?: string
-  location?: { project?: string; file: string }
+  location?: { project?: string; file: string; readOnly?: boolean }
   id: string
   title: string
   revision: number
@@ -106,6 +106,7 @@ export interface WorkflowStep {
   phase?: string | null
   agents?: string[]
   moreStates?: Record<string, number>
+  supportsActivity?: boolean
   canRetry?: boolean
   foldedUnder?: string
   id: string

@@ -1,4 +1,5 @@
 use super::*;
+use tokio::io::AsyncWriteExt;
 
 async fn descendant_agent() -> (Arc<Acp>, mpsc::UnboundedReceiver<Incoming>) {
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/process_agent.py");
@@ -119,6 +120,24 @@ async fn a_stopped_agent_that_exits_cleanly_does_not_hold_the_host_for_the_grace
     assert!(matches!(rx.recv().await, Some(Incoming::Closed { .. })));
 }
 
+/// #1793: a hung agent reads nothing, so a long prompt fills the pipe. Whoever sent it still hears commands, and the
+/// Stop among them ends the agent.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agent_that_stopped_reading_holds_up_neither_the_prompt_nor_its_stop() {
+    let within = Duration::from_secs(20);
+    let (acp, _rx) = Acp::spawn("sleep 1000", env!("CARGO_MANIFEST_DIR"), &[]).unwrap();
+    let long = json!({"prompt": "x".repeat(1 << 20)});
+    let sent = tokio::time::timeout(within, acp.send("session/prompt", long)).await;
+    let answer = sent.expect("the prompt waited for the agent to read it").unwrap();
+    let cancel = tokio::time::timeout(within, acp.notify("session/cancel", json!({}))).await;
+    cancel.expect("the cancel waited behind the prompt").unwrap();
+    tokio::time::timeout(within, acp.kill()).await.expect("the stop waited for the agent to read");
+    let ended = tokio::time::timeout(within, answer.response()).await.expect("nothing ended the turn");
+    let error = ended.unwrap_err();
+    assert_eq!(error.downcast_ref::<Failure>().map(|f| f.kind), Some(FailureKind::Exited), "{error:#}");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_first_session_turn_passes_on_once_the_session_request_is_answered() {
@@ -144,6 +163,42 @@ fn content_text_flattens_blocks() {
     ]);
     assert_eq!(content_text(&v), "a\nb");
     assert_eq!(truncate("héllo", 2), "h…");
+}
+
+/// However an agent says that it began a turn by itself, the app hears first behind which prompt's answer it did.
+#[test]
+fn a_turn_the_agent_begins_is_told_with_the_last_prompt_it_had_answered() {
+    let (inbox, mut rx) = mpsc::unbounded_channel();
+    let (pending, mut heard) = (Pending::default(), Heard::default());
+    for (id, prompt) in [(1, true), (2, false), (3, true)] {
+        pending.locked().insert(id, Waiter { answer: oneshot::channel().0, prompt, compaction: None });
+    }
+    let mut says = |line: &Value| dispatch(&line.to_string(), &mut heard, &inbox, &pending, &Weak::new());
+    let task = |update: Value| json!({"method": "session/update", "params": {"sessionId": "s1", "update": update}});
+    let spawned = |kind: &str| {
+        task(json!({"sessionUpdate": "async_task_spawned", "asyncTaskId": "t1", "taskType": kind, "name": "t1"}))
+    };
+    let qwen = json!({"sessionId": "s1", "source": "goal", "turnId": "t1"});
+    let begins = [
+        spawned("goal"),
+        json!({"method": "_qwencode/start_turn", "params": qwen}),
+        json!({"id": "asks", "method": "_qwencode/start_turn", "params": qwen}),
+    ];
+    for (answer, answered) in [(None, None), (Some(1), Some(1)), (Some(2), Some(1)), (Some(3), Some(3))] {
+        if let Some(id) = answer {
+            assert_eq!(says(&json!({"id": id, "result": {}})), Dispatched::Answered(id));
+        }
+        for line in &begins {
+            assert_eq!(says(line), Dispatched::OwnTurn, "{line}");
+            let Ok(Incoming::OwnTurn { session, kind, answered: behind }) = rx.try_recv() else { panic!("{line}") };
+            assert_eq!((session.as_deref(), kind, behind), (Some("s1"), TaskKind::Goal, answered), "{line}");
+            assert!(matches!(rx.try_recv(), Ok(Incoming::Update(_))), "{line}");
+        }
+    }
+    let ends = task(json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "t1", "state": "completed"}));
+    for line in [spawned("shell"), ends] {
+        assert_eq!(says(&line), Dispatched::Queued, "{line}");
+    }
 }
 
 #[test]
@@ -262,7 +317,7 @@ async fn request_response_roundtrip() {
     let res = acp.request("initialize", json!({})).await.unwrap();
     assert_eq!(res["ok"], true);
     match rx.recv().await.unwrap() {
-        Incoming::Update(update) => assert_eq!(update.event, crate::events::Event::Other(Value::Null)),
+        Incoming::Update(update) => assert_eq!(update.event, Event::Other(Value::Null)),
         _ => panic!("expected an update"),
     }
     assert!(matches!(rx.recv().await.unwrap(), Incoming::Closed { .. }));

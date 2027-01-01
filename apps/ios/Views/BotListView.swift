@@ -275,7 +275,7 @@ struct BotListView: View {
                     // A computer waiting for an update has its card instead; its bots aren't known yet.
                     // Only hidden bots: the Hidden section is the list.
                     if roster.isEmpty && shownStores.allSatisfy({ $0.mismatch == nil && $0.hiddenBots.isEmpty }) {
-                        EmptyRoster()
+                        EmptyRoster(shown: shownIDs)
                     }
                 }
                 .padding(.horizontal, Space.s8)
@@ -348,10 +348,6 @@ struct BotListView: View {
                 held.release()
                 query = nil
             }
-        }
-        .onChange(of: app.drawer.isOpen) { _, open in
-            // A link closed the drawer: what was opened from the list goes too, or it stands over the page asked for.
-            if !open { (editing, editingGroup, naming) = (nil, nil, nil) }
         }
         .onChange(of: arrangement) { hold() }
         // A drawer is soon closed again, and opens with the rows in order.

@@ -5,11 +5,13 @@ import SwiftUI
 /// What stands where the bots would, before there is one: how to make the first, or how to reach a computer that can. While a
 /// computer is still sending its bots, nobody knows that there is none.
 struct EmptyRoster: View {
+    /// The computers the list shows: only theirs are waited for.
+    let shown: Set<ComputerID>
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
 
     var body: some View {
-        if accounts.awaitsBots { Spinner(size: 28).frame(maxWidth: .infinity).padding(.vertical, Space.s40) } else { invitation }
+        if accounts.awaitsBots(of: shown) { Spinner(size: 28).frame(maxWidth: .infinity).padding(.vertical, Space.s40) } else { invitation }
     }
 
     private var invitation: some View {
@@ -34,5 +36,6 @@ struct EmptyRoster: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, Space.s40)
+        .onChange(of: shown, initial: true) { for id in shown { accounts.store(for: id)?.listedEmpty() } }
     }
 }

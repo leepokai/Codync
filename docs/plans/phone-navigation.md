@@ -21,7 +21,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: The third tab is a page of four cards in two columns: Workflows, Browser, Network, Extensions. Why: four things used now and then don't each need a tab, and Network was three taps deep.
 - 2026-12-31: The page that adds agents, connectors and skills is called Marketplace on every client, no longer Extensions. Why: the phones' third tab has that name, and one word for two places can't be explained. Replaced the same day by the next.
 - 2026-12-31: The page that adds agents, connectors and skills is called Extensions, with four squares, on every client. The name Marketplace and its puzzle piece (#1887) are taken back before any release had them. Why: people know the page by its own name and icon. Code and analytics keep `marketplace` for the page and `extensions` for where an event came from, as before.
-- 2026-12-31: That tab is called More and has four circles. Why: Extensions, with its four squares, is one of its cards, and two things can't share a name and a mark. The code's own names for its page (`MoreTab`, `MorePage`) follow in the last part, so that the parts between keep to one name.
+- 2026-12-31: That tab is called More and has four circles. Why: Extensions, with its four squares, is one of its cards, and two things can't share a name and a mark. The code's own names for its page followed in the last part (`MoreTab`, `MorePage`), so that the parts between kept to one name.
 - 2026-12-31: Settings and Computers are the first two rows of the account's sheet, which the avatar opens. Why: a phone's settings are opened once a month, and the avatar is where people look for them.
 - 2026-12-31: What moves keeps its name and icon: Computers opens Computer management, with its gear, as before. Why: people find a page by them, so a new name or icon is a change of its own, asked for on its own.
 - 2026-12-31: A bot's row in the drawer has its name, and a second line only while there is something to know of it. No time, last message or "Online". Why: the row is there to find a bot, and the chat behind it says the rest.
@@ -44,7 +44,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The page that adds agents, connectors and skills keeps its name, Extensions, and its four squares, on every client and in the manual | built | #1930 |
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
 | A page of cards takes the place of the Workflows and Browser tabs, with one choice of computer for them; links and pinned workflows land on them | built | #1914 |
-| Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | building | |
+| Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | built | #1969 |
 | A search box over that row on More, for what its cards hold | building | |
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | built | #1924 |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |

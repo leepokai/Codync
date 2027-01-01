@@ -76,6 +76,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// disagreed with *Show bot threads' status*, or listed no older threads the first page had. The `_without_copy`
     /// causes are the reorder-on-open bug fixed in 2.58.1: they fire only on a launch with no saved copy yet.
     case threadListMovedOnOpen(ThreadListMove)
+    /// The Bots list said *No bots yet* of a computer that had bots still to send: the bug of a list that doesn't wait.
+    case botListEmptyEarly
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     case hiddenSectionToggled(open: Bool)
     /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
@@ -619,6 +621,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
         case .threadListMovedOnOpen: "thread_list_moved_on_open"
+        case .botListEmptyEarly: "bot_list_empty_early"
         case .hiddenSectionToggled: "hidden_section_toggled"
         case .botUnhidden: "bot_unhidden"
         case .skillChipRemoved: "skill_chip_removed"
@@ -705,8 +708,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted, .createdBotOpened,
-             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened, .voiceCallLeftChat,
-             .sidebarShown: return [:]
+             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened, .botListEmptyEarly, .voiceCallLeftChat, .sidebarShown: return [:]
         case let .agentBrowsed(outcome): return ["outcome": .string(outcome.rawValue)]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]

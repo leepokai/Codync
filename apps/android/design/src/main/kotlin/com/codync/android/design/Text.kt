@@ -45,6 +45,9 @@ private fun ending(wraps: Boolean) = if (wraps) TextOverflow.Ellipsis else TextO
  */
 @Composable fun TextStyle.ems(count: Int): Dp = with(LocalDensity.current) { fontSize.toDp() * count }
 
+/** The height of a line of this text, which keeps step with its letters as they grow (the system would grow the larger number less). */
+@Composable fun TextStyle.line(): Dp = with(LocalDensity.current) { fontSize.toDp() * (lineHeight.value / fontSize.value) }
+
 /**
  * For words beside the icon that says the same: where not even a short one has room they go whole, not down to an "…".
  * The app's own words ([whole]) never end in "…", so they go as soon as they don't fit.

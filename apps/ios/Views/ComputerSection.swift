@@ -28,6 +28,7 @@ struct ComputerSection: View {
                     .padding(.horizontal, Space.s12)
                     .padding(.bottom, Space.s4)
                     .transition(.opacity)
+                    .onAppear(perform: store.listedEmpty)
             }
         }
         .padding(.top, Space.s8)

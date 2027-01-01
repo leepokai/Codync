@@ -21,6 +21,8 @@ public final class Drawer {
     public private(set) var stands = false {
         didSet { if stands, !oldValue { Analytics.shared.capture(.sidebarShown) } }
     }
+    /// A link just led to another page beside the list that stands: what the list had open over the screen goes, and nothing else.
+    var isLeft = false
     /// What is left for the page is wide enough for more than one column of it.
     private(set) var hasWidePage = false
     /// The list in it. Not changed while some of it is on the screen.
@@ -36,6 +38,8 @@ public final class Drawer {
     }
     /// Where the page is drawn at this moment, which a finger takes over from an animation.
     @ObservationIgnored var drawn: CGFloat = 0
+    /// What the page stands on, in whose window the keyboard makes way for the list.
+    @ObservationIgnored weak var ground: UIView?
     @ObservationIgnored private var grabbed: CGFloat = 0
     @ObservationIgnored private var window = Drawer.unmeasured
     @ObservationIgnored private var openedBy = AnalyticsEvent.DrawerOpening.button
@@ -66,6 +70,7 @@ public final class Drawer {
 
     /// `ended`: what closed it, for `drawer_used`.
     public func close(_ ended: AnalyticsEvent.DrawerEnd = .closed) {
+        if stands, ended == .left { isLeft = true }
         guard isOpen else { return }
         Analytics.shared.capture(.drawerUsed(list, openedBy, ended))
         rest(open: false)
@@ -108,7 +113,10 @@ public final class Drawer {
     private func rest(open: Bool) {
         let turns = open != isOpen
         isOpen = open
-        if open { isShown = true }
+        if open {
+            isShown = true
+            ground?.window?.endEditing(true)
+        }
         withAnimation(Self.motion) {
             x = open ? width : 0
         } completion: { [self] in

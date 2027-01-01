@@ -403,7 +403,11 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
             val field = compose.onAllNodes(hasSetTextAction())[i]
             if (!typesIn(i)) { field.performTouchInput { click() }; settle() }
             if (fields().size <= i) return "PAGE LEFT by the tap on the field"
-            if (!typesIn(i)) { runCatching { compose.onAllNodes(hasSetTextAction())[i].performSemanticsAction(SemanticsActions.RequestFocus) }; settle() }
+            if (!typesIn(i)) {
+                try { compose.onAllNodes(hasSetTextAction())[i].performSemanticsAction(SemanticsActions.RequestFocus) }
+                catch (gone: AssertionError) { return "no longer there: ${gone.message?.take(80)}" }
+                settle()
+            }
             if (!typesIn(i)) return "takes no focus"
             ime(true)
             compose.onRoot().performTouchInput {

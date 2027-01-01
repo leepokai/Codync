@@ -8,7 +8,9 @@ The Threads tab's page while a new thread stands in it ([when that is](phone-nav
 was said in yet, under the drawer's button alone.
 
 - **In the middle** who it is with: the bot's avatar (72 points; without a bot the agent's logo, 56) and **New thread
-  with &lt;bot or agent&gt;** (title2, semibold).
+  with &lt;bot or agent&gt;** (title2, semibold). It shows whole, 8 clear of the bar and of the pills, or not at all:
+  where a small phone's keyboard, a long message or large text leaves it less room, it fades out until the room is
+  back. VoiceOver and TalkBack then find its words in the page's bar, since without a bot no pill says the agent's name.
 - **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands).
 - **Over the composer** three glass pills (`BoxPillRow`), which scroll sideways where they don't fit. They stay there
   while the user types and over the keyboard.

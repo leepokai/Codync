@@ -1,6 +1,9 @@
 import CodyncKit
 import SwiftUI
 
+/// The size of the mark at the start of a drawer's row: the same in each, so that their names line up.
+let drawerMark: CGFloat = 34
+
 /// A row of the drawer: a mark, a name with what belongs `beside` it, what there is to know `now` under them, and a dot. The
 /// name is heavier in the row of what the page shows (`chosen`) and where something waits for the reader.
 struct DrawerRow<Mark: View, Beside: View, Now: View>: View {
@@ -57,12 +60,13 @@ public struct PinnedWorkflowRow: View {
                 .resizable()
                 .frame(width: 19, height: 19)
                 .foregroundStyle(Palette.text)
-                .frame(width: 34, height: 34)
-                .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.tile(34), style: .continuous))
+                .frame(width: drawerMark, height: drawerMark)
+                .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.tile(drawerMark), style: .continuous))
         } beside: {} now: {
             // Cut in the middle: the id tells two of the same name apart.
             place.truncationMode(.middle)
-            WorkflowOutcome(workflow: workflow)
+            // The dot says it already while it needs the user: VoiceOver reads it once.
+            WorkflowOutcome(workflow: workflow).accessibilityHidden(workflow.needsYou)
         }
     }
 

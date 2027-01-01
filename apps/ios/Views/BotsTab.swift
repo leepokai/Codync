@@ -17,8 +17,8 @@ struct BotsTab: View {
         NavigationStack {
             page.toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
         }
-        // Another chat starts without the pages opened from the one before.
-        .id(accounts.selection)
+        // Another chat starts without the pages opened from the one before, and so does what stands in for a removed one.
+        .id(accounts.selectionIsRemoved ? nil : accounts.selection)
     }
 
     @ViewBuilder private var page: some View {
@@ -26,11 +26,11 @@ struct BotsTab: View {
             RemovedComputerPage()
         } else if let chat = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: chat.computerId) {
             ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack,
-                                                         returns: app.chatReturns, room: room))
+                                                         returns: app.toStart[.bots, default: 0], room: room))
                 .safeAreaBar(edge: .top, spacing: 0) { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
                 .environment(store)
         } else {
-            NoChatPage(outdated: accounts.outdated(of: shown))
+            NoChatPage(shown: shown)
         }
     }
 }
@@ -92,15 +92,16 @@ private struct RemovedComputerPage: View {
 
 /// The Bots tab before there is a bot: what its computers wait for, or how to make the first one.
 private struct NoChatPage: View {
-    let outdated: [BotStore]
+    let shown: Set<ComputerID>
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
 
     var body: some View {
+        let outdated = accounts.outdated(of: shown)
         ScrollView {
             VStack(spacing: 0) {
                 UpdateNotices(outdated: outdated)
-                if outdated.isEmpty { EmptyRoster().padding(.horizontal, Space.s16) }
+                if outdated.isEmpty { EmptyRoster(shown: shown).padding(.horizontal, Space.s16) }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)

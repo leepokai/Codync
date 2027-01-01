@@ -156,6 +156,7 @@ extension BotStore {
             bump(bot.rev)
             onBotUpdated?(bot)
             onRosterChanged?()
+            checkListedEmpty()
             if bot.unseen > 0 { acknowledgeVisibleConversations(bot.id) }
             acknowledgeVisibleThreads(of: bot)
         case let .botDeleted(id, r):

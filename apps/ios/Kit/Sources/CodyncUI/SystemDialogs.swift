@@ -16,6 +16,7 @@ public extension View {
         } message: {
             if let message, !message.isEmpty { Text(L10n.tr(message)) }
         }
+        .closesBehind(isPresented)
     }
 
     /// Something to read (an error, an explanation): the system alert with OK, in the app's language. With `actions`
@@ -29,6 +30,7 @@ public extension View {
         } message: {
             if let message, !message.isEmpty { Text(L10n.tr(message)) }
         }
+        .closesBehind(isPresented)
     }
 }
 

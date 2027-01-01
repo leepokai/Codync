@@ -1,7 +1,5 @@
-import SwiftUI
+import CoreGraphics
 import Testing
-import UIKit
-@testable import CodyncKit
 @testable import CodyncUI
 
 /// The row under a message box's text: the microphone with its engine menu, and the one button that stops, calls and sends.
@@ -50,80 +48,15 @@ private struct Row {
     var buttonWidth: CGFloat { (button.upperBound - button.lowerBound).rounded() }
 }
 
-/// A bot's message box on a phone's screen.
-@MainActor private final class ShownBox {
-    private let remote = FakeRemote(.ready(.relay))
-    private let store: BotStore
-    private let suite: String
-    private let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 640))
-    private var rev: Int64 = 0
-
-    init(bot status: String) async throws {
-        let (storage, suite) = context()
-        self.suite = suite
-        store = BotStore(computer: randomComputer("Mac"), storage: storage) { [remote] _ in remote }
-        store.setActive(true)
-        #expect(await until { await remote.subscribed })
-        await bot(is: status)
-    }
-
-    deinit {
-        MainActor.assumeIsolated {
-            window.isHidden = true
-            store.retire()
-            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-        }
-    }
-
-    var draft: String {
-        get { store.composerDraft(for: "b1") }
-        set { store.setComposerDraft(newValue, for: "b1") }
-    }
-
-    func bot(is status: String) async {
-        rev += 1
-        await remote.emit(#"{"type":"bot","bot":{"id":"b1","name":"Bot","rev":\#(rev),"lastAt":\#(rev),"status":"\#(status)"}}"#)
-        #expect(await until { self.store.bots["b1"]?.rev == self.rev })
-    }
-
-    func showChat(inCall: Bool = false) {
-        show(Composer(botId: "b1", replyingTo: .constant(nil), onCall: inCall ? nil : {}))
-    }
-
-    func showArtifact(draft: String) {
-        let artifact = Artifact(id: "a1", botId: "b1", title: "Weekly report", size: 1, sha256: "", createdAt: 1, updatedAt: 1, entryId: "e9")
-        store.setComposerDraft(draft, for: BotStore.artifactDraftKey(artifact))
-        show(ArtifactMessage(botId: "b1", artifact: artifact, drafted: true))
-    }
-
-    /// In the same place each time, so a box shown again is the one that was there, changed.
-    private func show(_ box: some View) {
-        let view = AnyView(box.environment(store))
-        if let shown = window.rootViewController as? UIHostingController<AnyView> {
-            shown.rootView = view
-        } else {
-            window.rootViewController = UIHostingController(rootView: view)
-            window.makeKeyAndVisible()
-        }
-    }
-
+private extension ShownBox {
     /// The row once `button` ends it, or nil when that never comes.
     func row(endingIn button: Row.Button) async -> Row? {
         await until { self.row?.buttonWidth == button.rawValue } ? row : nil
     }
 
     private var row: Row? {
-        window.layoutIfNeeded()
         // The + is a circle of the same size, at the row's other end.
-        let shapes = window.layer.roundShapes(in: window.layer).sorted { $0.lowerBound < $1.lowerBound }.suffix(2)
+        let shapes = buttons.map { $0.minX...$0.maxX }.sorted { $0.lowerBound < $1.lowerBound }.suffix(2)
         return shapes.count == 2 ? Row(keys: shapes.first!, button: shapes.last!) : nil
-    }
-}
-
-private extension CALayer {
-    /// From where to where each shape as round as the row's lies in `window`.
-    func roundShapes(in window: CALayer) -> [ClosedRange<CGFloat>] {
-        let place = convert(bounds, to: window)
-        return (cornerRadius == 17 ? [place.minX...place.maxX] : []) + (sublayers ?? []).flatMap { $0.roundShapes(in: window) }
     }
 }

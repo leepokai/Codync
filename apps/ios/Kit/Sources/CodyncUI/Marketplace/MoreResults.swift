@@ -35,6 +35,7 @@ public struct MoreResults: View {
         let anything = !(workflows.isEmpty && agents.isEmpty && foundSkills.isEmpty && connectors.items.isEmpty)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                ListStart()
                 section("Workflows", workflows) { workflow in
                     Button { opened(.workflow); openWorkflow(workflow) } label: { WorkflowSummaryLine(workflow: workflow) }
                 }

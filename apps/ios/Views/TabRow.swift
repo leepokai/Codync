@@ -9,7 +9,6 @@ struct TabRow: View {
     let choose: (AppTab) -> Void
     @Environment(AppStore.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var row
 
     /// One tab's place: taller than the ground drawn in it, so a thumb finds it.
     private static let place = CGSize(width: 86, height: PageEnd.row)
@@ -35,6 +34,14 @@ struct TabRow: View {
                     .accessibilityShowsLargeContentViewer { Label { Text(L10n.tr(tab.title)) } icon: { tab.symbol(chosen: true) } }
             }
         }
+        // One ground, which slides, behind the buttons and in none of them: a tapped button's label moves with an animation
+        // of the button's own, also with Reduce Motion.
+        .background(alignment: .leading) {
+            Capsule().fill(Palette.fieldStrong)
+                .frame(width: Self.ground.width, height: Self.ground.height)
+                .frame(width: Self.place.width)
+                .padding(.leading, Self.place.width * CGFloat(AppTab.allCases.prefix { $0 != app.tab }.count))
+        }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: app.tab)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
@@ -54,8 +61,6 @@ struct TabRow: View {
                 }
             }
             .animation(Motion.fade, value: dots[tab])
-            .frame(width: Self.ground.width, height: Self.ground.height)
-            .background { if chosen { Capsule().fill(Palette.fieldStrong).matchedGeometryEffect(id: "chosen", in: row) } }
             .frame(width: Self.place.width, height: Self.place.height)
             .contentShape(Rectangle())
     }
@@ -111,7 +116,14 @@ private struct WithTabRow: ViewModifier {
                 .ignoresSafeArea(edges: .bottom)
                 .animation(reduceMotion ? Motion.fade : Motion.layout, value: gone)
             }
-            .background { Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { covered = $0 } }
+            .background {
+                Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { now in
+                    // A keyboard that goes by itself is measured as gone while it still slides out: the row's room, given back in one
+                    // go, would lift the page before it comes down. One that a finger pulls down is measured on its way.
+                    let back = TabRow.room(over: kept, covered: now) - TabRow.room(over: kept, covered: covered)
+                    withAnimation(back > Space.s16 ? Motion.layout : nil) { covered = now }
+                }
+            }
             .background {
                 Color.clear
                     .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { kept = $0 }

@@ -108,3 +108,27 @@ test('reviewing a Claude file leaves its source read-only and never runs the wor
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an older host asks for an update without reporting an empty workflow list', async () => {
+  const { browser, page } = await attach()
+  try {
+    await page.locator('.nav-rail [data-page="workflows"]').click()
+    await page.evaluate(async () => {
+      const url = '/client/host-client.ts'
+      const { HostClient } = (await import(url)) as { HostClient: { prototype: { call: (method: string, ...rest: unknown[]) => Promise<unknown> } } }
+      const { call } = HostClient.prototype
+      HostClient.prototype.call = function (method, ...rest) {
+        if (method === 'workflowProjectFiles') return Promise.resolve({ files: [], unavailable: [] })
+        return call.call(this, method, ...rest)
+      }
+    })
+    await page.locator('aside.sidebar').getByRole('button', { name: 'Files', exact: true }).click()
+    const dialog = page.locator('.workflow-review')
+    await expect(dialog).toContainText('Update Codync on that computer.')
+    await expect(dialog).not.toContainText('No workflows yet', { timeout: 2000 })
+    await expect(dialog.getByRole('button', { name: 'Approve' })).toHaveCount(0)
+  } finally {
+    await page.reload()
+    await browser.close()
+  }
+})

@@ -53,7 +53,7 @@ pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, s
                 let style = hilite(buf, inner, y, i == files.cursor);
                 put(buf, inner.x, y, inner.width, &path(item), style);
             }
-            if files.items.is_empty() && files.pending.is_none() && inner.height > 0 {
+            if files.items.is_empty() && files.pending.is_none() && sheet.error.is_none() && inner.height > 0 {
                 put(buf, inner.x, inner.y, inner.width, &tr("No workflows yet"), theme().panel);
             }
         }
@@ -745,6 +745,16 @@ mod tests {
         let mut app = test_app();
         app.overlays.push(Overlay::Workflows(Box::new(WorkflowSheet { page, ..WorkflowSheet::default() })));
         app
+    }
+
+    #[tokio::test]
+    async fn a_file_list_error_does_not_claim_there_are_no_workflows() {
+        let mut app = on(WorkflowPage::List);
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last_mut() else { unreachable!() };
+        sheet.files = Some(Default::default());
+        sheet.error = Some("Unavailable".into());
+        let screen = shown(&app);
+        assert!(screen.contains("Unavailable") && !screen.contains("No workflows yet"), "{screen}");
     }
 
     #[tokio::test]

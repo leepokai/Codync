@@ -53,7 +53,7 @@ export function WorkflowFiles({ store, open }: { store: BotStore; open: (id: str
             <Text mono>{source.path ?? source.file}</Text>
           </Action>
         ))}
-        {!busy && !files?.length ? <Text>{tr('No workflows yet')}</Text> : null}
+        {!busy && !error && !files?.length ? <Text>{tr('No workflows yet')}</Text> : null}
         {error ? <Text tone="danger">{tr(error)}</Text> : null}
         <Button kind="secondary" disabled={busy} onClick={close}>Cancel</Button>
       </VStack>

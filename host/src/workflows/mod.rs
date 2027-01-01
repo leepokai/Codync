@@ -18,7 +18,7 @@ pub use model::RunStatus;
 pub(crate) mod results;
 mod run;
 mod schedule;
-mod script;
+use codync_workflow::script;
 mod script_child;
 pub(crate) mod script_journal;
 mod script_live;

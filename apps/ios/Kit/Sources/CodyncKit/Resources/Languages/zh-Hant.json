@@ -4545,5 +4545,8 @@
   "Next field": "下一個欄位",
   "{count} open": "{count} 個開啟中",
   "{online} of {count} online": "{online} / {count} 台在線上",
-  "No network yet": "還沒有網路"
+  "No network yet": "還沒有網路",
+  "Codync is still on version {version}": "Codync 還是 {version} 版",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "這次更新沒有裝成。請再試一次，或從 codync.dev 重新下載 Codync。你的機器人和對話都會保留。",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "Codync 在目前的位置無法自行更新。請把它移到「應用程式」檔案夾，從那裡打開後再更新一次。"
 }

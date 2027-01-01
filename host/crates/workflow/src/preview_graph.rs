@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 type Inputs = Vec<(String, Option<Branch>)>;
 
-pub(in crate::workflows) fn layout(source: &Graph, rows: &[Value]) -> Graph {
+pub fn layout(source: &Graph, rows: &[Value]) -> Graph {
     let mut graph = Graph { nodes: vec![], edges: vec![], strokes: vec![] };
     let mut inputs = vec![];
     for trigger in source.nodes.iter().filter(|n| n.kind == NodeKind::Trigger) {

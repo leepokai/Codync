@@ -4545,5 +4545,8 @@
   "Next field": "Nächstes Feld",
   "{count} open": "{count} geöffnet",
   "{online} of {count} online": "{online} von {count} online",
-  "No network yet": "Noch kein Netzwerk"
+  "No network yet": "Noch kein Netzwerk",
+  "Codync is still on version {version}": "Codync ist weiterhin auf Version {version}",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "Das Update wurde nicht installiert. Versuche es erneut oder lade Codync erneut von codync.dev herunter. Deine Bots und Chats bleiben erhalten.",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "Codync kann sich an seinem jetzigen Ort nicht selbst aktualisieren. Verschiebe es in den Ordner „Programme“, öffne es dort und aktualisiere erneut."
 }

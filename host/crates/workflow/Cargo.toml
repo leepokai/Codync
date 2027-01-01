@@ -8,6 +8,11 @@ license = "Apache-2.0"
 publish = false
 
 [dependencies]
+boa_engine = "0.21.1"
+boa_parser = "0.21.1"
+boa_ast = "0.21.1"
+boa_interner = "0.21.1"
+jsonschema = { version = "0.68.0", default-features = false, features = ["idna"] }
 anyhow = "1.0.104"
 chrono = "0.4.45"
 serde = { version = "1.0.229", features = ["derive"] }

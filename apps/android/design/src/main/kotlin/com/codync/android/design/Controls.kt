@@ -451,7 +451,7 @@ fun plainKeyboard(action: ImeAction = ImeAction.Default) =
     BasicTextField(text, onChange, modifier.keepsSwipesWhileTyping().keepsKeyboardWhileScrolled { lines > maxLines }, enabled = enabled, singleLine = singleLine,
         minLines = minLines, maxLines = maxLines, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }), cursorBrush = SolidColor(Palette.accent),
         keyboardOptions = keyboard, keyboardActions = actions, visualTransformation = visualTransformation, onTextLayout = { lines = it.lineCount },
-        decorationBox = plainDecoration(text.isEmpty(), prompt, style, singleLine))
+        decorationBox = plainDecoration(text.isEmpty(), prompt, style, maxLines))
 }
 
 /** [PlainTextField] over a [TextFieldValue], for a field that starts with its cursor somewhere (a name to edit: at its end). */
@@ -460,14 +460,14 @@ fun plainKeyboard(action: ImeAction = ImeAction.Default) =
     keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction), actions: KeyboardActions = KeyboardActions.Default) {
     BasicTextField(value, onChange, modifier.keepsSwipesWhileTyping(), singleLine = singleLine, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }),
         cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
-        decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, singleLine))
+        decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, if (singleLine) 1 else Int.MAX_VALUE))
 }
 
-private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, singleLine: Boolean): @Composable (@Composable () -> Unit) -> Unit = { field ->
+private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, maxLines: Int): @Composable (@Composable () -> Unit) -> Unit = { field ->
     val centered = style.textAlign == TextAlign.Center
     // A centered field spans its width, so its placeholder and empty cursor sit in the middle too.
     Box(contentAlignment = Alignment.CenterStart, propagateMinConstraints = centered) {
-        if (empty) Text(tr(prompt), style = style, color = Palette.tertiary, maxLines = if (singleLine) 1 else Int.MAX_VALUE)
+        if (empty) Text(tr(prompt), style = style, color = Palette.tertiary, maxLines = maxLines)
         field()
     }
 }

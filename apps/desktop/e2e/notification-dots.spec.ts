@@ -46,6 +46,8 @@ async function plainThread(page: Page, text: string, status: string) {
 }
 
 const dotOf = (row: Locator) => row.locator('.thread-mark [data-dot]')
+/** A thread's title, semibold (600) where there is a dot, as a bot's name is. */
+const titleOf = (page: Page, title: string) => threadRow(page, title).getByText(title, { exact: true })
 
 test('a thread the user started shows the ink dot on its row and the rail until opened; a failed one coral, then dimmed', async () => {
   const { browser, page } = await attach()
@@ -67,6 +69,7 @@ test('a thread the user started shows the ink dot on its row and the rail until 
     await expect(dotOf(threadRow(page, replied))).toHaveAttribute('aria-label', 'Unread')
     await expect(dotOf(threadRow(page, failed))).toHaveAttribute('data-dot', 'failed')
     await expect(dotOf(threadRow(page, failed))).not.toHaveAttribute('data-dimmed', /.*/)
+    for (const title of [replied, failed]) await expect(titleOf(page, title)).toHaveCSS('font-weight', '600')
     await expect(threadsEntry(page).locator('.nav-rail-count')).toHaveCount(0)
     await railShows(page, [replied, failed], ['failed', 'unread'])
 
@@ -74,12 +77,14 @@ test('a thread the user started shows the ink dot on its row and the rail until 
     await threadRow(page, replied).click()
     await expect(page.locator('.thread-chat')).toBeVisible()
     await expect(dotOf(threadRow(page, replied))).toHaveCount(0)
+    await expect(titleOf(page, replied)).not.toHaveCSS('font-weight', '600')
     await expect.poll(async () => (await taskOf(page, started[0]!.botId, started[0]!.taskId))?.dot ?? null).toBe(null)
 
     // Opened, the failure is seen: its coral mark stays, dimmed, and leaves the rail.
     await threadRow(page, failed).click()
     await expect(dotOf(threadRow(page, failed))).toHaveAttribute('data-dimmed', 'true')
     await expect(dotOf(threadRow(page, failed))).toHaveAttribute('aria-label', 'Failed')
+    await expect(titleOf(page, failed)).not.toHaveCSS('font-weight', '600')
     await railShows(page, [replied, failed], [])
   } finally {
     for (const { botId, taskId } of started) await api(page, 'dropWork', { botId, taskId }).catch(() => {})

@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,12 +77,18 @@ internal fun deleteMessage(bot: Bot, tr: (String) -> String): String = bot.owned
     }
 }
 
-/** A group's page, where it is changed or only read (iOS `GroupPage`): its [faces] over the groups of rows. */
+/** A group's page, where it is made, changed or only read (iOS `GroupPage`): its [faces] over the groups of rows. */
 @Composable internal fun GroupPage(faces: @Composable () -> Unit, groups: @Composable ColumnScope.() -> Unit) =
     CardForm(padding = PaddingValues(start = Space.s20, end = Space.s20, top = Space.s8, bottom = Space.s24)) {
         Box(Modifier.align(Alignment.CenterHorizontally)) { faces() }
         groups()
     }
+
+/** The bots a group has or can take in, over how they answer, and a [note] on the ones picked (iOS `MembersSection`). */
+@Composable internal fun MembersSection(note: String? = null, rows: CardRows.() -> Unit) {
+    val words = listOfNotNull(note, "The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.")
+    CardSection("Members", footer = words.map { tr(it) }.joinToString("\n\n"), modifier = Modifier.animateContentSize(Motion.layoutSize), rows = rows)
+}
 
 /** Who is in [group], which another computer ([owner]) has: it is changed there (iOS `GroupElsewhereView`). */
 @Composable internal fun GroupElsewhere(state: AppState, group: Bot, owner: GroupOwner, store: AppStore) {

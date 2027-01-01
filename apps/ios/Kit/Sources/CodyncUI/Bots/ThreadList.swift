@@ -37,6 +37,7 @@ public struct ThreadList: View {
     private static let face: CGFloat = 18
     /// A group's rows start under its name.
     private static let indent = face + Space.s8
+    private static let card = RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
 
     public init(sections: ThreadSections<RosterItem>, found: [ThreadSections<RosterItem>.Item]? = nil, store: @escaping (RosterItem) -> BotStore?,
                 openDetails: @escaping (RosterItem, DetailsTab) -> Void, openChat: @escaping (RosterItem, WorkTask) -> Void,
@@ -62,8 +63,8 @@ public struct ThreadList: View {
                     sectionRows
                 }
             }
-            .padding(.horizontal, Space.s20)
-            .padding(.bottom, Space.s20)
+            .padding(.horizontal, Space.s8)
+            .padding(.bottom, Space.s24)
         }
         .background(Palette.background)
         // The Bots tab's top edge: the list fades softly under the bar.
@@ -130,9 +131,10 @@ public struct ThreadList: View {
                 .font(.footnote.weight(.semibold))
             if let count { Text("\(count)").font(.footnote) }
         }
-        .foregroundStyle(Palette.tertiary)
-        .padding(.top, Space.s16)
-        .padding(.bottom, Space.s4)
+        .foregroundStyle(Palette.secondary)
+        .padding(.horizontal, Space.s12)
+        .padding(.top, Space.s12)
+        .padding(.bottom, Space.s6)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
@@ -191,6 +193,7 @@ public struct ThreadList: View {
                     .foregroundStyle(Palette.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, Self.indent)
+                    .padding(.horizontal, Space.s12)
                     .padding(.vertical, Space.s2)
                 }
                 .buttonStyle(.plain)
@@ -215,7 +218,8 @@ public struct ThreadList: View {
         }
     }
 
-    /// A thread's row: a tap opens it, and its pull request's mark (a button of its own) opens the pull request.
+    /// A thread's row: a tap opens it, and its pull request's mark (a button of its own) opens the pull request. Its title
+    /// is heavier where something waits for the reader.
     private func row(_ item: ThreadSections<RosterItem>.Item, label: String?, indent: CGFloat, planMark: Bool) -> some View {
         HStack(spacing: Space.s8) {
             // The coding agent it runs on; its place kept without one, so titles line up.
@@ -233,7 +237,10 @@ public struct ThreadList: View {
                     .foregroundStyle(Palette.secondary)
                     .accessibilityLabel(L10n.tr("Plan"))
             }
-            Text(label ?? item.task.title).foregroundStyle(Palette.text).lineLimit(1)
+            Text(label ?? item.task.title)
+                .font(.body.weight(item.task.dot != nil ? .semibold : .regular))
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
             // Its thread runs on a fallback.
             if item.task.fallback != nil {
                 Image(systemName: "arrow.turn.down.right")
@@ -248,6 +255,7 @@ public struct ThreadList: View {
         }
         .padding(.leading, indent)
         .rowFrame()
+        .contentShape(.contextMenuPreview, Self.card)
         .onTapGesture { open(item) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
@@ -298,7 +306,7 @@ public struct ThreadList: View {
 private extension View {
     /// A row's height and tap area, full width.
     func rowFrame() -> some View {
-        frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        padding(.horizontal, Space.s12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
     }
 }
 

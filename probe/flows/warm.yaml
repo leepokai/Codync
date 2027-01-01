@@ -1,0 +1,3 @@
+appId: com.pokai.Codync.ios.dev
+---
+- waitForAnimationToEnd: { timeout: 2000 }

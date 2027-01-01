@@ -264,7 +264,7 @@ async fn what_waits_for_no_turn_is_the_next_actors_too() {
     actor.set_inflight(true);
     let tried = format!("fallback.tried.{}", actor.cfg.id);
     actor.hub.store.kv_set_json(&tried, &json!({"entries": [], "tried": [], "text": "build it"})).expect("saved");
-    actor.start_over(BrokenTurn::Failed).await;
+    Box::pin(actor.start_over(BrokenTurn::Failed)).await;
     assert!(actor.loose_cards.contains("card"));
     assert_eq!(actor.handoff.as_deref(), Some("from the other chat"));
     assert!(!actor.is_marked() && actor.kept_turn().is_none(), "the next host finds no turn to go on with");

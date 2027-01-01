@@ -36,7 +36,10 @@ struct ThreadsTab: View {
             if bots.isEmpty, plains.isEmpty {
                 waiting(for: accounts.awaitsBots)
             } else {
-                NewThreadView(bots: bots, plains: plains, typing: Bindable(app).typesThread).onTabRow()
+                NewThreadView(bots: bots, plains: plains, typing: Bindable(app).typesThread)
+                    .onTabRow()
+                    // A thread that went away under a page opened from it takes that page along.
+                    .onAppear { app.threadCovered = false }
             }
         case .awaited:
             waiting(for: true).task(id: accounts.awaited) { await accounts.findThread() }
@@ -49,5 +52,6 @@ struct ThreadsTab: View {
             .background(Palette.background)
             .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
             .overTabRow()
+            .onAppear { app.threadCovered = false }
     }
 }

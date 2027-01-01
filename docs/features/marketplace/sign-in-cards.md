@@ -46,6 +46,6 @@ A [routine that waits for a login](../routines.md#failed-runs-routinesretryrs) g
 
 ## Limits
 
-- A card can stay for up to ten minutes after its task ended.
+- A card nobody needs any more can stay for up to ten minutes after its task ended. One for a login the bot's threads still start on isn't such a card: it stays, as the next task needs that sign-in too.
 - A fallback that is still signed out asks again, on a new card, the next time a turn of the bot tries it or moves past it. So an agent above it that keeps hitting a limit and coming back can bring a new card each time. A turn that fails above it while it [rests](../agent-fallback.md#when-the-bot-moves-on-fallbackreason) as signed out (an hour), with no agent below it to go on, does neither: the failure notice says the fallback is signed out, without a card.
-- A thread the user moves to another agent keeps the card that holds its task's message, until the task ends or the user signs in.
+- A thread at work keeps the card that holds its task's message when the user moves it, or its bot, to another agent. The message goes on waiting for that sign-in, though the new agent could answer it.

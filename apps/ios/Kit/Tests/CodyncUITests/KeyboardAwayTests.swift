@@ -158,7 +158,7 @@ private final class Finger: UITouch {
         #expect(field.text == "Release ㄓㄨ")
     }
 
-    @Test func onlyWhatMovesASheetWaitsForTheDrag() async {
+    @Test func onlyWhatMovesASheetWaitsForTheDrag() {
         let page = TypedPage()
         defer { page.close() }
         func waits(_ other: UIGestureRecognizer) -> Bool { page.away.gestureRecognizer(page.away.drag, shouldBeRequiredToFailBy: other) }
@@ -173,13 +173,7 @@ private final class Finger: UITouch {
         let under = list(in: page.controller.view)
         #expect(!waits(under.panGestureRecognizer), "a page that is no sheet scrolls at once")
 
-        let sheet = UIViewController()
-        page.controller.present(sheet, animated: false)
-        let shown = list(in: sheet.view)
-        #expect(await until { waits(shown.panGestureRecognizer) }, "at its top, a sheet's page moves the sheet")
-        shown.contentOffset.y = 30
-        #expect(!waits(shown.panGestureRecognizer), "scrolled down, it scrolls back")
-
+        // As UIKit has a sheet: its page in a view no view controller has. Who presents it is not asked: a share sheet's is another app.
         let frame = UIView(), slide = UIPanGestureRecognizer(), press = UITapGestureRecognizer()
         page.window.addSubview(frame)
         frame.addGestureRecognizer(slide)
@@ -187,9 +181,12 @@ private final class Finger: UITouch {
         #expect(waits(slide), "the view round the page moves the sheet")
         #expect(!waits(press))
 
-        let shared = UIViewController()
-        frame.addSubview(shared.view)
-        #expect(waits(list(in: shared.view).panGestureRecognizer), "the share sheet's page too, which another app presents")
+        let sheet = UIViewController()
+        frame.addSubview(sheet.view)
+        let shown = list(in: sheet.view)
+        #expect(waits(shown.panGestureRecognizer), "at its top, a sheet's page moves the sheet")
+        shown.contentOffset.y = 30
+        #expect(!waits(shown.panGestureRecognizer), "scrolled down, it scrolls back")
     }
 
     /// The failure `keyboard_stayed` counts.

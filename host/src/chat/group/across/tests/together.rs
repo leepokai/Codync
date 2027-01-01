@@ -2,6 +2,7 @@
 //! desk's bot has no agent here: the test says what its turns come to.
 
 use crate::agent::bot::Cmd;
+use crate::api::devices::Caller;
 use crate::chat::calls::context::tests::{bot, folder, hub};
 use crate::chat::group::HISTORY_LINES;
 use crate::chat::group::across::{Op, members, rows};
@@ -16,7 +17,7 @@ use codync_network::{Access, Agent, AgentKind, Connector, Node, Reach, Rule};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 pub(super) const REVIEWER: &str = "reviewer@desk";
@@ -203,6 +204,38 @@ async fn what_it_says_holds_those_who_read_it() {
     let turn = two.turn().await;
     two.answers(&turn, "Read it.", Access::Ask);
     assert_eq!(two.shows("Read it.").await["level"], "ask", "and by what it read there");
+    two.ends().await;
+}
+
+/// The desk is off, so whoever asks it waits as long as a new group may.
+#[tokio::test]
+async fn a_new_group_waits_briefly_for_a_bot_unknown_here_and_for_nothing_else() {
+    const WAIT: Duration = Duration::from_secs(5);
+    let two = Two::new().await;
+    two.desk.network.slots()[0].node.shutdown().await;
+    let makes = async |bot: &str| {
+        let group = json!({"name": "Other", "kind": "group", "members": ["l"], "remoteMembers": [{"id": bot}]});
+        let asked = Instant::now();
+        let made = crate::api::dispatch(&two.laptop, &Caller::Local, "createBot", group).await;
+        (made.map_or_else(|error| error.to_string(), |_| "made".into()), asked.elapsed())
+    };
+    let (made, took) = makes(REVIEWER).await;
+    assert!(made == "made" && took < WAIT, "the laptop knows it: {made} after {took:?}");
+    let (refused, took) = makes("ghost@desk").await;
+    assert_eq!(refused, "ghost@desk is no Codync bot");
+    assert!(took >= WAIT && took < 2 * WAIT, "the desk may have made it just now: {took:?}");
+
+    // No answer makes one of these a bot the group can have.
+    let (refused, took) = makes("ghost@dask").await;
+    assert!(refused.contains("no computer called dask") && took < WAIT, "{refused} after {took:?}");
+    own_computers::have_for_test(&two.laptop, &[]);
+    let (refused, took) = makes(REVIEWER).await;
+    assert!(refused.contains("Codync account") && took < WAIT, "{refused} after {took:?}");
+
+    let events = two.laptop.analytics.take_events();
+    let members = events.iter().filter(|event| event["event"] == "group_remote_member");
+    let unknown = members.filter(|event| event["properties"]["what"] == "unknown").count();
+    assert_eq!(unknown, 1, "only the bot the desk was asked for");
     two.ends().await;
 }
 

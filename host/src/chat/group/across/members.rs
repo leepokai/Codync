@@ -44,15 +44,15 @@ pub fn settle(hub: &Hub, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result
     Ok(())
 }
 
-/// Asks the other computers what they offer if the new group `cfg` has a bot unknown here. A computer tells of a bot it
-/// just made only when it is asked, while an app that reaches that computer too knows the bot already.
+/// Asks the other computers what they offer if the new group `cfg` has a bot [`Unheard`] of here. A computer tells of a
+/// bot it just made only when it is asked, while an app that reaches that computer too knows the bot already.
 pub async fn hear_of(hub: &Hub, cfg: &BotConfig) {
-    let unknown = || cfg.remote_members.iter().any(|member| found(hub, &member.id).is_err());
-    if !unknown() {
+    let unheard = |member: &RemoteMember| found(hub, &member.id).is_err_and(|error| error.is::<Unheard>());
+    if !cfg.remote_members.iter().any(unheard) {
         return;
     }
     hub.network.ask_others().await;
-    if unknown() {
+    if cfg.remote_members.iter().any(unheard) {
         analytics::group_remote_member(hub, GroupMember::Unknown);
     }
 }
@@ -74,6 +74,19 @@ pub async fn candidates(hub: &Hub) -> Value {
     json!({"bots": bots.collect::<Vec<_>>()})
 }
 
+/// Why [`found`] has no bot by this address: its computer, known here, told of none when it was last asked. Every other
+/// reason stays one whatever the computers answer now.
+#[derive(Debug)]
+struct Unheard(String);
+
+impl std::fmt::Display for Unheard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} is no Codync bot", self.0)
+    }
+}
+
+impl std::error::Error for Unheard {}
+
 /// The bot of another computer with this `address`.
 fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
     let Recipient::There(target) = hub.network.recipient(address)? else {
@@ -83,7 +96,7 @@ fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
     let peer = calls::peer_named(&slot, &target.address.computer);
     let peer = peer.ok_or_else(|| anyhow!("no computer called {} here", target.address.computer))?;
     let bot = peer.agents.iter().find(|agent| agent.id == target.address.agent && agent.kind == AgentKind::Codync);
-    let bot = bot.ok_or_else(|| anyhow!("{address} is no Codync bot"))?;
+    let bot = bot.ok_or_else(|| Unheard(address.to_owned()))?;
     ensure!(own_computers::is_own(hub, &peer.id.to_string()), NOT_OWN);
     Ok(RemoteMember {
         id: address.to_owned(),

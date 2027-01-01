@@ -1,0 +1,4 @@
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn: "New thread"
+- waitForAnimationToEnd: { timeout: 3000 }

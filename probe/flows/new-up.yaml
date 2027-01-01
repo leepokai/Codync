@@ -1,0 +1,4 @@
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn: "What should it work on.*"
+- waitForAnimationToEnd: { timeout: 3000 }

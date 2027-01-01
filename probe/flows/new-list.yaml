@@ -1,0 +1,4 @@
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }

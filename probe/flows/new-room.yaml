@@ -1,0 +1,22 @@
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn: { id: tab-threads }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: i1-open
+- tapOn: "What should it work on.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: i2-keyboard
+- inputText: "Line 1 of what it should do"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: i3-line
+- inputText: "\nLine 2 of what it should do\nLine 3 of what it should do\nLine 4 of what it should do"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: i4-four
+- inputText: "\nLine 5 of what it should do\nLine 6 of what it should do\nLine 7 of what it should do\nLine 8 of what it should do"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: i5-eight
+- runFlow:
+    when: { visible: "New thread with.*" }
+    commands:
+      - takeScreenshot: i6-said
+- tapOn: { id: tab-bots, optional: true }

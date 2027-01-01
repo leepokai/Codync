@@ -111,6 +111,8 @@ class ConversationKeyboardTest {
         org.junit.Assert.fail(lines.joinToString("\n", "\n"))
     }
 
+    @Volatile private var knew: Boolean? = null
+
     /** The same drag twice: as the window hears of the keyboard, then once the page did. */
     @Test fun aDragBeforeThePageKnowsIsMissed() {
         val lines = mutableListOf<String>()
@@ -132,24 +134,27 @@ class ConversationKeyboardTest {
                 }
             }
             compose.waitUntil(10_000) { !decor.showsKeyboard() && !keyboardIsUp }
-            val knew = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
+            knew = null
             compose.runOnUiThread {
                 androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor) { view, insets ->
                     val passed = androidx.core.view.ViewCompat.onApplyWindowInsets(view, insets)
-                    if (insets.isVisible(ime) && knew.compareAndSet(null, keyboardIsUp)) drag(decor)
+                    if (insets.isVisible(ime) && knew == null) {
+                        knew = keyboardIsUp
+                        drag(decor)
+                    }
                     passed
                 }
             }
             val message = compose.onNodeWithTag("field")
             fun focused() = message.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Focused]
             message.performClick()
-            compose.waitUntil(10_000) { knew.get() != null && keyboardIsUp }
+            compose.waitUntil(10_000) { knew != null && keyboardIsUp }
             val early = focused()
             compose.runOnUiThread {
                 androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(decor, null)
                 drag(decor)
             }
-            lines += "$n: page knew as the window heard: ${knew.get()}, focused after that drag: $early, focused after the same drag once the page knew: ${focused()}"
+            lines += "$n: page knew as the window heard: $knew, focused after that drag: $early, focused after the same drag once the page knew: ${focused()}"
         }
         org.junit.Assert.fail(lines.joinToString("\n", "\n"))
     }

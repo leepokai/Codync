@@ -60,9 +60,12 @@ could not be completed, its page didn't open and Remove failed.
   connected app can't be removed: both answer "Composio did not accept the API key. Reconnect in Extensions."
   (`composio/api.rs`), where no app has a field for the key. The local API's `setComposioKey` does both. With an empty key
   it forgets the key and its apps, on a Codync Cloud computer the keeper's copy too, and nothing else; the
-  [manual](../../../web/content/docs/connectors-and-skills.mdx) has the command. From then on a bot's request asks for the
-  connector. Never send a user to *Reset saved credentials* for this: that deletes everything in the
-  [vault](../connector-credentials.md#storage).
+  [manual](../../../web/content/docs/connectors-and-skills.mdx) has the command (its PowerShell form is unverified, for
+  want of a Windows computer). From then on a bot's request asks for the connector. Never send a user to *Reset saved
+  credentials* for this: that deletes everything in the [vault](../connector-credentials.md#storage).
+- **A refused key gets no field when the connector has several headers** and none of them is `x-consumer-api-key`
+  (`refused_key`): the card is the ordinary one, whose Connect only checks the old key again. **Reconnect** in
+  Extensions takes the new one.
 - **A card that installs Composio takes only the registry's.** Adding Composio by its URL while the card waits doesn't
   complete it (`requests::finish`: "this connector does not match the request"), and its Connect would add the registry's
   beside it. A bot that asks again is answered by what the computer has by then; the first card expires after its 24 hours.

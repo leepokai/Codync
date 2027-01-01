@@ -56,7 +56,7 @@ own, and reads and writes its bot's memory as the thread's own turn ([memory](#m
 No client lists a thread bot. `Store::bots()` leaves them out, `emit_bot` for one emits its bot instead, and its
 entries leave as `threadEntry` events, not `entry`.
 
-A thread works one task per turn. When the turn ends the task is done and reported (unless a message of the user's
+A thread works one task per turn. When the turn ends the task is done and reported (unless a message
 waits in its [thread](#talking-to-a-thread): that message's turn is the task's end); a thread with no task left ends (its
 actor and agent process stop; its transcript stays for its tasks' details, and a message to one of them starts it again). A thread bot no task names any more is
 deleted with its transcript; one whose tasks went to the [archive](#older-threads) is parked there instead.

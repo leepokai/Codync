@@ -177,9 +177,9 @@ an error the host writes from that status (never the server's text or a URL), th
   (`credentialUpdateConnector`, which then verifies), installs the connector again, or removes it; a URL or header
   edit moves the revision, so the old outcome isn't shown.
 
-The `connectors` listing carries `health` (`{state, status, error, at}` or null) and `needsReconnect`: true when the
-OAuth sign-in ended or the health is `rejected`. Every client shows **Reconnect** for it on the library row and the
-connector's page: an OAuth connector signs in again, a key connector opens the key editor (`credentialUpdateConnector`,
+The `connectors` listing carries `health` (`{state, status, error, at}`, null while nothing went wrong) and
+`needsReconnect`: true when the OAuth sign-in ended or the health is `rejected`. Every client shows **Reconnect** for it
+on the library row and the connector's page: an OAuth connector signs in again, a key connector opens the key editor (`credentialUpdateConnector`,
 over the E2E channel from a phone), and one with nothing to re-enter is checked again. `auth` keeps its old meaning.
 A change is reported as `connector_health_changed` (`from` `rejected` to `ok` is a server taking the same credential back; after a Reconnect the recorded state is cleared first, so its first success is not reported).
 

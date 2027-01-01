@@ -23,7 +23,7 @@ A session opened with instructions and a tool list that the provider's prompt ca
 | A connector paused after it kept failing, or back | Told (`connectors`). Back, its tools come as those of one turned on |
 | A tool **given**: a connector, computer use, the bot's own browser, team management, Codync's memory, the project's linked servers | [By the agent and its cache](#a-tool-given) |
 | A tool **taken away**, any of the same | Now, on every agent: a safety boundary, even at the price of a cache write |
-| A connection the bot asked for (`request_connection`, or `request_app` when [Composio was connected since](../marketplace/apps.md#when-a-bot-asks-for-an-app)), a Composio app | Now, on every agent |
+| A completed card of the bot's `request_connection`, `request_app` or `request_secret`; `request_app` when [Composio was connected since](../marketplace/apps.md#when-a-bot-asks-for-an-app); a Composio app | Now, on every agent |
 | A setting the agent reads only as it starts: its own session messaging, the size it compacts at, its own memory where it can resume | At the rebase (`settings`, nothing told) where one can come, else now |
 | Another login of the same agent that shares its sessions, Turbo, *Keep the cache warm* | Now. Its tools and instructions stay as they were. Pings can't wait: they spend the user's usage, and a pinging agent's cache never shows cold |
 | A sign-in replaced, a connector edited, a cloud computer's keeper restarted | Now (`restart_stale`, `keeper_restarted`). An agent that can't reopen its session starts a new one, told the conversation so far |

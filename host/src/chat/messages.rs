@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn a_queued_message_with_no_chat_to_run_in_fails_at_host_start() {
         let hub = hub();
-        let owner = bot("b1", "Mika", "/tmp");
+        let owner = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&owner).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..owner };
         hub.store.save_bot(&thread).expect("saved");
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn a_message_queued_after_the_start_snapshot_isnt_handed_on_again() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let left = left_queued(&hub);
         let data = json!({"text": "opening", "status": "queued"});
         let id = hub.add_entry(&Lane::main("b1"), EntryKind::User, 1, &data).expect("added").id;

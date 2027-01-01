@@ -35,7 +35,7 @@ if (typeof CLEANUP !== 'undefined') {
     body: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 12, resets_at }, seven_day: { used_percentage: 42, resets_at } } }),
   })
   if (usage.status !== 204) throw new Error(`statusline: ${usage.status} ${usage.body}`)
-  output.bot = { id: bot.id, task, held, renamed: `Split the store ${id}`, renamedInRow: `Store split ${id}` }
+  output.bot = { id: bot.id, name: bot.name, task, held, renamed: `Split the store ${id}`, renamedInRow: `Store split ${id}` }
   api('send', { botId: bot.id, text: `ADD ${task}|CONTEXT:176000/200000` })
   api('send', { botId: bot.id, text: `ADD ${held}|HOLD:${id}` })
 }

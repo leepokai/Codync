@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,11 +20,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.codync.android.core.PlanDoc
 import com.codync.android.core.PlanLinks
 import com.codync.android.core.PlanText
 import com.codync.android.core.fill
@@ -31,8 +35,8 @@ import com.codync.android.core.isNoPlanYet
 import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 
-// A plan thread's pieces (docs/features/plan-threads.md, iOS `PlanViews`): the notices that open a plan, the header's
-// lines, and the sheet with the rendered plan and its versions.
+// A plan thread's pieces (docs/features/plan-threads.md, iOS `PlanViews`): the notices that open a plan, the header's plan
+// button and lines, and the sheet with the rendered plan and its versions.
 
 /**
  * A notice that opens something of a plan, centered as the chat's notices: the chat's `Planning · …` and `Working from
@@ -49,6 +53,16 @@ import kotlinx.coroutines.CancellationException
     }
 }
 
+/** The plan in the thread header's capsule: `doc.text` and its latest version (`v3`); [open] shows it. */
+@Composable internal fun PlanButton(plan: PlanDoc, open: () -> Unit) {
+    val label = tr("Plan")
+    Row(Modifier.height(40.dp).testTag("thread-plan").clickable(role = Role.Button, onClick = open).semantics { contentDescription = label }
+        .padding(horizontal = Space.s8), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+        Symbol("doc.text", size = 18.dp, tint = Palette.text)
+        Text("v${plan.version}", style = Type.footnote.semibold.monospacedDigit, color = Palette.text, maxLines = 1)
+    }
+}
+
 /**
  * Under a plan thread's title: `Planning · read only` ([planning]), which explains on a tap what holds it ([hold]; no tap
  * where the host doesn't say the OS sandbox does); then a plan's `Working · <title>` line per thread started from it, or a
@@ -56,7 +70,8 @@ import kotlinx.coroutines.CancellationException
  */
 @Composable internal fun PlanLines(planning: Boolean, hold: String?, links: PlanLinks, open: (String) -> Unit) {
     var explaining by remember { mutableStateOf(false) }
-    if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"), maxLines = Int.MAX_VALUE,
+    // The header lies over the messages: at a large text size the words, folded, stood three lines down over them.
+    if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"), maxLines = if (largeText()) 1 else Int.MAX_VALUE,
         action = hold?.let { { explaining = true } })
     for (task in links.working) PlanLine("arrow.triangle.branch", fill(tr("Working · {title}"), "title" to task.title), Modifier.testTag("thread-plan-working")) {
         open(task.id)

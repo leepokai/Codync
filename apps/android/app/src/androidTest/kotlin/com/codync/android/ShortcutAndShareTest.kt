@@ -30,9 +30,10 @@ class ShortcutAndShareTest {
     private fun connect(store: AppStore) = store.mutableState.update { it.copy(actualConnection = LinkState.Ready(HostRoute.Direct)) }
 
     @Test fun leavingTheChatDropsItsCallWhetherItWaitsForTheComputerOrForTheChat() = runBlocking(Dispatchers.Main) {
-        for (openAnother in listOf(false, true)) {
+        // For another bot's chat, for none, and for another tab.
+        for (leave in listOf<AppStore.() -> Unit>({ select("other") }, { select(null) }, { dropCallRequest() })) {
             val store = previewStore(mac)
-            fun leaveAndReturn() { store.select(if (openAnother) "other" else null); store.select("lead") }
+            fun leaveAndReturn() { store.leave(); store.select("lead") }
             store.select("lead")
             store.requestCall("lead")
             leaveAndReturn()

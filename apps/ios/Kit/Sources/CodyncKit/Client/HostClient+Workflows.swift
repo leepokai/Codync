@@ -52,6 +52,13 @@ public extension HostClient {
         return try await call("workflowRuns", Body(id: id, limit: limit, before: cursor))
     }
 
+    func workflowLog(_ id: String, before: Int64?) async throws -> (String, Int64?) {
+        struct Body: Encodable { var stepId: String; var before: Int64? }
+        struct Page: Decodable { var text: String; var before: Int64? }
+        let page: Page = try await call("workflowStepEntries", Body(stepId: id, before: before))
+        return (page.text, page.before)
+    }
+
     func workflowRun(_ runId: String) async throws -> WorkflowRunDetail {
         struct Body: Encodable { var runId: String }
         struct Response: Decodable { var run: WorkflowRunDetail }

@@ -634,8 +634,8 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
 - A request's turn (the recipient's, in [their conversation](bot-collaboration.md#how-a-message-runs)) isn't resumed after a restart: the request fails or, if it hadn't started, is sent again. A reply turn is the sender's own chat turn and sets it, so it resumes like a user turn.
 - Stop sends `session/cancel`; an agent still running 15 seconds later is stopped (it resumes its session on
   the next turn). A Stop that Kilo obeys but doesn't answer ends after about a second instead
-  ([Kilo](../upstream-agents/kilo.md)). `session/new`, `session/load` and `session/resume` get three minutes before the agent is
-  stopped. Computer changes, and a connector turned off, restart an agent that can resume sessions before its next
+  ([Kilo](../upstream-agents/kilo.md)). An agent that holds up [a turn's start](chat-messages/turn-start.md)
+  has three minutes, and a Stop ends that start at once. Computer changes, and a connector turned off, restart an agent that can resume sessions before its next
   turn; one that can't keeps its session, and its next new session gets them. A connector turned on (or back after a
   pause) restarts it the same way on an agent that defers its MCP tools behind tool search (Claude Code: it tells the
   model of the new tools itself, and the cached prefix stays), or once the session's cache is gone; on an agent that
@@ -668,7 +668,8 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
   rollover (its handoff card says so), a rewind, or a change of agent, model or folder.
 - The running turn's row (`Inflight`, `Durable` kind `turn`) records when the running turn in the bot's chat started. If the host stops mid-turn (update, crash, restart), the next
   start resumes that session with a hidden "you were interrupted, don't repeat finished steps" prompt. If the
-  session can't be resumed, or the turn started over an hour ago, it does nothing.
+  session can't be resumed, or the turn started over an hour ago, it does nothing. One no agent had heard
+  [starts again](chat-messages/turn-start.md#across-a-host-restart).
 
 ## Limits
 

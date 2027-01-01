@@ -298,7 +298,7 @@ impl Actor {
         } else if self.restart_after_turn {
             // A switch waiting for the turn to end leaves this process no longer the bot's.
             Some(Tie::Restart)
-        } else if (self.prompt_id.is_none() && self.agent_turn.is_none()) || self.turn_session.is_none() {
+        } else if self.starts() || self.turn_session.is_none() {
             // Its prompt hasn't gone out yet.
             Some(Tie::Opening)
         } else {

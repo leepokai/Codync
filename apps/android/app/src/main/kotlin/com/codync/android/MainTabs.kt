@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
@@ -130,7 +131,7 @@ private const val BOT_LIST = "Bot list"
     val typing = keyboardUp()
     val gap = tabRowGap()
     val room = gap + TAB_ROW_HEIGHT
-    // The chat has what waits for access under its header; every other page over the row.
+    // The chat has what waits for access over its box; every other page over the row.
     val waiting = app.access.isNotEmpty() && (tab != AppTab.Bots || own == null)
     var waitingHeight by remember { mutableStateOf(0.dp) }
     // Over the cards' search box, where that shows.
@@ -141,6 +142,7 @@ private const val BOT_LIST = "Bot list"
     val bots = listed.filter { it.computer.id in shownIds }.flatMap { state -> roster(state.bots).map { MergedBot(state.computer.id, it) } }
     val others = bots.filterNot { it.isIn(own) }.highestDot { it.bot.dot }
     val listButton: @Composable () -> Unit = { DrawerButton(BOT_LIST, others, drawer::open) }
+    val outdated = rememberUnchanged(plain.outdated(shownIds, own?.computerId))
     // Threads keeps nothing there, and over a tab's first page a swipe is Back.
     val swipes = when (tab) {
         AppTab.Bots -> !covering
@@ -163,8 +165,11 @@ private const val BOT_LIST = "Bot list"
     }) {
         Box(Modifier.fillMaxSize()) {
             TabLayer(tab == AppTab.Bots, taps) {
-                BotsTab(chats, states, ChatOnTabs(listButton, room) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, back,
-                    none = { NoChatPage(app, states, accounts, listButton, create, manage, barSpace) }, chat)
+                BotsTab(chats, states, ChatOnTabs(listButton, room, notices = { NoticesOverChat(outdated, accounts) },
+                    requests = { AccessBanners(app, accounts, app.access.isNotEmpty(), Modifier.padding(bottom = Space.s8)) }), back, none = {
+                    if (app.removedChat != null) RemovedComputerPage(listButton, barSpace)
+                    else NoChatPage(app, states, outdated, accounts, listButton, create, manage, barSpace)
+                }, chat)
             }
             TabLayer(tab == AppTab.Threads, taps) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }
             TabLayer(tab == AppTab.More, taps) { ExtensionsTab(app, listButton, plain, accounts, extensions, onExtensions, barSpace) }
@@ -213,10 +218,14 @@ private const val BOT_LIST = "Bot list"
     }
 }
 
-/** One tab's content, which knows whether it shows ([LocalTabShown]), hears the [taps] that ask for its start and rests behind another. */
-@Composable private fun TabLayer(selected: Boolean, taps: Flow<Unit>, content: @Composable () -> Unit) {
+/** One tab's content, which knows whether it shows ([LocalTabShown]), hears the [taps] that ask for its start and rests behind
+ *  another; as it hides, a field in it lets go of the keyboard. */
+@Composable internal fun TabLayer(selected: Boolean, taps: Flow<Unit> = emptyFlow(), content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().tabLayer(selected)) {
-        CompositionLocalProvider(LocalTabShown provides selected, LocalStandsStill provides !selected, LocalTabTaps provides taps, content = content)
+        CompositionLocalProvider(LocalTabShown provides selected, LocalStandsStill provides !selected, LocalTabTaps provides taps) {
+            OnLeave(LocalFocusManager.current) { it.clearFocus() }
+            content()
+        }
     }
 }
 

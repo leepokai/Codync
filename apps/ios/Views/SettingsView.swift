@@ -14,9 +14,12 @@ struct SettingsView: View {
     @AppStorage(IconBadge.enabledKey, store: SharedStore.defaults) private var iconBadge = false
     @State private var confirmStartOver = false
     @State private var aboutAnalytics = false
-    @State private var opened: Page?
+    @State private var opened: Opened?
 
-    private enum Page { case state, usage }
+    private enum Opened: Identifiable {
+        case state, usage
+        var id: Self { self }
+    }
 
     var body: some View {
         CardForm {
@@ -103,10 +106,10 @@ struct SettingsView: View {
         }
         .page("Settings", pushed: true)
         .tracked(.screenViewed(.settings))
-        .navigationDestination(item: $opened) { page in
-            switch page {
-            case .state: StatePage()
-            case .usage: UsagePage(pushed: true)
+        .codyncSheet(item: $opened) { sheet in
+            switch sheet {
+            case .state: StateSheet()
+            case .usage: UsageSheet()
             }
         }
         .task { notificationsAllowed = await PushRegistrar.shared.isAllowed() }

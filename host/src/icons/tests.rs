@@ -6,7 +6,9 @@ fn hub() -> (Arc<Hub>, std::path::PathBuf) {
     std::fs::create_dir_all(&dir).unwrap();
     let store = Store::open(&dir.join("t.db")).unwrap();
     store
-        .save_bot(&serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/tmp"})).unwrap())
+        .save_bot(
+            &serde_json::from_value(json!({"id": "b1", "name": "b", "backend": "codex", "cwd": "/nowhere"})).unwrap(),
+        )
         .unwrap();
     let identity = Identity::load_or_create(&dir).unwrap();
     (Hub::new(store, "test".into(), identity, "token".into(), 0), dir)

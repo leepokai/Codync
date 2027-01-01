@@ -45,13 +45,12 @@ internal enum class AccountPage(val screen: AnalyticsScreen) {
     Account(AnalyticsScreen.Account),
     Settings(AnalyticsScreen.Settings),
     Computers(AnalyticsScreen.Computers),
-    State(AnalyticsScreen.State),
-    Usage(AnalyticsScreen.Usage),
 }
 
-/** The Account sheet at [pages], the last in front; [go] pushes another over it or goes back. [pair] and [ask] open sheets of their own. */
+/** The Account sheet at [pages], the last in front; [go] pushes another over it or goes back. [status], [usage], [pair] and [ask] open
+ *  sheets of their own. */
 @Composable internal fun AccountSheet(app: AccountContext, states: List<AppState>, accounts: AccountStore, pages: List<AccountPage>, go: (List<AccountPage>) -> Unit,
-    pair: () -> Unit, ask: (CloudComputer) -> Unit) {
+    status: () -> Unit, usage: () -> Unit, pair: () -> Unit, ask: (CloudComputer) -> Unit) {
     val back = { go(pages.dropLast(1)) }
     NavStack(pages, key = { it }, pop = back) { page ->
         AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(page.screen))
@@ -62,11 +61,9 @@ internal enum class AccountPage(val screen: AnalyticsScreen) {
             AccountPage.Settings -> Column {
                 PageHeader("Settings", back)
                 // A bot's reply coming in changes nothing there.
-                SettingsView(app, rememberUnchanged(states.map(AppState::withoutRows)), accounts, open)
+                SettingsView(app, rememberUnchanged(states.map(AppState::withoutRows)), accounts, status, usage)
             }
             AccountPage.Computers -> ComputersView(app, states, accounts, pair, ask, back)
-            AccountPage.State -> StateScreen(app, states.firstOrNull { it.computer.id == app.currentComputerId }?.usage, accounts, back)
-            AccountPage.Usage -> UsagePage(app, states, accounts, back)
         }
     }
 }

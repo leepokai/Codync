@@ -16,7 +16,7 @@ fn session(hub: &Hub, address: &str) -> Session {
         kind: AgentKind::Codex,
         session: Some(address.to_owned()),
         process: "1-t".into(),
-        cwd: "/tmp".into(),
+        cwd: "/nowhere".into(),
         named: None,
     };
     hub.network.sessions.register(&hub.store, &caller, None, None, || Ok(address.to_owned())).unwrap().0

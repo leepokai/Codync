@@ -2,6 +2,11 @@ import CodyncKit
 import SwiftUI
 import UIKit
 
+extension EnvironmentValues {
+    /// The page this is in stands aside for the drawer: what comes to a chat there isn't read yet.
+    @Entry var standsAside = false
+}
+
 /// The drawer under a tab's page, which moves aside as a whole.
 public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
     private let drawer: Drawer
@@ -22,6 +27,7 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
             panel(.bots, bots, open: open)
             if drawer.listsThreads { panel(.threads, threads, open: open) }
             page
+                .environment(\.standsAside, drawer.isOpen)
                 // Until it is back in its place: what is read or tapped by name before that is somewhere else by then.
                 .accessibilityHidden(drawer.isShown)
                 .background { HiddenTabs(hidden: drawer.isShown) }
@@ -60,7 +66,10 @@ private struct HiddenTabs: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ place: UIViewController, context _: Context) {
-        for case let tabs as UITabBarController in place.parent?.children ?? [] { tabs.view.accessibilityElementsHidden = hidden }
+        for case let tabs as UITabBarController in place.parent?.children ?? [] {
+            // Each tab's own view: for the one around them the system answers itself once VoiceOver or a UI test asks.
+            for tab in tabs.children { tab.viewIfLoaded?.accessibilityElementsHidden = hidden }
+        }
     }
 }
 

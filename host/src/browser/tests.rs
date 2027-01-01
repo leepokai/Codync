@@ -70,7 +70,7 @@ fn hub_with_mika(with: &Value) -> (Arc<Hub>, PathBuf) {
     let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
     let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
     let hub = Hub::new(store, "browser-test".into(), identity, "t".into(), 0);
-    let mut mika = json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/tmp", "browser": true});
+    let mut mika = json!({"id": "mika", "name": "Mika", "backend": "claude", "cwd": "/nowhere", "browser": true});
     for (key, value) in with.as_object().unwrap() {
         mika[key] = value.clone();
     }

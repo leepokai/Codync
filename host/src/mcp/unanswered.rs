@@ -73,6 +73,9 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
              routine_list or workflow_list first."
         }
         (Server::Routines, _) => "list_routines shows whether it was done.",
+        (Server::Workflows, "run_workflow") => {
+            "Don't start another run. Wait for the result in this chat or check the run in Workflows. Shared listings omit run history."
+        }
         (Server::Workflows, _) => "list_workflows shows whether it was done.",
         (Server::Manage, _) => "list_team shows whether it was done.",
         (Server::Memory, _) => "read_memory shows whether it was done.",
@@ -117,6 +120,12 @@ mod tests {
         assert!(decision.contains("Don't ask again") && !decision.contains("safe"), "{decision}");
         let sent = text(Server::Network, "send_message", "s1", "timed out");
         assert!(sent.contains("read_replies") && sent.contains("clientRequestId"), "{sent}");
+    }
+
+    #[test]
+    fn an_unanswered_workflow_launch_is_not_repeated_or_inferred_from_a_shared_listing() {
+        let hint = text(Server::Workflows, "run_workflow", "b1", "timed out");
+        assert!(hint.contains("Don't start another run") && !hint.contains("list_workflows"));
     }
 
     #[test]

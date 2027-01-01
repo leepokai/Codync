@@ -12,8 +12,6 @@ export default defineConfig({
   testDir: '.',
   outputDir: '../../test-results/screenshots-run',
   fullyParallel: true,
-  // A CI runner does nothing else meanwhile; half of the cores elsewhere (Playwright's default).
-  workers: process.env.CI ? '100%' : undefined,
   forbidOnly: true,
   timeout: 15_000,
   reporter: 'dot',

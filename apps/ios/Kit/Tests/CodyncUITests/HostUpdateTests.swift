@@ -40,6 +40,33 @@ import Testing
     #expect(store.hostUpdateOffer() == .unavailable)
 }
 
+@MainActor @Test func aChatSaysWhichOtherComputersNeedAnUpdateAndOnceThatThisAppDoes() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let hellos = ["Old": helloJSON(version: "2.2.0"), "New": helloJSON(version: "9.1.0", minApp: "9.0.0"),
+                  "Newer": helloJSON(version: "9.2.0", minApp: "9.2.0"), "Fine": helloJSON(version: VersionMismatch.minHost)]
+    let computers = ["Old", "New", "Newer", "Fine"].map(randomComputer)
+    storage.computers = computers
+    var remotes: [ComputerID: FakeRemote] = [:]
+    for computer in computers {
+        let remote = FakeRemote(.ready(.relay))
+        await remote.setHello(hellos[computer.name, default: ""])
+        remotes[computer.id] = remote
+    }
+    let accounts = AccountStore(storage: storage, cloud: nil) { [remotes] computer in
+        BotStore(computer: computer, storage: storage, appVersion: VersionMismatch.minHost) { _ in remotes[computer.id]! }
+    }
+    defer { accounts.retire() }
+    let told = { (own: String?) in
+        accounts.outdated(of: Set(computers.map(\.id)), beside: computers.first { $0.name == own }?.id).map(\.computer.name).sorted()
+    }
+    #expect(await until { told(nil) == ["New", "Newer", "Old"] }, "no chat says any of it")
+    #expect(told("Fine") == ["New", "Newer", "Old"])
+    #expect(told("Old") == ["New", "Newer"], "the box's place has its own")
+    #expect(told("New") == ["Old"], "the box's place has this app's")
+    #expect(accounts.outdated(of: []).isEmpty, "the list leaves them out")
+}
+
 // The Codync row on a computer's card in Computer management.
 
 @Test func theCodyncRowOffersANewerReleaseOrSaysItsCurrent() {

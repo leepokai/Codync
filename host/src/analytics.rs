@@ -68,7 +68,7 @@ pub use turbo::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 pub use turns::{
     Carried, CompactionFailure, IdleBy, IdleHold, IdleStop, IdleTimer, Knows, Missed, NetworkWait, ProjectWithheld,
     Rebase, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind,
-    SessionStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, WorkBeside,
+    SessionStart, StalledStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, WorkBeside,
     agent_build_installed, agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired,
     agent_returned, agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user,
     agent_tools_missing, approval_cut, approval_in_script, approval_unmatched, cache_warming_applied,
@@ -76,8 +76,8 @@ pub use turns::{
     decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back,
     memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut,
     plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend, saved_login_settled,
-    session_started, skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed,
-    thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
+    session_start_stalled, session_started, skill_command_sent, stop_crossed_message, stop_forced,
+    subagent_steps_closed, thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

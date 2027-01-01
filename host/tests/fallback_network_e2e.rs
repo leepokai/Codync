@@ -162,3 +162,26 @@ async fn offline_a_threads_task_waits_for_the_network_and_carries_on_with_its_fi
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 }
+
+#[tokio::test]
+async fn an_offline_fallback_start_after_a_limit_waits_and_retries_once_online() {
+    let (host, port) = offline_host().await;
+    let cfg = json!({"name":"Relay","backend":"custom","command":agent("primary"),
+        "connectors":[],"notify":false,"fallbacks":fallbacks()});
+    let bot = host.call("createBot", cfg).await["bot"]["id"].as_str().expect("an id").to_owned();
+    let folder = host.workspace(&bot);
+    std::fs::write(folder.join("primary.limit"), "").unwrap();
+    std::fs::write(folder.join("standin.nostart"), "").unwrap();
+    host.call("send", json!({"botId":bot,"text":"Check the build","clientNonce":"n1"})).await;
+    wait_in("the offline notice after the primary hit its limit", || chat(&host, &bot), offline).await;
+    assert_eq!(prompts(&folder, "standin").len(), 0);
+    std::fs::remove_file(folder.join("standin.nostart")).unwrap();
+    let _online = back_online(port);
+    wait_in(
+        "the fallback reply",
+        || chat(&host, &bot),
+        |e| e["kind"] == "agent" && e["data"]["text"] == "standin answered",
+    )
+    .await;
+    assert_eq!(prompts(&folder, "standin").len(), 1);
+}

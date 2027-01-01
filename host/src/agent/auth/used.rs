@@ -77,7 +77,7 @@ mod tests {
             ("on-fallback", "on-fallback", "", Some("s")),
             ("mid-turn", "mid-turn", "", Some("s")),
         ] {
-            let cfg = json!({"id": id, "name": id, "backend": backend, "cwd": "/tmp", "command": command});
+            let cfg = json!({"id": id, "name": id, "backend": backend, "cwd": "/nowhere", "command": command});
             store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
             store.set_session(id, session).unwrap();
         }

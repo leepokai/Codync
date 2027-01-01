@@ -70,6 +70,9 @@ extension BotStore {
     /// Whether a thread may start here without a bot; false before hello or on older hosts.
     public var startsThreadsWithoutBot: Bool { startsThreads && hello?.threadsWithoutBot == true }
 
+    /// Whether a thread started here may name its place (`ThreadSetup.place`); false before hello or on older hosts.
+    var placesThreads: Bool { hello?.threadPlace == true }
+
     /// The folder a thread without a bot works in when none is picked: nil, one of its own that this computer makes; on an
     /// older host its home folder.
     var plainThreadFolder: String? { hello?.threadFolders == true ? nil : hello?.home }

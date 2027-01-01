@@ -39,7 +39,7 @@ struct NewThreadWho: View {
         let rows = computers.enumerated().flatMap { at, computer in
             let own = bots.filter { $0.ref.computerId == computer.id }.map(row)
             guard computers.count > 1 else { return own }
-            return [MenuItem(computer.name, icon: ComputerGlyph.symbol(computer.device), divider: at > 0, verbatim: true, enabled: false) {}] + own
+            return [MenuItem(computer.name, icon: ComputerBadge.symbol(computer.device), divider: at > 0, verbatim: true, enabled: false) {}] + own
         }
         guard let plain = plains.first(where: { $0.computer.id == choice.computerId }) ?? plains.first else { return rows }
         return rows + [MenuItem("No bot", icon: "app.dashed", selected: choice.botId == nil, divider: !rows.isEmpty) {
@@ -118,7 +118,7 @@ struct NewThreadWhere: View {
     private var computers: [MenuItem] {
         guard bot == nil, plains.count > 1 else { return [] }
         return plains.map { store in
-            MenuItem(store.hostName, icon: ComputerGlyph.symbol(store.computer.device), selected: store === box, verbatim: true) {
+            MenuItem(store.hostName, icon: ComputerBadge.symbol(store.computer.device), selected: store === box, verbatim: true) {
                 if store !== box { choose(NewThreadChoice(computerId: store.computer.id)) }
             }
         }
@@ -149,7 +149,7 @@ struct NewThreadWhere: View {
         }
     }
 
-    private var offersPlace: Bool { box.hello?.threadPlace == true && bot?.offersPlace(for: choice) == true }
+    private var offersPlace: Bool { box.placesThreads && bot?.offersPlace(for: choice) == true }
     private var inWorktree: Bool { offersPlace && bot?.place(for: choice) == .worktree }
 
     /// Side by side is there only as the bot's own way, for the user to come back to.

@@ -152,7 +152,7 @@ public struct NewThreadView: View {
     @ViewBuilder private func modelPanel(on box: BotStore) -> some View {
         if let login = botRunsOn?.login {
             ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: botModel.id, options: botModel.options,
-                       seats: box.readySeats(on: login).filter { $0.login == login }, pickSeat: { _ in })
+                       seats: box.readySeats(on: login).filter { $0.login == login })
         } else {
             ModelPanel(backend: agent.login.backend, loginProfile: agent.login.loginProfile, model: $agent.model.id, options: $agent.model.options,
                        mode: Binding(get: { approval?.mode ?? AgentMode.auto }, set: { approval = ThreadSetup.Approval(mode: $0) }),
@@ -181,7 +181,7 @@ public struct NewThreadView: View {
         guard let choice, let box else { return false }
         let setup = choice.botId == nil
             ? .plain(agent.login, home: choice.cwd ?? box.plainThreadFolder, model: agent.model.id, options: agent.model.options, approval: approval)
-            : bot?.bot.setup(for: choice, takesPlace: box.hello?.threadPlace == true)
+            : bot?.bot.setup(for: choice, takesPlace: box.placesThreads)
         error = nil
         let botId: String, taskId: String
         do {

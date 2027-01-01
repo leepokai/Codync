@@ -67,7 +67,7 @@ pub fn refusal(error: &anyhow::Error) -> &'static str {
         ("changed since", "conflict"),
         // `search_history` from an id that isn't in the chats it reads; a thread's own were refused so before 2.65.0.
         ("no message ", "unknown_message"),
-        ("Handoff section unavailable", "section_unavailable"),
+        (crate::chat::memory::section::UNAVAILABLE, "section_unavailable"),
     ]
     .into_iter()
     .find_map(|(shape, code)| text.contains(shape).then_some(code))
@@ -81,6 +81,8 @@ mod tests {
 
     #[test]
     fn a_refusal_is_its_check_code_wrapped_or_not_else_the_message_shape() {
+        let stale = anyhow::anyhow!(crate::chat::memory::section::UNAVAILABLE);
+        assert_eq!(refusal(&stale), "section_unavailable");
         let wrapped = anyhow::Error::from(store::Error::from(Refusal::NotAsked)).context("edit_memory");
         assert_eq!(refusal(&wrapped), "not_asked");
         assert_eq!(refusal(&anyhow::Error::from(Refusal::NotAsked)), "not_asked");

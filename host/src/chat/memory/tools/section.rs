@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 pub(crate) const MAX_MESSAGES: i64 = 120;
 pub(super) const PREFIX: &str = "history/";
 // interface-text-ok: recovery guidance for the agent reading a historical section
-pub(super) const UNAVAILABLE: &str =
+pub(crate) const UNAVAILABLE: &str =
     "Handoff section unavailable. Treat the result as unknown. Verify the current state before acting.";
 
 pub(crate) fn fresh_key(bot: &str) -> String {

@@ -30,8 +30,9 @@ endpoint as a custom connector with `x-consumer-api-key: ck_…`.
   session: one that still has none gets the card, so a chat never goes round by itself.
 - A thread uses its bot's connectors, so the bot's list decides, and a completed card turns the connector on for the bot.
   Its task ends with the turn that asked, and a completed card takes it up again (`work::resume`, for every
-  [request card](../connector-credentials.md#conversation-requests)). When the tools come with the next turn, the task
-  isn't over before that turn: the message that starts it counts as one that waits (`Store::queued_messages`).
+  [request card](../connector-credentials.md#conversation-requests)). Through 2.67.0 Connect failed there with "unknown
+  bot" (`connection_request_failed` with `actor_gone`). When the tools come with the next turn, the task isn't over before
+  that turn: the message that starts it counts as one that waits (`Store::queued_messages`).
 - **Through 2.67.0 every computer posted the last kind of card.** Without a key nothing could complete it, whatever the
   user did in Extensions, so it kept *Needs you* on until its 24 hours were over (#1907). A sign-in that can't start for
   that reason is `app_connect_failed` with `no_key` ([analytics events](../../reference/analytics-events.md)).

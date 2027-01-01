@@ -578,6 +578,9 @@ pub enum Event {
     FolderTrustDeclined,
     /// A request card closed with no answer (`kind`, `reason`: `age`, `connector_removed`).
     ConnectionRequestExpired,
+    /// A request card's answer didn't complete it (`connectorRequestFinish`; `kind`, `source`: `chat`, `thread` or
+    /// `group`, `error`). Bug: through 2.67.0 `actor_gone` for every card in a thread whose work had ended.
+    ConnectionRequestFailed,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -1264,6 +1267,7 @@ impl Event {
             Self::FolderTrustGranted => "folder_trust_granted",
             Self::FolderTrustDeclined => "folder_trust_declined",
             Self::ConnectionRequestExpired => "connection_request_expired",
+            Self::ConnectionRequestFailed => "connection_request_failed",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::AlertPushed => "alert_pushed",

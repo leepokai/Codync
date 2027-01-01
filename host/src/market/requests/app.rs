@@ -139,6 +139,7 @@ mod tests {
     use super::*;
     use crate::analytics::{self, Event};
     use crate::api::{devices::Caller, dispatch};
+    use crate::hub::ActorGone;
     use crate::market::{connectors, requests, save_connectors, update_connectors, vault};
     use crate::store::BotConfig;
 
@@ -349,6 +350,25 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         assert_eq!(hub.store.kv_get(opened), None, "its session opens with Composio's tools");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_card_whose_chat_cannot_go_on_reports_where_and_never_the_connector() {
+        let (hub, dir) = requests::tests::fixture();
+        thread_at_work(&hub);
+        let args = json!({"connectorId": "fixture", "reason": "Connect the test service"});
+        let asked = requests::call(&hub, "thread-1", "request_connection", &args).await.expect("asked");
+        let answer = json!({"entryId": asked["requestId"]});
+        let watched = |answer| analytics::observe_call(&hub, &Caller::Local, "connectorRequestFinish", answer);
+        let (event, p) = watched(&answer).expect("watched");
+        assert_eq!(analytics::answered(event, p.clone(), &json!({"entry": {}})), None, "a completed one is no failure");
+        let (event, p) = analytics::failed(event, p, &ActorGone::Unknown.into()).expect("reported");
+        assert_eq!(event, Event::ConnectionRequestFailed);
+        let expected = json!({"client": "local", "kind": "connection", "source": "thread", "error": "actor_gone"});
+        assert_eq!(Value::Object(p), expected);
+        assert_eq!(watched(&json!({"entryId": asked["requestId"], "cancel": true})), None, "nor is a cancelled one");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -268,6 +268,8 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         }
         // An app card's Connect: an event only when its sign-in couldn't start (`failed`).
         "composioConnect" => Event::AppConnectFailed,
+        // A request card's answer: an event only when it didn't complete the card (`failed`).
+        "connectorRequestFinish" if b["cancel"] != true => Event::ConnectionRequestFailed,
         "importConnectors" => Event::ConnectorsImported,
         "importBots" => Event::BotsImported,
         "exportBots" => Event::BotsExported,
@@ -383,6 +385,13 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
             let chat = hub.store.bot(b["botId"].as_str().unwrap_or_default()).ok().flatten();
             let source = chat.map_or("chat", |row| row.config.chat_kind());
             p.insert("source".into(), source.into());
+        }
+        // What the card asks for, and where it is: the bot's own chat, a group's room or a thread.
+        Event::ConnectionRequestFailed => {
+            let card = hub.store.entry(b["entryId"].as_str()?)?;
+            let chat = hub.store.bot(&card.bot_id).ok()??.config;
+            p.insert("kind".into(), card.data["connectionRequest"]["kind"].clone());
+            p.insert("source".into(), (if chat.is_group() { "group" } else { chat.chat_kind() }).into());
         }
         Event::MessageSent => {
             let bot = b["botId"].as_str().unwrap_or_default();
@@ -595,7 +604,10 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
                 p.insert(key.into(), answer[key].clone());
             }
         }
-        Event::ConnectorSignInEnded | Event::VoiceRequestFailed | Event::AppConnectFailed => return None,
+        Event::ConnectorSignInEnded
+        | Event::VoiceRequestFailed
+        | Event::AppConnectFailed
+        | Event::ConnectionRequestFailed => return None,
         Event::ConnectorHealthChanged if answer["changed"] != true => return None,
         Event::ConnectorHealthChanged => {
             for key in ["state", "from", "status", "connector"] {
@@ -630,7 +642,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, an app card's sign-in that couldn't start as `app_connect_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
+/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, an app card's sign-in that couldn't start as `app_connect_failed`, a request card's answer that didn't complete it as `connection_request_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
 /// change, a change of lead, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
@@ -652,8 +664,9 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
             p.insert("error".into(), category.into());
             Some((Event::ConnectorInstallFailed, p))
         }
-        // `no_key` (`market::composio`), or what it ran into; never which app.
-        Event::AppConnectFailed => {
+        // `no_key` (`market::composio`), or what it ran into (`actor_gone`: the chat that asked couldn't go on); never
+        // which app or connector.
+        Event::AppConnectFailed | Event::ConnectionRequestFailed => {
             p.insert("error".into(), crate::analytics::category(error).into());
             Some((event, p))
         }

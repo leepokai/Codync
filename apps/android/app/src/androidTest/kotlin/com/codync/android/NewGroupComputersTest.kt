@@ -227,9 +227,10 @@ class NewGroupComputersTest {
     private fun change(name: String, to: (AppState) -> AppState) =
         compose.runOnIdle { computers = computers.map { if (it.computer.name == name) to(it) else it } }
 
+    /** The [name] among the members: the Computer row over them holds each computer's too, out of sight, for its room. */
     private fun assertWrittenOut(name: String) {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(name, useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(layouts)) }
+        compose.onAllNodesWithText(name, useUnmergedTree = true).onLast().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read -> assertTrue(read(layouts)) }
         assertTrue("$name is cut", !layouts.single().hasVisualOverflow)
     }
 

@@ -1,0 +1,9 @@
+appId: com.pokai.Codync.ios.dev
+---
+# dev before the chat-first tab: the app opens on the list, and a tap on a bot opens its chat over it.
+- extendedWaitUntil: { visible: "Relay.*", timeout: 60000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: o1-list
+- tapOn: "Relay.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: o2-chat

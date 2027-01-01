@@ -90,13 +90,9 @@ internal val LocalKeyboardKeeper = staticCompositionLocalOf { KeyboardKeeper() }
 private suspend fun AwaitPointerEventScope.keyboardGesture(down: PointerInputChange): KeyboardGesture? {
     var taken = false
     while (true) {
-        // What the finger is on has had this event by now, and a button or a text marks what it takes.
-        taken = awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed } || taken
+        taken = pageTakes() || taken
         val finger = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: return null
-        if (!finger.pressed) {
-            val lifted = awaitPointerEvent(PointerEventPass.Final)
-            return KeyboardGesture.Tap.takeUnless { taken || lifted.changes.any { it.isConsumed } }
-        }
+        if (!finger.pressed) return KeyboardGesture.Tap.takeUnless { pageTakes() || taken }
         val moved = finger.position - down.position
         if (moved.getDistance() <= viewConfiguration.touchSlop) continue
         // Held first, it picks words or lifts a row.
@@ -104,6 +100,9 @@ private suspend fun AwaitPointerEventScope.keyboardGesture(down: PointerInputCha
         return KeyboardGesture.Drag.takeIf { moved.y > abs(moved.x) && !held }
     }
 }
+
+/** Whether the page takes this event: what the finger is on has had it by now, and a button or a text marks what it takes. */
+private suspend fun AwaitPointerEventScope.pageTakes() = awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }
 
 /**
  * While it [keeps] the keyboard, no tap or drag elsewhere puts that away: for what sees to it itself, as a chat's message does, or for

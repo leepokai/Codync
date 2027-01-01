@@ -3,13 +3,11 @@ package com.codync.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -26,8 +24,7 @@ import com.codync.android.design.*
     val name = label ?: tr(prompt)
     PlainTextField(text, onChange, modifier.fillMaxWidth().semantics { contentDescription = name }, prompt, singleLine = maxLines == 1, style = style,
         minLines = minLines, maxLines = maxLines, enabled = enabled,
-        keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
-            keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
+        keyboard = plainKeyboard().copy(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
 }
 

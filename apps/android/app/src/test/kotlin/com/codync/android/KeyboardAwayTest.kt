@@ -100,14 +100,10 @@ class KeyboardAwayTest {
         compose.runOnIdle { assertEquals(up, shown) }
     }
 
-    /**
-     * A sheet whose name is being typed, over a button, [more] and the empty rest of it. What is first there takes the focus
-     * the name lets go of: unlike a phone's, this window always hands it on.
-     */
+    /** A sheet whose name is being typed, over a button, [more] and the empty rest of it. */
     private fun typeInSheet(more: @Composable () -> Unit = {}) = type {
         CodyncSheet(open, { open = false }) {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.size(1.dp).focusable())
                 NameField()
                 LinkButton("Press", Modifier.testTag("button")) { presses++ }
                 more()
@@ -119,6 +115,7 @@ class KeyboardAwayTest {
     @Composable private fun NameField() =
         PlainTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("name"), singleLine = true)
 
+    /** The name on [page] is being typed. What is first takes the focus it lets go of: unlike a phone's, this window always hands it on. */
     @OptIn(ExperimentalLayoutApi::class)
     private fun type(page: @Composable () -> Unit) {
         compose.setContent {
@@ -126,6 +123,7 @@ class KeyboardAwayTest {
                 OverlayRoot {
                     val up = WindowInsets.isImeVisible
                     SideEffect { shown = up }
+                    Box(Modifier.size(1.dp).focusable())
                     page()
                 }
             }
@@ -148,10 +146,7 @@ class KeyboardAwayTest {
     }
 
     @Test fun `a drag beside a dialog puts the keyboard away and leaves the dialog open`() {
-        type {
-            Box(Modifier.size(1.dp).focusable())
-            TextPrompt("Rename", open, { open = false }, field = { NameField() }) { listOf(DialogAction("Save") {}) }
-        }
+        type { TextPrompt("Rename", open, { open = false }, field = { NameField() }) { listOf(DialogAction("Save") {}) } }
         fun beside(down: Float) = Offset(4f, 100 + down)
         compose.onRoot().performTouchInput { swipe(beside(0f), beside(80f)) }
         compose.onNodeWithTag("name").assertIsNotFocused()
@@ -170,7 +165,6 @@ class KeyboardAwayTest {
 
     @Test fun `a tap on a tab's empty ground is not taken by the tabs hidden under it`() {
         type {
-            Box(Modifier.size(1.dp).focusable())
             TabLayer(true) { NameField() }
             TabLayer(false) {}
         }

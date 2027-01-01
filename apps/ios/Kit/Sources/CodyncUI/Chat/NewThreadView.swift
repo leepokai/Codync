@@ -14,8 +14,6 @@ public struct NewThreadView: View {
     let bots: [RosterItem]
     /// The computers a thread without a bot can start on.
     let plains: [BotStore]
-    /// What the tabs' row takes over the page's end.
-    let room: CGFloat
     /// The box takes the keyboard, once.
     @Binding var typing: Bool
     @Environment(AccountStore.self) private var accounts
@@ -27,10 +25,9 @@ public struct NewThreadView: View {
     @State private var introFits: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(bots: [RosterItem], plains: [BotStore], room: CGFloat, typing: Binding<Bool>) {
+    public init(bots: [RosterItem], plains: [BotStore], typing: Binding<Bool>) {
         self.bots = bots
         self.plains = plains
-        self.room = room
         _typing = typing
     }
 
@@ -158,7 +155,7 @@ public struct NewThreadView: View {
                         .padding(.bottom, Space.s8)
                 }
             }
-            .overTabs(room: room)
+            .overTabs()
         }
     }
 

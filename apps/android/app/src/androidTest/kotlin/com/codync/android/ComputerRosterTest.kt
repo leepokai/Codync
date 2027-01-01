@@ -86,7 +86,7 @@ class ComputerRosterTest {
     @Test fun aComputerLeftOutOfTheListDoesNotHoldBackTheFirstBot() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val connecting = AppState(linux, loading = false)
         assertTrue(connecting.awaitsBots)
-        compose.setContent { Hosted { BotListView(app, listOf(state(mac), connecting), accounts, rememberDrawer(), {}, {}, NewChats({}, null), { _, _ -> }, linux.id, {}, mutableMapOf(), true, {}, emptyList(), {}) } }
+        compose.setContent { Hosted { BotListView(app, listOf(state(mac), connecting), accounts, rememberDrawer(), null, {}, {}, NewChats({}, null), { _, _ -> }, linux.id, {}, mutableMapOf(), true, {}, emptyList(), {}) } }
         compose.onNodeWithText("No bots yet").assertIsDisplayed()
         compose.onNodeWithText("Create your first bot").assertIsDisplayed()
     }

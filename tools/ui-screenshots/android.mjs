@@ -36,7 +36,7 @@ async function draw(root, out, head, signal, ...options) {
   const app = join(root, 'apps/android')
   // In CI a download that fails is tried again; what the two sides build alike is built once.
   const gradle = process.env.CI ? join(head, 'tools/ci-gradle.sh') : join(app, 'gradlew')
-  await command(gradle, [':app:testDebugUnitTest', `-PuiScreenshots=${out}`, ...options, '--build-cache'],
+  await command(gradle, [':app:testDebugUnitTest', '--tests', '*SmallScreensTest', `-PuiScreenshots=${out}`, ...options, '--build-cache'],
     { cwd: app, signal, said: (output) => output.replace(/^> Task .*\n/gm, '') })
 }
 
@@ -54,7 +54,7 @@ export async function measure(root, out, { signal } = {}) {
 /** Writes the pictures of the checkout at `root` to `out`; `head`, the checkout of the change, lends its SDK's place. */
 export async function take(root, out, head, { signal } = {}) {
   const app = join(root, 'apps/android')
-  if (!existsSync(join(app, 'app/src/test/kotlin/com/codync/android/screenshots'))) return
+  if (root !== head) return
   const sdk = join(head, 'apps/android/local.properties')
   if (root !== head && existsSync(sdk)) copyFileSync(sdk, join(app, 'local.properties'))
   await inTurn(signal, () => draw(root, out, head, signal))

@@ -4,9 +4,8 @@
 //! it decides.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use super::background_tasks::own_turn_wait;
 use super::cache_ttl::Turn;
 use super::fallback::context_window;
 use super::rebase::Rebase;
@@ -511,8 +510,8 @@ impl Actor {
             self.rebase_attempted(sid);
         }
         // Work that ended meanwhile is answered only now.
-        if let Some(due) = &mut self.own_turn_due {
-            *due = Instant::now() + own_turn_wait();
+        if self.own_turn_due.is_some() {
+            self.expect_own_turn();
         }
         ok
     }

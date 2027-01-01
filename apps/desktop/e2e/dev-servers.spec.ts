@@ -1,17 +1,33 @@
 import { test, expect, type Page } from '@playwright/test'
 import { mkdirSync, rmSync } from 'node:fs'
+import { createConnection } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { SANDBOX_PREFIX } from '../src/shared/dev-sandbox.ts'
+import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, openDetails, sandbox } from './sandbox.ts'
+
+/** A scripted agent whose turn leaves a server running on the port it is given. */
+const serverAgent = join(__dirname, '../../../host/tests/fixtures/shell_server_agent.py')
 
 /** A port nothing listens on yet, below the range the system picks from. */
 const freePort = () => 20_000 + Math.floor(Math.random() * 10_000)
 
-/** A bot of its own, its chat open, whose agent never runs: the servers come through the host's API. */
-async function openBot(page: Page, name: string) {
+/** Whether something on this computer listens on `port`. */
+const listens = (port: number) =>
+  new Promise<boolean>((resolve) => {
+    const socket = createConnection({ host: '127.0.0.1', port })
+    socket.once('error', () => resolve(false))
+    socket.once('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+  })
+
+/** A bot of its own, its chat open. Without a `command` its agent never runs: the servers come through the host's API. */
+async function openBot(page: Page, name: string, command = 'unused') {
   await page.reload()
-  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command: 'unused', connectors: [], mode: 'approveAll' })
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], mode: 'approveAll' })
   await page.locator('.roster-row', { hasText: name }).click()
   return bot.id
 }
@@ -67,6 +83,36 @@ test('a dev server shows its port in the title, and the details open, log, stop,
     await pick(page, row, 'Remove')
     await expect(page.locator('.dev-server-row')).toHaveCount(0)
     await expect(page.getByText('Dev servers')).toBeHidden()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a server an agent leaves running shows its port in the title, and the details stop it', async () => {
+  const { browser, page } = await attach()
+  const port = freePort()
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, `Left server e2e ${Date.now()}`, `${fixtureCommand(serverAgent)} ${port}`)
+    await api(page, 'send', { botId, text: 'run it' })
+    // The host looks for what an agent left listening every 10 s.
+    const pill = page.locator('.title-pill')
+    await expect(pill).toContainText(`:${port}`, { timeout: 30_000 })
+
+    await openDetails(page, 'Details')
+    const row = page.locator('.dev-server-row')
+    await expect(row).toContainText(`:${port}`)
+    await row.hover()
+    await row.locator('.dev-server-more').click()
+    // The host didn't start it, so it has no log and can't start it again.
+    await expect(page.locator('.menu-row')).toHaveText([/Copy address/, /Stop.*it stops with the bot/])
+    expect(await listens(port)).toBe(true)
+    await page.locator('.menu-row', { hasText: 'Stop' }).click()
+    // Its row goes before the server does, so the port is asked too.
+    await expect(row).toHaveCount(0)
+    await expect(pill).not.toContainText(`:${port}`)
+    await expect.poll(() => listens(port)).toBe(false)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

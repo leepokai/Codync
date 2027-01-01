@@ -2,8 +2,8 @@ package com.codync.android
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -24,10 +24,10 @@ import com.codync.android.core.Bot
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 
-/** A list above the box: hugs its rows, scrolls past 280 dp (iOS `ComposerList`). */
-@Composable private fun ComposerList(modifier: Modifier, rows: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
-        .padding(vertical = Space.s6)) { rows() }
+/** A list above the box: hugs its rows, scrolls past 280 dp (iOS `ComposerList`), on a small phone past the first [least] of them. */
+@Composable private fun ComposerList(modifier: Modifier, least: Int = 2, rows: @Composable () -> Unit) {
+    Box(modifier.fillMaxWidth().heightIn(max = 280.dp).glass(RoundedRectangle(Radius.xl)).verticalScroll(rememberScrollState())
+        .padding(vertical = Space.s6)) { RowsToScroll(least, rows) }
 }
 
 /** A row of a list above the box: its icon, name and what it is, beside it where it has room for a few words, else under
@@ -38,9 +38,12 @@ import com.kyant.shapes.RoundedRectangle
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s10)) {
         Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) { icon() }
         val lines = if (own) Int.MAX_VALUE else 1
+        // As wide as its words: by their longest word alone a FlowRow takes what it puts under the name to fit beside it, and says too small
+        // a least height, which [RowsToScroll] goes by.
+        val whole = Modifier.width(IntrinsicSize.Max)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s10), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(title, style = Type.subheadline, color = Palette.text, maxLines = lines)
-            if (detail.isNotEmpty()) Text(detail, if (own) Modifier else Modifier.weight(1f).widthIn(min = Type.subheadline.ems(8)),
+            Text(title, whole, style = Type.subheadline, color = Palette.text, maxLines = lines)
+            if (detail.isNotEmpty()) Text(detail, if (own) whole else Modifier.weight(1f).widthIn(min = Type.subheadline.ems(8)),
                 style = Type.subheadline, color = Palette.secondary, maxLines = lines)
         }
     }
@@ -54,10 +57,11 @@ import com.kyant.shapes.RoundedRectangle
 @Composable internal fun CommandList(commands: List<SlashCommand>, agentName: (String) -> String, agentRegistry: (String) -> String,
     pick: (SlashCommand) -> Unit, modifier: Modifier = Modifier) {
     val groups = SlashCommands.groups(commands)
+    val headed = groups.size > 1 || groups.any { (agent, _) -> agent != null }
     val translate = translator()
-    ComposerList(modifier) {
+    ComposerList(modifier, least = if (headed) 3 else 2) {
         for ((agent, rows) in groups) {
-            if (groups.size > 1 || agent != null) Text(agent?.let(agentName) ?: "Codync",
+            if (headed) Text(agent?.let(agentName) ?: "Codync",
                 Modifier.fillMaxWidth().semantics { heading() }.padding(start = Space.s14, end = Space.s14, top = Space.s8, bottom = Space.s2),
                 style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             for (command in rows) ComposerListRow(command.shownTitle(translate), command.shownDetail(translate), { pick(command) }, own = command.isOwn) {

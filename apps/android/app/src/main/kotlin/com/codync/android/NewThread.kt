@@ -137,7 +137,8 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
             ScrollEdge(Edge.Top, top + 56.dp)
             TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
             Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading() }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs.room)) {
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(top + GLASS_HEADER_HEIGHT)
+                .overTabs(tabs.room)) {
                 tabs.requests()
                 BoxPillRow {
                     NewThreadWho(bot, offered, plains, choice, ::choose)
@@ -147,7 +148,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
                     }
                 }
                 ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, accessory = {}, placeholder = tr("What should it work on?"), ready = ready,
-                    typing = typing, typed = typed) { message, _ ->
+                    modifier = Modifier.weight(1f, fill = false), typing = typing, typed = typed) { message, _ ->
                     failure = null
                     val setup = if (choice.botId == null) ThreadSetup.plain(agent.login, choice.cwd ?: box.plainThreadFolder, agent.model.id, agent.model.options, approval)
                         else bot?.bot?.setup(choice, box.placesThreads)

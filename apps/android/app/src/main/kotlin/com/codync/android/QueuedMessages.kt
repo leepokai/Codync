@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,10 +75,12 @@ internal val AppState.supportsQueueActions: Boolean
                 Text(if (scroll.canScrollForward) "$count ↓" else count, Modifier.padding(top = Space.s4),
                     style = Type.caption, color = Palette.secondary)
             }
-            Column(Modifier.heightIn(max = 190.dp).verticalScroll(scroll).padding(vertical = Space.s2)) {
-                for (entry in shown) key(entry.id) {
-                    QueuedRow(entry, state, actions, steering = queuedKey(entry) in state.busy || entry.isSteering, steer = { steer(entry) }, remove = { remove(entry) },
-                        edit = edits?.takeIf { entry.kind == "user" }?.let { { it(entry) } })
+            Box(Modifier.heightIn(max = 190.dp).verticalScroll(scroll).padding(vertical = Space.s2)) {
+                RowsToScroll(least = 1) {
+                    for (entry in shown) key(entry.id) {
+                        QueuedRow(entry, state, actions, steering = queuedKey(entry) in state.busy || entry.isSteering, steer = { steer(entry) }, remove = { remove(entry) },
+                            edit = edits?.takeIf { entry.kind == "user" }?.let { { it(entry) } })
+                    }
                 }
             }
         }

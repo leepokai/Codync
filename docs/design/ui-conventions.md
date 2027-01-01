@@ -37,10 +37,11 @@ Updates page and the update-needed card): **Check for updates** → **Update to 
 dialog in the chat window (scheduled checks stay silent). A finished download never quits the app on its own; the person restarts,
 or it installs once idle (once it would interrupt no bot, when another device chose **Update now** for
 this computer). While a release is available, a filled arrow badge sits on the
-window's rail above the account avatar, its tooltip the same action label; one click
-restarts into the release, downloading it first if needed (a ring fills with the download
-while the app stays usable, then a spinner while it restarts), and it is gone once the app
-runs the latest version. The TUI action list has **Check for updates**. Download and
+window's rail above Settings, its tooltip the same action label, or that the update
+[didn't install](../guides/updates/desktop-install.md#when-the-release-isnt-in-place), which a dialog
+also tells whoever chose it; one click restarts into the release, downloading it first if needed
+(a ring fills with the download while the app stays usable, then a spinner while it restarts), and
+it is gone once the app runs the latest version. The TUI action list has **Check for updates**. Download and
 install go through electron-updater (`apps/desktop/src/main/updates.ts`); there is no
 separate update window.
 

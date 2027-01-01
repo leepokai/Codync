@@ -15,7 +15,8 @@ Both offer the same controls:
 
 | Control | What it does |
 | --- | --- |
-| **Check for updates** | Checks now. When a release is found, the button reads **Update to** and the version; choose it to download. When you already have the newest version, a dialog says so. |
+| **Check for updates** | Checks now and downloads a newer release if there is one; the button shows the progress. When you already have the newest version, a dialog says so. |
+| **Update to** and the version | Takes its place when a release was found but isn't downloaded: automatic download is off, the download failed, or that version didn't install before. Downloads it. |
 | **Restart to update** | Appears once the release is ready to install. Restarts Codync into the new version. |
 | **Automatically check for updates** | The daily check. |
 | **Automatically download and install** | Downloads releases on its own and installs them when Codync is idle. |
@@ -105,6 +106,8 @@ Version 2.58.1 made the [end-to-end encryption](/docs/remote-access#end-to-end-e
 Codync says so when an update didn't install and it's still on the old version: in a dialog with **Try again** when you chose the update, otherwise when you point at the **Update** button above **Settings**, and in **Settings → Updates**. On Windows and Linux this can come up to two minutes after you open Codync again, since the installer may still be working. It doesn't install that version by itself again: choose **Update** when it suits you. The next version installs as usual.
 
 If it asks you to move Codync to the **Applications** folder, you opened it from the disk image or from Downloads, where a Mac app can't replace itself. Quit Codync, drag it to **Applications**, open it there and update again.
+
+When a download you started fails, for example because you're offline, only **Settings → Updates** shows the error. Choose **Retry** there.
 
 If trying again doesn't help:
 

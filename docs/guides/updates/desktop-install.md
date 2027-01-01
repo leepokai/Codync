@@ -19,14 +19,15 @@ How `apps/desktop/src/main/updates.ts` gets from a finished download to the new 
 ## Ready to install
 
 On Windows and Linux a finished download is ready. On macOS it isn't yet: electron-updater hands the archive to
-Electron's own updater (Squirrel.Mac), which unpacks it and checks its signature, for 5 to 20 seconds in the runs
-measured, and can refuse it. Only that updater's `update-downloaded` makes the release ready (`staged`,
-**Restart to update**); until then the button reads **Downloading… 100%**. Until 2.67.1 electron-updater's own event
-counted on macOS too: a restart asked for in those seconds stopped the host and then waited, and for a release macOS
-refused it waited for good, on **Restarting…**, with no phone reaching the computer.
+Electron's own updater (Squirrel.Mac, `macInstaller` in the code), which unpacks it and checks its signature, for 5 to
+20 seconds in the runs measured, and can refuse it. Only that updater's `update-downloaded` makes the release ready
+(`staged`, **Restart to update**); until then the button reads **Downloading… 100%**. Until 2.67.1 electron-updater's
+own event counted on macOS too: a restart asked for in those seconds stopped the host and then waited, and for a
+release macOS refused it waited for good, on **Restarting…**, with no phone reaching the computer.
 
 Once it is ready, macOS installs it whenever the app quits, however it quits: its installer (ShipIt) already waits for
-that. Only a release that isn't downloaded can't be installed on the way out.
+that. So a release that must not install on the way out is never downloaded. Quitting while macOS still unpacks
+installs nothing and counts as no failure: the next start says nothing, and the next check finds the release again.
 
 ## Stopping the host
 
@@ -72,7 +73,8 @@ sooner; it doesn't install the release by itself meanwhile. Then:
 - **It is reported**: `app_update_failed` with the stage `swap` and a category of why, from the end of ShipIt's log
   (`~/Library/Caches/<app id>.ShipIt/ShipIt_stderr.log`, `installerFailure`). It goes by each error's domain and
   code, since the words are in the Mac's language. `not_run`: ShipIt wrote nothing since it was asked. A log that can't
-  be read makes it `other`: the reason never keeps the app from starting.
+  be read makes it `other`: the reason never keeps the app from starting. On Windows and Linux there is no such log, so
+  it is always `other`.
 - **It is said and offered again**: the Update badge is there at once, and its tooltip, **Settings → Updates** and the
   menu bar's Updates menu say that the update didn't install. Only someone who chose the update (**Restart to update**
   or the badge) gets a dialog too, `UpdateNotInstalled`, with **Try again**.
@@ -81,13 +83,17 @@ sooner; it doesn't install the release by itself meanwhile. Then:
   updates** and another device's request try it again; after **Check for updates** it still waits for **Restart to
   update**. A newer release installs by itself as always.
 
-A release macOS refuses before the app closes is told the same way, with the stage `unpack`. The one reason a person
-can mend is where the app runs from: opened from the disk image, or from Downloads, where macOS runs a copy of it, it is
-on a read-only volume and can't be replaced, so the text says to move Codync to Applications. Nothing closed for a refused
-release, so it isn't remembered, and the next daily check tries it again.
+A release macOS refuses before the app closes is told the same way, with the stage `unpack`, and so is an installer's
+error while the app is still open, with `install`. The dialog then also answers **Check for updates**. The one reason a
+person can mend is where the app runs from: opened from the disk image, or from Downloads, where macOS runs a copy of
+it, it is on a read-only volume and can't be replaced, so the text says to move Codync to Applications. Nothing closed
+for a refused release, so it isn't remembered, and the next daily check tries it again.
 
 What the app says is its own (`apps/desktop/src/shared/update-failure.ts`), never the installer's words, which are in
-English or in the Mac's language whatever Codync's is.
+English or in the Mac's language whatever Codync's is. Other failures still show the error as it came, in
+**Settings → Updates** and the menu bar's Updates menu alone: a check or a download that someone asked for (one nobody
+asked for is only reported), and a host that can't be stopped, after *Update paused:*. The Update badge's tooltip then
+says only what a press does (`updateTip`).
 
 ## Tests
 
@@ -110,6 +116,10 @@ into `ElectronAsarIntegrity`, and sign it ad hoc with the published app's own re
 macOS's installer holds the release against that requirement, so this takes no Apple key and only a really signed
 release installs. Then let it update from the public Dev feed: opened from a read-only disk image, macOS refuses the
 release; in a folder that can't be written once it is ready, the swap fails.
+
+Unverified in a packaged app (2027-01-01): Codync's own Quit with a release ready (the walk ended the app with a
+signal), the menu bar's Updates menu after a failure, and on Windows and Linux any update that doesn't install, which
+only unit tests stand in for.
 
 The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed

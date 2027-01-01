@@ -181,7 +181,8 @@ public struct ChatView: View {
 
     var conversation: some View {
         chrome(chat)
-            .onChange(of: isCovered, initial: true) { tabs?.covered.wrappedValue = isCovered }
+            // Another tab in front would end a call.
+            .onChange(of: isCovered || calling, initial: true) { _, away in tabs?.covered.wrappedValue = away }
             .onChange(of: tabs?.covered.wrappedValue) { _, covered in
                 if covered == false, isCovered { (pushedChat, pushedThread) = (nil, nil) }
             }
@@ -477,7 +478,8 @@ public struct ChatView: View {
 
 /// What a chat has from the tabs it is the first page of.
 public struct ChatOnTabs {
-    /// Whether a page opened from the chat stands over it, for the tabs' row to give way. Set to false, that page closes.
+    /// Whether a page opened from the chat stands over it or a call is on, for the tabs' row to give way. Set to false, that
+    /// page closes.
     let covered: Binding<Bool>
     /// Counts the taps on the chat's own tab, which bring it to its newest message.
     let returns: Int

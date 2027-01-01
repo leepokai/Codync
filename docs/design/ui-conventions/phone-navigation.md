@@ -58,7 +58,7 @@ The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each 
 
 **A page over the chat** (one of its threads, or two bots' conversation) stays there while another tab is in front, and closes when something opens a bot's chat. On iPhone it closes then, never behind the other tab: iOS doesn't finish closing a page on a `NavigationStack` that isn't on the screen, and the next page opened on it is empty but for Back, however the two changes are ordered or animated (iOS 27.2; [what was tried](https://github.com/leepokai/Codync/pull/1954)). So another chat brings a stack of its own (`.id` in `BotsTab`), and `apps/maestro/thread-header.yaml` walks away from a covered chat and back to it. Expect the same of every other stack; Android has none: `NavStack` draws the pages from the app's state.
 
-**What was asked for once** ends with the chat it was asked in: a call from a shortcut that still waits for its computer is dropped once another chat or tab is in front. Android hands the app its first link again long after, on the way back from Recents; a bot's chat isn't opened by it a second time (`happenedOnce`), a workflow or a thread is.
+**What was asked for once** ends with the chat it was asked in: a call from a shortcut that still waits for its computer is dropped once another chat or tab is in front. On iPhone a call ends with the page it is on, so the row of tabs gives way while one is on. Android hands the app its first link again long after, on the way back from Recents; a bot's chat isn't opened by it a second time (`happenedOnce`), a workflow or a thread is.
 
 ## A thread's page
 
@@ -68,7 +68,7 @@ What can be seen of a thread stays in sight at its top right, on every phone and
 
 The avatar in the drawer's bar, and on Threads at the top left, opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, each with the system's Back. **State** (behind **Show status**) and **Usage** (behind **Usage limits**) stay sheets of their own over Settings, each with its Close.
 
-A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.replaceSheets`): it would open under them. A sheet still on its way up arrives before that, since iOS never draws a page pushed under it meanwhile.
+A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.replaceSheets`): it would open under them. A sheet still on its way up arrives before that, since iOS never draws a page pushed under it meanwhile. What a page itself had open over the screen (a bot's details, a picture, a question) closes as another tab comes in front of it, and what a row of the drawer's list opened closes with the drawer (`standsBehind`).
 
 ## More
 

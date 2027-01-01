@@ -106,6 +106,7 @@ export interface WorkflowStep {
   phase?: string | null
   agents?: string[]
   moreStates?: Record<string, number>
+  supportsActivity?: boolean
   canRetry?: boolean
   foldedUnder?: string
   id: string

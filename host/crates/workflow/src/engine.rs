@@ -10,26 +10,22 @@ pub fn scope_of(graph: &Graph, from: Option<&str>) -> Result<HashSet<String>> {
     if !steps.contains(from) {
         bail!("That step is not in this workflow");
     }
-    let forward = walk(graph, from, true);
+    let mut scope = walk_forward(graph, from);
     let kind = graph.nodes.iter().find(|n| n.id == from).map(|n| n.kind);
     if kind == Some(NodeKind::Trigger) {
-        let mut scope = forward;
         scope.extend(walk_back(graph, &scope));
-        Ok(scope.into_iter().filter(|id| steps.contains(id)).collect())
-    } else {
-        Ok(forward.into_iter().filter(|id| steps.contains(id)).collect())
     }
+    scope.retain(|id| steps.contains(id));
+    Ok(scope)
 }
 
-fn walk(graph: &Graph, start: &str, forward: bool) -> HashSet<String> {
+fn walk_forward(graph: &Graph, start: &str) -> HashSet<String> {
     let mut seen = HashSet::from([start.to_owned()]);
-    let mut queue = vec![start.to_owned()];
+    let mut queue = vec![start];
     while let Some(id) = queue.pop() {
         for edge in &graph.edges {
-            let next = if forward { edge.from == id } else { edge.to == id };
-            let other = if forward { edge.to.clone() } else { edge.from.clone() };
-            if next && seen.insert(other.clone()) {
-                queue.push(other);
+            if edge.from == id && seen.insert(edge.to.clone()) {
+                queue.push(&edge.to);
             }
         }
     }
@@ -38,7 +34,7 @@ fn walk(graph: &Graph, start: &str, forward: bool) -> HashSet<String> {
 
 fn walk_back(graph: &Graph, seeds: &HashSet<String>) -> HashSet<String> {
     let mut seen = HashSet::new();
-    let mut queue: Vec<String> = seeds.iter().cloned().collect();
+    let mut queue: Vec<_> = seeds.iter().map(String::as_str).collect();
     while let Some(id) = queue.pop() {
         for edge in &graph.edges {
             if edge.to != id {
@@ -49,7 +45,7 @@ fn walk_back(graph: &Graph, seeds: &HashSet<String>) -> HashSet<String> {
                 continue;
             }
             if seen.insert(edge.from.clone()) {
-                queue.push(edge.from.clone());
+                queue.push(&edge.from);
             }
         }
     }

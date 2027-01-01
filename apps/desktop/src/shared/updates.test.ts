@@ -143,10 +143,10 @@ test('another device asking this computer to update downloads the release and re
 })
 
 const asked = { version: release.version, from: '2.11.2', at: Date.UTC(2026, 9, 9) - 60_000 }
-/** A line of macOS's installer, half a minute after it was asked. Swedish writes a date as it does, in local time. */
-const logged = (text: string) => `${new Date(asked.at + 30_000).toLocaleString('sv')}.401 ShipIt[5463:14075] ${text}\n`
+/** A line of macOS's installer, `after` milliseconds from when it was asked. Swedish writes a date as it does, in local time. */
+const logged = (text: string, after = 30_000) => `${new Date(asked.at + after).toLocaleString('sv')}.401 ShipIt[5463:14075] ${text}\n`
 /** What it leaves as it gives up. */
-const gaveUp = (code: number) => logged(`Installation error: Error Domain=NSPOSIXErrorDomain Code=${code} "x" UserInfo={}`)
+const gaveUp = (code: number, after?: number) => logged(`Installation error: Error Domain=NSPOSIXErrorDomain Code=${code} "x" UserInfo={}`, after)
 
 test('an older copy opened while the installer runs quits and reopens the app once it stops', () => {
   const f = updaterFixture({ prefs: { updateInstalling: asked }, shipIt: { request: true, job: 'running' } })
@@ -195,6 +195,14 @@ test("an app starts, and says the release did not install, also when the install
   }
 })
 
+test("why a release is not in place is read at the end of the installer's log, and never from an install before it", () => {
+  const reported = (log: string) => updaterFixture({ prefs: { updateInstalling: asked }, shipIt: { request: true, job: 'idle', log } }).tracked
+  const earlier = gaveUp(13, -3600_000)
+  assert.deepEqual(reported(earlier), [{ event: 'app_update_failed', stage: 'swap', error: 'not_run', manual: false }])
+  // An installer that failed for a long time leaves more than the 64 KB that are read.
+  assert.deepEqual(reported(earlier.repeat(1000) + gaveUp(28)), [{ event: 'app_update_failed', stage: 'swap', error: 'disk_full', manual: false }])
+})
+
 test('a release that failed to install waits until someone asks for it again; a newer one goes on by itself', async () => {
   // The start after the failure, then a check the app does by itself.
   const failed = async () => {
@@ -210,6 +218,7 @@ test('a release that failed to install waits until someone asks for it again; a 
   await restarted.tick(30_000)
   await restarted.emit('update-available', release)
   assert.equal(restarted.calls.download, 0, 'nor after another start')
+  assert.deepEqual(restarted.problem(), { kind: 'notInstalled', chosen: false }, 'which says why, and pops nothing up')
   await restarted.emit('update-available', { version: '2.11.4' })
   assert.equal(restarted.calls.download, 1)
   assert.equal(restarted.updates.state.error, null)
@@ -296,6 +305,18 @@ test("the advice to move Codync stays when the app's own check finds the release
   await f.emit('update-available', release)
   assert.equal(f.calls.download, 0)
   assert.deepEqual(f.problem(), { kind: 'mustMove', chosen: true })
+})
+
+test("what a failed check said makes way for the release that did not install, once the app's own check finds it again", async () => {
+  const f = updaterFixture({ prefs: { updateInstalling: asked } })
+  f.updates.check()
+  await f.emit('error', new Error('network disconnected'))
+  assert.deepEqual(f.problem(), { kind: 'failed', message: 'network disconnected' })
+  f.advance(24 * 3600_000)
+  await f.tick(3600_000)
+  await f.emit('update-available', release)
+  assert.equal(f.calls.download, 0)
+  assert.deepEqual(f.problem(), { kind: 'notInstalled', chosen: false }, 'or Settings would say that this check failed too')
 })
 
 test('a failed download, or a host that does not stop, is never told as the update that did not install before it', async () => {
@@ -390,6 +411,17 @@ for (const platform of ['win32', 'linux'] as const) {
     assert.deepEqual(await told((f) => f.ready(release)), ['Restart to update', null])
     assert.deepEqual(await told((f) => f.emit('error', new Error('network disconnected'))), [`Update to ${release.version}`, { kind: 'failed', message: 'network disconnected' }])
   })
+
+  test(`on ${platform} nobody is told to move Codync to the Applications folder, which only a Mac has, when its disk can't be written`, async () => {
+    const f = updaterFixture({ platform })
+    await f.ready(release)
+    // As electron-updater does when it can't delete the old AppImage.
+    f.behavior.install = () => { f.updater.emit('error', Object.assign(new Error("EROFS: read-only file system, unlink '/media/Codync.AppImage'"), { code: 'EROFS' })) }
+    f.updates.check()
+    await settle()
+    assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'install', error: 'read_only', manual: true }])
+    assert.deepEqual(f.problem(), { kind: 'notInstalled', chosen: true })
+  })
 }
 
 test('the app relaunched by a chosen restart opens its own bundle once to come forward', () => {
@@ -397,6 +429,9 @@ test('the app relaunched by a chosen restart opens its own bundle once to come f
   assert.deepEqual(relaunched.opened, ['/Applications/Codync.app'])
   assert.equal(relaunched.preferences.get('updateRelaunchInFront'), false)
   assert.deepEqual(updaterFixture().opened, [])
+  for (const platform of ['win32', 'linux'] as const) {
+    assert.deepEqual(updaterFixture({ platform, prefs: { updateRelaunchInFront: true } }).opened, [], `on ${platform} that would open a folder`)
+  }
 })
 
 test('latest version records the last check without downloading or stopping the host', async () => {
@@ -515,6 +550,18 @@ test('an update macOS refuses to unpack leaves the host running, says what to do
   const moved = updaterFixture({ prefs: Object.fromEntries(f.preferences) })
   await moved.emit('update-available', release)
   assert.equal(moved.calls.download, 1)
+})
+
+test('a check that fails after macOS refused an update is told as that check, not as another refusal', async () => {
+  const f = updaterFixture()
+  await f.emit('update-available', release)
+  await f.emit('update-downloaded', release)
+  await f.emit('error', new Error('Cannot update while running on a read-only volume.'))
+  assert.deepEqual(f.problem(), { kind: 'mustMove', chosen: false })
+  f.updates.check()
+  await f.emit('error', new Error('network disconnected'))
+  assert.deepEqual(f.tracked[1], { event: 'app_update_failed', stage: 'check', error: 'network', manual: true })
+  assert.deepEqual(f.problem(), { kind: 'failed', message: 'network disconnected' })
 })
 
 test('download errors are visible for manual checks without restarting a running host', async () => {
@@ -723,6 +770,28 @@ test('choosing Update during a scheduled download makes its failure manual', asy
   f.updates.installNow()
   await f.emit('error', Object.assign(new Error('offline'), { code: 'ENOTFOUND' }))
   assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'download', error: 'network', manual: true }])
+})
+
+test('a press that failed is over: the release found later waits until idle, and a failure nobody here asked for is not counted as theirs', async () => {
+  const update = updaterFixture()
+  await update.emit('update-available', release)
+  update.updates.installNow()
+  await update.emit('error', new Error('network disconnected'))
+  update.advance(24 * 3600_000)
+  await update.tick(3600_000)
+  await update.emit('update-available', release)
+  await update.ready(release)
+  assert.equal(update.calls.install, 0, 'it never restarts for the press of the day before')
+  await update.tick(30_000)
+  assert.equal(update.calls.install, 1)
+
+  const check = updaterFixture()
+  check.updates.check()
+  await check.emit('error', new Error('network disconnected'))
+  check.host.emit('updateRequested')
+  await check.emit('error', new Error('network disconnected'))
+  const failure = { event: 'app_update_failed', stage: 'check', error: 'network' }
+  assert.deepEqual(check.tracked, [{ ...failure, manual: true }, { ...failure, manual: false }])
 })
 
 test('distributed Dev polls its own feed hourly, never on a host request', async () => {

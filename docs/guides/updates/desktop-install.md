@@ -149,9 +149,10 @@ The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed
 release upgrade on each OS. They cover the state the UI renders (checking, download
 percentage, staged, restarting, errors) and the labels of the shared update action,
-not the rendering itself. `e2e/update-not-installed.spec.ts` checks the Update badge, the
-dialog and **Settings → Updates** in a sandbox's own window, which it tells the states a
-sandbox never reaches (`showUpdate` in `e2e/app-model.ts`).
+not the rendering itself. `tray.test.ts` reads what the menu bar's Updates menu says of each
+failure in the menu that `tray.ts` builds. `e2e/update-not-installed.spec.ts` checks the
+Update badge, the dialog and **Settings → Updates** in a sandbox's own window, which it tells
+the states a sandbox never reaches (`showUpdate` in `e2e/app-model.ts`).
 
 The release workflow publishes `latest-mac.yml`, `latest.yml` and `latest-linux*.yml`
 after the app archives they point at. Installs read the release GitHub marks *latest*,

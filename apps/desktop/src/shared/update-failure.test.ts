@@ -22,7 +22,15 @@ test("why macOS's installer gave up comes from the last failure it logged since 
   const began = line('21:31:04.741', 'Beginning installation')
   const denied = failed('NSPOSIXErrorDomain', 13, '\u8a31\u53ef\u6b0a\u906d\u62d2')
   assert.equal(installerFailure(began + denied + line('21:31:09.401', 'ShipIt quitting'), asked), 'permission')
-  assert.equal(installerFailure(failed('NSCocoaErrorDomain', 640), asked), 'disk_full')
+  // The same three reasons, as the system's calls and as macOS's own libraries number them.
+  for (const [domain, code, reason] of [
+    ['NSPOSIXErrorDomain', 1, 'permission'],
+    ['NSCocoaErrorDomain', 513, 'permission'],
+    ['NSPOSIXErrorDomain', 28, 'disk_full'],
+    ['NSCocoaErrorDomain', 640, 'disk_full'],
+    ['NSPOSIXErrorDomain', 30, 'read_only'],
+    ['NSCocoaErrorDomain', 642, 'read_only'],
+  ] as const) assert.equal(installerFailure(failed(domain, code), asked), reason, `${domain} ${code}`)
   assert.equal(installerFailure(failed('SQRLCodeSignatureErrorDomain', -1), asked), 'signature')
   assert.equal(installerFailure(failed('SQRLInstallerErrorDomain', -1, 'x', 'NSUnderlyingError=0x1 {Error Domain=NSPOSIXErrorDomain Code=28 "x"}'), asked), 'disk_full', 'the error behind it')
   assert.equal(installerFailure(line('21:31:09.401', 'Installation cancelled: Error Domain=SQRLInstallerErrorDomain Code=-9 "App Still Running Error"'), asked), 'app_running')
@@ -32,4 +40,5 @@ test("why macOS's installer gave up comes from the last failure it logged since 
   assert.equal(installerFailure(began + line('21:31:09.401', 'Installation completed successfully'), asked), 'other', 'in place, and yet the old version opened')
   assert.equal(installerFailure(denied, asked + 60_000), 'not_run', 'an earlier install')
   assert.equal(installerFailure('', asked), 'not_run')
+  assert.equal(installerFailure('2026-12-31 21:31:09.401 launchd[1:1] x\n', asked), 'not_run', 'a line the installer did not write')
 })

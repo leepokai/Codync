@@ -16,7 +16,7 @@ A node has `id`, `kind`, `at`, `fields`, and optional schedule, size and style. 
 
 ### Limits
 
-`host/crates/workflow/src/limits.rs` caps a graph at 200 nodes, 400 edges, 500 strokes and 1 MiB of JSON. It allows 32,000 input characters and 20 passes. The host sets the remaining limits in `host/src/workflows/limits.rs`, including 2,000 steps per run, 50 versions, a version gap of five minutes, a step timeout of one hour, a script of 524,288 characters, 1,000 script calls, 4,096 parallel items. See [script runtime limits](scripts.md#how-a-dynamic-script-runs).
+`host/crates/workflow/src/limits.rs` caps a graph at 200 nodes, 400 edges, 500 strokes and 1 MiB of JSON. It allows 32,000 input characters, 20 passes, 524,288 script characters, 1,000 script calls and 4,096 parallel items. The host sets the remaining limits in `host/src/workflows/limits.rs`, including 2,000 steps per run, 50 versions, a version gap of five minutes and a step timeout of one hour. See [script runtime limits](scripts.md#how-a-dynamic-script-runs).
 
 ### Tables
 

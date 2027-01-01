@@ -1157,7 +1157,6 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
- "boa_engine",
  "cap-fs-ext",
  "cap-std",
  "chacha20poly1305",
@@ -1322,6 +1321,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "boa_ast",
+ "boa_engine",
  "boa_interner",
  "boa_parser",
  "chrono",

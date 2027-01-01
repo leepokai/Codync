@@ -1,0 +1,22 @@
+--- a/apps/ios/Kit/Sources/CodyncUI/Drawer/HeldRows.swift	2027-01-02 02:27:14
++++ b/apps/ios/Kit/Sources/CodyncUI/Drawer/HeldRows.swift	2027-01-02 02:27:14
+@@ -44,7 +44,7 @@
+     func body(content: Content) -> some View {
+         content
+             .task(id: isShown) {
+-                while isShown, await Touches.rested(for: rest) { rests += 1 }
++                while isShown, await Touches.rested(for: rest) { hold() }
+             }
+             // Out here: the task keeps the `hold` it began with, and that one the rows the list was handed by then.
+             .onChange(of: rests) { withAnimation(Motion.reduced(Motion.layout, reduceMotion), hold) }
+--- a/apps/ios/Kit/Sources/CodyncUI/Chat/Composer.swift	2027-01-02 02:27:14
++++ b/apps/ios/Kit/Sources/CodyncUI/Chat/Composer.swift	2027-01-02 02:27:14
+@@ -323,7 +323,7 @@
+                     .textFieldStyle(.plain)
+                     .focused($focused)
+                     // An artifact's page is read once the message about it is written, and a new thread's has nothing to read.
+-                    .keepsKeyboard(about == nil && start == nil)
++                    .keepsKeyboard(about == nil)
+                     .environment(\.layoutDirection, ReadingDirection.of(input.text))
+                     // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                     .pastesImages(pasteTarget)

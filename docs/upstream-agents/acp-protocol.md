@@ -15,6 +15,9 @@ Not one agent's bug: the protocol leaves these open, and the host covers them fo
   ([Claude Code](claude-code/background-work.md)), so a Claude thread isn't checked this way.
 - No structured MCP server and tool name on a tool call: `host/src/agent/bot/tool_entry.rs` parses titles (`mcp__x__y`, `mcp.x.y`).
 - Every adapter names its error category differently (`errorKind`, `category`, `codexErrorInfo`, `errorName`): `host/crates/agent/src/acp.rs`.
+  Hermes, Cursor and others name none and pass on the provider's words alone, so a bot stayed on an agent whose provider
+  was out of quota or down ([#1793](https://github.com/leepokai/Codync/issues/1793)):
+  `host/crates/agent/src/acp/failure_words.rs` [reads them](../features/agent-fallback/error-words.md).
 - Agents that ignore `session/cancel` are killed after 15 s; one that leaves a request of a turn's start unanswered (a
   session's opening, its model, options or mode) after 3 min; an old CLI that hangs on `initialize` gets 20 s when
   another way to start it is left (`host/src/agent/bot/mod.rs`, `host/src/agent/bot/opening.rs`).

@@ -23,15 +23,18 @@ output previews out of these records. Deleting the bot also deletes its records.
 ## Call another workflow
 
 Use `await workflow("review", { change: "Check these edits" })` to call one approved workflow from another.
-Codync looks in the project first, then on this computer. Give each workflow a distinct name.
+Codync looks in the project first. If it finds only an unreviewed `review.js` there, it asks you to review
+the file before it can run and won’t run a local workflow of the same name.
+If both project folders contain `review.js`, choose the file you approved by its path,
+for example `await workflow({ scriptPath: ".codync/workflows/review.js" }, {})`.
 The called workflow shares the caller’s run and token limit. It can’t call a third workflow.
 Changing a project branch or a called script requires a new review before the next run.
 
-## Existing Claude workflows
+## Existing project workflows
 
-The local host can open an existing `.claude/workflows/*.js` file after you review its contents.
-The apps don’t yet offer that review. Codync leaves these files in the project. Edit them there.
-Removing an approved workflow from Codync leaves the original file in place. Each computer keeps its own
+The local host can open an existing `.claude/workflows/*.js` or `.codync/workflows/*.js` file after you review its contents.
+Choose **Files** on the local desktop or press **f** in the terminal workflow list. Codync leaves these files in the project. Edit them there.
+Removing a read-only reference from Codync leaves the original file in place. A workflow you linked on this computer stays editable and appears only once. Each computer keeps its own
 triggers and history. Changes to the script require another review before the next run.
 
 ## Move a workflow into a project
@@ -109,6 +112,10 @@ A one-time approval runs the reviewed version without changing your saved choice
 
 ## Open workflows
 
+On desktop, choose **Files** under this computer. In the terminal press **f** in the list. Choose a file to read it. If Files is missing or asks for an update, update Codync on that computer to 2.67.1 or later.
+If the file is unchanged, choose **Open** (Enter in the terminal). For a new or changed file, choose **Approve** (**a** in the terminal). Neither action starts a run. File review is unavailable on phones.
+Project files from Claude Code stay read-only. To change one, edit its source and review it here again.
+
 - **Desktop:** choose **Workflows** in the bar of icons at the left of the window (under **More** in a low window), or the branch icon next to Extensions on a computer's row. The list beside the canvas shows every computer, each with its workflows under its name; a workflow being run has a mark. Click one to open it. **+** at the top starts a new workflow; with more than one computer it first asks which one. Click a computer's name to fold its workflows away or show them again. The search button finds a workflow by name or computer, and the filter button chooses which computers the list shows. The workflow's name at the top of the canvas opens its versions, rename, copy, pin and delete. A workflow opens with the hand tool, so dragging moves around the canvas; press V or choose the arrow to select and move steps.
 - **iPhone and Android:** open the **Extensions** tab and tap **Workflows**. The card says how many there are, or how many need you; then it and the tab have an amber dot. The title names the computer shown; with more than one computer, the button at the top right shows another computer's workflows, and has the amber dot while one of those needs you. The search button beside it finds a workflow by name. Tap a workflow for its steps, triggers and history. **Run now** starts a manual run. Open a run to **Stop** it, **Approve** or **Reject** a request, or **Retry** a failed step. A retry can repeat actions that already took effect. Creating, editing, pausing, renaming and deleting a workflow happen on the desktop or in the terminal UI.
 - **Terminal UI:** open the workflow list from the computer screen. The help page names the key.
@@ -177,4 +184,4 @@ Each workflow keeps its last 50 versions. Saves less than five minutes apart cou
 
 ## Pin a workflow
 
-On the phone, long-press a workflow to pin it on that computer's bot list, above the bots. Pins stay on that device. The list keeps up to twenty.
+On the phone, touch and hold a workflow to pin it at the top of the bot list. Its row there says where it runs, its short ID and how its last run went, and has an amber [dot](/docs/conversations#dots) while a run waits for you. Pins stay on that device, up to twenty for each computer.

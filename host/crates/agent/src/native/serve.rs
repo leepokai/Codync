@@ -54,12 +54,13 @@ impl From<anyhow::Error> for RpcError {
 
 /// What an adapter does with the client's messages.
 pub trait Agent: Send + Sync + 'static {
-    /// Answers a request.
+    /// Answers a request. `answered` closes once the answer has gone to the client, for what must come behind it.
     fn request(
         self: Arc<Self>,
         client: Arc<Client>,
         method: String,
         params: Value,
+        answered: oneshot::Receiver<()>,
     ) -> impl Future<Output = Result<Value, RpcError>> + Send;
 
     /// Takes a notification (`session/cancel`).
@@ -174,9 +175,13 @@ pub async fn serve(
                 let (agent, client) = (agent.clone(), client.clone());
                 tokio::spawn(async move {
                     let session = message["params"]["sessionId"].as_str().map(str::to_owned);
-                    let answer = agent.clone().request(client.clone(), method.clone(), message["params"].clone()).await;
+                    let (answering, answered) = oneshot::channel();
+                    let params = message["params"].clone();
+                    let answer = agent.clone().request(client.clone(), method.clone(), params, answered).await;
                     let result = answer.as_ref().ok().cloned();
-                    if let Err(e) = client.answer(id, answer).await {
+                    let sent = client.answer(id, answer).await;
+                    drop(answering);
+                    if let Err(e) = sent {
                         tracing::debug!(target: "agent", error = format!("{e:#}"), "answering the client");
                         return;
                     }
@@ -201,4 +206,44 @@ pub async fn serve(
 /// The error for a method the adapter doesn't offer.
 pub fn not_found(method: &str) -> RpcError {
     RpcError::new(METHOD_NOT_FOUND, format!("{method} is not supported"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, duplex};
+    use tokio::sync::mpsc;
+
+    /// Answers at once, and hands out what says that the answer has gone.
+    struct Prompt(mpsc::UnboundedSender<oneshot::Receiver<()>>);
+
+    impl Agent for Prompt {
+        fn request(
+            self: Arc<Self>,
+            _client: Arc<Client>,
+            _method: String,
+            _params: Value,
+            answered: oneshot::Receiver<()>,
+        ) -> impl Future<Output = Result<Value, RpcError>> {
+            let _ = self.0.send(answered);
+            std::future::ready(Ok(json!("more than the client reads at once")))
+        }
+
+        async fn notification(self: Arc<Self>, _client: Arc<Client>, _method: String, _params: Value) {}
+    }
+
+    #[tokio::test]
+    async fn an_answer_has_gone_once_the_client_took_all_of_it() {
+        let (handed, mut hands) = mpsc::unbounded_channel();
+        let ((mut to, input), (output, mut from)) = (duplex(1 << 10), duplex(8));
+        tokio::spawn(serve(Arc::new(Prompt(handed)), input, output));
+        to.write_all(b"{\"id\": 1, \"method\": \"session/prompt\"}\n").await.expect("asked");
+        let mut answered = hands.recv().await.expect("the agent answers");
+        from.read_exact(&mut [0; 8]).await.expect("its first words");
+        assert_eq!(answered.try_recv(), Err(oneshot::error::TryRecvError::Empty), "the rest is on its way");
+        let mut rest = String::new();
+        BufReader::new(&mut from).read_line(&mut rest).await.expect("the rest");
+        assert!(rest.ends_with("at once\"}\n"), "{rest}");
+        assert!(answered.await.is_err(), "it has gone");
+    }
 }

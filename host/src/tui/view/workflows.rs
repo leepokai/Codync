@@ -21,6 +21,44 @@ use ratatui::layout::Rect;
 const NAME: u16 = 24;
 
 pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
+    if let Some(files) = &sheet.files {
+        let inner = frame(buf, area, &tr("Files"));
+        let path =
+            |item: &serde_json::Value| item["path"].as_str().or(item["file"].as_str()).unwrap_or_default().to_owned();
+        if let Some(preview) = &files.preview {
+            let keys = if preview["changed"] == false {
+                "↑↓ scroll · ↵ open · esc back"
+            } else {
+                "↑↓ scroll · a approve · esc back"
+            };
+            let inner = foot(buf, inner, sheet, None, keys);
+            let mut text = path(&files.items[files.cursor]);
+            text.push('\n');
+            text.push_str(preview["script"].as_str().unwrap_or_default());
+            if !preview["graph"].is_null() {
+                text.push('\n');
+                text.push_str(&preview["graph"].to_string());
+            }
+            let rows: Vec<_> = text.lines().flat_map(|line| text_lines(line, inner.width, usize::MAX)).collect();
+            files.scroll.max.set(rows.len().saturating_sub(usize::from(inner.height)));
+            files.scroll.page.set(usize::from(inner.height));
+            let skip = files.scroll.at();
+            for (y, line) in (inner.y..inner.bottom()).zip(rows.iter().skip(skip)) {
+                put(buf, inner.x, y, inner.width, line, theme().panel);
+            }
+        } else {
+            let inner = foot(buf, inner, sheet, None, "↑↓ move · ↵ review · esc back");
+            let skip = window(files.cursor, usize::from(inner.height));
+            for (y, (i, item)) in (inner.y..inner.bottom()).zip(files.items.iter().enumerate().skip(skip)) {
+                let style = hilite(buf, inner, y, i == files.cursor);
+                put(buf, inner.x, y, inner.width, &path(item), style);
+            }
+            if files.items.is_empty() && files.pending.is_none() && sheet.error.is_none() && inner.height > 0 {
+                put(buf, inner.x, inner.y, inner.width, &tr("No workflows yet"), theme().panel);
+            }
+        }
+        return;
+    }
     if let Some(r) = &sheet.review {
         let t = theme();
         if let Some((field, editor)) = &r.setting {
@@ -85,7 +123,7 @@ pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, s
         return;
     }
     match &sheet.page {
-        WorkflowPage::List => list(buf, area, sheet),
+        WorkflowPage::List => list(buf, area, app, sheet),
         WorkflowPage::Detail(detail) => detail_page(buf, area, app, sheet, detail),
         WorkflowPage::Edit(edit) => edit_page(buf, area, app, sheet, edit),
         WorkflowPage::Add(add) => add_page(buf, area, sheet, &add.edit, add.cursor),
@@ -126,7 +164,7 @@ fn row_state(item: &serde_json::Value) -> String {
     }
 }
 
-fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
+fn list(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
     let t = theme();
     let inner = frame(buf, area, &tr("Workflows"));
     let title = |item: &serde_json::Value| {
@@ -141,8 +179,10 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
     let cut = picked.filter(|item| w(&title(item)) + 2 + w(&row_state(item)) > usize::from(inner.width)).map(title);
     let keys = if picked.is_some_and(|r| r["id"].as_str().is_some_and(|id| id.starts_with("claude:"))) {
         "Read only"
-    } else {
+    } else if !app.has_workflow_files() {
         "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close"
+    } else {
+        "j/k move · ↵ open · f files · n new · r run · e edit · d delete · p pause · esc close"
     };
     let inner = foot(buf, inner, sheet, cut.as_deref(), keys);
     match &sheet.list.items {
@@ -707,6 +747,28 @@ mod tests {
         let mut app = test_app();
         app.overlays.push(Overlay::Workflows(Box::new(WorkflowSheet { page, ..WorkflowSheet::default() })));
         app
+    }
+
+    #[tokio::test]
+    async fn an_older_host_does_not_open_the_files_chooser() {
+        let mut app = on(WorkflowPage::List);
+        app.host_version = "2.67.0".into();
+        app.on_key(KeyCode::Char('f').into());
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last() else { unreachable!() };
+        assert!(sheet.files.is_none());
+        assert!(!app.has_workflow_files());
+        app.host_version = "2.67.1".into();
+        assert!(app.has_workflow_files());
+    }
+
+    #[tokio::test]
+    async fn a_file_list_error_does_not_claim_there_are_no_workflows() {
+        let mut app = on(WorkflowPage::List);
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last_mut() else { unreachable!() };
+        sheet.files.get_or_insert_default();
+        sheet.error = Some("Unavailable".into());
+        let screen = shown(&app);
+        assert!(screen.contains("Unavailable") && !screen.contains("No workflows yet"), "{screen}");
     }
 
     #[tokio::test]

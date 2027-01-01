@@ -154,9 +154,8 @@ like `recallQueued` and fills the box the same way.
 ## On a small phone
 
 The phones' box grows with what is typed up to eight lines, then the words scroll in it. On Android it also stops at the
-lower end of the page's header, in a chat, in a thread and over an artifact: a small phone's keyboard leaves room for
-fewer lines. A new thread's box doesn't (`NewThread.kt`): eight lines can cover most of that page's Back button. Where
-room is short, this gives way, in this order (`BoxRoom.kt`):
+lower end of the page's header, in a chat, in a thread, on a new thread's page and over an artifact: a small phone's
+keyboard leaves room for fewer lines. Where room is short, this gives way, in this order (`BoxRoom.kt`):
 
 1. the words, down to the line being typed;
 2. the queued messages over the box, down to one row, and that one too where a list needs its room (in one frame, so the

@@ -467,7 +467,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
             ctrlEnter
         }
         val capsuleLayer = remember(text) { CommandCapsules(text) }
-        Row(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier) {
+        Row(Modifier.weight(1f, fill = false).then(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier)) {
             BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8).then(field).then(sendKey).keepsSwipesWhileTyping(),
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,

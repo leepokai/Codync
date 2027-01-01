@@ -207,7 +207,7 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
             }
         }
         // Measured with what is under it (a keyboard too), so the last message clears that as well.
-        Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
+        Column(Modifier.align(Alignment.BottomCenter).padding(top = header).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .overTabs(tabs?.room)) {
             tabs?.requests?.invoke()
             // A bot's own chat only: a group has no work of its own.

@@ -138,7 +138,8 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
             TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
             Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading?.invoke() }
             Box(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4)) { CallBarSlot() }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs.room)) {
+            // Never over the bar: a long message scrolls in the box sooner there.
+            Column(Modifier.align(Alignment.BottomCenter).padding(top = top + GLASS_HEADER_HEIGHT).fillMaxWidth().onSizeChanged { composerHeight = it.height }.overTabs(tabs.room)) {
                 tabs.requests()
                 BoxPillRow {
                     NewThreadWho(bot, offered, plains, choice, ::choose)

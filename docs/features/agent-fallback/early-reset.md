@@ -43,7 +43,7 @@ went out: "Resent at 3:00 PM".
 
 - A login whose usage only comes with its turns (a `claude setup-token` login, whose `/usage` reports no limits) isn't
   checked while it rests, so it keeps its time. So does one with no reading at all, an hour at a time.
-- A rest that already outlived its limit when the host was updated to 2.67.1 keeps its time: no check saw its window used
+- A rest that already outlived its limit when the host was updated to 2.68.0 keeps its time: no check saw its window used
   up. **Switch back** ends it.
 
 ## Analytics and tests

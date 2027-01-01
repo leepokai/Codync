@@ -1,5 +1,5 @@
 ---
-description: "Read before you change a message box, on any client: its row of buttons, keys, drafts, attachments or queued messages."
+description: "Read before you change a message box or a list over it, on any client: its row of buttons, keys, drafts, attachments, queued messages, or what gives way on a small phone."
 ---
 
 # Composer behavior and regression checks
@@ -164,6 +164,9 @@ room is short, this gives way, in this order (`BoxRoom.kt`):
 3. the `/` or the `@` list, down to two rows, or to three in a `/` list with titles, which count as rows;
 4. only then the header, which the box goes on over. A screen too small for that too shows less of the list.
 
+The box doesn't stop at the find bar or a call's bar, just under a chat's header: a long message or a list covers them
+(read in the code, not tried on a phone).
+
 The line being typed and the whole row of buttons always show. On a phone of 360 by 640 dp a keyboard of 312 dp leaves
 226 dp under the header: a box of one line takes 106 dp of them and leaves a list 114, two bots, or one command and a
 half with what they do under their names, so that list goes on over the header. A new list over the box puts its rows in
@@ -173,8 +176,8 @@ in the box must give a size then too (`ChipLabel`).
 
 The iPhone keeps no such order: in its chat the queued messages, the list and the box share what lies between the header
 and the keyboard (the bottom `safeAreaInset` in `ChatView.swift`), so none covers the header. Two known limits, seen on an
-iPhone SE: an `@` typed after eight lines opens its list and leaves the line being typed out of sight, and at the largest
-text size queued messages push part of the row of buttons under the keyboard.
+iPhone SE: an `@` typed after eight lines opens its list and leaves the line being typed out of sight (on a 13 mini too at
+the largest text size), and at that size queued messages push part of the row of buttons under the keyboard.
 
 ## Draft lifetime
 

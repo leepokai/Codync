@@ -28,8 +28,7 @@ class ComputerRosterTest {
     private val app = AccountContext(loading = false, setupComplete = true, account = AccountState(ready = true), computers = listOf(mac, linux))
     private fun state(computer: Computer, vararg bots: String) = AppState(computer, loading = false, rosterLoaded = true,
         connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = bots.map { Bot(it, it) })
-    /** A computer that answers says nothing but its name. */
-    private fun heading(name: String) = hasContentDescription(name) and isHeading()
+    private fun heading(name: String) = hasContentDescription("$name,", substring = true) and isHeading()
 
     @Test fun browserDetailsStayBelowTheToolbarAfterSelectingASession() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val hello = WireJson.parseToJsonElement(

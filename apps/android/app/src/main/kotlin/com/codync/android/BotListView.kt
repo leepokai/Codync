@@ -579,6 +579,12 @@ internal fun heldOrder(roster: List<Bot>, held: List<String>, key: (Bot) -> Stri
     }
 }
 
+/** The bot's newest message as the list shows it: the user's own says so in the app's language. */
+internal fun Bot.lastLine(translate: (String) -> String): String? {
+    val mine = lastMessage?.takeIf { lastMine && it.startsWith("You: ") } ?: return lastMessage
+    return fill(translate("You: {text}"), "text" to mine.removePrefix("You: "))
+}
+
 /** The first non-empty line, without Markdown markers (CodyncKit `MessagePreview`). */
 internal fun messagePreview(text: String): String {
     val first = text.lines().map(String::trim).firstOrNull(String::isNotEmpty).orEmpty()

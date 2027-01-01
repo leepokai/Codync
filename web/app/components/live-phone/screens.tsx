@@ -124,11 +124,11 @@ function HomeIndicator() {
 
 /* ----------------------------------------------------------------- Roster */
 
-/** What a row says under the name: only what goes on now. */
+/** What a row says under the name while something goes on. */
 function Now({ activity }: { activity: NonNullable<Chat["activity"]> }) {
   return (
     <span className="flex min-w-0 items-center gap-[6px] text-[13px]" style={{ color: activity.needs ? palette.attention : palette.secondary }}>
-      {!activity.needs && <Orb color={palette.secondary} size={13} />}
+      {activity.needs ? <Orb state="listening" color={palette.warning} /> : <Orb color={palette.secondary} size={13} />}
       <span className="truncate">{activity.text}</span>
     </span>
   );

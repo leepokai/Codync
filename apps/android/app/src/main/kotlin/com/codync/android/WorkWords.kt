@@ -72,7 +72,7 @@ internal data class BotLine(val kind: BotLineKind, val text: String)
 /**
  * A roster row's line while something goes on, the most pressing thing first (iOS `Bot.rosterLine`): the chat or one
  * of its tasks needs the user, what its chat does, how many tasks work and wait (either part alone when the other is none),
- * or that its last turn failed. Null while there is nothing to say under its name.
+ * or the last words of a turn that failed. Null while nothing does.
  */
 internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
     val needsYou = bot.status == "needsYou"
@@ -84,7 +84,7 @@ internal fun botLine(bot: Bot, tr: (String) -> String): BotLine? {
         bot.status == "working" -> BotLine(BotLineKind.Working, tr(bot.activity.ifEmpty { "Working…" }))
         working > 0 -> BotLine(BotLineKind.Working, workCounts(bot.work, tr))
         waiting > 0 -> BotLine(BotLineKind.Waiting, workCounts(bot.work, tr))
-        bot.status == "failed" -> BotLine(BotLineKind.Failed, tr("Something went wrong"))
+        bot.status == "failed" -> BotLine(BotLineKind.Failed, messagePreview(bot.lastLine(tr) ?: tr("Something went wrong")))
         else -> null
     }
 }

@@ -52,7 +52,7 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
   after the tab's name. An iPad keeps the system's bar along the top, where a dot is the tab badge's text, a `●` at a
   10-point font (8 points across) on a clear badge (`TabDots.swift`): that bar draws a badge's fill at its own large size,
   and VoiceOver reads the dot as its `●`, whatever label the item has.
-- A bot's chat has white and amber; red is for threads (a chat's failed turn says so under its bot's name, in
+- A bot's chat has white and amber; red is for threads (a chat's failed turn says so in its row's preview line, in
   danger ink).
 - Stopping a thread of one's own isn't news: it ends without a red dot.
 

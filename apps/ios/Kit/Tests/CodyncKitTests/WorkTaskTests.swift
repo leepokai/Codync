@@ -518,8 +518,8 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(try bot(#","status":"failed""# + work).rosterLine == .work)
         #expect(try bot(#","work":[{"id":"c","status":"waiting"},{"id":"e","status":"waiting"},{"id":"d","status":"done"}]"#).rosterLine == .work)
         #expect(try bot(#","status":"failed","work":[{"id":"d","status":"done"}]"#).rosterLine == .failed)
-        #expect(try bot(#","work":[{"id":"d","status":"done"}]"#).rosterLine == nil)
-        #expect(try bot("").rosterLine == nil)
+        #expect(try bot(#","lastMessage":"Done","work":[{"id":"d","status":"done"}]"#).rosterLine == nil)
+        #expect(try bot("").rosterLine == .fresh)
         // The chat's own request says what it asks; a task's only that it needs the user, as on every client.
         #expect(try bot(#","status":"needsYou","activity":"Run the tests""# + asking).needsYouLine == "Run the tests")
         #expect(try bot(#","status":"needsYou""#).needsYouLine == "Needs approval")
@@ -875,12 +875,13 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         }
         // An older host: neither is read nor sent.
         let old = try bot(#","cwd":"/p/app","gitRepo":true"#)
-        #expect(old.projects == nil && old.worktreeMode == nil)
+        #expect(old.projects == nil && old.worktreeMode == nil && old.folderName == "app")
         let unsent = try sent(BotDraft(old))
         #expect(unsent["projects"] == nil && unsent["worktreeMode"] == nil)
 
         let saved = try bot(#","cwd":"/h/bots/b1/workspace","managedWorkspace":true,"projects":["/p/a","/p/b"],"projectGitRepos":[true,false],"worktreeMode":"always","threadWorktrees":true"#)
         #expect(saved.projects == ["/p/a", "/p/b"] && saved.projectGitRepos == [true, false] && saved.worktreeMode == .always)
+        #expect(saved.folderName == "a")
         #expect(saved.isGitProject("/p/a") && !saved.isGitProject("/p/b") && !saved.isGitProject("/p/c"))
         #expect(try bot(#","worktreeMode":"sometimes""#).worktreeMode == nil)
         var draft = BotDraft(saved)

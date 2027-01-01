@@ -212,7 +212,7 @@ impl App {
 
     pub(in crate::tui) fn workflows_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
         if sheet.files.is_some() {
-            self.files_key(&mut sheet, k.code);
+            self.files_key(&mut sheet, k);
             return Some(Overlay::Workflows(Box::new(sheet)));
         }
         if sheet.review.is_some() {

@@ -1,14 +1,14 @@
 //! Select a source first. Approving the exact preview never starts a run.
 use super::super::app::{App, Overlay};
-use super::{Reply, WorkflowReply, WorkflowSheet};
-use crossterm::event::KeyCode;
+use super::{Reply, Scroll, WorkflowReply, WorkflowSheet};
+use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
 #[derive(Default)]
 pub struct Files {
     pub items: Vec<Value>,
     pub cursor: usize,
-    pub offset: usize,
+    pub scroll: Scroll,
     pub preview: Option<Value>,
     pub pending: Option<String>,
 }
@@ -35,17 +35,18 @@ impl App {
                 continue;
             }
             files.pending = None;
-            if let Some(list) = result["files"].as_array() {
-                files.items = list.iter().filter(|x| x["workflowId"].is_null()).cloned().collect();
-                for item in sheet.list.items.iter().flatten().filter(|row| row["location"]["file"].is_string()) {
-                    files.items.push(json!({"file":item["location"]["file"],"workflowId":item["id"]}));
-                }
+            if result["files"].is_array() {
+                let Some(list) = result["reviewFiles"].as_array() else {
+                    sheet.error = Some("Update Codync on that computer.".into());
+                    return;
+                };
+                files.items.clone_from(list);
                 if let Some(roots) = result["unavailable"].as_array().filter(|xs| !xs.is_empty()) {
                     sheet.error = Some(roots.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" · "));
                 }
             } else if result["script"].is_string() {
                 files.preview = Some(result.clone());
-                files.offset = 0;
+                files.scroll = Scroll::default();
             } else {
                 open = result["id"]
                     .as_str()
@@ -60,7 +61,8 @@ impl App {
         }
     }
 
-    pub(super) fn files_key(&mut self, sheet: &mut WorkflowSheet, key: KeyCode) {
+    pub(super) fn files_key(&mut self, sheet: &mut WorkflowSheet, event: KeyEvent) {
+        let key = event.code;
         let Some(files) = &mut sheet.files else { return };
         if key == KeyCode::Esc {
             sheet.error = None;
@@ -76,9 +78,10 @@ impl App {
         let id = item["workflowId"].as_str();
         let mut body = if let Some(id) = id { json!({"id":id}) } else { item.clone() };
         if let Some(preview) = &files.preview {
+            if files.scroll.key(event) {
+                return;
+            }
             match key {
-                KeyCode::Up => files.offset = files.offset.saturating_sub(1),
-                KeyCode::Down => files.offset = files.offset.saturating_add(1),
                 KeyCode::Char('a') if preview["changed"] != false => {
                     body["digest"] = preview["digest"].clone();
                     body["baseRevision"] = preview["revision"].clone();
@@ -111,5 +114,34 @@ impl App {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::{next_request, recording_host, test_app};
+    use crate::tui::net::Client;
+
+    #[tokio::test]
+    async fn a_review_scrolls_back_immediately_and_approves_only_the_previewed_revision() {
+        let (base, mut requests) = recording_host().await;
+        let mut app = test_app();
+        app.client = Client::new(&base, Some("token"));
+        let files = Files {
+            items: vec![json!({"workflowId":"w"})],
+            preview: Some(json!({"changed":true,"revision":3,"digest":"sample"})),
+            ..Files::default()
+        };
+        files.scroll.max.set(1);
+        let mut sheet = WorkflowSheet { files: Some(files), ..WorkflowSheet::default() };
+        for key in [KeyCode::Down, KeyCode::Down, KeyCode::Up] {
+            app.files_key(&mut sheet, key.into());
+        }
+        assert_eq!(sheet.files.as_ref().unwrap().scroll.at(), 0);
+        app.files_key(&mut sheet, KeyCode::Char('a').into());
+        let request = next_request(&mut requests).await;
+        assert!(request.starts_with("POST /api/approveWorkflowFile "));
+        assert!(request.contains(r#""baseRevision":3"#) && request.contains(r#""digest":"sample""#));
     }
 }

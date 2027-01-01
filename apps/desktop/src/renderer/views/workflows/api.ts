@@ -91,8 +91,11 @@ export const saveWorkflowDefaults = async (client: HostClient, modelNames: Workf
 
 export type WorkflowFile = { path?: string; root: string; file: string; workflowId?: string | null }
 export type FilePreview = { script: string; digest: string; revision?: number; graph?: Graph; changed?: boolean }
-export const projectFiles = (client: HostClient) =>
-  client.call<{ files: WorkflowFile[]; unavailable: string[] }>('workflowProjectFiles', {})
+export const projectFiles = async (client: HostClient) => {
+  const { reviewFiles, unavailable } = await client.call<{ reviewFiles?: WorkflowFile[]; unavailable: string[] }>('workflowProjectFiles', {})
+  if (!reviewFiles) throw new Error('Update Codync on that computer.')
+  return { reviewFiles, unavailable }
+}
 export const previewFile = (client: HostClient, source: WorkflowFile) =>
   source.workflowId
     ? client.call<FilePreview>('previewWorkflowFile', { id: source.workflowId })

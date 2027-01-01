@@ -27,8 +27,7 @@ export function WorkflowFiles({ store, open }: { store: BotStore; open: (id: str
   async function list() {
     setFiles([])
     const result = await projectFiles(await store.ready())
-    const registered = store.workflows.flatMap(w => w.location ? [{ root: '', file: w.location.file, workflowId: w.id }] : [])
-    setFiles([...result.files.filter(f => !f.workflowId), ...registered])
+    setFiles(result.reviewFiles)
     if (result.unavailable.length) setError(result.unavailable.join(' · '))
   }
   async function approve() {

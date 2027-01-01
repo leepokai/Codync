@@ -59,6 +59,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     focus && 'id' in focus ? focus.id : store.workflows.some((w) => w.id === lastShown) ? lastShown : null)
   const [undoable, setUndoable] = useState({ undo: false, redo: false })
   const [graph, setGraph] = useState<Graph>(emptyGraph())
+  const [reload, setReload] = useState(0)
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [runs, setRuns] = useState<RunSummary[]>([])
@@ -209,7 +210,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       }
     })()
     return () => { cancel = true }
-  }, [selected])
+  }, [selected, reload])
 
   useEffect(() => {
     const detail = store.workflowDetail
@@ -366,7 +367,9 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       if (previous && previous !== id && (await settle()) === 'failed') return
       hold.current = false
       setNotice(null)
-      setSelected(id)
+      // An external edit may have prevented the initial load from registering a session.
+      if (previous === id && !ready) setReload(value => value + 1)
+      else setSelected(id)
     })()
   }
   const pinned = selected ? isWorkflowPinned(store.computer.id, selected) : false

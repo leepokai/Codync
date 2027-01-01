@@ -1344,6 +1344,7 @@ async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_check
     let list = host.call("workflowProjectFiles", json!({})).await;
     assert_eq!(list["files"][0]["file"], "sample.js", "{list}");
     assert_eq!(list["files"][0]["path"], json!(dunce::canonicalize(&path).unwrap()));
+    assert_eq!(list["reviewFiles"], list["files"]);
     let mut file = json!({"root":root,"file":"sample.js"});
     let preview = host.call("previewProjectWorkflow", file.clone()).await;
     file["digest"] = preview["digest"].clone();
@@ -1353,6 +1354,8 @@ async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_check
     let info = host.call("workflow", json!({"id":id})).await;
     assert_eq!(info["workflow"]["location"]["readOnly"], true, "{info}");
     assert_eq!(info["workflow"]["location"]["file"], list["files"][0]["path"]);
+    let registered = host.call("workflowProjectFiles", json!({})).await;
+    assert_eq!(registered["reviewFiles"], json!([{"workflowId":id,"file":info["workflow"]["location"]["file"]}]));
     let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"first","args":{"value":"expected"}})).await;
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "expected", "{done}");

@@ -143,7 +143,18 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
         }
     }
     rows.sort_by(|a, b| (a["root"].as_str(), a["file"].as_str()).cmp(&(b["root"].as_str(), b["file"].as_str())));
-    Ok(json!({"files":rows,"unavailable":unavailable}))
+    // Keep the project-only list intact for callers that discover project files.
+    let mut review: Vec<_> = rows.iter().filter(|row| row["workflowId"].is_null()).cloned().collect();
+    db.with_immediate(|tx| {
+        let mut ids = tx.prepare("SELECT id FROM workflows ORDER BY updated_at DESC, id")?;
+        for id in ids.query_map([], |row| row.get::<_, String>(0))? {
+            let id = id?;
+            let location = location::describe(tx, &id)?;
+            review.push(json!({"workflowId":id,"file":location["file"]}));
+        }
+        Ok(())
+    })?;
+    Ok(json!({"files":rows,"reviewFiles":review,"unavailable":unavailable}))
 }
 
 pub(crate) fn review(db: &Store, root: &str, file: &str, approval: Option<&str>) -> Result<Value> {

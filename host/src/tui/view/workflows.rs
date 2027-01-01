@@ -40,7 +40,9 @@ pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, s
                 text.push_str(&preview["graph"].to_string());
             }
             let rows: Vec<_> = text.lines().flat_map(|line| text_lines(line, inner.width, usize::MAX)).collect();
-            let skip = files.offset.min(rows.len().saturating_sub(usize::from(inner.height)));
+            files.scroll.max.set(rows.len().saturating_sub(usize::from(inner.height)));
+            files.scroll.page.set(usize::from(inner.height));
+            let skip = files.scroll.at();
             for (y, line) in (inner.y..inner.bottom()).zip(rows.iter().skip(skip)) {
                 put(buf, inner.x, y, inner.width, line, theme().panel);
             }

@@ -173,7 +173,11 @@ fn at_rest(
     inbox: Arc<inbox::Inbox>,
     dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
 ) -> Actor {
-    let session_id = hub.store.bot(&base.id).ok().flatten().and_then(|b| b.session_id);
+    let row = hub.store.bot(&base.id).unwrap_or_else(|error| {
+        tracing::error!(bot = %base.id, error = format!("{error:#}"), "couldn't read the bot's session; a new one begins");
+        None
+    });
+    let session_id = row.and_then(|row| row.session_id);
     // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
     let cfg = fallback::resume_step(&hub, &base);
     let lane = Lane::main(&cfg.id);

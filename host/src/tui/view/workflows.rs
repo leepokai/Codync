@@ -21,12 +21,109 @@ use ratatui::layout::Rect;
 const NAME: u16 = 24;
 
 pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
+    if let Some(files) = &sheet.files {
+        let inner = frame(buf, area, &tr("Files"));
+        let path =
+            |item: &serde_json::Value| item["path"].as_str().or(item["file"].as_str()).unwrap_or_default().to_owned();
+        if let Some(preview) = &files.preview {
+            let keys = if preview["changed"] == false {
+                "↑↓ scroll · ↵ open · esc back"
+            } else {
+                "↑↓ scroll · a approve · esc back"
+            };
+            let inner = foot(buf, inner, sheet, None, keys);
+            let mut text = path(&files.items[files.cursor]);
+            text.push('\n');
+            text.push_str(preview["script"].as_str().unwrap_or_default());
+            if !preview["graph"].is_null() {
+                text.push('\n');
+                text.push_str(&preview["graph"].to_string());
+            }
+            let rows: Vec<_> = text.lines().flat_map(|line| text_lines(line, inner.width, usize::MAX)).collect();
+            files.scroll.max.set(rows.len().saturating_sub(usize::from(inner.height)));
+            files.scroll.page.set(usize::from(inner.height));
+            let skip = files.scroll.at();
+            for (y, line) in (inner.y..inner.bottom()).zip(rows.iter().skip(skip)) {
+                put(buf, inner.x, y, inner.width, line, theme().panel);
+            }
+        } else {
+            let inner = foot(buf, inner, sheet, None, "↑↓ move · ↵ review · esc back");
+            let skip = window(files.cursor, usize::from(inner.height));
+            for (y, (i, item)) in (inner.y..inner.bottom()).zip(files.items.iter().enumerate().skip(skip)) {
+                let style = hilite(buf, inner, y, i == files.cursor);
+                put(buf, inner.x, y, inner.width, &path(item), style);
+            }
+            if files.items.is_empty() && files.pending.is_none() && sheet.error.is_none() && inner.height > 0 {
+                put(buf, inner.x, inner.y, inner.width, &tr("No workflows yet"), theme().panel);
+            }
+        }
+        return;
+    }
+    if let Some(r) = &sheet.review {
+        let t = theme();
+        if let Some((field, editor)) = &r.setting {
+            let label = match *field {
+                "modelNames" => "Model",
+                "stepsAtOnce" => "Steps at once",
+                _ => "Workflow",
+            };
+            let inner = frame(buf, area, &tr(label));
+            let inner = foot(buf, inner, sheet, None, "↵ save · esc back");
+            if inner.height > 0 {
+                input_line(buf, inner, inner.y, editor, "", true, false);
+            }
+            return;
+        }
+        let inner = frame(buf, area, &tr("Review"));
+        let inner = foot(
+            buf,
+            inner,
+            sheet,
+            None,
+            "←→ bot · i input · v script · o workflow · m model · c steps at once · ↑↓ scroll · 1 once · a always · esc back",
+        );
+        let mut lines =
+            vec![format!("{} · {}", tr("Bot"), r.bots[r.selected].0), format!("{} · {}", tr("Input"), r.args.text)];
+        if let Some(v) = &r.reply {
+            lines.push(v["file"].as_str().unwrap_or_default().to_owned());
+            lines.extend(v["children"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)));
+            if r.script {
+                lines.extend(v["script"].as_str().unwrap_or_default().lines().map(str::to_owned));
+            } else if let Some(steps) = v["steps"].as_array() {
+                for s in steps {
+                    let chain = s["chain"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|c| {
+                            format!(
+                                "{} {}",
+                                c["harness"].as_str().unwrap_or_default(),
+                                c["model"].as_str().unwrap_or_default()
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" → ");
+                    lines.push(format!("{} · {chain}", s["label"].as_str().or(s["bot"].as_str()).unwrap_or_default()));
+                }
+            }
+        }
+        let rows: Vec<_> = lines.iter().flat_map(|s| text_lines(s, inner.width, 256)).collect();
+        let skip = r.offset.min(rows.len().saturating_sub(usize::from(inner.height)));
+        for (y, row) in (inner.y..inner.bottom()).zip(rows.iter().skip(skip)) {
+            put(buf, inner.x, y, inner.width, row, t.panel);
+        }
+        if r.editing && inner.height > 0 {
+            input_line(buf, inner, inner.y, &r.args, "", true, false);
+        }
+        return;
+    }
     if sheet.versions.is_some() {
         versions(buf, area, sheet);
         return;
     }
     match &sheet.page {
-        WorkflowPage::List => list(buf, area, sheet),
+        WorkflowPage::List => list(buf, area, app, sheet),
         WorkflowPage::Detail(detail) => detail_page(buf, area, app, sheet, detail),
         WorkflowPage::Edit(edit) => edit_page(buf, area, app, sheet, edit),
         WorkflowPage::Add(add) => add_page(buf, area, sheet, &add.edit, add.cursor),
@@ -67,7 +164,7 @@ fn row_state(item: &serde_json::Value) -> String {
     }
 }
 
-fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
+fn list(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
     let t = theme();
     let inner = frame(buf, area, &tr("Workflows"));
     let title = |item: &serde_json::Value| {
@@ -82,8 +179,10 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
     let cut = picked.filter(|item| w(&title(item)) + 2 + w(&row_state(item)) > usize::from(inner.width)).map(title);
     let keys = if picked.is_some_and(|r| r["id"].as_str().is_some_and(|id| id.starts_with("claude:"))) {
         "Read only"
-    } else {
+    } else if !app.has_workflow_files() {
         "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close"
+    } else {
+        "j/k move · ↵ open · f files · n new · r run · e edit · d delete · p pause · esc close"
     };
     let inner = foot(buf, inner, sheet, cut.as_deref(), keys);
     match &sheet.list.items {
@@ -316,7 +415,6 @@ fn add_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, edit: &Workflow
 fn status_face(status: &str) -> ratatui::style::Style {
     let t = theme();
     match status {
-        "done" => t.green,
         "failed" => t.red,
         "approval" => t.amber,
         "running" | "stopping" => t.bold,
@@ -342,7 +440,15 @@ fn run_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, page: &super::s
     };
     let steps = run["steps"].as_array().map_or(&[][..], Vec::as_slice);
     let title = |step: &serde_json::Value| run_step_name(step["title"].as_str().unwrap_or("")).into_owned();
-    let state = |step: &serde_json::Value| tr(status_word(step["status"].as_str().unwrap_or("")));
+    let state = |step: &serde_json::Value| match step["status"].as_str().unwrap_or("") {
+        "done" => Cow::Borrowed("✓"),
+        "running" => Cow::Borrowed("▶"),
+        "approval" => Cow::Borrowed("?"),
+        "failed" => Cow::Borrowed("✗"),
+        "stopped" => Cow::Borrowed("■"),
+        "skipped" => Cow::Borrowed("↷"),
+        other => tr(status_word(other)),
+    };
     let cut = steps.get(page.cursor).filter(|step| w(&title(step)) + 2 + w(&state(step)) > usize::from(inner.width));
     let keys = if native {
         "Read only"
@@ -651,6 +757,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_older_host_does_not_open_the_files_chooser() {
+        let mut app = on(WorkflowPage::List);
+        app.host_version = "2.67.0".into();
+        app.on_key(KeyCode::Char('f').into());
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last() else { unreachable!() };
+        assert!(sheet.files.is_none());
+        assert!(!app.has_workflow_files());
+        app.host_version = "2.67.1".into();
+        assert!(app.has_workflow_files());
+    }
+
+    #[tokio::test]
+    async fn a_file_list_error_does_not_claim_there_are_no_workflows() {
+        let mut app = on(WorkflowPage::List);
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last_mut() else { unreachable!() };
+        sheet.files.get_or_insert_default();
+        sheet.error = Some("Unavailable".into());
+        let screen = shown(&app);
+        assert!(screen.contains("Unavailable") && !screen.contains("No workflows yet"), "{screen}");
+    }
+
+    #[tokio::test]
     async fn workflow_retry_hint_follows_the_selected_attempt() {
         let run = json!({"id":"r","status":"failed","steps":[
             {"id":"a","status":"failed","canRetry":false}, {"id":"b","status":"failed"}
@@ -659,6 +787,14 @@ mod tests {
         assert!(!shown(&app).contains("try again"));
         app.on_key(KeyCode::Down.into());
         assert!(shown(&app).contains("try again"), "{}", shown(&app));
+    }
+
+    #[tokio::test]
+    async fn completed_steps_use_a_check_instead_of_repeating_done() {
+        let run = json!({"id":"r","number":1,"status":"running","steps":[{"id":"a","title":"Plan","status":"done"}]});
+        let app = on(WorkflowPage::Run(Box::new(WorkflowRun { run: Some(run), ..WorkflowRun::default() })));
+        let screen = shown(&app);
+        assert!(screen.contains("Plan") && screen.contains('✓') && !screen.contains("Done"), "{screen}");
     }
 
     #[tokio::test]

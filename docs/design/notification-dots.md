@@ -40,7 +40,7 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
 | Dot | Means | Goes away |
 |---|---|---|
 | ⚪ **Unread** (the ink: white in dark mode, near-black in light) | A new reply, or a thread the user started finished and isn't seen yet | Once it's opened |
-| 🟡 **Needs you** (amber) | A card waits on the user: a permission, a question, a sign-in | Only once answered (opening it isn't enough); a question's card is also answered by any message the user writes where it waits (its chat, or a thread's own thread), which clears the dot |
+| 🟡 **Needs you** (amber) | A card waits on the user: a permission, a question, a sign-in | Only once answered (opening it isn't enough) or [no longer valid](#cards-that-wait-on-you); a question's card is also answered by any message the user writes where it waits (its chat, or a thread's own thread), which clears the dot |
 | 🔴 **Failed** (a soft coral red) | A thread the user started failed or was stopped, and they haven't looked since | Once it's opened |
 
 - Never a number. When several apply, one shows: **amber > red > white**.
@@ -83,7 +83,7 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 | Approval (a tool, Manage the team, a dev server, a workflow) | Yes | A press only; typing doesn't answer it | Its turn ends, Stop, a host restart; Codync's own also after 270 s unanswered |
 | Plan start | No: the plan thread's turn ended | A press, the option typed, or `/start` | Any other message (the user wants changes), a new plan version, the plan is stopped, a host restart (the agent may ask again) |
 | Open a plan thread? | No | A press only | A host restart |
-| Agent sign-in | The turn failed; the messages wait on the card | Signing in (anywhere), or Cancel | Never by itself, and a restart keeps it |
+| Agent sign-in | The turn failed or a fallback took it over; the messages no agent answered wait on the card | Signing in (anywhere) | Nobody needs the sign-in any more: the bot runs other agents, one above a fallback answered, its task is over ([the rule](../features/marketplace/sign-in-cards.md)); a restart keeps any other |
 | Folder trust ([folder trust](../features/folder-trust.md)) | The turn failed; the messages wait on the card | Trust or Not now (a press on any client, `y`/`n` in the terminal UI) | Never by itself (no 24-hour expiry), and a restart keeps it |
 | Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, its connector or app is removed (`market::requests::connector_removed`), or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
 
@@ -104,7 +104,8 @@ sign-in and another holds the task's message, that one.
 
 - **Bot rows** (chats list): one dot at the row's trailing end where the count pill was: amber while a card waits in
   the chat, else white while it has unread messages. The avatar keeps its needs-you status badge; its unread dot is gone
-  (the row's dot says it).
+  (the row's dot says it). On the phones a [workflow pinned over them](ui-conventions/phone-navigation.md#the-bot-list)
+  has the amber dot while its run waits for an approval.
 - **Thread rows**: one indicator per row, at the trailing end (agreed 2026-11-30, option A; no leading dot before the
   title).
   - A thread the user started: its status mark doubles as the notification. Needs you is an amber dot until answered;
@@ -118,7 +119,7 @@ sign-in and another holds the task's message, that one.
   - The failed or stopped mark is the coral `dotFailed` on every thread row, not the saturated danger red.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
-  Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' Extensions tab has the
+  Threads dot counts only threads the user started. The Bots tab counts the bots' chats, not a workflow pinned there. The phones' Extensions tab has the
   amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#extensions),
   or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
   has the highest dot of the pages under it, and its menu shows each page's.

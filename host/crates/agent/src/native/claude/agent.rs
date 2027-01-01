@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, oneshot};
 
 /// The name it answers `initialize` with.
 pub const NAME: &str = "codync-claude";
@@ -68,7 +68,13 @@ impl ClaudeAgent {
         Ok(session)
     }
 
-    async fn answer(&self, client: Arc<Client>, method: &str, params: Value) -> Result<Value, RpcError> {
+    async fn answer(
+        &self,
+        client: Arc<Client>,
+        method: &str,
+        params: Value,
+        answered: oneshot::Receiver<()>,
+    ) -> Result<Value, RpcError> {
         match method {
             "initialize" => {
                 let tasks = asked_tasks(&params);
@@ -107,7 +113,7 @@ impl ClaudeAgent {
                 }
                 Ok(json!({}))
             }
-            "session/prompt" => self.session(&params).await?.prompt(&params["prompt"]).await,
+            "session/prompt" => self.session(&params).await?.prompt(&params["prompt"], answered).await,
             "_session/steering" => self.session(&params).await?.steer(&params["prompt"]).await,
             "session/set_mode" => {
                 let mode = params["modeId"].as_str().unwrap_or_default();
@@ -129,8 +135,14 @@ impl ClaudeAgent {
 }
 
 impl Agent for ClaudeAgent {
-    async fn request(self: Arc<Self>, client: Arc<Client>, method: String, params: Value) -> Result<Value, RpcError> {
-        self.answer(client, &method, params).await
+    async fn request(
+        self: Arc<Self>,
+        client: Arc<Client>,
+        method: String,
+        params: Value,
+        answered: oneshot::Receiver<()>,
+    ) -> Result<Value, RpcError> {
+        self.answer(client, &method, params, answered).await
     }
 
     async fn notification(self: Arc<Self>, _client: Arc<Client>, method: String, params: Value) {

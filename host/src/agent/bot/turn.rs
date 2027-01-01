@@ -3,8 +3,10 @@
 use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
-use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
+use super::held_up::watched;
+use super::opening::Opened;
+use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Reacted, Seg, SegKind};
+use crate::analytics::{self, AlertSkip, HeldUpBy, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::team::{Hold, conclusion};
 use crate::chat::work::{self, Failure, Outcome, Source};
@@ -14,7 +16,7 @@ use crate::prompt::{Element, NoteKind, PatchKind, Tag, note};
 use crate::remote::push::{self, AlertKind, AlertSource, Words};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
-use codync_agent::acp::{self, Incoming, StopReason};
+use codync_agent::acp::{self, StopReason};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
@@ -194,7 +196,11 @@ impl Actor {
         let slot = self.slot();
         let mut rebuilt = None;
         loop {
-            self.ensure_turn_session(slot.as_deref()).await?;
+            let opened = self.ensure_session(slot.as_deref()).await;
+            if let Some(conn) = self.conn.as_mut() {
+                conn.opening = false;
+            }
+            opened?;
             if self.leave_fixed_mode() {
                 continue;
             }
@@ -209,6 +215,26 @@ impl Actor {
                 return Ok(rebuilt);
             }
         }
+    }
+
+    /// Opens the turn's session, puts it in the bot's mode and Fast mode, and says what changed with it. The prompt
+    /// rebuilt for it, if it was (`settle_session`).
+    pub(super) async fn ready_session(&mut self, entry_ids: &[String], hidden: bool) -> Result<Option<String>> {
+        let rebuilt = self.settle_session().await?;
+        self.prompted(!entry_ids.is_empty() || self.active_group.is_some());
+        if !hidden {
+            self.tell_moved();
+        }
+        self.note_detached().await;
+        let session = self.turn_session.clone();
+        self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
+        if let Some(sid) = session {
+            self.sync_mode(&sid).await?;
+            self.mark_held(entry_ids);
+            self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
+            self.sync_fast_mode(&sid).await;
+        }
+        Ok(rebuilt)
     }
 
     /// Computes the hold required by `entry_ids` on this thread (`Hold::FREE` for non-threads or group chats).
@@ -256,6 +282,8 @@ impl Actor {
         // Drop any idle actor row before async session/mode setup begins, so a crash mid-setup stops the agent instead
         // of adopting a stale idle row.
         self.forget_row();
+        // This turn's alone, however far it comes: the next one's message isn't sent bare.
+        let raw = std::mem::take(&mut self.raw_prompt);
         if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
             self.turn_carried = Some(self.entries_hold(entry_ids));
             self.own_row = self.takes_own(entry_ids);
@@ -324,29 +352,18 @@ impl Actor {
         // Memory files changed since (in an editor, say) reach the opening or the next notice.
         let (hub, cfg) = (self.hub.clone(), self.cfg.as_owner());
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
-        let rebuilt = self.settle_session().await?;
-        self.prompted(!entry_ids.is_empty() || self.active_group.is_some());
-        if !hidden {
-            self.tell_moved();
-        }
+        let rebuilt = match self.open_session(entry_ids, hidden).await? {
+            Opened::Up(rebuilt) => rebuilt,
+            Opened::Cut => return Ok(()),
+        };
         let text = rebuilt.as_deref().unwrap_or(text);
-        self.note_detached().await;
         let (written, users) = self.written_to_thread(entry_ids);
-        let session = self.turn_session.clone();
-        self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
-        if let Some(sid) = session {
-            self.sync_mode(&sid).await?;
-            self.mark_held(entry_ids);
-            self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
-            self.sync_fast_mode(&sid).await;
-        }
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
             if goes_on.is_some() {
                 self.tell_lost();
             }
             self.rebase_dropped();
-            self.raw_prompt = false;
             self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
@@ -369,14 +386,8 @@ impl Actor {
         if self.session_fresh {
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
-        // What came in before this turn: a permission gets the answer it would have had a moment ago, and of the chatter
-        // counts what does with no turn running.
         while let Some(inc) = self.conn.as_mut().and_then(|c| c.rx.try_recv().ok()) {
-            match inc {
-                Incoming::Request(request) => self.answer_outside_turn(request).await,
-                Incoming::Update(update) => self.on_update_at_rest(update).await,
-                _ => {}
-            }
+            self.hear_before_prompt(inc).await;
         }
         let sid = self.turn_session.clone().ok_or_else(|| anyhow!("no session"))?;
         // The user's own `/command` for the agent goes as typed, so the agent runs it; what Codync would add waits
@@ -413,11 +424,7 @@ impl Actor {
         } else {
             text.to_owned()
         };
-        let prompt = if std::mem::take(&mut self.raw_prompt) || agent_command {
-            text.to_owned()
-        } else {
-            self.compose(&sid, text).await?
-        };
+        let prompt = if raw || agent_command { text.to_owned() } else { self.compose(&sid, text).await? };
         let prompt = if let Some(step) = &self.active_workflow
             && !self.conn.as_ref().is_some_and(|c| c.adapter() == acp::Adapter::Claude)
             && let Some(profile) = crate::workflows::worker::profile(&self.hub.store, step, &self.cfg.id)?
@@ -432,7 +439,8 @@ impl Actor {
         let acp = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
-        if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
+        let saved = self.versions.before(&self.hub, &self.cfg, text);
+        if let Some(version) = watched(&self.hub, &self.cfg.id, HeldUpBy::FolderVersion, saved).await {
             self.note_version(&version);
         }
         // From here what changes in its memory folders is the bot's, however it changed them: a thread's too, as
@@ -453,6 +461,7 @@ impl Actor {
         } else {
             None
         };
+        self.prompt_goes_out();
         let answer = acp.session(&sid).prompt_with_schema(prompt, schema).await?;
         if let Some(step) = &self.active_workflow {
             let name = crate::agent::fallback::called(&self.hub.store, &self.base, &self.cfg);
@@ -591,11 +600,18 @@ impl Actor {
         if let Err(error) = saved {
             tracing::warn!(thread = %self.cfg.id, error = format!("{error:#}"), "couldn't save a thread's worktree folder");
         }
-        format!("{text}\n\n{}", worktree.brief())
+        let brief = worktree.brief();
+        if text.contains(&brief) {
+            return text.to_owned();
+        }
+        let text = format!("{text}\n\n{brief}");
+        self.relay_text(&text);
+        text
     }
 
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
+        self.start_cut = false;
         self.prompt_id = None;
         self.prompt_sent = None;
         self.turn_turbo = false;
@@ -614,6 +630,7 @@ impl Actor {
         self.exit_tail = None;
         self.agent_error = None;
         self.joined_failure = None;
+        self.passed_message = 0;
         self.seg = Seg::None;
         self.tools.clear();
         self.scripts.clear();
@@ -739,9 +756,7 @@ impl Actor {
             }
             // Stopped by Send now: the message going out next is what the user sees, not a line drawn under it (a
             // Stop or Remove since took it back).
-            _ if self.stop_requested
-                && self.stopped_for_message
-                && self.queue.iter().any(|q| matches!(q, Queued::User { .. })) => {}
+            _ if self.stop_requested && self.stopped_for_message && self.message_waits() => {}
             // A stopped turn says so even when its agent still ended it normally: its reply is withheld above.
             (_, "cancelled") | (Err(_), _) => self.say_stopped(),
             (Ok(_), _) if self.stop_requested => self.say_stopped(),
@@ -873,7 +888,7 @@ impl Actor {
         self.wait_for_sign_in(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
         // A room turn's news comes from the group once the room is done (see `group`).
-        let more = self.queue.iter().any(|q| matches!(q, Queued::User { .. }));
+        let more = self.message_waits();
         // It held back its only answer, a reaction: it said nothing, so there is nothing to tell either.
         let held_back = final_text.is_none() && matches!(reacted, Reacted::Refused);
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.

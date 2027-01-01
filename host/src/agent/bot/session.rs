@@ -2,15 +2,15 @@
 
 use super::fast_mode::Listing;
 use super::launch::{
-    Background, claude_meta, codex_config, has_own_command, launch_commands, resolve_candidate, start_agent,
+    Asks, Background, claude_meta, codex_config, has_own_command, launch_commands, resolve_candidate, start_agent,
     start_first, system_prompt,
 };
-use super::model_refused;
+use super::model_refused::{Picked, select_or_default};
 use super::modes::{add_turbo_flag, turbo_launched};
+use super::opening::{SESSION_TIMEOUT, TurnedDown};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work, opened_servers};
 use crate::agent::{own_memory, own_servers, project_settings};
 use crate::analytics::{self, ProjectWithheld, Retired};
-use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
 use anyhow::Result;
@@ -377,20 +377,9 @@ impl Actor {
         Ok(conn)
     }
 
-    /// `ensure_session` for the turn: a workflow step's or a routine run's setup must end by its time limit, and setup cut short
-    /// mustn't leave the agent opening a session the host never learns of.
-    pub(super) async fn ensure_turn_session(&mut self, slot: Option<&str>) -> Result<()> {
-        let Some(deadline) = self.routine_deadline else { return self.ensure_session(slot).await };
-        let setup = tokio::time::timeout_at(deadline.into(), self.ensure_session(slot)).await;
-        if setup.is_err() {
-            self.drop_unanswered().await;
-        }
-        setup.map_err(|_| anyhow::Error::new(SetupTimedOut))?
-    }
-
     /// Makes sure the agent runs and `slot`'s session (main, or a workflow step's) is live;
-    /// sets `turn_session`.
-    async fn ensure_session(&mut self, slot: Option<&str>) -> Result<()> {
+    /// sets `turn_session`. Part of a turn's start, which may be cut short at any of its waits (`open_session`).
+    pub(super) async fn ensure_session(&mut self, slot: Option<&str>) -> Result<()> {
         let profile = self.cfg.login_profile.as_deref();
         if !self.cfg.connectors.is_empty()
             || crate::agent::auth::launch_reads_vault(&self.hub.store, &self.cfg.backend, profile)?
@@ -566,8 +555,7 @@ impl Actor {
                 params["systemPrompt"] = system_prompt(&self.snapshot(&sid).await?.system);
             }
             let res = self.session_request(reopen.method(), params).await;
-            let may_drop = self.may_drop_model(moved);
-            let mut picked = model_refused::Picked::Own;
+            let mut picked = Picked::Own;
             let Some(conn) = self.conn.as_mut() else { return res.map(drop) };
             let not_history = drop_replay(conn);
             match res {
@@ -576,7 +564,12 @@ impl Actor {
                     // keeps one for all its sessions), so the bot's own is set again; and after the chain moved it to
                     // another model, that one, even when the answer lists none.
                     let res = if res.get("configOptions").is_some() || res.get("models").is_some() || moved {
-                        match model_refused::select_or_default(&conn.acp, &res, &sid, &self.cfg, may_drop).await {
+                        let selected = match self.put_on_model(&res, &sid, moved).await {
+                            // It would go on with the model the chain left.
+                            Ok((_, Picked::Kept { .. })) if moved => Err(TurnedDown.into()),
+                            selected => selected,
+                        };
+                        match selected {
                             Ok((selected, how)) => {
                                 picked = how;
                                 selected
@@ -600,6 +593,7 @@ impl Actor {
                     } else {
                         res
                     };
+                    let Some(conn) = self.conn.as_mut() else { return Err(super::StartFailure::not_running()) };
                     // Loaded again in the same process (a new opening) is no use of it: its idle clock goes on.
                     conn.loaded.entry(sid.clone()).or_insert_with(Instant::now);
                     conn.renamed.insert(sid.clone(), renamed);
@@ -715,12 +709,13 @@ impl Actor {
     }
 
     /// Whether the agent, kept running since an earlier turn, broke meanwhile (its files gone from under it): it refused
-    /// a new session with an internal error it says nothing about, and starting it again may mend that. Not where that
-    /// ends work it runs, or the bot's chat in an agent that can't reopen it.
+    /// a new session with an internal error it says nothing about, or a connection it lost, and starting it again may mend
+    /// that. Not where that ends work it runs, or the bot's chat in an agent that can't reopen it.
     async fn broke_while_kept(&self, error: &anyhow::Error) -> bool {
+        use crate::agent::fallback::{Reason, reason};
         let Some(conn) = &self.conn else { return false };
         let unexplained = acp::may_end_session(error)
-            && crate::agent::fallback::reason::of(error).is_none()
+            && matches!(reason::of(error), None | Some(Reason::Overloaded))
             && !acp::needs_sign_in(error);
         let loses_chat = conn.sessions.reopen().is_none()
             && self.session_id.as_ref().is_some_and(|sid| conn.loaded.contains_key(sid));
@@ -778,14 +773,13 @@ impl Actor {
     /// Takes the session the agent just opened (`res`: its answer to `session/new` or `session/fork`) as `slot`'s
     /// and this turn's: on the bot's model, with its options noted. Its id.
     async fn adopt_opened(&mut self, res: &Value, slot: Option<&str>, renamed: Renamed) -> Result<String> {
-        let may_drop = self.may_drop_model(false);
         let Some(conn) = self.conn.as_mut() else { return Err(super::StartFailure::not_running()) };
         let sid = res["sessionId"].as_str().ok_or_else(super::StartFailure::no_session)?.to_owned();
         conn.loaded.insert(sid.clone(), Instant::now());
         conn.renamed.insert(sid.clone(), renamed);
         watch_servers(conn).await;
         self.unfiled.opened(conn.adapter(), &sid);
-        let (options, picked) = model_refused::select_or_default(&conn.acp, res, &sid, &self.cfg, may_drop).await?;
+        let (options, picked) = self.put_on_model(res, &sid, false).await?;
         self.note_options(&sid, &options, Listing::Session);
         self.set_session(slot, Some(&sid));
         self.session_fresh = true;
@@ -794,9 +788,15 @@ impl Actor {
         Ok(sid)
     }
 
+    /// Puts session `sid`, which opened as `res`, on the bot's model (`moved`: the one the chain moved it to).
+    async fn put_on_model(&mut self, res: &Value, sid: &str, moved: bool) -> Result<(Value, Picked)> {
+        let (cfg, may_drop) = (self.cfg.clone(), self.may_drop_model(moved));
+        select_or_default(self, res, sid, &cfg, may_drop).await
+    }
+
     /// A session request the agent doesn't answer in time stops the agent: a hung one
     /// would otherwise hold the bot, and its Stop, forever.
-    pub(super) async fn session_request(&mut self, method: &str, mut params: Value) -> Result<Value> {
+    pub(super) async fn session_request(&mut self, method: &'static str, mut params: Value) -> Result<Value> {
         if let Some(step) = &self.active_workflow
             && acp::opens_session(method)
         {
@@ -812,33 +812,25 @@ impl Actor {
                 profile.portable()?;
             }
         }
+        let (starts, opens) = (self.starts(), acp::opens_session(method));
         let conn = self.conn.as_mut().ok_or_else(super::StartFailure::not_running)?;
-        conn.opening = acp::opens_session(method);
-        let answered = tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await;
-        conn.opening = false;
-        if let Ok(result) = answered {
+        conn.opening |= opens;
+        let answered = if starts {
+            // Behind a pointer: only a start needs the room its wait takes.
+            Box::pin(self.answer_in_start(method, params)).await
+        } else {
+            tokio::time::timeout(SESSION_TIMEOUT, conn.acp.request(method, params)).await.ok()
+        };
+        if let Some(result) = answered {
+            if let Some(conn) = self.conn.as_mut().filter(|_| opens && result.is_err()) {
+                conn.opening = false;
+            }
             // Cursor's refusal of a folder it doesn't trust comes as `session/new`'s error answer.
             return result.map_err(codync_agent::trust::typed);
         }
         self.kill_agent().await;
         let message = format!("the agent didn't answer {method} within {}s", SESSION_TIMEOUT.as_secs());
         Err(acp::Failure::error(acp::FailureKind::Timeout, message))
-    }
-
-    /// A time limit cut a session request short. An agent that can resume stops, so a session it might
-    /// still open goes with its process; one that can't keeps running rather than lose the sessions it has.
-    async fn drop_unanswered(&mut self) {
-        let Some(conn) = self.conn.as_mut() else { return };
-        if !std::mem::take(&mut conn.opening) {
-            return;
-        }
-        if conn.sessions.reopen().is_none() {
-            // ponytail: that session lasts until the agent next stops; keep the cut-short request's Answer past the
-            // time limit and session/close the id it returns, if that ever matters.
-            tracing::warn!(bot = %self.cfg.id, "a session request was cut short; the agent can't resume, so it keeps running");
-            return;
-        }
-        self.kill_agent().await;
     }
 
     /// Drops the main ACP session so the next turn starts a fresh one.
@@ -873,6 +865,12 @@ impl Actor {
     }
 }
 
+impl Asks for Actor {
+    async fn request(&mut self, method: &'static str, params: Value) -> Result<Value> {
+        self.session_request(method, params).await
+    }
+}
+
 /// Whether a session of `cfg` gets Codync's built-in server `name`: `bots_own` for the bot's own routines, `composio`
 /// when the bot has its connector on, `memory` whether Codync's memory is on.
 fn gets_server(name: &str, cfg: &BotConfig, bots_own: bool, composio: bool, memory: impl FnOnce() -> bool) -> bool {
@@ -897,13 +895,10 @@ async fn watch_servers(conn: &mut Conn) {
     }
 }
 
-/// How long opening a session (`session/new`, `session/load`, `session/resume`, `session/fork`) may take.
-const SESSION_TIMEOUT: Duration = Duration::from_mins(3);
-
 /// An agent replays a session's history as `session/update` before it answers a reopen or a fork: drops it, and
 /// refuses the requests in it. What isn't history ([`not_history`]) is returned for `on_session_wide`.
 fn drop_replay(conn: &mut Conn) -> Vec<Update> {
-    let mut kept = Vec::new();
+    let mut kept: Vec<Update> = conn.early.drain(..).filter(|update| not_history(&update.event)).collect();
     while let Ok(inc) = conn.rx.try_recv() {
         // A request in it is refused as it drops.
         if let Incoming::Update(update) = inc

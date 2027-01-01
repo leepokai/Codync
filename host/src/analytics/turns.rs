@@ -234,6 +234,21 @@ pub fn subagent_steps_closed(hub: &Hub, agent: &str, when: StepsClosed, steps: u
     capture(hub, Event::SubagentStepsClosed, obj(json!({"agent": agent, "when": when, "steps": steps})));
 }
 
+/// What a bot waited for (`bot_held_up`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeldUpBy {
+    /// Which programs its agent runs, read from the system (`agent::bot::background_work`).
+    Programs,
+    /// A version of its own folder, saved before its turn (`agent::versions`).
+    FolderVersion,
+}
+
+/// `bot_held_up`: a bot waited `seconds` for one step around its agent's work, taking no message meanwhile.
+pub fn bot_held_up(hub: &Hub, by: HeldUpBy, seconds: u64) {
+    capture(hub, Event::BotHeldUp, obj(json!({"by": by, "seconds": seconds})));
+}
+
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
 /// `adapter`: as `turn_finished`'s, so Codync's own adapters read apart. What the turn was doing then: `tool`, the kind
 /// of a tool call still running (`execute`, `other`, ...); `streaming`, `text` or `thought` when it was writing one;
@@ -253,6 +268,32 @@ pub fn stop_forced(
         obj(
             json!({"agent": agent, "adapter": adapter, "tool": tool, "streaming": streaming, "silent_secs": silent_secs}),
         ),
+    );
+}
+
+/// How a turn's start that waited on its agent went on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StalledStart {
+    /// The agent did what was asked of it, after the user allowed it.
+    Allowed,
+    /// The user turned it down.
+    TurnedDown,
+    /// The agent gave it up by itself.
+    Failed,
+    /// It never answered.
+    Timeout,
+    /// The user (or what else ends a turn) stopped the start.
+    Stopped,
+}
+
+/// `session_start_stalled`: before `agent` heard a turn's prompt, it kept `request` (an ACP session method, without
+/// `session/`) waiting: `asked`, a card asked the user something first, or it didn't answer.
+pub fn session_start_stalled(hub: &Hub, agent: &str, request: &str, outcome: StalledStart, seconds: u64, asked: bool) {
+    capture(
+        hub,
+        Event::SessionStartStalled,
+        obj(json!({"agent": agent, "request": request, "outcome": outcome, "seconds": seconds, "asked": asked})),
     );
 }
 
@@ -280,6 +321,7 @@ pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
     NotResent,
+    Unread,
     /// An agent the turn failed on could answer again (it signed in, its limit reset), and the turn ended all the same.
     CameBack,
 }
@@ -287,6 +329,13 @@ pub enum Missed {
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
 pub fn fallback_missed(hub: &Hub, agent: &str, cause: Missed) {
     capture(hub, Event::FallbackMissed, obj(json!({"agent": agent, "cause": cause})));
+}
+
+/// `fallback_missed` for an `error` that nothing the host reads explains (`acp::failure_words`), so the bot stayed.
+/// `agent_reason`: what a looser look at its words finds, which says what the list there lacks.
+pub fn fallback_unread(hub: &Hub, agent: &str, error: &codync_agent::acp::RpcError) {
+    let p = json!({"agent": agent, "cause": Missed::Unread, "agent_reason": reason_of(&error.message)});
+    capture(hub, Event::FallbackMissed, obj(p));
 }
 
 /// `fallback_reason_missing`: the chat's line of a move down the chain couldn't say why the bot left `agent`.

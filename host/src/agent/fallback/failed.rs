@@ -25,7 +25,8 @@ impl Failing<'_> {
     }
 
     /// Rests what failed for `reason` at `now`, and what the turn passes over from here ([`Self::passes_over`]). No
-    /// rest for a reason that rests nothing.
+    /// rest for a reason that rests nothing. A request the login has too little credit for (`reason::unaffordable`) rests
+    /// its model alone: a cheaper one on the login may still answer.
     pub fn rest(
         &self,
         reason: Reason,
@@ -33,7 +34,7 @@ impl Failing<'_> {
         now: i64,
         passed: impl Fn(&str) -> bool,
     ) -> (String, Option<rest::Rest>) {
-        if self.model_scoped(reason, now, passed) {
+        if reason::unaffordable(error) || self.model_scoped(reason, now, passed) {
             let resets = reason::resets_at(error, now).or_else(|| self.model_window_reset());
             return (super::key_of(self.on), self.rest_model(reason, now, resets));
         }

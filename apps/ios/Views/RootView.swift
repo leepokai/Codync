@@ -30,6 +30,10 @@ struct RootView: View {
     /// Cloud computers the wait was left with Back: setup doesn't wait for them again.
     @State private var passedCloud: Set<String> = []
 
+    /// The Bots tab's stack, a new one each time its chat closes behind another tab: the system leaves that pop unfinished,
+    /// and the next chat opened on it stayed empty.
+    @State private var botsStack = 0
+
     /// The open bot, as a NavigationStack path.
     private var path: Binding<[BotReference]> {
         Binding(get: { accounts.selection.map { [$0] } ?? [] }, set: { accounts.selection = $0.last })
@@ -166,6 +170,7 @@ struct RootView: View {
                             ChatScreen(ref: ref)
                         }
                 }
+                .id(botsStack)
             }
             .tabDot(botsDot)
             Tab(L10n.tr("Threads"), systemImage: "checklist", value: AppTab.threads) {
@@ -186,9 +191,14 @@ struct RootView: View {
         .tint(Palette.text)
         .tabDots([0: botsDot, 1: threadsDot, 2: extensionsDot])
         .tracked(.screenViewed(screen))
+        .createsBots()
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in
-            if ref != nil { app.tab = .bots }
+            if ref != nil {
+                app.tab = .bots
+            } else if app.tab != .bots {
+                botsStack += 1
+            }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.
         .codyncSheet(isPresented: Binding(get: { app.whatsNew.isPresented && !app.launching },

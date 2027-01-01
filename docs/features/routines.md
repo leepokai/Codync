@@ -187,10 +187,10 @@ cancels its pending work and drops any outcome still to be reported in its chat,
 
 Pending runs survive a restart. A run is claimed only when a thread takes it, using the latest saved instruction. A run in the box that a restart cut off goes on in
 its thread: on macOS and Linux, after a host stop that isn't a crash, in the same agent, which kept working through it
-([agents that outlive a host restart](../architecture/agent-shim.md)); otherwise in its thread's session when the thread can resume (its time limit counts again from there); when it can't, or the box
+([agents that outlive a host restart](../architecture/agent-shim.md)); otherwise in its thread's session when the thread can resume (its time limit counts again from there), or [from the start](chat-messages/turn-start.md#across-a-host-restart) if its agent hadn't heard it yet; when it can't, or the box
 lost the run, it becomes `interrupted` at once. A run an older host left running in the bot's chat (before every
 run was a task, or `recovering`) is one the box lost: it becomes `interrupted` at the first start after the update
-(`routines::from_the_chat`), and its chat turn isn't resumed. Either way the retry rules below still apply, and a run is never replayed from the start. Session recovery cannot
+(`routines::from_the_chat`), and its chat turn isn't resumed. Either way the retry rules below still apply, and a run its agent has heard is never replayed from the start. Session recovery cannot
 guarantee exactly-once external side effects; inspect the transcript before retrying
 an interrupted action.
 
@@ -227,16 +227,16 @@ host checks the run's turn (its thread's) for a tool call whose ACP kind isn't `
   (`Run::setup`, `note_routine_setup`) and `complete` gives it no retry: its routine waits for that login
   (`Routine::setup_wait`: agent, login profile, `since`), and its queued scheduled fires are cancelled (only
   scheduled ones: a queued delivery, `mcp` request or test run is still tried). The run's notice says once "Routine
-  paused: <Agent> needs you to sign in. It runs again once <Agent> works." (error style, `NeedsInput` push); a failed
+  paused: <Agent> needs you to sign in. It runs again once you have." (error style, `NeedsInput` push); a failed
   run of a routine already waiting for that login puts up no second sign-in card and tells nothing new: a scheduled
   fire posts nothing, a delivery (which takes the retry off the earlier one) a quiet "Routine could not finish:
   <Agent> needs you to sign in." info notice carrying its own retry button. While it waits, `schedule_due` skips its fires (`setup::lets_fire`, counted in `skipped`) except one
   every 24 hours, which looks again (a sign-in done outside Codync); webhook and `mcp` deliveries still run their own
   events (a failed one keeps its event and retry button). The wait ends (`Via`) when `agent_sign_in::signed_in`
-  reports that login signed in, `agent_sign_in::answered` sees a turn of it go through, the agent is installed
-  (`check_agents`, once a minute, off the async threads), the bot runs neither that agent nor a fallback on it any
-  more on that login profile (its own step, its threads' agent or a fallback of either), or the user runs the routine (`runRoutine`) or switches it back on; an edit (`saveRoutine`, the bot's
-  `save_routine`, the host's own saves) keeps it. The wire has it as the routine's `needsSetup` (`agent`, `name`,
+  reports that login signed in, `agent_sign_in::answered` sees a turn of it or of an agent above it go through, the agent
+  is installed (`check_agents`, once a minute, off the async threads), the bot moves to another agent or no longer runs
+  that login ([the rule its sign-in card goes by](marketplace/sign-in-cards.md#who-needs-the-sign-in)), or the user runs
+  the routine (`runRoutine`) or switches it back on; an edit (`saveRoutine`, the bot's `save_routine`, the host's own saves) keeps it. The wire has it as the routine's `needsSetup` (`agent`, `name`,
   `setup`: `sign_in`, `install`, `since`), with `nextRunAt` null meanwhile; every client's routine row says "Waiting
   for <Agent> sign-in" / "Waiting for <Agent> to be installed" in the danger tone, after an active run's status and
   before *Schedule needs attention*. Analytics: `routine_waiting_for_setup`, `routine_setup_resumed`.
@@ -369,7 +369,8 @@ session recovery, hung-agent timeout, recurring work after failure, single-host
 ownership, silent completion (a reply that ends with `(pass)`), and the advertised routine MCP server (including key
 rotation). `host/tests/routine_retry_e2e.rs` checks a webhook run that failed before
 acting waiting 1 minute with its event (and running at once on a test run), and one
-that acted waiting for `retryRoutineRun`, which reuses the event once. It also checks that an outcome owed to a deleted
+that acted waiting for `retryRoutineRun`, which reuses the event once. It also checks that a routine
+stops waiting for a sign-in, and its card goes, once its bot moves to another agent, that an outcome owed to a deleted
 chat is settled (by the delete, or at the next start) and that a notice the database refuses is posted later, while
 other chats get theirs.
 `host/tests/routine_unread_e2e.rs` checks that a routine result counts one unread in the

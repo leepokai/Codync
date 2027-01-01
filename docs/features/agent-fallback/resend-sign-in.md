@@ -26,3 +26,6 @@ host start, re-check of the agents (`agent_sign_in::refresh`) and first answer o
   last account's.
 - **Limit**: the notice of a turn a sign-in sent early keeps the time it was due (`resend::mark`), so the apps read
   "Resent at 7:42 AM" though it went out before that.
+- **Switch back sends nothing early** (`Actor::switch_back`): it ends the rest of the agent heading the chain, and a
+  turn already waiting keeps its time and its "Will resend at …" notice. A new message starts on that
+  agent at once.

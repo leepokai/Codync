@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.codync.android.core.Bot
@@ -201,7 +202,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + GLASS_HEADER_HEIGHT)
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
-        ScrollEdge(Edge.Top, headerBottom + 34.dp)
+        HeaderEdge(headerBottom, plan = task.kind == TaskKind.Plan || planLinks(task, bot.work).from != null)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
         val details = openDetails?.takeIf { !inDetails }
         val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
@@ -399,6 +400,15 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
         pr?.let { PullChip(it) }
         ThreadBarActions(bot, task, actions, showUsage, showPlan)
     }
+}
+
+/**
+ * The scroll edge under the header, whose end is at [bottom]. At a large text size a [plan]'s line under the status stands
+ * past the edge's whole part, where messages read through it: that part then reaches down to its letters.
+ */
+@Composable private fun HeaderEdge(bottom: Dp, plan: Boolean) {
+    val height = bottom + 34.dp
+    if (plan && largeText()) ScrollEdge(Edge.Top, height, solid = (bottom - Space.s8) / height) else ScrollEdge(Edge.Top, height)
 }
 
 /** The header's capsule: a plan thread's plan, Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */

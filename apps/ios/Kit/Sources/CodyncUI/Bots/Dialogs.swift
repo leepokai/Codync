@@ -7,10 +7,9 @@ public extension View {
     func deleteBotConfirmation(_ bot: Binding<Bot?>, onDeleted: @escaping () -> Void = {}) -> some View {
         modifier(DeleteBotConfirmation(bot: bot, onDeleted: onDeleted))
     }
-
 }
 
-public extension Bot {
+private extension Bot {
     /// What deleting it leaves.
     var deleteMessage: String {
         if let ownedBy { return L10n.fill(L10n.tr("This computer's bots leave it. The group stays on {computer}."), ["computer": ownedBy.computer]) }

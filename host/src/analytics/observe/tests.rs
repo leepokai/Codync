@@ -451,6 +451,32 @@ fn a_computer_rename_reports_without_the_name() {
 }
 
 #[test]
+fn registered_file_reviews_report_outcomes_without_file_contents_or_identifiers() {
+    for (method, outcome) in [("previewWorkflowFile", "preview"), ("approveWorkflowFile", "approved")] {
+        let body = json!({"id":"private","digest":"secret","baseRevision":2});
+        let (event, p) = observe(&Caller::Local, method, &body).unwrap();
+        assert_eq!(event, Event::WorkflowFileReviewed);
+        assert_eq!(json!(p), json!({"client":"local","outcome":outcome}));
+        let error = anyhow::anyhow!("private path");
+        let (event, p) = failed(event, p, &error).unwrap();
+        assert_eq!(event, Event::WorkflowFileReviewed);
+        assert_eq!(json!(p), json!({"client":"local","outcome":"failed","error":"other"}));
+    }
+}
+
+#[test]
+fn workflow_activity_open_excludes_refresh_and_private_content() {
+    let method = "workflowStepEntries";
+    assert!(observe(&Caller::Local, method, &json!({"stepId":"private"})).is_none());
+    let (event, p) = observe(&Caller::Local, method, &json!({"stepId":"private","opened":true})).unwrap();
+    assert_eq!(event, Event::WorkflowActivityOpened);
+    assert_eq!(json!(p), json!({"client":"local","outcome":"loaded"}));
+    let error = crate::analytics::Refused::error("budget", "private reason");
+    let (_, p) = failed(event, p, &error).unwrap();
+    assert_eq!(json!(p), json!({"client":"local","outcome":"failed","error":"budget"}));
+}
+
+#[test]
 fn workflow_step_retries_report_the_outcome_without_the_step_or_error_text() {
     let (event, p) = observe(&Caller::Local, "retryWorkflowStep", &json!({"stepId": "private"})).unwrap();
     assert_eq!(event, Event::WorkflowStepRetried);

@@ -36,7 +36,9 @@ mod threads;
 mod when;
 mod work;
 mod workflow_edit;
+mod workflow_files;
 mod workflow_outline;
+mod workflow_review;
 mod workflow_sync;
 mod workflows;
 
@@ -203,6 +205,9 @@ pub enum Reply {
 /// Which workflow command the reply belongs to.
 #[derive(Clone)]
 pub enum WorkflowReply {
+    Review(String),
+    Files(String),
+    ReviewSettings(String),
     List,
     /// `id` empty: the workflow just created.
     Open {

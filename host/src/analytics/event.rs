@@ -53,6 +53,9 @@ pub enum Event {
     HandoffRestoreFailed,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// A bot waited over 5 s for one step around its agent's work, taking no message meanwhile (`by`, `seconds`)
+    /// (`agent::bot::held_up`).
+    BotHeldUp,
     /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
     /// one it is on again): the client saved an old copy of the bot over the change (`hub::agent_flip`).
     BotAgentReverted,
@@ -209,6 +212,9 @@ pub enum Event {
     TurnStopped,
     /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
     StopForced,
+    /// Before it heard a turn's prompt, the agent asked the user something or didn't answer (`agent::bot::opening`):
+    /// such a turn couldn't be answered or stopped until 2.67.1.
+    SessionStartStalled,
     TurnFinished,
     /// A reply said something and then passed too ("Done. (pass)"), so the token was cut from it (`agent::bot::turn`);
     /// it was shown until 2.65.0.
@@ -397,6 +403,8 @@ pub enum Event {
     WorkflowStepRan,
     /// Whether the host accepted a request to retry a workflow step.
     WorkflowStepRetried,
+    /// Opening a workflow step transcript, excluding pagination and refresh.
+    WorkflowActivityOpened,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
@@ -412,6 +420,8 @@ pub enum Event {
     WorkflowFileMoved,
     WorkflowSharedRun,
     WorkflowProjectReviewed,
+    /// Preview or approval of a registered file.
+    WorkflowFileReviewed,
     WorkflowComposition,
     NativeWorkflowSeen,
     /// A script step's reply didn't match its schema (`asked`: `once`, so its bot is asked again, or `again`, so the
@@ -556,9 +566,11 @@ pub enum Event {
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
     /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
     SignInAskedBeforeFirst,
-    /// A bot's sign-in card waited on an agent the bot no longer runs as its own, and was cancelled (`agent`: the
-    /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
-    /// with the card still there, which is bug #1118, fixed in 2.64.3).
+    /// An agent's sign-in card went by itself, as nobody needed the sign-in any more (`agent`: the card's; `stage`:
+    /// `switched` when its bot's agents changed, `recovered` for a fallback once an agent above it takes the turns again,
+    /// `over` when its thread's task ended, `answered` when its bot answered with the card still there after such a
+    /// change, which is bug #1118, fixed in 2.64.3, `left` when the host found it as it started, which an older version
+    /// never let go: bug #1861, fixed in 2.67.1).
     StaleSignInCard,
     /// A turn worked on a login Codync showed as signed out although its check said signed in, because a prompt was refused
     /// before (`agent`). Bug: every sign-in done in a terminal outside Codync read signed out until then (#1635).
@@ -581,6 +593,9 @@ pub enum Event {
     FolderTrustDeclined,
     /// A request card closed with no answer (`kind`, `reason`: `age`, `connector_removed`).
     ConnectionRequestExpired,
+    /// A request card's answer didn't complete it (`connectorRequestFinish`; `kind`, `source`: `chat`, `thread` or
+    /// `group`, `error`). Bug: through 2.67.0 `actor_gone` for every card in a thread whose work had ended.
+    ConnectionRequestFailed,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -627,6 +642,9 @@ pub enum Event {
     ThreadAgentTurn,
     /// An agent began a turn by itself that no chat shows (`agent`, `why`).
     OwnTurnUnshown,
+    /// A message of the user's still waited as the agent began its second turn by itself in the running one (`agent`,
+    /// `chat`): turns of its own go ahead of it.
+    OwnTurnBeforeMessage,
     /// An agent told to stop in two rounds it began after the user's Stop began a third (`agent`): that didn't end its goal.
     OwnTurnAfterStop,
     /// The user pressed Stop again, in a turn the agent began by itself right after a Stop pressed between two (`agent`,
@@ -757,6 +775,9 @@ pub enum Event {
     ConnectorInstalled,
     /// `installConnector` failed: its `error` category, never the message.
     ConnectorInstallFailed,
+    /// An app card's sign-in couldn't start (`composioConnect`; `error`: `no_key` when this computer has no Composio
+    /// key). Bug: through 2.67.0 a bot's `request_app` posted such a card on every computer without one (#1907).
+    AppConnectFailed,
     ConnectorsImported,
     BotsImported,
     BotsExported,
@@ -1014,6 +1035,7 @@ impl Event {
             Self::OrphanAgentsStopped => "orphan_agents_stopped",
             Self::HandoffRestoreFailed => "handoff_restore_failed",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::BotHeldUp => "bot_held_up",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
@@ -1107,6 +1129,7 @@ impl Event {
             Self::QueuedMessageRecalled => "queued_message_recalled",
             Self::TurnStopped => "turn_stopped",
             Self::StopForced => "stop_forced",
+            Self::SessionStartStalled => "session_start_stalled",
             Self::TurnFinished => "turn_finished",
             Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",
@@ -1192,12 +1215,14 @@ impl Event {
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowStepRetried => "workflow_step_retried",
+            Self::WorkflowActivityOpened => "workflow_activity_opened",
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::NativeWorkflowSeen => "native_workflow_seen",
             Self::WorkflowComposition => "workflow_composition",
             Self::WorkflowSharedRun => "workflow_shared_run",
+            Self::WorkflowFileReviewed => "workflow_file_reviewed",
             Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
             Self::WorkflowFileCreated => "workflow_file_created",
@@ -1265,6 +1290,7 @@ impl Event {
             Self::FolderTrustGranted => "folder_trust_granted",
             Self::FolderTrustDeclined => "folder_trust_declined",
             Self::ConnectionRequestExpired => "connection_request_expired",
+            Self::ConnectionRequestFailed => "connection_request_failed",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::AlertPushed => "alert_pushed",
@@ -1282,6 +1308,7 @@ impl Event {
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",
+            Self::OwnTurnBeforeMessage => "own_turn_before_message",
             Self::OwnTurnAfterStop => "own_turn_after_stop",
             Self::StopBetweenRoundsLost => "stop_between_rounds_lost",
             Self::ThreadSettled => "thread_settled",
@@ -1341,6 +1368,7 @@ impl Event {
             Self::ScreenTakenOver => "screen_taken_over",
             Self::ConnectorInstalled => "connector_installed",
             Self::ConnectorInstallFailed => "connector_install_failed",
+            Self::AppConnectFailed => "app_connect_failed",
             Self::ConnectorsImported => "connectors_imported",
             Self::BotsImported => "bots_imported",
             Self::BotsExported => "bots_exported",

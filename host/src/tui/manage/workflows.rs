@@ -83,6 +83,8 @@ pub enum WorkflowPage {
 
 #[derive(Default)]
 pub struct WorkflowSheet {
+    pub files: Option<super::workflow_files::Files>,
+    pub review: Option<super::workflow_review::Review>,
     pub list: WorkflowList,
     pub page: WorkflowPage,
     pub notice: Option<String>,
@@ -95,6 +97,12 @@ pub struct WorkflowSheet {
 
 impl WorkflowSheet {
     pub(in crate::tui) fn text_editor(&mut self) -> Option<&mut Editor> {
+        if let Some(r) = &mut self.review {
+            if let Some((_, editor)) = &mut r.setting {
+                return Some(editor);
+            }
+            return r.editing.then_some(&mut r.args);
+        }
         let edit = match &mut self.page {
             WorkflowPage::Edit(edit) => edit.as_mut(),
             WorkflowPage::Add(add) => &mut add.edit,
@@ -113,7 +121,7 @@ impl WorkflowSheet {
 }
 
 impl WorkflowRun {
-    fn activity_due(&mut self, now: Instant) -> Option<String> {
+    fn activity_due(&mut self, now: Instant) -> Option<(String, bool)> {
         let step = &self.run.as_ref()?["steps"][self.cursor];
         if !self.output || step["supportsActivity"] != true {
             self.requested = None;
@@ -129,9 +137,10 @@ impl WorkflowRun {
         {
             return None;
         }
+        let opened = self.requested.as_ref().is_none_or(|(previous, _, _)| previous != id);
         self.reading_activity = true;
         self.requested = Some((id.to_owned(), status.to_owned(), now));
-        Some(id.to_owned())
+        Some((id.to_owned(), opened))
     }
 }
 
@@ -140,8 +149,12 @@ impl App {
     pub(in crate::tui) fn refresh_workflow_activity(&mut self, now: Instant) {
         let Some(Overlay::Workflows(sheet)) = self.overlays.last_mut() else { return };
         let WorkflowPage::Run(page) = &mut sheet.page else { return };
-        if let Some(id) = page.activity_due(now) {
-            self.sheet("workflowStepEntries", json!({"stepId":id}), Reply::Workflow(WorkflowReply::Activity(id, now)));
+        if let Some((id, opened)) = page.activity_due(now) {
+            self.sheet(
+                "workflowStepEntries",
+                json!({"stepId":id,"opened":opened}),
+                Reply::Workflow(WorkflowReply::Activity(id, now)),
+            );
         }
     }
 
@@ -202,7 +215,15 @@ impl App {
         }
     }
 
-    pub(in crate::tui) fn workflows_key(&mut self, sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+    pub(in crate::tui) fn workflows_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+        if sheet.files.is_some() {
+            self.files_key(&mut sheet, k);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
+        if sheet.review.is_some() {
+            self.review_key(&mut sheet, k);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         if sheet.versions.is_some() {
             return self.workflow_versions_key(sheet, k);
         }
@@ -222,6 +243,43 @@ impl App {
             WorkflowReply::Refresh(id) => self.workflow_refreshed(&id, v),
             WorkflowReply::Runs(id) => self.workflow_runs_loaded(&id, v),
             WorkflowReply::Saved(id) => self.workflow_saved(&id, v),
+            WorkflowReply::ReviewSettings(token) => {
+                let mut refresh = None;
+                for overlay in &mut self.overlays {
+                    if let Overlay::Workflows(sheet) = overlay
+                        && let Some(r) = &mut sheet.review
+                        && r.token == token
+                    {
+                        r.sending = false;
+                        sheet.error = None;
+                        if r.setting.take().is_some() {
+                            r.reply = None;
+                            r.token = uuid::Uuid::new_v4().to_string();
+                            refresh = Some((r.body.clone(), r.token.clone()));
+                        } else {
+                            let field = if v.get("modelNames").is_some() { "modelNames" } else { "stepsAtOnce" };
+                            r.setting = Some((field, Editor::with(&v[field].to_string())));
+                        }
+                        break;
+                    }
+                }
+                if let Some((body, token)) = refresh {
+                    self.sheet("previewWorkflowRun", body, Reply::Workflow(WorkflowReply::Review(token)));
+                }
+            }
+            WorkflowReply::Files(token) => self.file_answer(&token, v),
+            WorkflowReply::Review(token) => {
+                for overlay in &mut self.overlays {
+                    if let Overlay::Workflows(sheet) = overlay
+                        && let Some(r) = &mut sheet.review
+                        && r.token == token
+                    {
+                        r.reply = Some(v.clone());
+                        sheet.error = None;
+                        break;
+                    }
+                }
+            }
             WorkflowReply::Started => self.workflow_started(v),
             WorkflowReply::Run(id) => self.workflow_run_loaded(&id, v),
             WorkflowReply::Activity(step, sent) => {
@@ -293,6 +351,23 @@ impl App {
                 if let Some(edit) = sheet.edit_mut() {
                     edit.saving = false;
                 }
+                if let WorkflowReply::Review(token) | WorkflowReply::ReviewSettings(token) = reply
+                    && sheet.review.as_ref().is_none_or(|r| r.token != *token)
+                {
+                    continue;
+                }
+                if let Some(r) = &mut sheet.review
+                    && matches!(reply, WorkflowReply::Started | WorkflowReply::ReviewSettings(_))
+                {
+                    r.sending = false;
+                }
+                if let WorkflowReply::Files(token) = reply {
+                    let Some(files) = &mut sheet.files else { continue };
+                    if files.pending.as_ref() != Some(token) {
+                        continue;
+                    }
+                    files.pending = None;
+                }
                 if let WorkflowReply::Activity(_, sent) = reply {
                     let WorkflowPage::Run(page) = &mut sheet.page else { continue };
                     if page.requested.as_ref().is_none_or(|(_, _, when)| when != sent) {
@@ -314,6 +389,10 @@ impl App {
     }
 
     fn workflow_list_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+        if k.code == KeyCode::Char('f') && self.has_workflow_files() {
+            self.list_sources(&mut sheet);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         let n = sheet.list.items.as_ref().map_or(0, Vec::len);
         if let Some(id) = selected_id(&sheet).filter(|id| id.starts_with("claude:")) {
             match k.code {
@@ -345,7 +424,7 @@ impl App {
             }
             KeyCode::Char('r') => {
                 if let Some(id) = selected_id(&sheet) {
-                    self.run_workflow(&sheet, &id);
+                    self.run_workflow(&mut sheet, &id);
                 }
             }
             KeyCode::Char('p') => {
@@ -387,7 +466,7 @@ impl App {
                     sheet.page = WorkflowPage::Edit(Box::new(edit));
                 }
             }
-            KeyCode::Char('r') => self.run_workflow(&sheet, &snapshot.id),
+            KeyCode::Char('r') => self.run_workflow(&mut sheet, &snapshot.id),
             KeyCode::Char('s') if snapshot.running => self.stop_open(&sheet),
             KeyCode::Char('p') => {
                 let id = snapshot.id.clone();
@@ -537,7 +616,16 @@ impl App {
         }
     }
 
-    fn run_workflow(&mut self, sheet: &WorkflowSheet, id: &str) {
+    fn run_workflow(&mut self, sheet: &mut WorkflowSheet, id: &str) {
+        let item = match &sheet.page {
+            WorkflowPage::Detail(d) => d.body.as_ref(),
+            WorkflowPage::List => selected(sheet),
+            _ => None,
+        };
+        if let Some(item) = item.filter(|v| v["source"] == "script").cloned() {
+            self.review_script(sheet, &item);
+            return;
+        }
         let running = match &sheet.page {
             WorkflowPage::Detail(d) => d.body.as_ref().is_some_and(|b| open_status(b["running"].as_str())),
             WorkflowPage::List => selected(sheet).is_some_and(|item| open_status(item["running"].as_str())),
@@ -579,17 +667,17 @@ mod activity_tests {
         let now = Instant::now();
         assert_eq!(page.activity_due(now), None);
         page.output = true;
-        assert_eq!(page.activity_due(now).as_deref(), Some("a"));
+        assert_eq!(page.activity_due(now), Some(("a".to_owned(), true)));
         assert_eq!(page.activity_due(now), None);
         page.cursor = 1;
-        assert_eq!(page.activity_due(now).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(now), Some(("b".to_owned(), true)));
         assert_eq!(page.activity_due(now), None);
         let later = now + Duration::from_secs(3);
         assert_eq!(page.activity_due(later), None, "no overlapping reads");
         page.reading_activity = false;
-        assert_eq!(page.activity_due(later).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(later), Some(("b".to_owned(), false)));
         page.run.as_mut().unwrap()["steps"][1]["status"] = json!("done");
-        assert_eq!(page.activity_due(later).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(later), Some(("b".to_owned(), false)));
         assert_eq!(page.activity_due(later + Duration::from_secs(5)), None);
         page.cursor = 2;
         assert_eq!(page.activity_due(later), None);

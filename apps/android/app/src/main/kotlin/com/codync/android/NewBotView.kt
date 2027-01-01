@@ -44,7 +44,7 @@ import com.codync.android.design.*
     // A new bot starts on an installed agent we know (again on another computer); the host turns on every connector and skill.
     LaunchedEffect(state.computer.id, state.hello) { draft = fillDefaults(draft, state) }
     val saving = "editor" in state.busy
-    val create = { store.saveBot(draft) { dismiss() } }
+    val create: () -> Unit = { store.saveBot(draft) { dismiss() } }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Column(Modifier.fillMaxSize().background(Palette.background)) {

@@ -1,6 +1,6 @@
 //! Select history after opening the destination. A requested resume is not proof of continuity.
 //! The view owns no transcript: each construction reads the permitted lane again.
-use super::{Actor, Entry, Lane, READ, Store, unheard};
+use super::{Actor, Entry, Lane, Store, section};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Destination {
@@ -22,13 +22,18 @@ impl Destination {
 pub(super) struct View {
     pub(super) after: i64,
     pub(super) entries: Vec<Entry>,
+    pub(super) history_len: usize,
 }
 
 impl View {
     fn read(store: &Store, chat: &str, after: i64, current: &[String]) -> anyhow::Result<Self> {
-        let mut entries = store.messages_after(&Lane::main(chat), after, READ)?;
-        entries.retain(|e| !current.contains(&e.id) && !unheard(e));
-        Ok(Self { after, entries })
+        let mut entries = store.messages_after(&Lane::main(chat), after, section::MAX_MESSAGES)?;
+        // A mid-turn reply can follow a live input. Keep the reply inline, but never issue
+        // a range that the reader could only reproduce by adding the excluded input back.
+        entries.retain(section::heard);
+        let history_len = entries.iter().take_while(|e| !current.contains(&e.id)).count();
+        entries.retain(|e| !current.contains(&e.id));
+        Ok(Self { after, entries, history_len })
     }
 }
 

@@ -28,6 +28,7 @@ use crate::agent::fallback::failed::Failing;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
 use crate::analytics::{Carried, Retired};
+use crate::chat::memory::section;
 use crate::prompt::{self, NoteKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use codync_agent::acp;
@@ -37,8 +38,6 @@ use tokio::sync::mpsc;
 
 /// What a chat line carries of a handoff for the apps to unfold, in bytes (`carry::excerpt`).
 const LINE_CARRIED: usize = 8_000;
-/// Chat messages read for a recap or a catch-up.
-const READ: i64 = 120;
 /// What a thread's next agent hears when the one before failed in a turn it began by itself.
 // interface-text-ok: the agent reads it
 const OWN_TURN_NOTE: &str = "The work run in the background ended, and the agent before you stopped while answering it. Check what it left and finish the task; your last message is the report.";
@@ -567,7 +566,7 @@ impl Actor {
     /// The last entry of `chat`, this bot's main chat or its home's, when the user last started a new session: no agent
     /// hears what came before it.
     fn fresh(&self, chat: &str) -> i64 {
-        self.hub.store.kv_get(&park::fresh_key(chat)).and_then(|v| v.parse().ok()).unwrap_or(0)
+        section::boundary(&self.hub.store, chat).unwrap_or(i64::MAX)
     }
 
     /// The main chat's last entry when the main session last left the agent the bot is on.
@@ -597,7 +596,7 @@ impl Actor {
         change: Change,
         doing: Option<&str>,
     ) -> Option<(String, History)> {
-        let view::View { after: fresh, entries } = self.history_view(chat, 0)?;
+        let view::View { after: fresh, entries, history_len } = self.history_view(chat, 0)?;
         let said = carry::said(&entries);
         // The open plan and the ledger, as far back as the messages read (or since fresh on the first turn).
         let oldest = entries.first().map_or(fresh, |e| e.seq).max(fresh);
@@ -615,15 +614,13 @@ impl Actor {
         if said.is_empty() && summary.is_none() && plan.is_none() && ledger.is_none() {
             return None;
         }
-        let readable = chat == self.base.id || chat == self.cfg.owner();
+        let bookmark = section::bookmark(&self.hub.store, &self.base, &entries[..history_len]);
         let recap = carry::Recap {
             from: &from,
             summary: summary.as_deref(),
             said: &said,
             plan: plan.as_deref(),
-            // An agent on its own (`BotConfig::plain`) has no search_history to read further back with, and a thread's
-            // side session can't read the thread's chat with its own.
-            bookmark: entries.last().filter(|_| !self.cfg.plain && readable).map(|e| e.id.as_str()),
+            bookmark: bookmark.as_deref(),
             ledger: ledger.as_ref(),
             room,
             change,
@@ -1030,11 +1027,6 @@ impl Actor {
     }
 }
 
-/// Whether the message `e` hasn't reached an agent: it waits in the queue, or was dropped from it.
-fn unheard(e: &Entry) -> bool {
-    e.kind == EntryKind::User.as_str() && matches!(e.data["status"].as_str(), Some("queued" | "cancelled" | "failed"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1091,6 +1083,33 @@ mod tests {
         for status in ["queued", "cancelled", "failed"] {
             assert!(!recap.contains(&format!("message {status}")), "{recap}");
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_recap_bookmark_stops_before_live_input_even_after_a_mid_turn_reply() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-recap-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("recaps", &dir, None, false);
+        hub.store.save_bot(&cfg).unwrap();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let say =
+            |kind, turn, text| hub.add_entry(&actor.lane, kind, turn, &json!({"text":text,"final":true})).unwrap();
+        let prior = say(EntryKind::User, 1, "earlier");
+        let live = say(EntryKind::User, 2, "live input");
+        say(EntryKind::Agent, 2, "mid-turn reply");
+        actor.relay.attempt = Some(Attempt::new(actor.lane.clone(), vec![live.id], "live input".into()));
+        let (recap, _) = actor.recap_text("recaps", "claude", None, None, Change::Agent, None).unwrap();
+        assert!(recap.contains("mid-turn reply") && !recap.contains("live input"));
+        let key = section::bookmark(&hub.store, &actor.base, &[prior]).unwrap();
+        assert!(recap.contains(&key), "{recap}");
+        let page =
+            crate::chat::memory::tool_call(&hub, "recaps", "search_history", &json!({"from":key})).await.unwrap();
+        assert_eq!(page["results"].as_array().unwrap().len(), 1);
+        assert_eq!(page["results"][0]["text"], "earlier");
     }
 
     /// A host killed between a failed turn's notice and the turn's end used to resume the turn and send it again too.

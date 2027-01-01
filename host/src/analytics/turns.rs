@@ -321,6 +321,7 @@ pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
     NotResent,
+    Unread,
     /// An agent the turn failed on could answer again (it signed in, its limit reset), and the turn ended all the same.
     CameBack,
 }
@@ -328,6 +329,13 @@ pub enum Missed {
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
 pub fn fallback_missed(hub: &Hub, agent: &str, cause: Missed) {
     capture(hub, Event::FallbackMissed, obj(json!({"agent": agent, "cause": cause})));
+}
+
+/// `fallback_missed` for an `error` that nothing the host reads explains (`acp::failure_words`), so the bot stayed.
+/// `agent_reason`: what a looser look at its words finds, which says what the list there lacks.
+pub fn fallback_unread(hub: &Hub, agent: &str, error: &codync_agent::acp::RpcError) {
+    let p = json!({"agent": agent, "cause": Missed::Unread, "agent_reason": reason_of(&error.message)});
+    capture(hub, Event::FallbackMissed, obj(p));
 }
 
 /// `fallback_reason_missing`: the chat's line of a move down the chain couldn't say why the bot left `agent`.

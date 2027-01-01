@@ -23,43 +23,37 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar
-# Threads opens on the thread shown last, or on a new one: tapped again, on a new one either way. (Where the tab still shows
-# the list itself, there is no drawer to its left yet: subflows/show-threads.yaml.)
+# Threads opens on the thread shown last, or on a new one: tapped again, on a new one either way.
 - tapOn: "Threads(, .*)?"
-- runFlow:
-    when:
-      visible:
-        id: "open-drawer"
-    commands:
-      - waitForAnimationToEnd:
-          timeout: 3000
-      - tapOn: "Threads(, .*)?"
-      - extendedWaitUntil:
-          visible: "What should it work on\\?"
-          timeout: 10000
-      - assertVisible:
-          id: "tab-more"
-      - takeScreenshot: root-tab-bar-new-thread
-      # The keyboard has the row's place until a tap beside the box puts it away, or a drag down.
-      - tapOn: "What should it work on\\?"
-      - extendedWaitUntil:
-          notVisible:
-            id: "tab-more"
-          timeout: 10000
-      - tapOn:
-          point: "50%,30%"
-      - extendedWaitUntil:
-          visible:
-            id: "tab-more"
-          timeout: 20000
-      - tapOn: "What should it work on\\?"
-      - runFlow: subflows/keyboard-up.yaml
-      - swipe:
-          start: "50%,20%"
-          end: "50%,45%"
-      - runFlow: subflows/keyboard-gone.yaml
-      - assertVisible:
-          id: "tab-more"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: "What should it work on\\?"
+    timeout: 10000
+- assertVisible:
+    id: "tab-more"
+- takeScreenshot: root-tab-bar-new-thread
+# The keyboard has the row's place until a tap beside the box puts it away, or a drag down.
+- tapOn: "What should it work on\\?"
+- extendedWaitUntil:
+    notVisible:
+      id: "tab-more"
+    timeout: 10000
+- tapOn:
+    point: "50%,30%"
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+    timeout: 20000
+- tapOn: "What should it work on\\?"
+- runFlow: subflows/keyboard-up.yaml
+- swipe:
+    start: "50%,20%"
+    end: "50%,45%"
+- runFlow: subflows/keyboard-gone.yaml
+- assertVisible:
+    id: "tab-more"
 # Left without a word, the new thread gives way: Bots shows the chat again, as it was.
 - tapOn: "Bots(, .*)?"
 - extendedWaitUntil:

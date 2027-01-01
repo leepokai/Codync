@@ -28,7 +28,7 @@ onFlowComplete:
     env:
       ID: "thread-row"
       TITLE: "${output.title}"
-- tapOn: "(Close search|Close|Cancel)"
+- tapOn: "(Close search|Cancel)"
 # Folded, its group's heading takes nothing from it.
 - scrollUntilVisible:
     element: "${output.title}"

@@ -1,6 +1,7 @@
 # The keyboard over a long chat on the phones: opened and closed at the end, the chat stays on the newest message;
-# scrolled up, it keeps the message being read; back at the end it follows the keyboard and a new reply again. On the
-# iPhone this layout once ran inside SwiftUI's update and crashed or froze long chats (docs/features/chat-messages.md).
+# scrolled up, it keeps the message being read; back at the end it follows the keyboard and a new reply again. The tabs
+# give way to the keyboard and to the chat read back. On the iPhone this layout once ran inside SwiftUI's update and
+# crashed or froze long chats (docs/features/chat-messages.md).
 # The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
 # makes its own bot there:
@@ -21,11 +22,16 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Reply 60"
     timeout: 20000
+# The More tab stands for the row of tabs.
+- assertVisible:
+    id: "tab-more"
 # At the end, the keyboard lifts the newest message with it and lowers it again.
 - tapOn: "Ask .*"
 - waitForAnimationToEnd
 - takeScreenshot: chat-keyboard-end-open
 - assertVisible: "Reply 60"
+- assertNotVisible:
+    id: "tab-more"
 - runFlow:
     when:
       platform: iOS
@@ -45,6 +51,8 @@ onFlowComplete:
     element: "Message 50"
     direction: UP
     visibilityPercentage: 100
+- assertNotVisible:
+    id: "tab-more"
 - tapOn: "Ask .*"
 - waitForAnimationToEnd
 - assertVisible: "Message 50"
@@ -64,6 +72,23 @@ onFlowComplete:
 - waitForAnimationToEnd
 - assertVisible: "Message 50"
 - takeScreenshot: chat-keyboard-scrolled
+# The keyboard brought the tabs back. Further up they go again, and a little way down they return, short of the end.
+- assertVisible:
+    id: "tab-more"
+- swipe:
+    start: 50%, 30%
+    end: 50%, 50%
+    duration: 400
+- assertNotVisible:
+    id: "tab-more"
+- takeScreenshot: chat-keyboard-read-back
+- swipe:
+    start: 50%, 50%
+    end: 50%, 35%
+    duration: 400
+- assertVisible:
+    id: "tab-more"
+- assertVisible: "Jump to latest"
 # Back at the end, the chat follows the keyboard, and a new message and its reply go in above it. (Sent from the
 # computer, the message counts as the reader's own, which brings a scrolled-up chat back down:
 # docs/features/chat-messages.md.)

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import android.graphics.Bitmap
@@ -15,10 +16,12 @@ import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.codync.android.core.*
+import com.codync.android.design.TAB_ROW_HEIGHT
 import com.codync.android.design.Text
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -44,6 +47,13 @@ class LayoutTest {
     private val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
     private val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
     private val computers = hasContentDescription("Computers,", substring = true)
+    /** Bot 1's chat, longer than the screen. */
+    private val long = run {
+        val now = System.currentTimeMillis()
+        val said = (1L..40L).map { Entry("said-$it", it, "bot-1", rev = it, kind = "agent", createdAt = now + it,
+            data = buildJsonObject { put("text", "Answer $it"); put("author", "bot-1"); put("final", true) }) }
+        state.copy(entries = said, historyEnd = mapOf("bot-1" to HistoryEnd.Complete))
+    }
 
     @Test fun theBotListShowsFiveRowsAndKeepsActionsOnDemand() = compose.withPreviewAccounts(computer) { accounts ->
         compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to state), accounts) } }
@@ -152,10 +162,6 @@ class LayoutTest {
     }
 
     @Test fun aTapOnTheTabInFrontReturnsToItsStart() = compose.withPreviewAccounts(computer) { accounts ->
-        val now = System.currentTimeMillis()
-        val said = (1L..40L).map { Entry("said-$it", it, "bot-1", rev = it, kind = "agent", createdAt = now + it,
-            data = buildJsonObject { put("text", "Answer $it"); put("author", "bot-1"); put("final", true) }) }
-        val long = state.copy(entries = said, historyEnd = mapOf("bot-1" to HistoryEnd.Complete))
         compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to long), accounts) } }
         // The Bots tab's start is its chat's newest message.
         compose.onNodeWithText("Answer 40").assertIsDisplayed()
@@ -227,6 +233,56 @@ class LayoutTest {
         compose.onNode(tab("Bots")).assertDoesNotExist()
         keyboard(0)
         compose.onNode(tab("Bots")).assertIsDisplayed()
+    }
+
+    @Test fun theTabsGiveWayToTheBoxWhileAChatIsReadBackAndTheMessagesStayUnderTheFinger() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to long), accounts) } }
+        val bots = compose.onNode(tab("Bots"))
+        fun top(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.top
+        fun settle() = compose.mainClock.advanceTimeBy(1_000)
+        val box = compose.onNode(hasSetTextAction())
+        val resting = top(box)
+        val row = with(compose.density) { TAB_ROW_HEIGHT.toPx() }
+        /** The finger goes on by [steps] of 10 dp, up when less than nothing: down on the messages first ([lands]), at rest as it [leaves] them. */
+        fun drag(steps: Int, lands: Boolean = false, leaves: Boolean = false) = compose.onNode(hasScrollToIndexAction()).performTouchInput {
+            if (lands) down(center)
+            val step = Offset(0f, (if (steps < 0) -10 else 10).dp.toPx())
+            repeat(kotlin.math.abs(steps)) { moveBy(step) }
+            if (leaves) {
+                advanceEventTime(300)
+                up()
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        drag(30, lands = true)
+        compose.mainClock.advanceTimeByFrame()
+        val message = compose.onNodeWithText("Answer 25")
+        val read = top(message)
+        settle()
+        bots.assertDoesNotExist()
+        assertEquals("the box is in the tabs' place", resting + row, top(box), 1f)
+        assertEquals("nothing moved under the finger", read, top(message), 1f)
+        drag(-4)
+        settle()
+        bots.assertIsDisplayed()
+        assertEquals(resting, top(box), 1f)
+        // Read back again, and left there: the newest message brings the tabs along.
+        drag(4, leaves = true)
+        settle()
+        bots.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Jump to latest").performClick()
+        settle()
+        compose.onNodeWithText("Answer 40").assertIsDisplayed()
+        bots.assertIsDisplayed()
+        // A keyboard has the box over it, and leaves the tabs there.
+        drag(30, lands = true, leaves = true)
+        settle()
+        bots.assertDoesNotExist()
+        keyboard(800)
+        settle()
+        keyboard(0)
+        settle()
+        bots.assertIsDisplayed()
     }
 
     @Test fun theThreadsTabKeepsItsThreadWhileANewOneIsLeftWithoutAWord() = compose.withPreviewAccounts(computer) { accounts ->
@@ -316,6 +372,76 @@ class LayoutTest {
         wordsWent()
         startAnother()
         holds("")
+    }
+
+    @Test fun aCallGoesOnWithItsBarOnEveryPageAndItsBotLeadsBackToTheirChat() = compose.withPreviewAccounts(computer) { accounts ->
+        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+        val busy = starting.copy(bots = starting.bots.map { if (it.id == "bot-1") it.copy(work = listOf(waits)) else it })
+        val shown = mutableStateOf(busy)
+        val removed = mutableStateOf<ShownChat?>(null)
+        compose.runOnUiThread { accounts.showChats(emptyList()) }
+        compose.setContent {
+            // Which page shows is the account's.
+            val live by accounts.state.collectAsState()
+            Hosted {
+                CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage,
+                    removedChat = removed.value), mapOf(computer.id to shown.value), accounts)
+            }
+        }
+        val bar = compose.onNodeWithContentDescription("End call")
+        val face = compose.onNodeWithTag("call-bot")
+        val callButton = compose.onNodeWithContentDescription("Call")
+        callButton.assertIsDisplayed()
+        // The line of the bar never stands still: step the clock by hand.
+        compose.mainClock.autoAdvance = false
+        fun settle() = compose.mainClock.advanceTimeBy(1_000)
+        fun turnTo(page: String) {
+            compose.onNode(tab(page)).performClick()
+            settle()
+        }
+        fun ring(voice: VoiceCallViewState?) {
+            compose.runOnUiThread { shown.value = busy.copy(voice = voice) }
+            settle()
+        }
+        ring(VoiceCallViewState("call-1", "bot-1", VoiceState(VoicePhase.Listening)))
+        bar.assertIsDisplayed()
+        // In its bot's own chat already.
+        face.assertIsNotEnabled()
+        callButton.assertDoesNotExist()
+        turnTo("More")
+        bar.assertIsDisplayed()
+        val first = compose.onNodeWithText("Workflows").fetchSemanticsNode().boundsInRoot
+        assertTrue("the cards start under the bar", bar.fetchSemanticsNode().boundsInRoot.bottom <= first.top)
+        turnTo("Threads")
+        compose.onNodeWithText("New thread with Bot 1").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+        settle()
+        compose.onNodeWithTag("thread-title").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        // Another bot's chat, which offers a call of its own.
+        compose.runOnUiThread { requireNotNull(accounts.store(computer.id)).openBot("bot-3") }
+        settle()
+        compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        bar.assertIsDisplayed()
+        callButton.assertIsDisplayed()
+        // In place of a chat whose computer was removed meanwhile.
+        fun remove(chat: ShownChat?) {
+            compose.runOnUiThread { removed.value = chat }
+            settle()
+        }
+        remove(ShownChat("removed-computer-0001", "bot-9"))
+        compose.onNodeWithText("This computer was removed").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        remove(null)
+        turnTo("More")
+        face.performClick()
+        settle()
+        compose.onNode(tab("Bots")).assertIsSelected()
+        compose.onNode(chatTitle and hasText("Bot 1")).assertIsDisplayed()
+        ring(null)
+        bar.assertDoesNotExist()
+        callButton.assertIsDisplayed()
     }
 
     @Test fun aConversationGoesBackToTheThreadItWasOpenedFrom() = compose.withPreviewAccounts(computer) { accounts ->

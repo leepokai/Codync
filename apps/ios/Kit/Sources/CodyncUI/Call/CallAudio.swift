@@ -32,8 +32,8 @@ enum AudioInterruption {
 }
 
 /// The call's audio session, set up the same way for every engine; each activates it as its audio starts and
-/// releases it as it stops (OpenAI's WebRTC manages its own, with the same options). A voice note in the chat takes it
-/// only while nothing records.
+/// releases it as it stops (OpenAI's WebRTC manages its own, with the same options). Dictation sets it up for itself
+/// only while no call has it, and a voice note in the chat only while nothing records.
 @MainActor
 enum CallAudioSession {
     /// The category options of every engine's audio, WebRTC's too.
@@ -42,11 +42,12 @@ enum CallAudioSession {
     /// The session was activated and not released since: releasing an untouched one would start the audio system
     /// for nothing (in tests that start CoreAudio, which can deadlock on a simulator).
     private static var active = false
-    /// Dictation is listening (it runs the session itself).
+    /// Dictation is listening.
     static var dictating = false
-    /// Something records on the session (a call's engine, OpenAI's WebRTC, dictation): a voice note neither takes it
-    /// nor releases it then.
-    static var recording: Bool { active || dictating || RTCAudioSession.sharedInstance().isActive }
+    /// A call records on the session: its engine, or OpenAI's WebRTC.
+    private static var inCall: Bool { active || RTCAudioSession.sharedInstance().isActive }
+    /// Something records on the session (a call, dictation): a voice note neither takes it nor releases it then.
+    static var recording: Bool { inCall || dictating }
 
     /// Before an engine's audio starts or resumes.
     static func activate() throws {
@@ -56,11 +57,24 @@ enum CallAudioSession {
         active = true
     }
 
-    /// After an engine stops.
+    /// After an engine stops. A dictation still listening keeps the session, and releases it as it stops.
     static func release() {
         guard active else { return }
         active = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !dictating { deactivate() }
+    }
+
+    /// Before dictation listens. In a call it hears on the call's session, which stays as the call set it up.
+    static func activateDictation() throws {
+        guard !inCall else { return }
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playAndRecord, mode: .default, options: options.union(.duckOthers))
+        try session.setActive(true)
+    }
+
+    /// After dictation stops. A call keeps the session: released, it would take the call's microphone and voice with it.
+    static func releaseDictation() {
+        if !inCall { deactivate() }
     }
 
     /// Before a voice note plays, heard with the ringer off too. False, with the session left as it is, while
@@ -74,12 +88,14 @@ enum CallAudioSession {
     }
 
     /// After a voice note that took the session stops.
-    static func releasePlayback() {
+    static func releasePlayback() { deactivate() }
+
+    private static func deactivate() {
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         } catch {
-            // The note is already stopped; other apps' audio just stays ducked until the next session change.
-            log.error("voice note session release: \(error.localizedDescription, privacy: .public)")
+            // What had it is already stopped; other apps' audio just stays ducked until the next session change.
+            log.error("audio session release: \(error.localizedDescription, privacy: .public)")
         }
     }
 }

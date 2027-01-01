@@ -71,10 +71,9 @@ onFlowComplete:
     visible: "Details"
     timeout: 10000
 - runFlow: subflows/close-menu.yaml
-# The app started again, the tab opens on that thread, and tapped once more gives a new one; where it still shows the list
-# (subflows/show-threads.yaml), New thread over that does. A new one is a chat nothing was said in yet, and sent, it becomes
-# the thread's chat once it has its thread. With no bot of an earlier thread still there it opens on No bot (as the
-# desktop's); who it is with is the first choice over the box. It ends at once, so one task still works below.
+# The app started again, the tab opens on that thread. Tapped once more it gives a new one (a chat nothing was said in yet),
+# which, sent, becomes the thread's chat once it has its thread. With no bot of an earlier thread still there it opens on
+# No bot (as the desktop's); who it is with is the first choice over the box. It ends at once, so one task still works below.
 - runFlow: subflows/start-app.yaml
 - extendedWaitUntil:
     visible: "Threads(, .*)?"
@@ -83,21 +82,12 @@ onFlowComplete:
 - tapOn:
     text: "Threads(, .*)?"
     waitToSettleTimeoutMs: 300
-- runFlow:
-    when:
-      true: ${output.threadsInDrawer}
-    commands:
-      - extendedWaitUntil:
-          visible: "Message this thread"
-          timeout: 20000
-      - tapOn:
-          text: "Threads(, .*)?"
-          waitToSettleTimeoutMs: 300
-- runFlow:
-    when:
-      true: ${!output.threadsInDrawer}
-    commands:
-      - tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 20000
+- tapOn:
+    text: "Threads(, .*)?"
+    waitToSettleTimeoutMs: 300
 - extendedWaitUntil:
     visible: "New thread with .*"
     timeout: 10000
@@ -124,7 +114,7 @@ onFlowComplete:
     timeout: 20000
 # The page became the thread's chat, and the thread is in the list.
 - assertNotVisible: "What should it work on\\?"
-- runFlow: subflows/thread-list.yaml
+- runFlow: subflows/open-drawer.yaml
 - assertVisible: ".*Say hello.*"
 # One task working, in the bot's chat: the capsule.
 - runFlow: subflows/bot-list.yaml

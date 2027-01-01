@@ -219,6 +219,26 @@ private func silentWAV() -> Data {
         }
     }
 
+    /// The user can dictate to any bot while a call goes on. Dictation took the session over and released it as it
+    /// stopped, which stopped the call's sound.
+    @Test func aCallIsStillHeardOnceADictationBesideItStops() throws {
+        let session = AVAudioSession.sharedInstance()
+        defer {
+            CallAudioSession.release()
+            try? session.setCategory(.soloAmbient)
+        }
+        try CallAudioSession.activate()
+        let voice = try AVAudioPlayer(data: silentWAV())
+        voice.numberOfLoops = -1
+        #expect(voice.play())
+        defer { voice.stop() }
+
+        try CallAudioSession.activateDictation()
+        #expect(session.mode == .voiceChat, "as the call set it up")
+        CallAudioSession.releaseDictation()
+        #expect(voice.isPlaying)
+    }
+
     @Test func aVoiceNoteBorrowsLiveDictationButOwnsPlaybackAfterDictationStops() async throws {
         let session = AVAudioSession.sharedInstance()
         defer {

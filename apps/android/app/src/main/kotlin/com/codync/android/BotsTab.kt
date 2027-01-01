@@ -78,6 +78,7 @@ import com.codync.android.design.*
 @Composable internal fun RemovedComputerPage(leading: @Composable () -> Unit, bottomInset: Dp) = Box(Modifier.fillMaxSize().background(Palette.background)) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Box(Modifier.padding(start = Space.s16, top = Space.s6)) { leading() }
+        CallBarSlot(Modifier.padding(vertical = Space.s4))
         EmptyState("desktopcomputer.trianglebadge.exclamationmark", "This computer was removed", Modifier.fillMaxSize().padding(bottom = bottomInset))
     }
     TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))

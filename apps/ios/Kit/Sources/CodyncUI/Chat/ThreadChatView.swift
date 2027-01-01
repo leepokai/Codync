@@ -114,10 +114,11 @@ public struct ThreadChatView: View {
         let live = task.status.isLive
         let entries = (fetched ?? []).mergingThreadEntries(task.thread.map(model.transcript) ?? [])
         let transcript = entries.threadTranscript
-        ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
+        ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following, readsBack: tabs?.readsBack)
             .background(Palette.background)
             .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
+            .overlay(alignment: .top) { CallBarSlot() }
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
             .onChange(of: isCovered, initial: true) { tabs?.covered.wrappedValue = isCovered }
@@ -392,7 +393,7 @@ public struct ThreadChatView: View {
             BrowserCapsuleSlot(id: task.thread ?? "", name: model.bot(botId)?.name ?? "") { composer(task, queued: queued) }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: task.background.isEmpty)
-        .overTabs(tabs != nil)
+        .overTabs(tabs != nil, readsBack: tabs?.readsBack)
     }
 
     @ViewBuilder private func composer(_ task: WorkTask, queued: [Entry]) -> some View {

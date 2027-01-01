@@ -26,7 +26,8 @@ struct ThreadsTab: View {
         switch accounts.threadsPage {
         case let .thread(target):
             if let store = accounts.store(for: target.of.ref.computerId) {
-                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered), openChat: { app.openChat(of: target.of, at: $0) })
+                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered, readsBack: Bindable(app).threadReadsBack),
+                               openChat: { app.openChat(of: target.of, at: $0) })
                     .onTabRow()
                     .environment(store)
             }

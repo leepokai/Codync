@@ -24,7 +24,8 @@ struct BotsTab: View {
         if accounts.selectionIsRemoved {
             RemovedComputerPage()
         } else if let chat = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: chat.computerId) {
-            ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, returns: app.toStart[.bots, default: 0]))
+            ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack,
+                                                         returns: app.toStart[.bots, default: 0]))
                 .safeAreaBar(edge: .top, spacing: 0) { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
                 .onTabRow()
                 .environment(store)

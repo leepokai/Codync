@@ -11,7 +11,7 @@ struct TabRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// One tab's place: taller than the ground drawn in it, so a thumb finds it.
-    private static let place = CGSize(width: 86, height: 52)
+    private static let place = CGSize(width: 86, height: PageEnd.row)
     private static let ground = CGSize(width: 64, height: 40)
 
     /// What is left under the row, down to the screen's end. `kept` is what the system keeps free there: over the home
@@ -66,11 +66,22 @@ struct TabRow: View {
 }
 
 extension View {
-    /// The row of tabs over the system's `TabView`. It gives way to a keyboard, and to a page with its own way back
-    /// (`away`); where the system has its bar along the top there is no row. `choose` hears every tap on a tab, also on the
-    /// one in front.
+    /// The row of tabs over the system's `TabView`. It gives way to a keyboard, to a page with its own way back (`away`), and
+    /// to a chat or a thread read back; where the system has its bar along the top there is no row. `choose` hears every tap
+    /// on a tab, also on the one in front.
     func withTabRow(away: Bool, dots: [AppTab: NotificationDot], choose: @escaping (AppTab) -> Void) -> some View {
         modifier(WithTabRow(away: away, dots: dots, choose: choose))
+    }
+}
+
+private extension AppStore {
+    /// The conversation in front is read back.
+    var readsBack: Bool {
+        switch tab {
+        case .bots: chatReadsBack
+        case .threads: threadReadsBack
+        case .more: false
+        }
     }
 }
 
@@ -78,6 +89,7 @@ private struct WithTabRow: ViewModifier {
     let away: Bool
     let dots: [AppTab: NotificationDot]
     let choose: (AppTab) -> Void
+    @Environment(AppStore.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var width
     /// What the system keeps free at the end of the screen, a home indicator's until it is measured.
@@ -91,7 +103,7 @@ private struct WithTabRow: ViewModifier {
             .environment(\.tabRowTop, width == .regular ? 0 : TabRow.top(over: kept))
             .environment(\.keyboardIsUp, keyboardIsUp)
             .overlay {
-                let gone = width == .regular || away || keyboardIsUp
+                let gone = width == .regular || away || app.readsBack || keyboardIsUp
                 ZStack {
                     if !gone {
                         TabRow(dots: dots, choose: choose)

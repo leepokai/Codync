@@ -36,8 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
@@ -55,10 +60,10 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
  * it as messages arrive (the last of `rows`, `rev`, `working`) or load above (the first) until the reader scrolls away;
  * then a round button leads back down. The reader's own new message always brings it back down. `content` wraps each
  * message row in [RowIn] with the [Arrivals] it gets, so new ones pop in. With `refresh`, a pull past the top runs it,
- * its indicator at `indicatorTop`.
+ * its indicator at `indicatorTop`. `reading` hears the reader go back, for what gives way to that.
  */
 @Composable internal fun ConversationList(list: LazyListState, rows: List<ArrivingRow>, rev: Long?, working: Boolean, padding: PaddingValues,
-    refresh: (suspend () -> Unit)? = null, indicatorTop: Dp = 0.dp, reveal: ConversationReveal? = null, onOpened: () -> Unit = {},
+    refresh: (suspend () -> Unit)? = null, indicatorTop: Dp = 0.dp, reveal: ConversationReveal? = null, reading: ReadingBack? = null, onOpened: () -> Unit = {},
     content: LazyListScope.(Arrivals) -> Unit) {
     val bottom = padding.calculateBottomPadding()
     val newest = rows.lastOrNull()
@@ -79,6 +84,10 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
         // A row by the end leaves the list at the end: it follows again, as on iOS.
         follow.following = !list.canScrollForward
     }
+    // What gave way is back under a keyboard, at the newest message, and once the list or its tab is no longer in front. TalkBack keeps it there.
+    val told = reading.takeIf { LocalTabShown.current && !keyboardUp() && !screenReaderOn() }
+    DisposableEffect(told) { onDispose { told?.stop() } }
+    LaunchedEffect(told, follow.following) { if (follow.following) told?.stop() }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     // Child controls consume their taps; only a plain conversation tap clears the composer.
@@ -98,7 +107,7 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
         }
         // At the end ([Follow.atEnd]) new content rises from the composer's edge (iOS `ConversationContainer`); scrolled
         // away, rows show under the composer again.
-        val clipped = scrolled.fillMaxSize().drawWithContent {
+        val clipped = scrolled.then(if (told == null) Modifier else Modifier.tells(told, list)).fillMaxSize().drawWithContent {
             if (follow.atEnd) clipRect(bottom = size.height - bottom.toPx()) { this@drawWithContent.drawContent() }
             else drawContent()
         }
@@ -113,10 +122,33 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
             follow.jumpBack()
             list.scrollToEnd(animated = true)
         }
-        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + Space.s2)) { scope.launch { jump() } }
+        JumpToLatest(!follow.following && newest != null, Modifier.align(Alignment.BottomCenter).comesDown(reading).padding(bottom = bottom + Space.s2)) { scope.launch { jump() } }
         // A conversation starts at its newest message.
         ReturnsToStart(jump)
     }
+}
+
+/** Tells [reading] how the reader moves [list], with their finger or its fling: a jump, or TalkBack's scroll, doesn't pass here. */
+@Composable private fun Modifier.tells(reading: ReadingBack, list: LazyListState): Modifier {
+    val density = LocalDensity.current
+    return nestedScroll(remember(reading, list, density) {
+        object : NestedScrollConnection {
+            private var was = place()
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                was = place()
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                // Long code in a row scrolls by itself, and the list stays.
+                if (place() != was) with(density) { reading.move(-consumed.y.toDp().value, list.toEnd()?.toDp()?.value ?: Float.POSITIVE_INFINITY) }
+                return Offset.Zero
+            }
+
+            private fun place() = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+        }
+    })
 }
 
 /** A row ([id], now at [index]) to bring into view: each new [step] scrolls to it again (find's next match).
@@ -236,13 +268,17 @@ private suspend fun LazyListState.scrollToEnd(animated: Boolean, spec: Animation
     if (count == 0) return
     if (animated) {
         // Glide the rest of the way down: a last item taller than the viewport would otherwise scroll back up to its top.
-        val end = layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.index == count - 1 }
-        if (end == null) animateScrollToItem(count - 1)
-        else animateScrollBy((end.offset + end.size + layoutInfo.afterContentPadding - layoutInfo.viewportEndOffset).coerceAtLeast(0).toFloat(), spec)
+        val left = toEnd()
+        if (left == null) animateScrollToItem(count - 1) else animateScrollBy(left.toFloat(), spec)
     }
     // Asked of the next layout, not scrolled now: what calls this can resume while a layout still runs (a change to the
     // list's own layout), and a scroll then would measure the list again inside it.
     requestScrollToEnd()
+}
+
+/** How far the list is from its end, in px; null while its last row isn't laid out. */
+private fun LazyListState.toEnd(): Int? = layoutInfo.run {
+    visibleItemsInfo.lastOrNull()?.takeIf { it.index == totalItemsCount - 1 }?.let { (it.offset + it.size + afterContentPadding - viewportEndOffset).coerceAtLeast(0) }
 }
 
 /** [scrollToEnd] without a glide or a suspension: it lands in the layout that follows. */

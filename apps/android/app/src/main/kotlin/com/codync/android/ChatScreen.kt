@@ -65,11 +65,11 @@ import kotlinx.coroutines.delay
 
 /**
  * How a chat or a thread stands on its tab (iOS `ChatOnTabs`): the [leading] button of its header, the [room] the row of tabs takes under
- * it, the [notices] its page begins with, and the [requests] over its box that wait for an answer. A page over the tab's own has no room to
- * keep; [under] is the bot it was opened from.
+ * it, the [notices] its page begins with, the [requests] over its box that wait for an answer, and whether the reader goes back through it
+ * ([reading]), for which the row gives way. A page over the tab's own has no room to keep; [under] is the bot it was opened from.
  */
 internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp? = null, val under: String? = null,
-    val notices: @Composable () -> Unit = {}, val requests: @Composable () -> Unit = {})
+    val notices: @Composable () -> Unit = {}, val requests: @Composable () -> Unit = {}, val reading: ReadingBack? = null)
 
 /** The place of a page's box: 8 over the [room] of the row of tabs, into which reaches what the box keeps under itself, or without a row over
  *  what the system keeps there; over a keyboard in either. */
@@ -120,8 +120,14 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
     val connect = remember { ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item }) }
     val startCall = rememberStartVoice(bot.id, state, store) { micDenied = true }
-    // "Talk to Codync" asked for a call here: taken even during a call, so it can't start one after it, and never behind another tab.
-    LaunchedEffect(state.callRequest, onScreen) { if (onScreen && store.takeCallRequest(bot.id) && state.voice == null) startCall() }
+    // Whether this phone is on a call with this bot, and hears it: no more of it, as how loud it is would draw the chat again each time.
+    val call = LocalCall.current
+    val chat = ShownChat(state.computer.id, bot.id)
+    val calling by remember(call, chat) { derivedStateOf { call.value?.isWith(chat) == true } }
+    val hearing by remember(call, chat) { derivedStateOf { call.value?.let { it.isSpeaking && it.isWith(chat) } == true } }
+    // "Talk to Codync" asked for a call here: taken even during a call, which goes on, so it can't start one after it, and never behind
+    // another tab.
+    LaunchedEffect(state.callRequest, onScreen) { if (onScreen && store.takeCallRequest(bot.id) && call.value == null) startCall() }
     ReadsInstalledSkills(state, store)
     // The view of all bots' work asked for this bot's details (a heading), or for one of its threads there (a row).
     LaunchedEffect(state.detailsRequest) { store.takeDetailsRequest(bot.id)?.let { if (bot.kind != "group") details = it } }
@@ -182,19 +188,18 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
         reportFind(matches.isNotEmpty())
     }
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
+        // What the page ends in comes down as one.
+        val pageEnd = Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading)
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
         ScrollEdge(Edge.Top, top + 34.dp)
-        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
-        if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
+        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, pageEnd)
+        if (tabs?.room != null) TabRowGround(tabRowGap(), pageEnd)
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
         ChatHeader(bot, state, store, tabs, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
         Box(Modifier.padding(top = header).onSizeChanged { noticesHeight = it.height }) { tabs?.notices?.invoke() }
         Column(Modifier.padding(top = top + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-            AnimatedVisibility(state.voice != null,
-                enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
-                state.voice?.let { CallBar(it, state, store) }
-            }
+            CallBarSlot(chat = chat)
             AnimatedVisibility(find != null,
                 enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
                 find?.let { current ->
@@ -204,7 +209,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
             }
         }
         // Measured with what is under it (a keyboard too), so the last message clears that as well.
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(header).overTabs(tabs?.room)) {
+        Column(pageEnd.fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(header).overTabs(tabs?.room)) {
             tabs?.requests?.invoke()
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },
@@ -214,8 +219,8 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
             val mismatch = state.mismatch
             if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s16))
             // An artifact's viewer has its own box for the same draft; two would overwrite each other.
-            else if (viewing == null) MessageComposer(bot, state, store, onCall = if (state.voice == null && bot.ownedBy == null && state.actualConnection is LinkState.Ready) startCall else null,
-                onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
+            else if (viewing == null) MessageComposer(bot, state, store, onCall = if (!calling && bot.ownedBy == null && state.actualConnection is LinkState.Ready) startCall else null,
+                onInterrupt = if (hearing) store::interruptVoice else null,
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(), bot.isWorking),
                 restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } }, modifier = Modifier.weight(1f, fill = false))
@@ -228,7 +233,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
         }
     }) {
         Transcript(bot, state, store, connect, PaddingValues(start = Space.s16, end = Space.s16, top = top + Space.s10,
-            bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
+            bottom = with(density) { composerHeight.toDp() } + Space.s8), indicatorTop = top, reading = tabs?.reading, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
             rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
             openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
@@ -360,7 +365,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
 
 /** The messages: all this phone has, earlier ones from the computer near the top, following the newest. */
 @Composable private fun Transcript(bot: Bot, state: AppState, store: AppStore, connect: ConnectionRequestActions, padding: PaddingValues,
-    indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
+    indicatorTop: Dp, reading: ReadingBack?, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
     openSettings: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
     openCall: (String) -> Unit, openThread: (String, AnalyticsEvent?) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
     openMemberThread: (String, String) -> Unit) {
@@ -401,7 +406,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean, details: Boolean 
     val rows = remember(items) { items.arriving() }
     ConversationList(list, rows, rev = entries.lastOrNull()?.rev, working = working,
         padding = padding, refresh = store::refreshConnection, indicatorTop = indicatorTop,
-        reveal = reveal, onOpened = { settled = true }) { arrivals ->
+        reveal = reveal, reading = reading, onOpened = { settled = true }) { arrivals ->
         if (more) item("earlier") {
             // A short chat shows it from its first frame on and never scrolls: it takes no room there, so nothing moves when
             // it leaves. A long one drops it on the way to its end, and the reader scrolls up to a new one.

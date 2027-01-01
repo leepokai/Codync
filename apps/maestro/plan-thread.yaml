@@ -79,12 +79,12 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "From plan · ${output.bot.topic} · v1"
           timeout: 10000
-      # Back from the working thread lands on the plan it opened from.
+      # Back from the working thread lands on the plan it opened from, the tab's own page, with the list beside it.
       - runFlow: subflows/thread-back.yaml
       - extendedWaitUntil:
           visible: "Planning · read only"
           timeout: 10000
-      - runFlow: subflows/thread-list.yaml
+      - runFlow: subflows/open-drawer.yaml
       # Outside a group (here Recent), the plan says so on its row (its clipboard, labelled Plan): on iOS in the row's one
       # label, on Android in the row's description beside its title.
       - runFlow:

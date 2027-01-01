@@ -1,0 +1,26 @@
+---
+description: Read when adding a phone screen, sheet or dialog with a text field, when the phones' keyboard stays up or goes when it shouldn't, or when a view sees to its keyboard itself.
+---
+
+# The phones' keyboard
+
+On both phones two gestures put the keyboard away wherever something is typed: on a page, in a sheet, in a dialog. A page does nothing for it, and a new one has it from the start.
+
+- **A drag down**, anywhere. What scrolls there scrolls with the same drag, but a sheet stays where it is: while something is typed the first drag is about the keyboard, and the next one closes the sheet.
+- **A tap on empty ground.** A button, a row, a link or another field takes its first tap as ever, and the keyboard stays up for it.
+
+What was typed stays, a word still being composed (Zhuyin, Pinyin) too.
+
+| | Code | How |
+| --- | --- | --- |
+| Android | `putsKeyboardAway` (`design/KeyboardAway.kt`) at the `OverlayRoot` | Hears each finger before the page does and takes nothing from it. `SheetFrame` asks the same `KeyboardKeeper` whether a drag is the keyboard's |
+
+Left out, because they see to their keyboard themselves:
+
+- **A chat's and a thread's message box**, and the own answer on a choice card: dragging the messages leaves the keyboard up on Android, and takes it along under the finger on iPhone.
+- **Typing on the remote screen or in the bot's browser**: a drag there is the computer's.
+- **A text longer than its box** (a routine's instructions past eight lines): a drag on it scrolls the text. Beside it, the drag puts the keyboard away.
+
+On Android such a view says so with `Modifier.keepsKeyboard()` or `KeepsKeyboard`.
+
+`keyboard_stayed` counts a keyboard that is still up a second after one of the two ([events](../../reference/analytics-events.md)).

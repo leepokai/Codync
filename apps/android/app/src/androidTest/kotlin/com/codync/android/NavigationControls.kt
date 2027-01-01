@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 internal fun SemanticsNodeInteractionsProvider.onControl(label: String) = onNode(hasText(label) or hasContentDescription(label))
 
 /** A screen as the app hosts it: the theme, and the overlay its sheets, menus and dialogs draw in. */
-@Composable internal fun Hosted(content: @Composable () -> Unit) = CodyncTheme { OverlayRoot(content) }
+@Composable internal fun Hosted(content: @Composable () -> Unit) = CodyncTheme { OverlayRoot(content = content) }
 
 /** The computer screens rendered on their own show. */
 internal val previewComputer = Computer("fixture-computer-00001", "Fixture computer", "fixture")

@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.codync.android.core.*
+import com.codync.android.design.KeepsKeyboard
 import com.codync.android.design.Palette
 import com.codync.android.design.Space
 import kotlinx.coroutines.Job
@@ -104,6 +105,8 @@ import kotlin.math.hypot
 @Composable internal fun BoxScope.CanvasInput(control: ScreenControl, keyboard: Boolean) {
     val haptics = LocalHapticFeedback.current
     var composing by remember { mutableStateOf(false) }
+    // A drag on the picture is the computer's, with its keyboard up too.
+    KeepsKeyboard(keyboard)
     Box(Modifier.fillMaxSize().pointerInput(control) {
         screenGestures(control) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     })

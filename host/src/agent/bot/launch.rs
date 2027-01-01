@@ -1,6 +1,7 @@
 //! The agent process: which commands start it, the ACP handshake, the bot's model, and how its instructions are
 //! attached to a session request.
 
+use super::opening::TurnedDown;
 use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
 use anyhow::Result;
@@ -8,7 +9,7 @@ use codync_agent::acp::{self, Acp, Capabilities, Incoming};
 use codync_agent::backends::{self, Launch, LaunchTrail, Server};
 use codync_agent::registry::{Candidate, Cmd};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -108,31 +109,36 @@ pub(super) fn has_own_command(cfg: &BotConfig) -> bool {
     cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty())
 }
 
+/// Who puts a session's requests to its agent and waits for the answers: a bot's turn or a one-off job.
+// Not an `AsyncFnMut`: the compiler can't tell that the futures of one are `Send`.
+pub(crate) trait Asks: Send {
+    fn request(&mut self, method: &'static str, params: Value) -> impl Future<Output = Result<Value>> + Send;
+}
+
 /// Switches a session (`session/new`, `session/load` or `session/resume` answered `res`) to the bot's
-/// chosen model, then sets that model's options (effort, fast…). Returns the answer holding
-/// the session's config options now: a model can change them.
-pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotConfig) -> Result<Value> {
+/// chosen model, then sets that model's options (effort, fast…), as `asks` puts it to the agent. Returns the
+/// answer holding the session's config options now: a model can change them.
+pub(crate) async fn select_model(asks: &mut impl Asks, res: &Value, sid: &str, cfg: &BotConfig) -> Result<Value> {
     let selected = cfg.model.as_deref().filter(|m| !m.is_empty());
     let (model, options) = model_choice(res, selected.unwrap_or("Default"), &cfg.model_options);
-    let set = |id: &str, value: &str| {
-        acp.request("session/set_config_option", json!({"sessionId": sid, "configId": id, "value": value}))
-    };
+    let set = |id: &str, value: &str| json!({"sessionId": sid, "configId": id, "value": value});
     let mut current = res.clone();
     if selected.is_some() {
         if let Some(config_id) = acp::models::model_config(res).and_then(|c| c["id"].as_str()) {
-            let answer = set(config_id, model).await.map_err(|e| model_error(model, e))?;
+            let answer = asks.request("session/set_config_option", set(config_id, model)).await;
+            let answer = answer.map_err(|e| model_error(model, e))?;
             if answer["configOptions"].is_array() {
                 current = answer;
             }
         } else {
-            acp.request("session/set_model", json!({"sessionId": sid, "modelId": model}))
-                .await
-                .map_err(|e| model_error(model, e))?;
+            let answer = asks.request("session/set_model", json!({"sessionId": sid, "modelId": model})).await;
+            answer.map_err(|e| model_error(model, e))?;
         }
     }
     let mut effort_skipped = false;
     for (id, value) in options {
-        let answer = set(id, value).await.map_err(|e| option_error(model, id, value, e))?;
+        let answer = asks.request("session/set_config_option", set(id, value)).await;
+        let answer = answer.map_err(|e| option_error(model, id, value, e))?;
         effort_skipped |= answer["codyncEffortSkipped"] == true;
         if answer["configOptions"].is_array() {
             current = answer;
@@ -167,10 +173,13 @@ fn model_choice<'a>(
 
 /// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit, as an
 /// adapter says of the agent behind it with [`acp::NO_ANSWER`]) stays what it was, so a session that never answered
-/// isn't read as a model the agent dropped (`model_refused`).
+/// isn't read as a model the agent dropped (`model_refused`), nor one the user turned down ([`TurnedDown`]).
 fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
     let message = format!("Couldn't select model {model}");
+    if e.is::<TurnedDown>() {
+        return e.context(message);
+    }
     let Some(answer) = e.chain().find_map(|cause| cause.downcast_ref::<acp::RpcError>()) else {
         return e.context(message);
     };
@@ -380,6 +389,7 @@ impl Conn {
         Self {
             acp,
             rx,
+            early: VecDeque::new(),
             init,
             command: command.to_owned(),
             turbo: command.split_whitespace().any(|part| part == codync_agent::turbo::SKIP_PERMISSIONS),
@@ -392,6 +402,7 @@ impl Conn {
             stopped_last: false,
             started: Instant::now(),
             opening: false,
+            unanswered: None,
             fast_options: HashMap::new(),
             current_model: HashMap::new(),
             modes: HashMap::new(),

@@ -1387,7 +1387,7 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 
 The phones' thread page takes its top right from Claude's app: after the [pull request](#pull-requests), one glass
 capsule holds what a tap reaches (`ThreadChatView`, Android `ThreadChat`), a plan thread's `v3` too (on Android before
-Try again). The title takes the room left: [known limits](work/in-the-apps.md#a-threads-page).
+Try again). The title takes the room left, or on iPhone [a line under the bar](work/in-the-apps.md#a-threads-page).
 
 - **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
   action nothing else in sight offers (⋯ has it too). Stop stays the composer's (or the read-only line's) and the model
@@ -1526,7 +1526,8 @@ A held turn's cards have no **Always allow**: the host leaves it out, and the cl
 At host start (`work::restore`): tasks ended over 7 days ago leave the box for the [archive](#older-threads), their
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
 off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
-works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
+works on it in a shim or when no agent had heard it yet) stays working, and its thread's actor resumes the turn, [starts
+it again](chat-messages/turn-start.md#across-a-host-restart) if no agent had heard it, or on macOS and Linux takes over the
 turn its agent kept working on through the restart, with no resume prompt, or the idle agent the last host left
 running with the background work the task waits on ([agents that outlive a host
 restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with

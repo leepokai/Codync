@@ -24,41 +24,6 @@ struct PushedThread: Hashable {
     var task: WorkTask
 }
 
-extension View {
-    /// A pushed thread page's bar, the chat's: the system navigation bar's glass, its own back (and the swipe back),
-    /// `title` in the middle, and on the right the thread's pull request (`pr`), then `trailing` sharing one capsule
-    /// (Claude's header: the usage ring and ⋯); the content scrolls under it, softly.
-    func threadBar(pr: PullRequest? = nil, @ViewBuilder title: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
-        modifier(ThreadBar(title: title(), trailing: trailing(), pr: pr))
-            .scrollEdgeEffectStyle(.soft, for: .top)
-    }
-
-    /// The bar with nothing on its right (a thread still to start).
-    func threadBar(@ViewBuilder title: () -> some View) -> some View {
-        threadBar(title: title) { EmptyView() }
-    }
-}
-
-private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
-    let title: Title
-    let trailing: Trailing
-    let pr: PullRequest?
-
-    func body(content: Content) -> some View {
-        content
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .principal) { title }
-                if let pr {
-                    ToolbarItem(placement: .topBarTrailing) { PullChip(pr: pr) }
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) { trailing }
-            }
-    }
-}
-
 public extension View {
     /// Pushes `thread` over this view in the chat's form (`ThreadChatView`), inside its navigation stack; `store` is its
     /// computer's, and `openChat` goes to its bot's chat. Put it outside what the stack swaps (a list and its empty

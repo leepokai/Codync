@@ -97,6 +97,11 @@ public extension AccountStore {
         }.highestDot(\.dot)
     }
 
+    /// The computers the lists show (`hidden`: the ones left out).
+    func shownStores(hidden: String) -> [BotStore] {
+        ComputerSelection(all: computers.map(\.id), hidden: hidden).shown.compactMap { stores[$0] }
+    }
+
     // MARK: what a new thread can start with
 
     /// The bots of `roster` a thread can start with: not a group or the box without a bot, on a computer that starts threads,
@@ -108,8 +113,7 @@ public extension AccountStore {
     /// The computers a thread without a bot can start on, of those shown (`hidden`: the ones left out): the connected ones, or
     /// every one while none is.
     func plainThreadStores(hidden: String) -> [BotStore] {
-        let able = ComputerSelection(all: computers.map(\.id), hidden: hidden).shown.compactMap { stores[$0] }
-            .filter { $0.startsThreadsWithoutBot && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
+        let able = shownStores(hidden: hidden).filter { $0.startsThreadsWithoutBot && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
         let connected = able.filter { $0.connection == .online }
         return connected.isEmpty ? able : connected
     }

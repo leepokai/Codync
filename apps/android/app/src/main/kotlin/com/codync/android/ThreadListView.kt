@@ -151,8 +151,7 @@ private class ThreadRowActions(val accounts: AccountStore, private val drawer: D
         } else if (sections.rows.isNotEmpty()) {
             val lines = threadListLines(sections, layout.folded, counted = layout.grouping == ThreadGrouping.Status, layout.showsAll)
             ThreadLines(lines, place, top, chosen, layout, actions, sections.rows.size) { shown.forEach { accounts.store(it.computer.id)?.loadOlderThreads() } }
-        } else if (shown.any(AppState::awaitsBots)) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
-        else EmptyState("checklist", "No threads right now", Modifier.fillMaxSize(), message = "Tasks your bots work on show up here.")
+        } else NoThreads(waits = shown.any(AppState::awaitsBots), Modifier.fillMaxSize())
     }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })

@@ -131,16 +131,16 @@ onFlowComplete:
     when:
       platform: iOS
     commands:
-      # The thread's row in the chat, never the message that asked for it.
+      # The thread's report in the chat, never the message that asked for it: it opens what the two told each other.
       - tapOn: ".*${output.bot.renamedInRow},?( ·)? Done.*"
       - extendedWaitUntil:
-          visible: "Message this thread"
+          visible: "Message · @ to pick.*"
           timeout: 10000
       - runFlow:
           file: subflows/open-link.yaml
           env:
             LINK: codync-dev://plugins
-            FROM: "Message this thread"
+            FROM: "Message · @ to pick.*"
             EXPECT: "Credentials"
       - runFlow: subflows/show-threads.yaml
       - tapOn:
@@ -149,10 +149,10 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Ask ${output.bot.name}"
           timeout: 10000
-      - assertNotVisible: "Message this thread"
+      - assertNotVisible: "Message · @ to pick.*"
       - tapOn: ".*${output.bot.renamedInRow},?( ·)? Done.*"
       - extendedWaitUntil:
-          visible: "Message this thread"
+          visible: "Message · @ to pick.*"
           timeout: 10000
       - takeScreenshot: thread-header-chat-again
       - runFlow: subflows/thread-back.yaml

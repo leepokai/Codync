@@ -69,7 +69,7 @@ internal enum class AppTab { Bots, Threads, More }
     val listed = rememberUnchanged(plain.withEachGroupOnce(shownIds))
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
-    val covering = open != null || app.removedChat || (tab == AppTab.Threads && thread != null)
+    val covering = open != null || (tab == AppTab.Threads && thread != null)
     // The conversation opened from a thread on the Threads tab: closing it, whichever way, returns to that thread, still
     // open there.
     var fromThread by remember { mutableStateOf<String?>(null) }

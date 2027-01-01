@@ -43,20 +43,44 @@ class ScreenPresentationTest {
 
     @Before fun isolatedEmulatorOnly() { assumeTrue(Build.PRODUCT.startsWith("sdk")) }
 
-    @Test fun settingsIsATabAndBackClosesComputerManagementOneLayerAtATime() = compose.withPreviewAccounts(computer) { accounts ->
+    @Test fun backLeavesTheAccountSheetsPagesBeforeTheSheet() = compose.withPreviewAccounts(computer) { accounts ->
         compose.setContent { Hosted { CodyncApp(fixture(), computers, accounts) } }
-        compose.onNodeWithContentDescription("Switch account").performClick()
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Account").assertIsDisplayed()
         snapshot("account-sheet")
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("App language").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Pair a computer").assertDoesNotExist()
+        back()
+        compose.onNodeWithText("App language").assertDoesNotExist()
+        compose.onNodeWithText("Computers").performClick()
+        compose.onNodeWithText("Pair a computer").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Pair a computer").assertDoesNotExist()
+        compose.onNodeWithText("Account").assertIsDisplayed()
         back()
         compose.onNodeWithText("Account").assertDoesNotExist()
+        compose.onNodeWithText(bot.name).assertIsDisplayed()
+    }
+
+    @Test fun aLinkClosesTheAccountSheetItWouldOpenUnder() = compose.withPreviewAccounts(computer) { accounts ->
+        val context = mutableStateOf(fixture())
+        compose.setContent { Hosted { CodyncApp(context.value, computers, accounts) } }
+        compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Pair a computer").assertDoesNotExist()
-        compose.onNodeWithText("App language").assertIsDisplayed()
-        compose.onNodeWithText("Bots").performClick()
+        compose.onNodeWithText("Show status").assertIsDisplayed()
+        compose.runOnUiThread { context.value = context.value.copy(navigationRequest = 1, navigationPage = LinkPage.Threads) }
+        compose.onNodeWithText("Show status").assertDoesNotExist()
+        compose.onNode(tab("Threads")).assertIsSelected()
+        // Opened again, the sheet starts at its first page.
+        compose.onNodeWithContentDescription("Account").performClick()
+        compose.onNodeWithText("Scan a computer's code").assertIsDisplayed()
+    }
+
+    @Test fun backClosesTheComputersOneLayerAtATime() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.setContent { Hosted { CodyncApp(fixture(), computers, accounts) } }
         compose.computerAction("Manage computers")
         compose.onNodeWithText("Computer management").assertIsDisplayed()
-        compose.onNodeWithText("App language").assertDoesNotExist()
         compose.onNodeWithText("Pair a computer").performScrollTo().performClick()
         compose.onNodeWithText("Install Codync", substring = true).assertIsDisplayed()
         back()

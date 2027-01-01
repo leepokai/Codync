@@ -12,13 +12,13 @@ class ComputerScreensTest : Screens() {
     @Test fun `computer-color`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Color") }
     @Test fun `computer-rename`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Rename…") }
     @Test fun `computer-remove`() = screen { page(LinkPage.Computers); reach("Mac mini"); hold("Mac mini"); tap("Remove") }
-    @Test fun extensions() = screen { tap("Extensions") }
+    @Test fun extensions() = screen { tap("tab-more") }
     /** The computer not shown has the run that waits: the badge's dot says so, and its menu says which. */
     @Test fun `extensions-elsewhere`() = screen { elsewhere() }
     @Test fun `extensions-menu`() = screen { elsewhere(); tap("Computer: Mac mini, MacBook Pro: Needs you") }
-    @Test fun browsers() = screen { tap("Extensions"); tap("Browser") }
-    @Test fun network() = screen(1500) { tap("Extensions"); tap("Network") }
-    @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { tap("Extensions"); tap("Network"); tap("Older sessions: 1") }
+    @Test fun browsers() = screen { tap("tab-more"); tap("Browser") }
+    @Test fun network() = screen(1500) { tap("tab-more"); tap("Network") }
+    @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { tap("tab-more"); tap("Network"); tap("Older sessions: 1") }
     @Test fun `screen-off`() = screen(twist = { tell(SCREEN.replace("\"capture\": true", "\"capture\": false")) }) { look() }
     @Test fun `screen-failed`() = screen(twist = { control() }) { look() }
     @Test fun `screen-keys`() = screen(twist = { control() }) { look(); tap("Keyboard") }
@@ -95,7 +95,7 @@ class ComputerScreensTest : Screens() {
     @Test fun credential() = screen { page(LinkPage.Marketplace); tap("Credentials"); tap("Postgres") }
 
     private fun StoryApp.elsewhere() {
-        tap("Extensions")
+        tap("tab-more")
         tap("Computer: MacBook Pro")
         tap("Mac mini")
     }

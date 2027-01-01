@@ -8,7 +8,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** Where a link lands once everything open is closed: a tab, a sheet over it or a page of Extensions. */
+/** Where a link lands once every sheet is closed: a tab, a sheet over the one in front or a page of the More tab. */
 enum class LinkPage { Bots, Usage, Computers, Marketplace, Workflows, Threads }
 
 /** A thread a notification asked to open on the Threads tab: [botId] is the bot it is in (for a thread without a bot,
@@ -89,7 +89,7 @@ data class AccountContext(
     /** The [AccountStore.action] key [error] came from, when it came from one. */
     val failedAction: String? = null,
 ) {
-    /** The computer Usage acts on, and the Extensions pages while none is picked: the last active one, else the first. */
+    /** The computer Usage acts on, and the More tab's pages while none is picked: the last active one, else the first. */
     val currentComputerId: String? get() = computers.currentId(lastComputerId)
 
     /** Codync Cloud runs this account computer: its provider, region and whether it's asleep. */

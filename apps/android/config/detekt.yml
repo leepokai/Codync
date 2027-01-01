@@ -21,6 +21,8 @@ style:
         reason: 'No Android or Material dialog: confirmations are ConfirmationDialog, notices (errors, OK) NoticeDialog and text fields TextPrompt (design module), drawn like the iPhone system dialogs.'
       - value: 'androidx.compose.ui.window.Dialog*'
         reason: 'No Android or Material dialog: confirmations are ConfirmationDialog, notices (errors, OK) NoticeDialog and text fields TextPrompt (design module), drawn like the iPhone system dialogs.'
+      - value: 'androidx.compose.ui.window.Popup*'
+        reason: 'No window of its own, where no drag or tap puts the keyboard away (putsKeyboardAway): show it in an Overlay (design module).'
       - value: 'androidx.compose.foundation.horizontalScroll'
         reason: 'A swipe on it would move the page off the drawer: use scrollsAcross (design module), which keeps the swipes that are its own.'
       - value: 'android.app.AlertDialog*'

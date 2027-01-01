@@ -5,7 +5,7 @@
 //! sits where the user is (a background thread's in its bot's chat, marked as its task's) and keeps one card per bot,
 //! agent, folder and thread, which later messages join.
 
-use super::requests::{RequestKind, RequestStatus};
+use super::requests::{self, RequestKind, RequestStatus};
 use crate::{
     LockExt,
     agent::bot::Cmd,
@@ -73,13 +73,7 @@ pub fn invite(
     };
     if let Some(card) = hub.store.pending_folder_trusts(backend)?.into_iter().find(mine) {
         let mut data = card.data.clone();
-        let mut ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
-        for id in entries {
-            if !ids.iter().any(|v| v == id.as_str()) {
-                ids.push(json!(id));
-            }
-        }
-        data["connectionRequest"]["entryIds"] = Value::Array(ids);
+        requests::hold(&mut data, entries);
         if let Some(task) = task {
             task.apply(&mut data);
         }
@@ -141,9 +135,8 @@ fn trusted(hub: &Hub, backend: &str, folder: &str) -> Result<()> {
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
         hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not complete the folder trust card"))?;
-        let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
         // One card's messages that can't go out don't keep the next card's from going.
-        if let Err(error) = super::agent_sign_in::send_again(hub, ids.iter().filter_map(Value::as_str)) {
+        if let Err(error) = super::agent_sign_in::send_again(hub, requests::held(&card)) {
             tracing::warn!(card = card.id, error = format!("{error:#}"), "couldn't send held messages again");
         }
     }
@@ -204,6 +197,23 @@ mod tests {
             let expected = if consent { RequestStatus::Ready } else { RequestStatus::Declined };
             assert_eq!(status, serde_json::to_value(expected).unwrap(), "round {round}: consent {consent}");
         }
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A message that fails while the card waits joins those it holds, so one answer sends them all.
+    #[tokio::test]
+    async fn a_later_message_joins_the_card_once() {
+        let (hub, dir) = fixture();
+        let holds = |messages: &[&str]| {
+            let messages: Vec<String> = messages.iter().map(|&id| id.to_owned()).collect();
+            invite(&hub, "bot", &Lane::main("bot"), "cursor", &dir, &messages, None).unwrap();
+            let cards = hub.store.pending_folder_trusts("cursor").unwrap();
+            cards.iter().map(|card| card.data["connectionRequest"]["entryIds"].clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(holds(&["first"]), [json!(["first"])]);
+        assert_eq!(holds(&["second", "first"]), [json!(["first", "second"])]);
+        assert_eq!(holds(&[]), [json!(["first", "second"])], "a turn without a message of the user's");
+        hub.shutdown().await;
         std::fs::remove_dir_all(dir).ok();
     }
 }

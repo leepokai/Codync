@@ -186,22 +186,48 @@ pub fn connector_removed(hub: &Hub, id: &str, registry: Option<&str>) -> Result<
 
 /// Ends a request `card` nobody will answer as `status`, for `reason`.
 fn close(hub: &Hub, card: &Entry, status: RequestStatus, reason: &str) -> Result<()> {
-    // Read again under the emission lock: a rewind or answer since the card was read leaves it as it is.
-    let mut closed = false;
-    hub.edit_entry(&card.id, |e| {
-        if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
-            return Ok(false);
-        }
-        e.data["connectionRequest"]["status"] = serde_json::to_value(status)?;
-        closed = true;
-        Ok(true)
-    })?;
-    if closed {
+    if end(hub, &card.id, status)? {
         let kind = card.data["connectionRequest"]["kind"].clone();
         let properties = serde_json::Map::from_iter([("kind".to_owned(), kind), ("reason".to_owned(), json!(reason))]);
         analytics::capture(hub, Event::ConnectionRequestExpired, properties);
     }
     Ok(())
+}
+
+/// Ends request card `id` as `status` if it still waits: whether it did. Read again under the emission lock: a rewind or
+/// answer since the caller read it leaves it as it is.
+pub(super) fn end(hub: &Hub, id: &str, status: RequestStatus) -> Result<bool> {
+    let mut ended = false;
+    hub.edit_entry(id, |e| {
+        if e.data["removed"] == true || !has_status(&e.data["connectionRequest"], RequestStatus::Pending) {
+            return Ok(false);
+        }
+        e.data["connectionRequest"]["status"] = serde_json::to_value(status)?;
+        ended = true;
+        Ok(true)
+    })?;
+    Ok(ended)
+}
+
+/// The messages request `card` holds: they couldn't be answered, and go out again.
+pub fn held(card: &Entry) -> impl Iterator<Item = &str> {
+    card.data["connectionRequest"]["entryIds"].as_array().into_iter().flatten().filter_map(Value::as_str)
+}
+
+/// Adds `messages` to those the request card of `data` holds, each once: whether one was new.
+pub(super) fn hold(data: &mut Value, messages: &[String]) -> bool {
+    let mut ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
+    let before = ids.len();
+    for id in messages {
+        if !ids.iter().any(|v| v == id.as_str()) {
+            ids.push(json!(id));
+        }
+    }
+    let joined = ids.len() > before;
+    if joined {
+        data["connectionRequest"]["entryIds"] = Value::Array(ids);
+    }
+    joined
 }
 
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {

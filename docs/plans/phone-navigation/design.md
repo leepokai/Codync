@@ -15,7 +15,7 @@ Part of [Phone navigation](../phone-navigation.md). Points on the iPhone, dp on 
 - [Dots](#dots)
 - [The message box](#the-message-box)
 - [Threads](#threads)
-- [Extensions](#extensions)
+- [More](#more)
 - [Links and what opens them](#links-and-what-opens-them)
 - [Android](#android)
 - [iPad](#ipad)
@@ -27,7 +27,7 @@ Part of [Phone navigation](../phone-navigation.md). Points on the iPhone, dp on 
 |---|---|---|
 | Bots | The last bot's chat. Without a bot: what the empty list says today | The bot list: pinned (workflows too), each computer with its sections, Hidden |
 | Threads | The last thread. A new one after ＋, a second tap on the tab, or when there is none | The thread list in today's groups |
-| Extensions | Four cards | The bot list |
+| More | Four cards | The bot list |
 
 Each tab stays as it was left. A tap on the tab being shown goes back to its first page; there already, Threads gives a new thread, without opening the keyboard. ＋ opens it. A new thread left empty comes back as the last thread, one with words in it comes back as it was.
 
@@ -42,7 +42,7 @@ The app remembers the last bot and the last thread for each account.
 | Settings tab | First row of the account's sheet, a page of it |
 | Manage computers in the filter menu | Still there, and Computers in the account's sheet |
 | Back at the top left of a chat or thread | The menu button, with a dot |
-| Workflows, Extensions on a computer's heading | The third tab |
+| Workflows, Extensions on a computer's heading | More |
 | Browser tab; Network inside Manage computers | A card each |
 | Back, at the start of a thread's bar | The menu button; the bar's end keeps the pull request, Try again, plan, usage and ⋯, without a ＋ |
 | A new thread's choices inside the box | A row over the box; computer and worktree with the folder |
@@ -54,7 +54,7 @@ The app remembers the last bot and the last thread for each account.
 - While searching it takes the whole screen, and bots can be grouped by status, those that need the user first.
 - What its rows say, and when they have a second line: [the bot list](../../design/ui-conventions/phone-navigation.md#the-bot-list).
 - The rows of a computer that can't be reached are dimmed, and its heading has Reconnect.
-- A tap on a row closes the drawer, shows that bot or thread and takes the pages over the tab's first page away. A pinned workflow goes to Extensions, Workflows, that workflow.
+- A tap on a row closes the drawer, shows that bot or thread and takes the pages over the tab's first page away. A pinned workflow goes to More, Workflows, that workflow.
 - A question asked in a bot's chat has no thread of its own: its row opens that chat, as today.
 
 ## Gestures
@@ -68,7 +68,7 @@ The app remembers the last bot and the last thread for each account.
 
 ## The row of tabs
 
-236 wide, 40 high, 26 from the bottom of the screen, three places of 64 every 86. The chosen one has a ground (text at 12%, dark 13%, corner 22) and a heavier symbol: the bot mark at 26, `checklist` at 20, `square.grid.2x2` at 21.
+236 wide, 40 high, 26 from the bottom of the screen, three places of 64 every 86. The chosen one has a ground (text at 12%, dark 13%, corner 22) and a heavier symbol: the bot mark at 26, `checklist` at 20, `circle.grid.2x2` at 21.
 
 It moves with the page when the drawer opens. It gives way (70 down, fading) while the user types, while a thread opened from a chat is up, and while a conversation is read back: more than 26 up and over 90 from its end. More than 26 down, or within 40 of the end, brings it back. The pages behind the four cards keep it.
 
@@ -78,15 +78,15 @@ It moves with the page when the drawer opens. It gives way (70 down, fading) whi
 
 ## The message box
 
-At rest one row: 48 high, corner 24, 80 from the bottom (28 when the tabs gave way), 16 at the sides, its round buttons 34. Tapped, or with words in it, it has two: the words, up to four lines in view, over the model and the dictation engine. 8 over the keyboard. The top of the box stands 128 from the bottom of the screen; it was 135.
+As it was: two rows, 84 high, the words (up to eight lines in view) over ＋, the model, dictation and Call or Send. It is the same at rest, while the user types and over the keyboard, so the model can be changed at any time. 80 from the bottom (28 when the tabs gave way), 16 at the sides, 8 over the keyboard. Its top stands 164 from the bottom of the screen; it was 135, without tabs under it.
 
 ## Threads
 
 A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread. How it is built: [a new thread](../../design/ui-conventions/new-thread.md).
 
-## Extensions
+## More
 
-Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [phone navigation](../../design/ui-conventions/phone-navigation.md#extensions). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
+Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [phone navigation](../../design/ui-conventions/phone-navigation.md#more). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
 
 ## Links and what opens them
 
@@ -94,8 +94,8 @@ Two columns of cards, no color: symbol, name and one line on what would make som
 |---|---|
 | A bot: notification, widget, Live Activity, Shortcut, share, `codync://bot/…` | Bots, that chat |
 | A thread's notification | Threads, that thread |
-| A workflow's notification, `codync://workflows[/id]` | Extensions, Workflows, that workflow |
-| `codync://plugins` | The third tab, its page of agents, connectors and skills |
+| A workflow's notification, `codync://workflows[/id]` | More, Workflows, that workflow |
+| `codync://plugins` | More, Extensions |
 | `codync://usage` | Usage, over the tab in front |
 | `codync://computers` | Computers, over the tab in front |
 
@@ -110,7 +110,7 @@ Each puts the drawer and the pages in the way aside. Android restores the tab af
 
 ## iPad
 
-Wide enough for both: the list stands at the side as the system's sidebar, always open, and there is no menu button.
+The tabs stay in the system's bar along the top, with their names. Wide enough for both: the list stands at the side, always open, and there is no menu button.
 
 ## Accessibility
 

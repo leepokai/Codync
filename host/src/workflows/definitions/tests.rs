@@ -629,7 +629,7 @@ fn a_checkout_needs_its_own_review_even_when_both_sources_have_the_same_name() {
     assert_eq!(store::load(&db, id).unwrap().unwrap().0["script"], script);
     fs::write(project.0.join(file), "return 2").unwrap();
     assert!(store::load(&db, id).is_err());
-    assert!(store::list_owned(&db, "dev").unwrap().is_empty());
+    assert_eq!(store::list_owned(&db, "dev").unwrap(), Vec::<serde_json::Value>::new());
 }
 
 #[test]

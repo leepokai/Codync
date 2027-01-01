@@ -1,12 +1,11 @@
 package com.codync.android
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withTimeoutOrNull
 import com.codync.android.core.Compaction
 import com.codync.android.core.Login
 import com.codync.android.core.WireJson
+import com.codync.android.core.ThreadReference
 import com.codync.android.core.ThreadSetup
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -22,6 +21,7 @@ internal fun AppStore.workFirst(botId: String, taskId: String) = changeWork("wor
 /** A waiting task, or one that ended, leaves the box. */
 internal fun AppStore.dropWork(botId: String, taskId: String) {
     mutableState.update { it.copy(olderThreads = it.olderThreads?.drop(botId, taskId)) }
+    dropped(ThreadReference(id, botId, ThreadReference.Name.Task(taskId)))
     changeWork("dropWork", botId, taskId)
 }
 
@@ -47,35 +47,20 @@ private fun AppStore.changeWork(method: String, botId: String, taskId: String) =
 /** Busy while one of [botId]'s work changes is out. */
 internal fun workKey(botId: String) = "work:$botId"
 
-/** How long a started thread may take to arrive through sync with its thread before its bot's details open instead (iOS `threadStarted`). */
-private const val THREAD_START_MILLIS = 10_000L
-
 /**
- * Starts a thread on [text] (`startThread`): with [botId] on the bot's own settings but what [setup] changes, or with none on [setup]. A
- * failure goes to [failed], where it was written. Its task arrives through sync: once it has a thread, [done] gets its thread
- * chat; one with none by then (it waits behind others, or never came) opens its bot's details, and [done] gets null.
+ * Starts a thread on [text] (`startThread`): with [botId] on the bot's own settings but what [setup] changes, or with none on [setup], in
+ * the box the computer names. Its task arrives through sync. Throws what the computer said.
  */
-internal fun AppStore.startThread(botId: String?, text: String, setup: JsonObject?, failed: (String) -> Unit,
-    done: (ThreadRef?) -> Unit) =
-    action(startThreadKey(botId)) {
-        val request = buildJsonObject {
-            botId?.let { put("botId", it) }
-            put("text", text.trim())
-            setup?.let { put("setup", it) }
-        }
-        val reply = try { ready().call("startThread", request).jsonObject }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (failure: Exception) { return@action failed(failure.message ?: "Couldn't complete the action.") }
-        val owner = reply.text("botId") ?: botId ?: return@action done(null)
-        val taskId = reply.text("taskId")
-        val threaded = taskId != null && withTimeoutOrNull(THREAD_START_MILLIS) {
-            state.first { now -> now.bots.any { bot -> bot.id == owner && bot.work.any { it.id == taskId && it.thread != null } } }
-        } != null
-        // Sent without a bot: the box the reply names, which may not have synced in yet.
-        if (threaded) return@action done(ThreadRef(state.value.computer.id, owner, taskId))
-        if (botId != null) openDetails(owner)
-        done(null)
+internal suspend fun AppStore.startThread(botId: String?, text: String, setup: JsonObject?): ThreadReference {
+    val request = buildJsonObject {
+        botId?.let { put("botId", it) }
+        put("text", text.trim())
+        setup?.let { put("setup", it) }
     }
+    val reply = callHost("startThread", request).jsonObject
+    val owner = checkNotNull(reply.text("botId") ?: botId) { "Couldn't complete the action." }
+    return ThreadReference(id, owner, ThreadReference.Name.Task(checkNotNull(reply.text("taskId")) { "Couldn't complete the action." }))
+}
 
 /** Busy while a thread with [botId] (null: without a bot) is being started. */
 internal fun startThreadKey(botId: String?) = "startThread:${botId ?: ""}"

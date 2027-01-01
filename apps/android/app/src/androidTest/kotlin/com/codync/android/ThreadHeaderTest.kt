@@ -77,7 +77,7 @@ class ThreadHeaderTest {
             Hosted {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
                     Box(Modifier.requiredWidth(375.dp).fillMaxHeight().testTag("page")) {
-                        ThreadChat(bot, plan.id, state, store, inDetails = false, openDetails = null, openArtifact = {}, openThread = {}, back = {})
+                        ThreadChat(bot, plan.id, state, store, ChatOnTabs({ GlassBackButton {} }), openDetails = null, openArtifact = {}, openThread = {}, back = {})
                     }
                 }
             }

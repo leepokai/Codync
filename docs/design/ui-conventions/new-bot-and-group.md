@@ -29,7 +29,7 @@ What differs is the keyboard and the button:
 
 ### The computer a group is made on
 
-Only with more than one computer, and then always there, between the name and Members (on the desktop in the footer, beside Create), so that no row moves as the first bot is picked. [Which computer it can be](../../features/groups-across-computers.md#making-one).
+Only with more than one computer, and then always there, between the name and Members (on the desktop in the footer, beside Create), so that no row moves as the first bot is picked. [Which computer it can be](../../features/groups-across-computers/making-one.md).
 
 | Picked | The row | Under it (on the desktop over the footer) |
 |---|---|---|

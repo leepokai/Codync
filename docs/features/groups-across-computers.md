@@ -46,17 +46,7 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 ### Making one
 
-A new group is made on a computer one of its bots is on. The form lists the bots of every computer from the start, each under its computer's name, and a **Computer** row (on the desktop the picker beside Create) says where the group goes:
-
-- **Which ones it offers:** the computers of the picked bots that can have all of them.
-- **Which one it starts on:** the first picked bot's, and stays there as more are picked. Where that one is offline or can't have them all, the next that can. The user's own choice holds until the last bot of that computer is unpicked.
-- **Who can be picked:** a bot that fits on one of those computers together with the ones picked already. The others are dimmed, and the reason stands under the rows. With nothing picked, everyone fits.
-- **Offline is no misfit.** An offline computer's bots can be picked, but no group is made there, so the menu marks it "(offline)". The same holds for a computer the app doesn't reach itself and knows only from another one's network.
-- **What comes to light late unpicks nothing.** When a computer comes back and turns out not to know the other one, Create goes off, and the reason stands under the Computer row.
-
-Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. In several networks, both have to list each other so in the same one: a group's calls go over one network from either side, the one in the bot's address. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started. The rule is the apps' and not a host's, since only an app knows every computer it reaches. The three apps each have it (`GroupHome`) and run it on the same cases: [group-home.json](../reference/fixtures/group-home.json).
-
-A computer's own row in its network view also says which of its bots each address is (`agents[].bot`), so two bots of one name are never mixed up. The apps keep that row with their saved list of bots, for while the computer is away. To the computer that gets the group, the app writes another computer's bot as `reviewer@desk.home`, with the network; the host keeps the short form where that is enough.
+A new group is made on a computer one of its bots is on, which the app reaches and which can have all the others: both computers say the other is the user's own. That is a rule of the apps and not of a host, since only an app knows every computer it reaches. The form shows the computer in a row of its own and dims the bots that can't join the picked ones: [making a group across computers](groups-across-computers/making-one.md).
 
 ### Joining
 

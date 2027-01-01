@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { animationsDone, attach, e2eModule, withPrefs } from './sandbox.ts'
 
-// Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers.md#making-one),
+// Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers/making-one.md),
 // in the app's own form. The rule itself is tested on the cases all apps share (src/shared/group-home.test.ts).
 const fixture = e2eModule('new-group-fixture.tsx')
 type Fixture = typeof import('./new-group-fixture.tsx')

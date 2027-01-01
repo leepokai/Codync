@@ -1,6 +1,6 @@
 import type { Network } from './network.ts'
 
-// Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers.md#making-one).
+// Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers/making-one.md).
 // The iPhone's GroupHome.swift and Android's GroupHome.kt say the same, on the cases of docs/reference/fixtures/group-home.json.
 
 /** A computer whose bots a new group is offered. */

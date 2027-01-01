@@ -24,7 +24,7 @@ import org.junit.Test
 
 /**
  * The page of a new group chat for the user's three made-up computers: Mini and Book in one network, Work in another one
- * (docs/features/groups-across-computers.md#making-one). What it asks the computer for is in `NewGroupPlanTest`.
+ * (docs/features/groups-across-computers/making-one.md). What it asks the computer for is in `NewGroupPlanTest`.
  */
 class NewGroupComputersTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()

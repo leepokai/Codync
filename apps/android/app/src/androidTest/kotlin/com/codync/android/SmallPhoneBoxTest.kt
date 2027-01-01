@@ -24,9 +24,6 @@ import com.codync.android.core.LinkState
 import com.codync.android.core.ThreadSetup
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
-import com.codync.android.core.threadDraftKey
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -96,12 +93,8 @@ class SmallPhoneBoxTest {
     private fun open(bot: Bot, draft: String, others: List<Bot> = emptyList(), entries: List<Entry> = emptyList(), thread: WorkTask? = null,
         under: Dp = UNDER_HEADER) {
         val store = previewStore()
-        val key = thread?.let { threadDraftKey(bot.id, it.id) } ?: bot.id
-        // A thread's box goes by the words the store has.
-        runBlocking { store.state.first { !it.loading } }
-        compose.runOnUiThread { store.editDraft(key, draft) }
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = others + bot, entries = entries,
-            historyEnd = mapOf(bot.id to HistoryEnd.Complete), drafts = mapOf(key to ComposerDraft(key, draft)),
+            historyEnd = mapOf(bot.id to HistoryEnd.Complete), drafts = if (thread == null) mapOf(bot.id to ComposerDraft(bot.id, draft)) else emptyMap(),
             hello = thread?.let { buildJsonObject { put("threadModel", true) } },
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct))
         compose.runOnUiThread {
@@ -115,6 +108,8 @@ class SmallPhoneBoxTest {
                 }
             }
         }
+        // A thread's box goes by the words its store has, and this one keeps none: they are typed.
+        if (thread != null) compose.onNode(hasSetTextAction()).performTextInput(draft)
     }
 
     /** These [rows] of the list over the box show, what stands under their names too. */

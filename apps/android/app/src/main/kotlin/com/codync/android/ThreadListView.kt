@@ -30,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,9 +71,6 @@ import com.codync.android.core.threadMatches
 import com.codync.android.core.threadSections
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
-
-/** How long nobody touches the open list before it catches up with what came and moved meanwhile. */
-private const val REST_MILLIS = 10_000L
 
 /** How the thread list is laid out, kept on this device; and whether all of Recent shows. */
 @Stable private class ThreadListLayout(private val context: Context) {
@@ -170,13 +166,7 @@ private val WorkingBot.showsStatus: Boolean get() = state.showsBotThreadStatus
  */
 @Composable private fun threadsInPlace(roster: List<WorkingBot>, shown: List<AppState>, hidden: String, layout: ThreadListLayout, isShown: Boolean): ThreadSections<WorkingBot> {
     val held = remember { HeldRows<ThreadSections<WorkingBot>> { now, held -> now.inPlaces(held) } }
-    var rests by remember { mutableIntStateOf(0) }
-    LaunchedEffect(isShown) {
-        if (isShown) while (true) {
-            AppTouches.awaitIdle(REST_MILLIS)
-            rests++
-        }
-    }
+    val rests = rests(isShown)
     val now = remember(roster, layout.grouping, layout.byActivity) {
         threadSections(roster, WorkingBot::bot, WorkingBot::key, { it.state.hostName }, layout.grouping, layout.byActivity, WorkingBot::showsStatus)
     }

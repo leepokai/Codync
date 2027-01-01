@@ -164,7 +164,7 @@ struct RootView: View {
                 }
                 .tabDot(dots[.threads])
                 Tab(L10n.tr(AppTab.more.title), systemImage: "circle.grid.2x2", value: AppTab.more) {
-                    ExtensionsTab(others: others).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .more)
+                    MoreTab(others: others).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .more)
                 }
                 .tabDot(dots[.more])
             }
@@ -223,7 +223,7 @@ struct RootView: View {
         guard tab == app.tab else { return app.tab = tab }
         switch tab {
         case .threads: app.startThread(by: .tab)
-        case .more where !app.extensions.isEmpty: app.extensions = []
+        case .more where !app.more.isEmpty: app.more = []
         case .bots, .more: app.toStart[tab, default: 0] += 1
         }
     }

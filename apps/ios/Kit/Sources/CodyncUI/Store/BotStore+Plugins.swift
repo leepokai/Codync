@@ -10,6 +10,9 @@ extension BotStore {
         if let s = try? await s { installedSkills = s }
     }
 
+    /// How many connectors and skills the computer has, as Extensions and its card count them.
+    public var installedCount: Int { installedConnectors.count + installedSkills.count }
+
     /// Whether the catalog connector `registryName` is installed: rows read Added from what's installed now, not
     /// the `installed` flag on a catalog page loaded earlier, so a removal shows at once.
     func hasConnector(registryName: String) -> Bool {

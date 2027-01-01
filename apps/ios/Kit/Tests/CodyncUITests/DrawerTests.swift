@@ -62,6 +62,55 @@ import UIKit
         #expect(drawer.x == 0)
     }
 
+    @Test func inAWideWindowTheListStandsBesideThePage() {
+        // An iPad mini held upright has just the room for both; a phone on its side is too low.
+        #expect(Drawer.stands(in: CGSize(width: 744, height: 1133)) && !Drawer.stands(in: CGSize(width: 743, height: 1133)))
+        #expect(!Drawer.stands(in: CGSize(width: 956, height: 440)))
+        let drawer = Drawer()
+        drawer.fit(402)
+        drawer.open()
+        drawer.fit(834)
+        #expect(drawer.stands && drawer.shows(.bots) && !drawer.isOpen && drawer.x == 0)
+        // A search keeps to the list's own place.
+        drawer.fillsScreen = true
+        #expect(drawer.width == 354)
+        drawer.fillsScreen = false
+        // The other tab's list takes its place at once.
+        drawer.list = .threads
+        #expect(drawer.shows(.threads) && !drawer.shows(.bots))
+        // Made narrow again it is a drawer again, and closed.
+        drawer.fit(402)
+        #expect(!drawer.stands && !drawer.shows(.threads) && drawer.x == 0)
+    }
+
+    @Test func theListAndThePageShareAWideWindow() async {
+        final class Places { var list = CGRect.zero, page = CGRect.zero }
+        let places = Places()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 834, height: 700))
+        window.rootViewController = UIHostingController(rootView: DrawerStage(Drawer()) {
+            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places.list = $0 }
+        } threads: {
+            EmptyView()
+        } page: {
+            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places.page = $0 }
+        })
+        window.isHidden = false
+        defer { window.isHidden = true }
+        #expect(await until { places.page.minX == 354 && places.page.width == 480 })
+        #expect(places.list.minX == 0 && places.list.width == 354)
+        // Made as narrow as a phone, the page has it to itself.
+        window.frame.size.width = 402
+        #expect(await until { places.page.minX == 0 && places.page.width == 402 })
+    }
+
+    @Test func thePageIsWideByWhatTheListLeavesIt() {
+        let drawer = Drawer()
+        drawer.fit(834)
+        #expect(!drawer.hasWidePage)
+        drawer.fit(1032)
+        #expect(drawer.hasWidePage)
+    }
+
     @Test func aFingerTakesThePageOverWhereAnAnimationHasIt() {
         let drawer = Drawer()
         drawer.fit(402)
@@ -116,4 +165,8 @@ import UIKit
         drawer.close()
         #expect(await until { store.readingViews.values.contains("b1") })
     }
+}
+
+private extension Drawer {
+    func fit(_ width: CGFloat) { fit(CGSize(width: width, height: 900)) }
 }

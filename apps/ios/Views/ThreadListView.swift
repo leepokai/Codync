@@ -35,7 +35,8 @@ struct ThreadListView: View {
         }
         .background(Palette.background)
         .safeAreaBar(edge: .top, spacing: 0) { header }
-        .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+        // Beside the page, which has them too, they would stand there twice.
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !app.drawer.stands { AccessBanners() } }
         .onChange(of: app.drawer.shows(.threads), initial: true) { _, shown in
             if shown {
                 hold()

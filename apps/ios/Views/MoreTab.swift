@@ -3,7 +3,7 @@ import CodyncUI
 import SwiftUI
 
 /// A page pushed over the More tab's cards.
-enum ExtensionsPage: Hashable {
+enum MorePage: Hashable {
     case workflows
     /// One workflow: at a run, or at a step run on its own, when a link or an alert names one. Each of those opened has a
     /// `link` of its own, so the same one opened again leads there again.
@@ -18,7 +18,7 @@ enum ExtensionsPage: Hashable {
 /// Network and Extensions (its agents, connectors and skills) are one computer's, picked at the top right for all three;
 /// Browser lists every computer's. The box at the bottom searches that computer's workflows, agents, connectors and skills,
 /// in place of the cards.
-struct ExtensionsTab: View {
+struct MoreTab: View {
     /// The highest dot of the bots the Bots tab doesn't show.
     let others: NotificationDot?
     @Environment(AppStore.self) private var app
@@ -30,26 +30,26 @@ struct ExtensionsTab: View {
     @State private var opened = false
 
     var body: some View {
-        NavigationStack(path: Bindable(app).extensions) {
+        NavigationStack(path: Bindable(app).more) {
             onComputer("More", named: accounts.computers.count > 1) {
                 // One view for both: a box put on each of them would be another box, without the keyboard.
                 ZStack {
                     if words.isEmpty {
-                        ExtensionCards { app.extensions = [$0] }
+                        MoreCards { app.more = [$0] }
                     } else {
-                        MoreResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
+                        MoreResults(query: words, found: $found, opened: opened(from:)) { app.more = [.workflow($0.id)] }
                     }
                 }
                 .returnsToStart(app.toStart[.more, default: 0])
             }
             .overTabRow {
                 // Without a computer there is nothing to search.
-                if app.extensionsStore != nil {
+                if app.moreStore != nil {
                     SearchBox(text: $query, typing: $typing, close: closeSearch).padding(.horizontal, Space.s16).padding(.bottom, Space.s8)
                 }
             }
-            .toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
-            .navigationDestination(for: ExtensionsPage.self) { page in
+            .opens(app.drawer, "Bot list", dot: others)
+            .navigationDestination(for: MorePage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.
                 destination(page).overTabRow().id(page)
             }
@@ -71,15 +71,15 @@ struct ExtensionsTab: View {
         typing = false
     }
 
-    @ViewBuilder private func destination(_ page: ExtensionsPage) -> some View {
+    @ViewBuilder private func destination(_ page: MorePage) -> some View {
         switch page {
-        case .workflows: onComputer("Workflows") { WorkflowsView { app.extensions.append(.workflow($0.id)) } }
+        case .workflows: onComputer("Workflows") { WorkflowsView { app.more.append(.workflow($0.id)) } }
         case let .workflow(id, runId, stepId, _):
-            if let store = app.extensionsStore {
+            if let store = app.moreStore {
                 WorkflowDetailView(workflowId: id, pendingRunId: runId, pendingStepId: stepId).environment(store)
             }
         case .browser:
-            BrowserManager { app.extensions.append(.browserSession($0)) }
+            BrowserManager { app.more.append(.browserSession($0)) }
                 .listTitle(L10n.tr("Browser"), over: .words(accounts.connectionSummary(hidden: "")))
         case let .browserSession(place): BrowserSessionView(place)
         case .network: onComputer("Network") { NetworkPage() }
@@ -89,7 +89,7 @@ struct ExtensionsTab: View {
 
     /// A page about the tab's computer: its title over that computer's name, and the menu that picks another.
     private func onComputer(_ title: String, named: Bool = true, @ViewBuilder page: () -> some View) -> some View {
-        let store = app.extensionsStore
+        let store = app.moreStore
         return Group {
             if let store {
                 page().environment(store).id(store.computer.id)
@@ -102,7 +102,7 @@ struct ExtensionsTab: View {
         .toolbar {
             if let store, accounts.computers.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ComputerPicker(shown: store.computer, waits: \.runWaits) { app.extensionsComputer = $0 }
+                    ComputerPicker(shown: store.computer, waits: \.runWaits) { app.moreComputer = $0 }
                 }
             }
         }
@@ -110,19 +110,19 @@ struct ExtensionsTab: View {
 }
 
 /// The cards: a name, one line that says what would make somebody open it, and its icon.
-private struct ExtensionCards: View {
-    let open: (ExtensionsPage) -> Void
+private struct MoreCards: View {
+    let open: (MorePage) -> Void
     @Environment(AppStore.self) private var app
     @Environment(BotStore.self) private var store
     @Environment(AccountStore.self) private var accounts
-    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.isWidePage) private var isWide
     @Environment(\.dynamicTypeSize) private var textSize
     /// Asked the computer once: until then a count of none may only mean it isn't known.
     @State private var loaded = false
 
     var body: some View {
         let online = store.connection == .online
-        let columns = width == .regular ? 4 : textSize.isAccessibilitySize ? 1 : 2
+        let columns = textSize.isAccessibilitySize ? 1 : isWide ? 4 : 2
         ScrollView {
             VStack(spacing: 0) {
                 ListStart()
@@ -134,7 +134,7 @@ private struct ExtensionCards: View {
                     card("Network", .network, line(.network(store.network), known: store.network != nil)) {
                         Image.codyncNetwork.resizable().frame(width: 30, height: 30)
                     }
-                    card("Extensions", .marketplace, line(.marketplace(installed: installed), known: installed > 0)) {
+                    card("Extensions", .marketplace, line(.marketplace(installed: store.installedCount), known: store.installedCount > 0)) {
                         Image(systemName: "square.grid.2x2").font(.system(size: 27))
                     }
                 }
@@ -151,20 +151,18 @@ private struct ExtensionCards: View {
         }
     }
 
-    private var installed: Int { store.installedConnectors.count + store.installedSkills.count }
-
     private var openBrowsers: [BrowserState.Open] {
         accounts.computers.compactMap { accounts.store(for: $0.id) }.filter { $0.shownConnection == .online }
             .flatMap { $0.hello?.browser?.open ?? [] }
     }
 
     /// What a card of this computer says: why it can't be reached, or nothing until the computer answered.
-    private func line(_ line: ExtensionLine, known: Bool) -> ExtensionLine {
-        guard store.connection == .online else { return ExtensionLine(L10n.tr(store.statusText)) }
-        return known || loaded ? line : ExtensionLine("")
+    private func line(_ line: MoreLine, known: Bool) -> MoreLine {
+        guard store.connection == .online else { return MoreLine(L10n.tr(store.statusText)) }
+        return known || loaded ? line : MoreLine("")
     }
 
-    private func card(_ title: String, _ page: ExtensionsPage, _ line: ExtensionLine, @ViewBuilder icon: () -> some View) -> some View {
+    private func card(_ title: String, _ page: MorePage, _ line: MoreLine, @ViewBuilder icon: () -> some View) -> some View {
         Button { open(page) } label: {
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.tr(title)).font(.body.weight(.semibold)).foregroundStyle(Palette.text)

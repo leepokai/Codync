@@ -84,17 +84,10 @@ private struct BrowserRow: View {
     let browser: BrowserState.Open
 
     var body: some View {
-        HStack(spacing: Space.s12) {
-            Image(systemName: "globe").font(.system(size: 17)).frame(width: 26)
-            VStack(alignment: .leading, spacing: Space.s2) {
-                Text(title)
-                Text(browser.label).font(.footnote).foregroundStyle(browser.needsYou ? Palette.attention : Palette.secondary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+        RowLabel { RowSymbol("globe") } words: {
+            Text(title)
+            Text(browser.label).font(.footnote).foregroundStyle(browser.needsYou ? Palette.attention : Palette.secondary)
         }
-        .foregroundStyle(Palette.text)
-        .contentShape(Rectangle())
     }
 }
 

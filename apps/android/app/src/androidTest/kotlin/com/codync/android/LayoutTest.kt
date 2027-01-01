@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.*
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -134,6 +136,134 @@ class LayoutTest {
         compose.onNode(hasTestTag("open-drawer") and hasStateDescription("Unread")).assertIsDisplayed()
     }
 
+    @Test fun aWideWindowHasTheListBesideThePage() = compose.withPreviewAccounts(computer) { accounts ->
+        val wide = DpSize(900.dp, 1000.dp)
+        val window = mutableStateOf(wide)
+        val roster = mutableStateOf(starting)
+        compose.runOnUiThread { accounts.showChats(emptyList()) }
+        compose.setContent {
+            // Which page shows is the account's.
+            val live by accounts.state.collectAsState()
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(window.value)) {
+                Hosted {
+                    CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage),
+                        mapOf(computer.id to roster.value), accounts)
+                }
+            }
+        }
+        val menu = compose.onNodeWithTag("open-drawer")
+        val lastRow = compose.onNodeWithText("Bot 5")
+        val threads = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Thread list"))
+        fun place(node: SemanticsNodeInteraction) = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        menu.assertDoesNotExist()
+        val list = place(lastRow)
+        assertTrue("the page starts where the list ends", list.right <= place(compose.onNode(chatTitle and hasText("Bot 1"))).left)
+        assertTrue("the tabs are the page's", list.right <= place(compose.onNode(tab("Bots"))).left)
+        // A row changes the chat beside it, and the list stays.
+        compose.onNodeWithText("Bot 3").performClick()
+        compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        lastRow.assertIsDisplayed()
+        // The threads have their own list, the cards the bots'.
+        compose.onNode(tab("Threads")).performClick()
+        threads.assertIsDisplayed()
+        lastRow.assertDoesNotExist()
+        menu.assertDoesNotExist()
+        compose.onNode(tab("More")).performClick()
+        lastRow.assertIsDisplayed()
+        threads.assertDoesNotExist()
+        menu.assertDoesNotExist()
+        // Made narrow, the window has the list under the page again.
+        compose.runOnUiThread { window.value = DpSize(412.dp, 892.dp) }
+        menu.assertIsDisplayed()
+        lastRow.assertDoesNotExist()
+        // Before there is a bot the page says how to make the first, or the list beside it, never both.
+        val invitation = compose.onNodeWithText("No bots yet")
+        compose.onNode(tab("Bots")).performClick()
+        // Caught up (`rev`): until then the open chat's bot may yet come back, and the page waits for it.
+        val current = buildJsonObject { put("startThread", true); put("rev", 0) }
+        compose.runOnUiThread { roster.value = starting.copy(bots = emptyList(), hello = current) }
+        invitation.assertIsDisplayed()
+        compose.runOnUiThread { window.value = wide }
+        invitation.assertIsDisplayed()
+    }
+
+    /** No drawer closes there and no tab changes over the list, which is all that closes its menus elsewhere. */
+    @Test fun aLinkClosesWhatTheListBesideThePageHasOpen() = compose.withPreviewAccounts(computer) { accounts ->
+        val context = mutableStateOf(app)
+        compose.setContent { Wide { CodyncApp(context.value, mapOf(computer.id to starting), accounts) } }
+        val ofTheBar = compose.onNodeWithText("New group chat")
+        val ofARow = compose.onNodeWithText("Edit profile")
+        fun openBars() = compose.onNodeWithContentDescription("New").performClick()
+        openBars()
+        ofTheBar.assertIsDisplayed()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Bots) }
+        ofTheBar.assertDoesNotExist()
+        compose.onNodeWithText("Bot 5").performTouchInput { longClick() }
+        ofARow.assertIsDisplayed()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 2, navigationPage = LinkPage.Bots) }
+        ofARow.assertDoesNotExist()
+        // What is opened after that stays.
+        openBars()
+        ofTheBar.assertIsDisplayed()
+    }
+
+    /** Nobody closes that list, which is when it takes up what came and moved elsewhere. */
+    @Test fun theListBesideThePageCatchesUpByItself() = compose.withPreviewAccounts(computer) { accounts ->
+        fun working(vararg titles: String) = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = titles.mapIndexed { at, title ->
+            WorkTask("task-$at", title = title, status = WorkStatus.Waiting, createdAt = at + 1L)
+        })))
+        val roster = mutableStateOf(working("Fix the login"))
+        compose.setContent { Wide { CodyncApp(app, mapOf(computer.id to roster.value), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        compose.onNodeWithText("Fix the login").assertIsDisplayed()
+        val newer = compose.onAllNodesWithText("Write the notes")
+        compose.runOnUiThread { roster.value = working("Fix the login", "Write the notes") }
+        compose.waitForIdle()
+        newer.assertCountEquals(0)
+        // Once nobody has touched the app for 10 seconds.
+        compose.waitUntil(60_000) { newer.fetchSemanticsNodes().isNotEmpty() }
+        newer.onFirst().assertIsDisplayed()
+    }
+
+    @Test fun theListAndThePageBesideItSayNothingTwice() = compose.withPreviewAccounts(computer) { accounts ->
+        val asked = app.copy(access = mapOf("studio" to AccessTicket("request", Long.MAX_VALUE, "123456", "studio", "key")))
+        val outdated = starting.copy(bots = emptyList(), hello = buildJsonObject { put("version", "2.0.0") })
+        compose.setContent { Wide { CodyncApp(asked, mapOf(computer.id to outdated), accounts) } }
+        val inTheList = hasAnyAncestor(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Bot list"))
+        // Each is found once: what has to be known first in the list, what waits for an answer on the page.
+        compose.onNodeWithText("Update Codync on Acceptance computer").assertIsDisplayed().assert(inTheList)
+        compose.onNodeWithText("Approve on Your computer").assertIsDisplayed().assert(!inTheList)
+    }
+
+    /** There a page's header has nothing at its start, only what stands at its end. */
+    @Test fun aPagesTitleKeepsTheMiddleBesideTheList() {
+        val second = Computer("fixture-computer-00002", "Second computer", "fixture")
+        compose.withPreviewAccounts(computer, second) { accounts ->
+            compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+            compose.setContent {
+                // What the tab shows is the account's.
+                val live by accounts.state.collectAsState()
+                Wide {
+                    CodyncApp(app.copy(computers = listOf(computer, second), threads = live.threads),
+                        mapOf(computer.id to busy, second.id to state.copy(computer = second, bots = emptyList())), accounts)
+                }
+            }
+            fun place(node: SemanticsNodeInteraction) = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            // The second of the three tabs stands in the page's middle.
+            val middle = place(compose.onNode(tab("Threads"))).center.x
+            // A header's button, which would move the title by half its width.
+            val slack = place(compose.onNodeWithContentDescription("New")).width / 4
+            compose.onNode(tab("Threads")).performClick()
+            assertEquals(middle, place(compose.onNodeWithTag("thread-title")).center.x, slack)
+            compose.onNode(tab("More")).performClick()
+            assertEquals(middle, place(compose.onNode(isHeading() and hasText("More"))).center.x, slack)
+        }
+    }
+
+    /** In a window with room for the list beside the page. */
+    @Composable private fun Wide(content: @Composable () -> Unit) =
+        DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 1000.dp))) { Hosted(content) }
+
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
         // A cold start: the link is counted while the account loads, before the tabs first show.
         val context = mutableStateOf(app.copy(loading = true))
@@ -216,7 +346,7 @@ class LayoutTest {
         val chats = mutableStateOf(own)
         compose.setContent {
             Hosted {
-                MainTabs(app.copy(chats = chats.value), listOf(state), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) { chat, _ ->
+                MainTabs(app.copy(chats = chats.value), listOf(state), accounts, {}, {}, {}, {}, { _, _ -> }, MorePlace(), {}, AppTab.Bots, {}) { chat, _ ->
                     Text("The chat of ${chat.selectedBot}")
                 }
             }
@@ -451,8 +581,8 @@ class LayoutTest {
         val front = mutableStateOf(AppTab.Threads)
         compose.setContent {
             Hosted {
-                MainTabs(app.copy(chats = chats.value), listOf(starting), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, front.value, { front.value = it }) { _, tabs ->
-                    tabs.leading()
+                MainTabs(app.copy(chats = chats.value), listOf(starting), accounts, {}, {}, {}, {}, { _, _ -> }, MorePlace(), {}, front.value, { front.value = it }) { _, tabs ->
+                    tabs.leading?.invoke()
                 }
             }
         }

@@ -22,7 +22,7 @@ public struct MarketplaceView: View {
     @State var section = MarketplaceSection.agents
     @State var showInstalled = false
     @State var showCredentials = false
-    @Environment(\.horizontalSizeClass) var sizeClass
+    @Environment(\.isWidePage) var isWide
 
     /// Each computer has its own marketplace (the `BotStore` in the environment).
     public init() {}
@@ -31,8 +31,6 @@ public struct MarketplaceView: View {
 
     var agents: [Backend] { model.marketAgents(matching: query) }
     var shownSkills: [MarketSkill] { skills.matching(query) }
-
-    private var installedCount: Int { model.installedConnectors.count + model.installedSkills.count }
 
     public var body: some View {
         page
@@ -67,7 +65,7 @@ public struct MarketplaceView: View {
             VStack(alignment: .leading, spacing: Space.s24) {
                 here
                 searchField
-                if sizeClass == .compact {
+                if !isWide {
                     VStack(alignment: .leading, spacing: Space.s8) {
                         TabChoice(selection: $section, options: MarketplaceSection.allCases.map { (id: $0, label: $0.title) })
                         sourceLine
@@ -86,7 +84,7 @@ public struct MarketplaceView: View {
                     Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                 }
             }
-            .padding(.horizontal, sizeClass == .compact ? Space.s20 : Space.s32)
+            .padding(.horizontal, isWide ? Space.s32 : Space.s20)
             .padding(.vertical, Space.s20)
             .frame(maxWidth: 980)
             .frame(maxWidth: .infinity)
@@ -98,9 +96,9 @@ public struct MarketplaceView: View {
     /// What the computer has already, and the keys kept there.
     private var here: some View {
         CardSection {
-            if installedCount > 0 {
+            if model.installedCount > 0 {
                 Button { showInstalled = true } label: {
-                    row {
+                    RowLabel {
                         HStack(spacing: -Space.s8) {
                             ForEach(Array(model.installedConnectors.prefix(3))) { c in
                                 ServiceLogo(website: nil, name: c.name, registryName: c.registryName, size: 26)
@@ -110,28 +108,17 @@ public struct MarketplaceView: View {
                             }
                         }
                     } words: {
-                        Text(L10n.fill(L10n.tr("{count} installed"), ["count": "\(installedCount)"]))
+                        Text(L10n.fill(L10n.tr("{count} installed"), ["count": "\(model.installedCount)"]))
                         Text(L10n.tr("Connectors & skills")).font(.footnote).foregroundStyle(Palette.secondary)
                     }
                 }
                 .buttonStyle(.plain)
             }
             Button { showCredentials = true } label: {
-                row { Image(systemName: "lock.shield").font(.system(size: 17)).frame(width: 26) } words: { Text(L10n.tr("Credentials")) }
+                RowLabel("Credentials", systemImage: "lock.shield", chevron: true)
             }
             .buttonStyle(.plain)
         }
-    }
-
-    private func row(@ViewBuilder icon: () -> some View, @ViewBuilder words: () -> some View) -> some View {
-        HStack(spacing: Space.s12) {
-            icon()
-            VStack(alignment: .leading, spacing: Space.s2) { words() }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
-        }
-        .foregroundStyle(Palette.text)
-        .contentShape(Rectangle())
     }
 
     /// One sentence for the open section, tucked under its tab.

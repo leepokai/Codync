@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,23 +64,26 @@ internal sealed interface TitleLine {
 }
 
 /**
- * A tab's header, that of a page in one and the drawer's: the [leading] button (the account, or Back), the [title] as given
+ * A tab's header, that of a page in one and the drawer's: the [leading] button (the account, or Back), if any, the [title] as given
  * over a quiet [line] about it (iOS `listTitle`), then the [actions], [between] them and [end] after them; while [searching], the
  * search field and Cancel, which [close]s it.
  */
-@Composable internal fun ListHeader(leading: @Composable () -> Unit, title: String, line: TitleLine?, searching: Boolean = false, query: String = "",
+@Composable internal fun ListHeader(leading: (@Composable () -> Unit)?, title: String, line: TitleLine?, searching: Boolean = false, query: String = "",
     setQuery: (String) -> Unit = {}, close: () -> Unit = {}, modifier: Modifier = Modifier, prompt: String = "Search", between: Dp = Space.s8, end: Dp = Space.s16,
     actions: (@Composable RowScope.() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(start = Space.s16, end = if (searching) Space.s16 else end).height(HEADER_BUTTON),
         verticalAlignment = Alignment.CenterVertically) {
         if (searching) ListSearchField(query, setQuery, prompt, close)
         else {
-            leading()
+            HeaderStart(leading)
             ListTitle(title, line, alone = actions == null)
             if (actions != null) Row(horizontalArrangement = Arrangement.spacedBy(between), content = actions)
         }
     }
 }
+
+/** The button at the start of a header; without one (the list stands beside the page) its place, so the title keeps the page's middle. */
+@Composable internal fun HeaderStart(leading: (@Composable () -> Unit)?) = if (leading != null) leading() else Spacer(Modifier.size(HEADER_BUTTON))
 
 /** In the middle of what the buttons leave; [alone] with the leading one, of the whole header as far as the words fit there. */
 @Composable private fun RowScope.ListTitle(title: String, line: TitleLine?, alone: Boolean) {
@@ -138,6 +142,13 @@ internal sealed interface TitleLine {
         Symbol(symbol, symbolModifier.alpha(if (enabled) 1f else 0.35f), size = symbolSize, tint = Palette.text)
     }
 }
+
+/** A header's glass button that opens a menu, where a [HeaderButton] acts at once. */
+@Composable internal fun HeaderMenu(symbol: String, title: String, items: () -> List<MenuItem>, modifier: Modifier = Modifier,
+    symbolSize: Dp = 22.dp, enabled: Boolean = true) =
+    DropdownMenu(items, modifier.size(HEADER_BUTTON).glass(Capsule()), enabled = enabled, label = title) {
+        Symbol(symbol, Modifier.alpha(if (enabled) 1f else 0.35f), size = symbolSize, tint = Palette.text)
+    }
 
 /** Opens the drawer, at the start of a tab's first page (iOS `DrawerButton`). [dot]: the highest of what the drawer lists beside what the
  *  tab shows. */

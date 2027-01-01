@@ -141,10 +141,11 @@ private class RosterBlock(private val context: Context, val key: String, private
     // The computers shown that can move a bot with a new message to the top: theirs to keep, so it reaches every device.
     val ordering = shown.filter { it.connection is LinkState.Ready && autoOrder(it.hello) != null }
     val byActivity = ordering.isNotEmpty() && ordering.all { autoOrder(it.hello) == true }
-    // Nothing moves under the finger while the drawer is open but what the user moves.
+    // Nothing moves under the finger while the list shows but what the user moves. A drawer is soon closed again, and opens with the
+    // rows in order; a list that stands catches up.
     val held = remember { HeldRows<List<ListLine>> { now, held -> now.standingAs(held, ListLine::key) } }
-    var loose by remember { mutableStateOf(false) }
-    if (!isShown) loose = false
+    val rests = rests(isShown && drawer.stands)
+    var loose by remember(isShown, rests) { mutableStateOf(false) }
     val layOut = { option: LayoutOption, on: Boolean ->
         Analytics.capture(AnalyticsEvent.ListLayoutChanged(LayoutList.Bots, option, on))
         when (option) {
@@ -239,7 +240,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     }
     val lines = if (isShown && !loose) {
         held.inPlace(now, listOf(search, movingComputer, grouped, collapsed, folded, openHidden, byStatus, workflows.map(ListLine::key), blocks.map(ListBlock::arrangement),
-            scopes.values.map { it.roster.reorder.moves }))
+            scopes.values.map { it.roster.reorder.moves }, rests))
     } else now.also { held.release() }
     val rows = lines.filterIsInstance<ListLine.Row>().groupBy(ListLine.Row::scope)
     for ((name, scope) in scopes) scope.roster.reorder.let { reorder -> reorder.held = rows[name].orEmpty().map { reorder.key(it.item.bot) } }
@@ -623,12 +624,10 @@ internal fun messagePreview(text: String): String {
 }
 
 @Composable private fun NewMenuButton(create: NewChats) {
-    DropdownMenu({
+    HeaderMenu("plus", "New", {
         listOf(MenuItem("New bot", icon = "plus", enabled = create.bot != null) { create.bot?.invoke() },
             MenuItem("New group chat", icon = "person.2", enabled = create.group != null) { create.group?.invoke() })
-    }, Modifier.size(44.dp).glass(Capsule()), enabled = create.bot != null, label = "New") {
-        Symbol("plus", Modifier.graphicsLayer { alpha = if (create.bot != null) 1f else 0.35f }, size = 30.dp, tint = Palette.text)
-    }
+    }, symbolSize = 30.dp, enabled = create.bot != null)
 }
 
 /** An agent's name: the one the computer gives it, else its product's. */

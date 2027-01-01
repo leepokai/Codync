@@ -14,7 +14,7 @@ struct BotsTab: View {
 
     var body: some View {
         NavigationStack {
-            page.toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
+            page.opens(app.drawer, "Bot list", dot: others)
         }
         // Another chat starts without the pages opened from the one before, and so does what stands in for a removed one.
         .id(accounts.selectionIsRemoved ? nil : accounts.selection)
@@ -26,7 +26,9 @@ struct BotsTab: View {
         } else if let chat = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: chat.computerId) {
             ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack,
                                                          returns: app.toStart[.bots, default: 0]))
-                .safeAreaBar(edge: .top, spacing: 0) { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    if !app.drawer.stands { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
+                }
                 .onTabRow()
                 .environment(store)
         } else {
@@ -35,12 +37,15 @@ struct BotsTab: View {
     }
 }
 
-/// Opens the bot list beside the page of the Bots and the More tab.
-struct BotListButton: View {
-    let others: NotificationDot?
-    @Environment(AppStore.self) private var app
-
-    var body: some View { DrawerButton("Bot list", dot: others) { app.drawer.open() } }
+extension View {
+    /// A tab's first page: its bar has the button that opens the list at its left, unless that stands there already.
+    func opens(_ drawer: Drawer, _ title: String, dot: NotificationDot?) -> some View {
+        toolbar {
+            if !drawer.stands {
+                ToolbarItem(placement: .topBarLeading) { DrawerButton(title, dot: dot) { drawer.open() } }
+            }
+        }
+    }
 }
 
 /// What the bot list begins with, on the page the app opens on too: a newer app, and the computers that wait for an update.
@@ -90,7 +95,8 @@ private struct RemovedComputerPage: View {
     }
 }
 
-/// The Bots tab before there is a bot: what its computers wait for, or how to make the first one.
+/// The Bots tab before there is a bot: what its computers wait for, or how to make the first one. A list that stands beside
+/// it says so itself.
 private struct NoChatPage: View {
     let shown: Set<ComputerID>
     @Environment(AppStore.self) private var app
@@ -99,9 +105,11 @@ private struct NoChatPage: View {
     var body: some View {
         let outdated = accounts.outdated(of: shown)
         ScrollView {
-            VStack(spacing: 0) {
-                UpdateNotices(outdated: outdated)
-                if outdated.isEmpty { EmptyRoster(shown: shown).padding(.horizontal, Space.s16) }
+            if !app.drawer.stands {
+                VStack(spacing: 0) {
+                    UpdateNotices(outdated: outdated)
+                    if outdated.isEmpty { EmptyRoster(shown: shown).padding(.horizontal, Space.s16) }
+                }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)

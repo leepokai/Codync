@@ -141,9 +141,9 @@ extension MarketplaceView {
 
     /// Two tiles across on a phone. One flexible column stretches each icon into a full-width card.
     private var agentColumns: [GridItem] {
-        sizeClass == .compact
-            ? [GridItem(.flexible(), spacing: Space.s10), GridItem(.flexible(), spacing: Space.s10)]
-            : [GridItem(.adaptive(minimum: 160), spacing: Space.s10)]
+        isWide
+            ? [GridItem(.adaptive(minimum: 160), spacing: Space.s10)]
+            : [GridItem(.flexible(), spacing: Space.s10), GridItem(.flexible(), spacing: Space.s10)]
     }
 }
 

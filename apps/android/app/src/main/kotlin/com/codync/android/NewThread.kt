@@ -138,7 +138,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
             ScrollEdge(Edge.Top, top + 56.dp)
             TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
-            Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading() }
+            Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading?.invoke() }
             Box(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4).onSizeChanged { callHeight = it.height }) { CallBarSlot() }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(top + GLASS_HEADER_HEIGHT)
                 .overTabs(tabs.room)) {

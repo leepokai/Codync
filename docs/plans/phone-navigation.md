@@ -22,7 +22,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: The third tab is a page of four cards in two columns: Workflows, Browser, Network, Extensions. Why: four things used now and then don't each need a tab, and Network was three taps deep.
 - 2026-12-31: The page that adds agents, connectors and skills is called Marketplace on every client, no longer Extensions. Why: the phones' third tab has that name, and one word for two places can't be explained. Replaced the same day by the next.
 - 2026-12-31: The page that adds agents, connectors and skills is called Extensions, with four squares, on every client. The name Marketplace and its puzzle piece (#1887) are taken back before any release had them. Why: people know the page by its own name and icon. Code and analytics keep `marketplace` for the page and `extensions` for where an event came from, as before.
-- 2026-12-31: That tab is called More and has four circles. Why: Extensions, with its four squares, is one of its cards, and two things can't share a name and a mark. The code's own names for its page (`ExtensionsTab`, `ExtensionsPage`) follow in the last part, so that the parts between keep to one name.
+- 2026-12-31: That tab is called More and has four circles. Why: Extensions, with its four squares, is one of its cards, and two things can't share a name and a mark. The code's own names for its page followed in the last part (`MoreTab`, `MorePage`), so that the parts between kept to one name.
 - 2026-12-31: Settings and Computers are the first two rows of the account's sheet, which the avatar opens. Why: a phone's settings are opened once a month, and the avatar is where people look for them.
 - 2026-12-31: What moves keeps its name and icon: Computers opens Computer management, with its gear, as before. Why: people find a page by them, so a new name or icon is a change of its own, asked for on its own.
 - 2026-12-31: A bot's row in the drawer has its name, and a second line only while there is something to know of it. No time, last message or "Online". Why: the row is there to find a bot, and the chat behind it says the rest.
@@ -35,6 +35,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: The drawer's header is laid out by us from system glass buttons. Why: a system toolbar 331 to 354 points wide drops the title, or folds Search and New into a menu.
 - 2026-12-31: A swipe is judged by where it would come to rest, never by a limit on its speed. Why: a limit missed gentle flicks in the prototype.
 - 2027-01-01: The model button stays in view, so the message box keeps its two rows: at rest, while the user types and over the keyboard. Why: the model is changed in the middle of a conversation, and a box that showed it only after a tap would put it one step away. The box of one row, which this plan had before, is not built.
+- 2026-12-31: In a wide window the list beside the page is the drawer's own, not the system's split view. Why: list and page stay as they are when the window is made narrow or wide, and both phones follow one rule.
 - 2026-12-31: The parts go tab bar first, drawer after. Why: each step leaves a whole app, and the drawer then has one bar to move instead of the system's.
 - 2027-01-01: The desktop's ＋ over its thread list opens a new thread as the last one started there was too, and each device keeps its own. Why: one button works by one rule on every client, and the choice names a computer, so no one host could keep it for all of them.
 
@@ -57,7 +58,8 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | built | #1970 |
 | The tabs give way while the user types or reads back | building | |
 | A call goes on across tabs, chats and threads, its bar at the top of every page | building | |
-| The list as a standing sidebar where the window is wide enough; what all this replaces is taken out | open | |
+| The list stands beside the page where the window is wide enough for both, on an iPad and a tablet | building | |
+| What all this replaces is taken out | open | |
 
 ## Open decisions
 

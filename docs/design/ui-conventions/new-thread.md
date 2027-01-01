@@ -5,7 +5,7 @@ description: Read when changing the page a thread starts from on iPhone or Andro
 # A new thread on the phones
 
 The Threads tab's page while a new thread stands in it ([when that is](phone-navigation.md#threads)). It is a chat nothing
-was said in yet, under the drawer's button alone.
+was said in yet, under the drawer's button alone, or under nothing in a [wide window](phone-navigation.md#a-wide-window).
 
 - **In the middle** who it is with: the bot's avatar (72 points; without a bot the agent's logo, 56) and **New thread
   with &lt;bot or agent&gt;** (title2, semibold). It shows whole, 8 clear of the bar and of the pills, or not at all:

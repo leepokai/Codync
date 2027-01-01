@@ -7,8 +7,9 @@ Part of [agent fallbacks](../agent-fallback.md#the-network): a failure while the
 the turn waits for the network.
 
 No agent says "offline": Claude's adapter answers a refused or unreachable API as `-32603` "API Error: Connection
-refused … (ECONNREFUSED)" with `errorKind: server_error` (an overload), and an agent that can't reach its sign-in
-server may say it's signed out. So before a failure moves on, the actor checks the network (`fallback::network`,
+refused … (ECONNREFUSED)" with `errorKind: server_error` (an overload), one that names no category passes on
+[words that read as an overload](error-words.md) too, and an agent that can't reach its sign-in server may say it's
+signed out. So before a failure moves on, the actor checks the network (`fallback::network`,
 `went_offline`): a TCP connection to `api.anthropic.com`, `chatgpt.com` or `1.1.1.1` on 443 (or to the proxy the agents go through, as `codync_agent::proxy::addresses` reads it:
 `HTTPS_PROXY`/`ALL_PROXY`, else the system proxy of macOS or Windows; a proxy set only in a bot's command or login profile isn't seen), 3 s each, any one answering being online; `CODYNC_NET_PROBE` (`host:port,…`) replaces them
 (the test hosts point it at their own port, `fallback_network_e2e` at a closed one). It's skipped for what only the

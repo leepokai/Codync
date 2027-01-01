@@ -13,7 +13,7 @@ this state only when they reach the same Codync account.
 
 Desktop and iOS show one section per selected computer, or no computer headings when
 only one is selected. On the phones what is pinned on any of them stands over those sections in one of its own
-([the bot list](../design/ui-conventions/phone-navigation.md#the-bot-list)); a pinned bot still moves only among its own
+([the bot list](../design/ui-conventions/phone-bot-list.md)); a pinned bot still moves only among its own
 computer's. Drag a section heading to reorder it. Desktop also supports
 Alt+Up/Down on the heading; iOS exposes Move up/down accessibility actions.
 Filtering, folding and ordering are device-local preferences. The iPhone and each
@@ -104,15 +104,13 @@ phones only while a shown online computer has `hello.autoOrder`), the TUI in the
 A bot or group chat can be in one section, a name the user picks (`section`, set with `updateBot`;
 `renameSection` renames, merges into another section's name, or removes one; `host/src/hub/sections.rs`).
 The host trims the name, treats an empty one as none, and refuses one over 40 characters or with a
-control character. The roster shows the lead and pinned rows first, then each section under its header
+control character. The roster shows pinned rows first, then each section under its header
 in device-local order, initially sorted by name (the way the device's language sorts; the terminal UI sets case and accents aside but
 has no per-language rules, so Swedish "å" sorts as "a" there), then rows in no section (under a "Bots"
 label when there are sections, on the phones also right under pinned rows); inside a section rows keep the order above. A section exists while
 a bot is in it. A bot's menu has Move to section and a section header's menu has Rename section and
 Remove section, offered on the desktop, iPhone and Android once the host's `hello` came (their `minHost` is 2.58.1, past 2.32.0); the apps show the change at once and put
-it back when the host refuses it. The lead stays on top, outside sections, and its menus offer no
-Move to section. A
-pinned bot keeps its section and shows in it again once unpinned; hidden bots keep
+it back when the host refuses it. A pinned bot keeps its section and shows in it again once unpinned; hidden bots keep
 theirs, listed last under their own Hidden heading, where they don't move and can't be pinned or moved to a section
 until they return ([UI conventions](../design/ui-conventions.md)). Each device folds sections for itself, by name: renaming or removing a folded section on
 this device takes its fold along (a merge folds the section it joins; an unfolded section changes

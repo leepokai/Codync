@@ -1352,6 +1352,7 @@ async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_check
     host.restart(|_| {}).await;
     let info = host.call("workflow", json!({"id":id})).await;
     assert_eq!(info["workflow"]["location"]["readOnly"], true, "{info}");
+    assert_eq!(info["workflow"]["location"]["file"], list["files"][0]["path"]);
     let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"first","args":{"value":"expected"}})).await;
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "expected", "{done}");

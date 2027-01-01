@@ -1,3 +1,4 @@
+import CodyncKit
 import SwiftUI
 
 /// A glass pill that stands over a message box: a mark and a word or two.

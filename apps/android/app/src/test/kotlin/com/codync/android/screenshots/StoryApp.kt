@@ -391,7 +391,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
             val results = listOf("drag at the edge", "drag in the middle", "tap").map { how -> "$how: ${gesture(i, how)}" }
             "KEYBOARD|$name|$label|${results.joinToString("|")}"
         }
-        if (lines.isNotEmpty()) throw AssertionError(lines.joinToString("\n", "\n"))
+        if (lines.isNotEmpty()) throw AssertionError(lines.joinToString("\n", "\n") + System.getProperty("walk").orEmpty())
     }
 
     private fun fields() = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
@@ -423,6 +423,8 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
             settle()
             val left = fields().size <= i
             val away = !typesIn(i)
+            if (how == "tap" && !away) System.setProperty("walk", System.getProperty("walk").orEmpty() + "\nWALKSTAYS focused: " + compose.onAllNodes(androidx.compose.ui.test.isFocused()).fetchSemanticsNodes().map { it.config.toString().take(160) } +
+                " touch mode: " + (compose.onRoot().fetchSemanticsNode().root as androidx.compose.ui.platform.ViewRootForTest).view.isInTouchMode)
             ime(false)
             if (left) return "PAGE LEFT at $n"
             if (away) return if (n == 0) "away" else "away at $n"

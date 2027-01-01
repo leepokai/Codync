@@ -269,8 +269,8 @@ const plainStores = (roster: RosterItem[]) =>
 /**
  * Beside the list: the thread picked there, in the chat's form (`ThreadChat`); one that still waits for a place says
  * so. With none picked,
- * or one whose task left its bot's box, the page a new thread starts from (`ThreadStart`, with the bot `starting` names, else as the last one
- * started here, else no bot where the computer allows it, else the lead bot; each `+` opens it anew: the `key`), or the page's mark where no bot can start one.
+ * or one whose task left its bot's box, the page a new thread starts from (`ThreadStart`, as the last one started here was or with the bot `starting`
+ * names, else no bot where the computer allows it, else the lead bot), or the page's mark where no bot can start one.
  */
 export function ThreadDetail({ roster, picked, pick, starting, start, openChat }: {
   roster: RosterItem[]
@@ -302,8 +302,8 @@ export function ThreadDetail({ roster, picked, pick, starting, start, openChat }
     )
   }
   const bots = threadBots(roster)
-  // A thread starts with the bot `starting` names, or the last one started here where it names none (the header's +); with `botId` '', the
-  // box of threads without a bot or a bot that can't, with none, on its computer where it can, else the first computer that can.
+  // A thread starts with the bot `starting` names (none, from the header's +: the last thread's); otherwise (`botId` '' or the box of threads
+  // without a bot) with none, on its computer where it can, else the first computer that can.
   const plainOn = plainStores(roster)
   const at = starting ?? last?.ref ?? null
   const chosen = bots.find((r) => sameRef(r.ref, at))
@@ -327,10 +327,7 @@ export function ThreadDetail({ roster, picked, pick, starting, start, openChat }
         of={first}
         last={!starting && last && sameRef(last.ref, first.ref) ? openedSetup(last.setup, first.bot) : undefined}
         choose={(ref, none) => start(none ? { computerId: ref.computerId, botId: '' } : ref)}
-        started={(ref, taskId, setup) => {
-          setLast({ ref: first.ref, setup })
-          pick({ ref, taskId })
-        }}
+        started={(ref, taskId, setup) => { setLast({ ref: first.ref, setup }); pick({ ref, taskId }) }}
       />
     </StoreContext.Provider>
   )

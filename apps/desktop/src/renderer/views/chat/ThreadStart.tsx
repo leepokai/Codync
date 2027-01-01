@@ -63,10 +63,9 @@ export function ThreadStart({ bots, computers = [], of, last, choose, started, b
   /** The connected computers a thread without a bot may start on, one item each: picked in the Computer menu. */
   computers?: RosterItem[]
   of: ThreadWith
-  /** What it opens with where it opens as the last thread was; else all is the bot's own. */
+  /** What it opens with where it opens as the last thread was (the `setup` `started` was told); else all is the bot's own. */
   last?: ThreadSetup
   choose: (ref: BotRef, plain?: boolean) => void
-  /** `setup`: what the next one may open with. */
   started: (ref: BotRef, taskId: string, setup: ThreadSetup) => void
   /** What every thread started here carries besides the choices (a workflow it builds). */
   base?: ThreadSetup
@@ -174,7 +173,7 @@ export function ThreadStart({ bots, computers = [], of, last, choose, started, b
     { title: 'Browse other folders', icon: 'folder', divider: true, action: () => setBrowsing(true) },
   ]
 
-  // On another agent than its bot's threads start on, a thread starts from that agent's own defaults.
+  // On another agent than its bot's, a thread starts from that agent's own defaults.
   const own = bot && backend === first.backend ? threadsAgent(bot) : null
   const approval = setup.approval ?? (bot && own ? { mode: bot.threadMode ?? bot.mode } : PLAIN_APPROVAL)
   const ways = useModeMenu(approval.mode, models, (mode) => change({ approval: { mode } }))

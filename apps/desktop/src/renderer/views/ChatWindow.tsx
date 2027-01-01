@@ -277,7 +277,8 @@ function ChatSplitView() {
   const [opening, setOpening] = useState(0)
   const startThread = (ref: BotRef | null) => {
     setStarting(ref)
-    setOpening((n) => n + 1)
+    // Each + opens the page anew, but for one whose thread is on its way: that one waits for the answer and shows it.
+    if (!stores.some((s) => s.startingThreads)) setOpening((n) => n + 1)
     setPicked(null)
   }
   const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight })

@@ -193,4 +193,5 @@ const ownStatus = (line: string, actions: PickerStatus['actions']): PickerStatus
 /** What a thread runs on as its model panel picks it: the agent and login, and the model. */
 interface ThreadPick { login: Login; model: ModelPick }
 
-const samePick = (a: ThreadPick, b: ThreadPick) => sameLogin(a.login, b.login) && sameModel(a.model, b.model)
+const samePick = (a: ThreadPick, b: ThreadPick) =>
+  sameLogin(a.login, b.login) && sameModel(a.model, b.model)

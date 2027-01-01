@@ -136,7 +136,10 @@ final class AppStore {
     private(set) var contextID: String
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
-    var tab = AppTab.bots
+    var tab = AppTab.bots {
+        didSet { if tab != .bots { accounts.cancelVoiceCallRequests() } }
+    }
+
     /// The bot list, under the page at its left.
     let drawer = Drawer()
     /// A page opened from the Bots tab's chat stands over it; set to false, it closes.
@@ -201,8 +204,18 @@ final class AppStore {
     /// The computer the More tab's cards and pages are about.
     var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
 
-    /// Puts aside the sheets over the tabs and the drawer beside them, for what a link, an alert or a shortcut opens.
-    private func clearTheWay() {
+    /// Opens what a link, an alert or a shortcut leads to, in place of the sheets over the tabs and the drawer beside them. A
+    /// sheet still on its way up arrives first: the system never draws a page pushed under it meanwhile.
+    private func replaceSheets(_ open: @escaping () -> Void) {
+        let replace = { [self] in
+            closeSheets()
+            open()
+        }
+        guard let rising = Self.risingSheet?.transitionCoordinator else { return replace() }
+        rising.animate(alongsideTransition: nil) { _ in replace() }
+    }
+
+    private func closeSheets() {
         account.showSwitcher = false
         showComputers = false
         showUsage = false
@@ -210,12 +223,19 @@ final class AppStore {
         drawer.close(.left)
     }
 
+    /// The sheet on its way up, over the tabs or over another one.
+    private static var risingSheet: UIViewController? {
+        let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        return sequence(first: window?.rootViewController) { $0?.presentedViewController }.compactMap(\.self).first(where: \.isBeingPresented)
+    }
+
     /// Opens a bot's chat on the Bots tab, in place of the page that may stand over it.
     func show(_ ref: BotReference) {
-        clearTheWay()
-        tab = .bots
-        chatCovered = false
-        accounts.selection = ref
+        replaceSheets { [self] in
+            tab = .bots
+            chatCovered = false
+            accounts.show(ref)
+        }
     }
 
     /// Opens the chat of the bot tapped in the drawer.
@@ -226,17 +246,19 @@ final class AppStore {
 
     /// Opens a thread over the Threads tab's list, once its computer has it.
     func show(_ link: ThreadDeepLink) {
-        clearTheWay()
-        pendingThread = link
-        tab = .threads
+        replaceSheets { [self] in
+            pendingThread = link
+            tab = .threads
+        }
     }
 
     /// Opens the More tab at `pages`, on one computer.
     func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
-        clearTheWay()
-        extensionsComputer = computerId
-        extensions = pages
-        tab = .more
+        replaceSheets { [self] in
+            extensionsComputer = computerId
+            extensions = pages
+            tab = .more
+        }
     }
 
     /// Opens the workflows of one computer, and one of them (at one run, or one step's) when `workflowId` is set.
@@ -361,11 +383,9 @@ final class AppStore {
             showExtensions([.marketplace], on: currentStore?.computer.id)
         // Both over the tab in front, which stays as it was.
         case "usage":
-            clearTheWay()
-            showUsage = true
+            replaceSheets { [self] in showUsage = true }
         case "computers":
-            clearTheWay()
-            showComputers = true
+            replaceSheets { [self] in showComputers = true }
         case "screen":
             currentStore?.screenRequest = ScreenRequest()
         case "workflows":

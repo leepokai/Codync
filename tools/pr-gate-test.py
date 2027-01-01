@@ -74,6 +74,11 @@ assert gate.ci([ok, claude_review]) == ("pass", [])
 assert gate.ci([ok, {**claude_review, "status": "IN_PROGRESS", "conclusion": ""}]) == ("pending", [])
 assert gate.ci([ok, {**claude_review, "workflowName": "CI"}]) == ("fail", ["review"])
 assert gate.ci([ok, {**claude_review, "name": "post"}]) == ("fail", ["post"])
+# Nor does a look at Android's screens somebody asked for on the branch, failed or cut short; the emulators' job in the
+# same workflow does.
+screens = {**failed, "workflowName": "Android e2e", "name": "screens"}
+assert gate.ci([ok, screens]) == ("pass", []) == gate.ci([ok, {**screens, "conclusion": "CANCELLED"}])
+assert gate.ci([ok, {**screens, "name": "Android emulator · 1 of 1"}]) == ("fail", ["Android emulator · 1 of 1"])
 
 # A run cancelled for a newer one on the same head stays in the rollup (#1042: opened, then edited a second later). It is
 # left out only when that newer run's same job succeeded.
@@ -188,12 +193,31 @@ for path in ("apps/ios/App/Push.swift", "apps/ios/Kit/Sources/CodyncUI/Browser/B
 assert gate.missing([{**rules, "conclusion": "SKIPPED"}], "dev", "fix(ios): x", ["apps/ios/App/Push.swift"]) == [
     "Prove / prove", "iOS lint / swiftlint"]
 assert gate.missing([], "dev", "feat(ios): x", ["apps/ios/WhatsNew.md", "apps/screen-macos/Screen.swift", "tools/swiftlint/run.mjs"]) == []
-# The workflow has that name and job, and starts for every file that asks for it: the gate never waits for a check that
-# doesn't come.
-ios_lint = (pathlib.Path(__file__).resolve().parent.parent / ".github/workflows/ios-lint.yml").read_text()
-assert ios_lint.startswith("name: iOS lint\n") and "\njobs:\n  swiftlint:\n" in ios_lint
-for glob in gate.PATH_CHECKS["iOS lint", "swiftlint"]:
-    assert f'"{glob.replace("/*", "/**/*")}"' in ios_lint, glob
+
+# A change to the host needs its push's two lints. The label ready-to-merge, put on by hand while that run went, cancelled
+# it and started one that skips them: every check counts as passed, and the gate still waits for a head they pass on.
+def host_run(run, conclusion, jobs=("lint", "lint for Windows")):
+    return [prove_run(run, conclusion, f"0{run}:00", name=job, workflow="codync-host") for job in jobs]
+
+
+labeled = [*host_run(2, "SKIPPED"), *host_run(2, "SUCCESS", ["test"])]
+by_hand = [*host_run(1, "CANCELLED"), *labeled]
+assert gate.ci(by_hand, {2}) == ("pass", [])
+for path in ("host/src/hub.rs", ".github/workflows/host.yml"):
+    assert gate.missing(by_hand, "dev", "feat(host): x", [path]) == ["codync-host / lint", "codync-host / lint for Windows"], path
+    assert gate.missing([*host_run(1, "SUCCESS"), *labeled], "dev", "feat(host): x", [path]) == [], path
+# host.yml starts for the iPhone's language files too, which need neither lint.
+assert gate.missing([], "dev", "feat(ios): x", ["apps/ios/Kit/Sources/CodyncKit/Resources/Languages/de.json"]) == []
+# Each of these workflows has that name and job, and starts for every file that asks for it (its `**` is the gate's `*`):
+# the gate never waits for a check that doesn't come.
+workflows = (pathlib.Path(__file__).parents[1] / ".github/workflows").glob("*.yml")
+by_name = {text.partition("\n")[0]: text for text in map(pathlib.Path.read_text, workflows)}
+for (workflow, job), globs in gate.PATH_CHECKS.items():
+    trigger, jobs = by_name[f"name: {workflow}"].split("\njobs:")
+    assert jobs.count(f"\n  {job}:\n") + jobs.count(f"\n    name: {job}\n") == 1, (workflow, job)
+    starts_for = trigger.split("  pull_request:\n")[1].split("paths: [")[1].split("]")[0].replace("/**/*", "/**")
+    for glob in globs:
+        assert f'"{glob.replace("/*", "/**")}"' in starts_for, (workflow, glob)
 assert gate.proven([prove, proof], ["host/src/a.rs"])
 assert not gate.proven([prove, {**proof, "conclusion": "SKIPPED"}], [])
 for path in (".github/workflows/x.yml", "tools/pr-prove.mjs", "tools/temp-home.mjs", "tools/after-code-change/plan.mjs"):
@@ -266,17 +290,6 @@ assert gate.unhandled([], [outside, comment(f"False positive: {link}0 is guarded
 assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nNo findings outside the diff remain.")]) == []
 assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nsomething new")])[0]["url"].endswith("issuecomment-1")
 assert gate.unhandled([], [comment(outside["body"], "someone")]) == []
-
-
-# Screens CI found changed are named until a person says why these very changes were made; the newest pictures count.
-CI_USER = "github-actions[bot]"
-listed = comment("<!-- ui-screenshots desktop:0123456789ab android:ba9876543210 -->\n### Desktop", CI_USER)
-assert gate.unexplained([]) == [] == gate.unexplained([comment("<!-- ui-screenshots -->\nNo screen changed.", CI_USER)])
-assert gate.unexplained([listed]) == ["android", "desktop"]
-assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->\nWhy", ME)]) == ["android"]
-assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:aaaaaaaaaaaa android:ba9876543210 -->", ME)]) == ["desktop"]
-assert gate.unexplained([comment(listed["body"], ME), listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->", CI_USER)]) == ["android", "desktop"]
-assert gate.unexplained([comment("quoted: <!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]) == []
 
 
 def codex(status, login="chatgpt-codex-connector[bot]"):
@@ -460,7 +473,7 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
 
 
 # --final labels a pull request that passes but for its deferred final run, once; without it the gate only says so.
-def final_gh(labels, posted, rollup=None, commits=(), files={"host/src/x.rs": "modified"}):
+def final_gh(labels, posted, rollup=None, commits=(), files={"tools/x.py": "modified"}):
     def fake(*args):
         if args[:2] == ("pr", "view"):
             return {"headRefOid": head, "headRefName": "feat/x", "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
@@ -697,9 +710,9 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",), rebased=(), runs=None):
+def gated(base="dev", paths=("tools/x.py",), comments=(), repository=(notice,), status="COMPLETED", checks=(), rebased=(), runs=(started(HEAD_AT, branch="feat/x"),)):
     """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error, `runs`
-    the head's workflow runs (started()) instead of one of each of `workflows`."""
+    the head's workflow runs (started())."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
         if args[:2] == ("pr", "view"):
@@ -708,9 +721,8 @@ def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notic
         if "/collaborators/" in path:
             return {"permission": "admin"}
         if "/actions/runs?" in path:
-            return [{"id": i, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1, **run}
-                    for i, (name, run) in enumerate([("CI", r) for r in runs] if runs else
-                                                    [(w, started(HEAD_AT, branch="feat/x")) for w in workflows], 1)]
+            return [{"id": i, "name": "CI", "status": "completed", "conclusion": "success", "run_attempt": 1, **run}
+                    for i, run in enumerate(runs, 1)]
         if "/issues/comments?" in path:
             assert status == "COMPLETED", "read the repository while checks still run"
             if isinstance(repository, Exception):
@@ -755,13 +767,6 @@ s = gated(comments=[reading], runs=[minutes_ago(45, "workflow_dispatch"), minute
 assert not s["waited_out"] and not s["ready"] and not s["settled"] and gate.busy(s), s
 s = gated(comments=[reading], runs=[minutes_ago(50, "workflow_dispatch"), minutes_ago(45)])
 assert s["waited_out"] and s["ready"], s
-changed_screens = [comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]
-s = gated(comments=changed_screens, workflows=("CI", "UI screenshots"))
-assert s["ready"] and s["pictures"] == ["desktop"]
-# Every change a picture can show taken back: CI draws nothing on this head, so nobody could explain the older list.
-assert gated(comments=changed_screens)["pictures"] == []
-# A release gathers changes whose own pull requests said why.
-assert gated("main", comments=changed_screens, workflows=("CI", "UI screenshots"))["pictures"] == []
 # A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then).
 s = gated(paths=("tools/pr-gate.py",))
 assert s["ready"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5
@@ -872,7 +877,7 @@ assert code == 2 and ' waiting=ci,missing,greptile missing="iOS lint / swiftlint
 s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "missing": ["iOS lint / swiftlint"]}
 gate.judge(s)
 code, out, *_ = watched([s], budget=0)
-assert code == 2 and ' missing="iOS lint / swiftlint (never started: merge origin/dev in and push)" details=' in out, out
+assert code == 2 and ' missing="iOS lint / swiftlint (no run of it is coming: merge origin/dev in and push)" details=' in out, out
 code, out, *_ = watched([failed], budget=0)
 assert code == 3 and out.startswith('GATE error pr=934 error="HTTP 502" ') and "rerun=" in out, out
 # A moved head and fork runs awaiting approval end the watch at once.
@@ -891,11 +896,6 @@ for change, code_want, want in (({}, 0, "GATE ready pr=934 head=aaaaaaa ci=pass 
     gate.judge(s)
     code, out, *_ = watched([s])
     assert code == code_want and out.startswith(want), out
-# Changed screens nobody has explained are named in the line, and the gate passes all the same.
-s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "pictures": ["android", "desktop"]}
-gate.judge(s)
-code, out, *_ = watched([s])
-assert code == 0 and " pictures=unexplained:android,desktop details=" in out, out
 # What waits for a Mac's walk names the files and the command that says what to do.
 s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "mac": swift * 5, "final": True}
 gate.judge(s)

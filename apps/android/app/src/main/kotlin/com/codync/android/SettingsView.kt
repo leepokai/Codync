@@ -29,17 +29,17 @@ import com.codync.android.design.*
  * analytics, Start over; iOS `SettingsView`). Each computer's own settings (voice chat, push, connection, hidden bots) are
  * on the page beside it, Computer management (`ComputersView`).
  */
-@Composable internal fun SettingsView(state: AccountContext, computers: List<AppState>, store: AccountStore, open: (AccountPage) -> Unit) {
+@Composable internal fun SettingsView(state: AccountContext, computers: List<AppState>, store: AccountStore, status: () -> Unit, usage: () -> Unit) {
     val uri = LocalUriHandler.current
     var confirmStartOver by remember { mutableStateOf(false) }
     var aboutAnalytics by remember { mutableStateOf(false) }
     CardForm {
         CardSection {
-            row { RowLabel("Show status", "rectangle.stack.fill", chevron = true, modifier = Modifier.plainButton { open(AccountPage.State) }) }
+            row { RowLabel("Show status", "rectangle.stack.fill", chevron = true, modifier = Modifier.plainButton(action = status)) }
         }
         computers.firstOrNull { it.computer.id == state.currentComputerId }?.let { current ->
             CardSection {
-                row { Box(Modifier.testTag("settings-usage").plainButton { open(AccountPage.Usage) }) { UsageSummary(current) } }
+                row { Box(Modifier.testTag("settings-usage").plainButton(action = usage)) { UsageSummary(current) } }
             }
         }
         AppearanceSettings()

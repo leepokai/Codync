@@ -2,9 +2,9 @@ import CodyncKit
 import SwiftUI
 
 /// What can be done to a thread, in its row's long press and its page's ⋯ (the desktop's `threadMenuItems`, Android's
-/// `threadMenuItems`): where it goes (its thread, its pull request, its bot's chat and details, its account's usage) and
-/// renaming it, what its bot's box does with it (Switch back first, while its thread runs on a fallback), what can be
-/// copied, and Drop last. A place leaves out what it shows already.
+/// `threadMenuItems`): where it goes (its thread, its pull request, its bot's chat and details) and renaming it, what
+/// its bot's box does with it (Switch back first, while its thread runs on a fallback), what can be copied, and Drop
+/// last. A place leaves out what it shows already.
 @MainActor struct ThreadMenu {
     let task: WorkTask
     let bot: Bot
@@ -17,8 +17,6 @@ import SwiftUI
     var openThread: (() -> Void)?
     var openChat: (() -> Void)?
     var details: (() -> Void)?
-    /// Opens how much of its plan its account has used; only its own page has that sheet.
-    var usage: (() -> Void)?
     /// Nil where the computer can't rename threads (an older host).
     var rename: (() -> Void)?
     let openPull: (PullRequest) -> Void
@@ -45,7 +43,6 @@ import SwiftUI
             go.append(MenuItem(task.asksInChat ? "Answer in chat" : "Open chat", icon: "bubble.left", action: openChat))
         }
         if !bot.plain, let details { go.append(MenuItem("Details", icon: "sidebar.right", action: details)) }
-        if let usage, let plan = task.plan { go.append(MenuItem("Usage", icon: "chart.bar.fill", detail: plan.line(), action: usage)) }
         let back = switchBack.map { [MenuItem($0.title, icon: "arrow.uturn.backward", verbatim: true, enabled: enabled, action: $0.action)] } ?? []
         let inBox = back + actions.filter { $0 != .drop }.map { action in
             MenuItem(action.title, icon: action.symbol, destructive: action.destructive, enabled: enabled) { act(action) }

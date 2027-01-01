@@ -2,8 +2,9 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// A computer's heading above its bots: badge and name, what is wrong when it can't be reached or used, and while folded
-/// the highest dot of its bots' chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on this device).
+/// A computer's heading above its bots: badge, name and connection (the symbol of its route alone while it is online), and
+/// while folded the highest dot of its bots' chats. Tap folds its bots away; touch and hold, then drag, moves the computer (on
+/// this device).
 struct ComputerSection: View {
     let store: BotStore
     let empty: Bool
@@ -14,7 +15,6 @@ struct ComputerSection: View {
     let move: (ComputerID, Int) -> Void
     /// Reconnect now; nil unless it reads Offline.
     let reconnect: (() -> Void)?
-    @Environment(AccountStore.self) private var accounts
     /// Reconnect was pressed: a spinner stands in its place while that attempt runs.
     @State private var reconnecting = false
 
@@ -33,7 +33,7 @@ struct ComputerSection: View {
         .padding(.top, Space.s8)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityLabel([store.hostName, trouble, shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
+        .accessibilityLabel([store.hostName, L10n.tr(store.statusText), shownDot.map { L10n.tr($0.label) }].compactMap(\.self).joined(separator: ", "))
         .accessibilityValue(L10n.tr(collapsed ? "Collapsed" : "Expanded"))
         .accessibilityHint(L10n.tr("Double-tap to fold or expand. Touch and hold, then drag to reorder on this device."))
         .accessibilityAction(named: L10n.tr(collapsed ? "Expand" : "Collapse"), toggle)
@@ -46,24 +46,26 @@ struct ComputerSection: View {
     }
 
     private var shownDot: NotificationDot? { collapsed ? dot : nil }
-    private var trouble: String? { accounts.trouble(store).map { L10n.tr($0) } }
 
     private var heading: some View {
         HStack(spacing: Space.s6) {
             ComputerBadge(store.computer, size: 18)
-            // What is wrong stands before the heading's buttons; under the name where both don't fit.
+            // The connection sits at the trailing edge, before the heading's buttons; under the name where both don't fit.
             WordsRow(spacing: Space.s8) {
                 Text(store.hostName)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Palette.secondary)
                     .lineLimit(1)
             } beside: {
-                if let trouble {
-                    Text(trouble)
+                if let status = store.statusUnlessOnline {
+                    Text(L10n.tr(status))
                         .font(.footnote)
                         .foregroundStyle(store.isUnreachable ? Palette.attention : Palette.tertiary)
                         .contentTransition(.opacity)
                 }
+            }
+            if store.connection == .online {
+                RouteIcon(route: store.hostRoute, cloud: store.computer.cloud).font(.footnote).foregroundStyle(Palette.tertiary)
             }
             if let shownDot {
                 NotificationDotView(shownDot).padding(.leading, Space.s4).transition(.opacity)

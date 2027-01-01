@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
@@ -49,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.codync.android.core.Bot
@@ -77,6 +79,7 @@ import com.codync.android.core.threadDraftKey
 import com.codync.android.core.threadTranscript
 import com.codync.android.core.waitingCard
 import com.codync.android.core.toldLine
+import com.codync.android.core.quickAction
 import com.codync.android.core.whereLine
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
@@ -91,18 +94,18 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * user's messages and the thread's replies as the chat's bubbles, what it put in the bot's chat (a card to answer, a file,
  * an artifact) as the chat's own rows, what it was told folded on top, and while it works the chat's working line with
  * its steps. It stands on the Threads tab as [tabs] say, or with none in the bot's details, whose page [back] leaves. On top: the button to
- * the thread list, or Back, the bot (a thread without a bot: its agent) and the title over how it stands, on the tab's first page ＋ ([start];
- * null while no computer can start a thread), and ⋯ (Rename, Open chat ([openChat]; none in the details), Details ([openDetails], the bot's
- * details; none for a thread without a bot, nor inside them), Usage, Stop, Try again, copy, Drop). A plan thread adds `Planning · read only`
- * under the title and its links to the work started from it (a working thread: to its plan), which open those threads
- * ([openThread]). Under it: what it has open ([ThreadPills]: its browser, its pull request, its plan) over the chat's
- * composer writing to the thread, with the agent it runs on and where it works; for a routine's run or another bot's
- * request, why it is read only, and Stop while it runs. The transcript is fetched as it opens and kept current from the
- * computer's events (`AppStore.loadThread`). [last]: the task as it was last seen, shown while its bot's work lacks it.
+ * the thread list, or Back, the bot (a thread without a bot: its agent) and the title over how it stands, its pull request, and one capsule
+ * with Try again after a failure, the ring of its plan's usage, and ⋯ (Rename, Open chat ([openChat]; none in the details), Details
+ * ([openDetails], the bot's details; none for a thread without a bot, nor inside them), Stop, copy, Drop). A plan thread adds its plan to
+ * the capsule (a sheet with it), `Planning · read only` under the title and its links to the work started from it (a working thread: to its
+ * plan), which open those threads ([openThread]). Under it: the chat's composer writing to the thread, with the agent it runs on and where
+ * it works; for a routine's run or another bot's request, why it is read only, and Stop while it runs. The transcript is fetched as it
+ * opens and kept current from the computer's events (`AppStore.loadThread`). [last]: the task as it was last seen, shown while its bot's
+ * work lacks it.
  */
 @Composable internal fun ThreadChat(bot: Bot, taskId: String, state: AppState, store: AppStore, tabs: ChatOnTabs?,
     openDetails: ((DetailsRequest) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openThread: (String) -> Unit, back: () -> Unit,
-    openChat: ((WorkTask) -> Unit)? = null, last: WorkTask? = null, start: (() -> Unit)? = null) {
+    openChat: ((WorkTask) -> Unit)? = null, last: WorkTask? = null) {
     // Its tab stays alive behind another one, where nobody reads it: a notification opens another bot's chat on the Bots tab.
     val onScreen = LocalTabShown.current
     if (onScreen) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Thread))
@@ -149,8 +152,10 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         threadId?.let(store::watchThread)
         onDispose { threadId?.let(store::closeThread) }
     }
-    DisposableEffect(threadId, onScreen) {
-        if (threadId == null || !onScreen) return@DisposableEffect onDispose {}
+    // Nor is it read while the drawer covers it.
+    val read = onScreen && !LocalStandsAside.current
+    DisposableEffect(threadId, read) {
+        if (threadId == null || !read) return@DisposableEffect onDispose {}
         store.showThread(threadId)
         onDispose { store.hideThread(threadId) }
     }
@@ -200,7 +205,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + GLASS_HEADER_HEIGHT)
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
-        ScrollEdge(Edge.Top, headerBottom + 34.dp)
+        HeaderEdge(headerBottom, plan = task.kind == TaskKind.Plan || planLinks(task, bot.work).from != null)
         ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter))
         if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
         val details = openDetails?.takeIf { tabs != null }
@@ -208,7 +213,6 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
             openChat = openChat?.let { open -> { open(task) } },
             details = details?.let { open -> { open(DetailsRequest()) } },
-            usage = task.plan?.let { plan -> StatusAction(plan.line(translator())) { showingUsage = true } },
             rename = { naming = Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) } }.takeIf { state.renamesThreads },
             routineRunsTalk = state.routineRunsTalk,
             openLink = { uri.open(it, OutboundLink.PullRequest) }, run = { action ->
@@ -221,12 +225,12 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             }, home = state.home) {
             clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it))
         }
-        ThreadHeader(bot, task, state, showsWhere = !talks, tabs, back, start, actions, showWords = { showingWords = true },
-            Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), openThread = openThread)
-        if (tabs != null) Box(Modifier.padding(top = headerBottom + Space.s4)) { tabs.notices() }
+        ThreadHeader(bot, task, pr, state, showsWhere = !talks, tabs, back, actions, showUsage = { showingUsage = true }, showWords = { showingWords = true },
+            Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
             .then(if (tabs == null) Modifier else Modifier.overTabs(tabs.room))) {
-            ThreadFooter(bot, task, pr, state, store, talks, queued, online, showPlan = { planShown = PlanOpen(null) }) { confirming = true }
+            tabs?.requests?.invoke()
+            ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }
         }
     }) {
             // In the thread's own chat, the "Work · <title>" line under its cards says nothing new (iOS `WorkThreadLine`).
@@ -282,14 +286,14 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
 }
 
 /**
- * Under the thread: what its agent runs in the background and what it has open, then the chat's composer writing to it
- * ([talks]), with the agent it runs on and where it works; else, for a routine's run or another bot's request, why it is
- * read only, and Stop while it runs. [stop] asks first.
+ * Under the thread: what its agent runs in the background, then the chat's composer writing to it ([talks]), with the
+ * agent it runs on and where it works; else, for a routine's run or another bot's request, why it is read only, and Stop
+ * while it runs. [stop] asks first.
  */
-@Composable private fun ThreadFooter(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
-    online: Boolean, showPlan: () -> Unit, stop: () -> Unit) = Column {
+@Composable private fun ThreadFooter(bot: Bot, task: WorkTask, state: AppState, store: AppStore, talks: Boolean, queued: List<Entry>,
+    online: Boolean, stop: () -> Unit) = Column {
     BackgroundCapsule(task)
-    ThreadPills(bot, task, pr, state, store, showPlan)
+    task.thread?.let { BrowserCapsule(it, bot.name, state, store) }
     ThreadBox(bot, task, state, store, talks, queued, online, stop)
 }
 
@@ -371,10 +375,11 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
 /**
  * The button its tab gives it ([tabs]), else [back], the bot (a thread without a bot: the agent it runs on) and the task's title (a tap opens
  * [showWords]) over one quiet line (its status and how long its thread has run, then where it works when the composer's row doesn't say:
- * [showsWhere]), on the tab's first page ＋ ([start]), and ⋯ with all that can be done to it ([threadMenuItems] on [actions]).
+ * [showsWhere]), its pull request (a tap opens it), and one glass capsule (Claude's header): Try again once it failed or was stopped, the
+ * ring of its plan's usage (when the computer reads that plan; a tap opens [showUsage]), and ⋯ with the rest ([threadMenuItems] on [actions]).
  */
-@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, state: AppState, showsWhere: Boolean, tabs: ChatOnTabs?, back: () -> Unit, start: (() -> Unit)?,
-    actions: ThreadMenuActions, showWords: () -> Unit, modifier: Modifier, openThread: (String) -> Unit) {
+@Composable private fun ThreadHeader(bot: Bot, task: WorkTask, pr: PullRequest?, state: AppState, showsWhere: Boolean, tabs: ChatOnTabs?, back: () -> Unit,
+    actions: ThreadMenuActions, showUsage: () -> Unit, showWords: () -> Unit, modifier: Modifier, showPlan: () -> Unit, openThread: (String) -> Unit) {
     Row(modifier.fillMaxWidth().padding(top = Space.s6).padding(horizontal = Space.s16).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         if (tabs == null) GlassBackButton(back) else tabs.leading()
@@ -397,8 +402,38 @@ internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: 
             }
             PlanLines(task.kind == TaskKind.Plan, task.planHoldExplanation, planLinks(task, bot.work), openThread)
         }
-        if (tabs?.room != null) HeaderButton("plus", "New thread", enabled = start != null) { start?.invoke() }
-        DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(44.dp).glass(Capsule()).testTag("thread-more"), label = "More") {
+        pr?.let { PullChip(it) }
+        ThreadBarActions(bot, task, actions, showUsage, showPlan)
+    }
+}
+
+/**
+ * The scroll edge under the header, whose end is at [bottom]. At a large text size a [plan]'s line under the status stands
+ * past the edge's whole part, where messages read through it: that part then reaches down to its letters.
+ */
+@Composable private fun HeaderEdge(bottom: Dp, plan: Boolean) {
+    val height = bottom + 34.dp
+    if (plan && largeText()) ScrollEdge(Edge.Top, height, solid = (bottom - Space.s8) / height) else ScrollEdge(Edge.Top, height)
+}
+
+/** The header's capsule: a plan thread's plan, Try again after a failure, the ring of how much of its plan its account has used, and ⋯. */
+@Composable private fun ThreadBarActions(bot: Bot, task: WorkTask, actions: ThreadMenuActions, showUsage: () -> Unit, showPlan: () -> Unit) {
+    Row(Modifier.height(44.dp).glass(Capsule()).padding(horizontal = Space.s4), verticalAlignment = Alignment.CenterVertically) {
+        // A plan thread's plan, once it saved one.
+        task.planDoc?.let { PlanButton(it, showPlan) }
+        quickAction(task, bot.work, bot.maxThreads)?.let { quick ->
+            val label = tr(quick.title)
+            Box(Modifier.size(40.dp).testTag("thread-quick-action").clickable(enabled = actions.enabled, role = Role.Button) { actions.run(quick) }
+                .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+                Symbol(quick.symbol, size = 20.dp, tint = Palette.text)
+            }
+        }
+        task.plan?.let { plan ->
+            Box(Modifier.size(40.dp).testTag("thread-usage").clickable(role = Role.Button, onClick = showUsage), contentAlignment = Alignment.Center) {
+                UsageRing(plan)
+            }
+        }
+        DropdownMenu({ threadMenuItems(task, bot, actions) }, Modifier.size(40.dp).testTag("thread-more"), label = "More") {
             Symbol("ellipsis", size = 22.dp, tint = Palette.text)
         }
     }

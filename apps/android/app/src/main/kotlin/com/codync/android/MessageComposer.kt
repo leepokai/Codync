@@ -46,7 +46,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -131,9 +130,9 @@ import kotlinx.coroutines.launch
     }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Dictation stops with its chat or draft (another chat, an artifact's box) and when the box goes.
+    // Dictation stops with its chat or draft (another chat, an artifact's box) and when the box goes or its tab hides.
     val dictation = remember(draftKey) { Dictation(context, scope) }
-    DisposableEffect(dictation) { onDispose { dictation.stop() } }
+    OnLeave(dictation) { it.stop() }
     val receiver = fileReceiver(store, draftKey, importing || queuing)
     val online = state.actualConnection is LinkState.Ready
     val empty = current().isBlank() && files.isEmpty()
@@ -342,10 +341,11 @@ import kotlinx.coroutines.launch
 
 /**
  * The message box, or in its place the camera card ([camera], + → Camera), which grows out of the box's + and shrinks back
- * into it, also with Back; its photo goes to draft [draftKey].
+ * into it, also with Back and as its tab hides; its photo goes to draft [draftKey].
  */
 @Composable private fun BoxOrCamera(camera: Boolean, store: AppStore, draftKey: String, close: () -> Unit, box: @Composable () -> Unit) {
     BackHandler(camera, close)
+    OnLeave(Unit) { close() }
     val corner = TransformOrigin(0f, 1f)
     AnimatedContent(camera, transitionSpec = {
         if (targetState) (fadeIn(Motion.fade()) + scaleIn(Motion.layout(), 0.6f, corner)) togetherWith fadeOut(Motion.fade())

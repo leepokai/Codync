@@ -43,8 +43,8 @@ rest of Codync, with Reduce Motion support.
 
 ## Conversational setup and tools
 
-Every agent receives the `routines` MCP server automatically; no marketplace
-installation is needed. Its tools are `list_routines`, `save_routine`,
+Every agent receives the `routines` MCP server automatically; nothing is added in
+Extensions for it. Its tools are `list_routines`, `save_routine`,
 `set_routine_enabled`, `delete_routine`, `run_routine` and `routine_webhook`, plus
 `save_progress` and `read_progress` for a routine's [progress note](#progress-note)
 and `follow_up` and `cancel_follow_up` for [follow-ups](follow-ups.md), the bot's
@@ -187,10 +187,10 @@ cancels its pending work and drops any outcome still to be reported in its chat,
 
 Pending runs survive a restart. A run is claimed only when a thread takes it, using the latest saved instruction. A run in the box that a restart cut off goes on in
 its thread: on macOS and Linux, after a host stop that isn't a crash, in the same agent, which kept working through it
-([agents that outlive a host restart](../architecture/agent-shim.md)); otherwise in its thread's session when the thread can resume (its time limit counts again from there); when it can't, or the box
+([agents that outlive a host restart](../architecture/agent-shim.md)); otherwise in its thread's session when the thread can resume (its time limit counts again from there), or [from the start](chat-messages/turn-start.md#across-a-host-restart) if its agent hadn't heard it yet; when it can't, or the box
 lost the run, it becomes `interrupted` at once. A run an older host left running in the bot's chat (before every
 run was a task, or `recovering`) is one the box lost: it becomes `interrupted` at the first start after the update
-(`routines::from_the_chat`), and its chat turn isn't resumed. Either way the retry rules below still apply, and a run is never replayed from the start. Session recovery cannot
+(`routines::from_the_chat`), and its chat turn isn't resumed. Either way the retry rules below still apply, and a run its agent has heard is never replayed from the start. Session recovery cannot
 guarantee exactly-once external side effects; inspect the transcript before retrying
 an interrupted action.
 

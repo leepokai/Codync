@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,9 @@ internal val DrawerList.title: String get() = when (this) {
     DrawerList.Threads -> "Thread list"
 }
 
+/** The page this is in stands aside for the drawer: what comes to a chat there isn't read yet (iOS `standsAside`). */
+internal val LocalStandsAside = compositionLocalOf { false }
+
 /**
  * The [drawer] under a tab's [page], which moves aside as a whole (iOS `DrawerStage`), and its two lists: [bots], and once they have been
  * asked for [threads]. [swipes]: whether a swipe on the page opens it. All are placed anew at each step, not moved by a layer: a menu
@@ -69,7 +73,7 @@ internal val DrawerList.title: String get() = when (this) {
         DrawerPanel(drawer, DrawerList.Bots, bots)
         if (drawer.listsThreads) DrawerPanel(drawer, DrawerList.Threads, threads)
         Box(Modifier.fillMaxSize().absoluteOffset { IntOffset(drawer.x.roundToInt(), 0) }) {
-            Box(Modifier.fillMaxSize().readOut(!drawer.isShown)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, content = page) }
+            Box(Modifier.fillMaxSize().readOut(!drawer.isShown)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, LocalStandsAside provides drawer.isOpen, content = page) }
             if (drawer.isShown) PageEdge(drawer)
         }
     }

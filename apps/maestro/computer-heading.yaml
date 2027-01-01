@@ -1,5 +1,5 @@
-# A computer's heading in the bot list folds that computer's bots, by its name and by the chevron at its end, and says which
-# of the two it is. Headings show only with several computers, so pair the simulator with the worktree's sandbox and with a second
+# A computer's heading in the bot list folds that computer's bots, by its name and by the chevron at its end, and stays on
+# the list. Headings show only with several computers, so pair the simulator with the worktree's sandbox and with a second
 # host that has another name (docs/guides/dev-app.md#worktree-sandboxes: a second `codync-host serve --port <p>` with its
 # own CODYNC_HOME, named through `setComputerName`, then `pair` and `access approve`). Keep Group by computer on, the list
 # scrolled to the top and the first computer's own sections unfolded.
@@ -17,25 +17,34 @@ tags:
       - runFlow: subflows/open-drawer.yaml
       - extendedWaitUntil:
           visible:
-            text: "Expanded"
+            text: ".*, Online"
             index: 1
           timeout: 60000
-      - tapOn:
+      # Read above the second heading, so a fold elsewhere doesn't count.
+      - assertVisible:
           text: "Expanded"
+          above:
+            text: ".*, Online"
+            index: 1
+      - tapOn:
+          text: ".*, Online"
           index: 0
           point: "94%,50%"
-      # Above the other computer's, so a fold elsewhere (Hidden's) doesn't count.
       - extendedWaitUntil:
           visible:
             text: "Collapsed"
-            above: "Expanded"
+            above:
+              text: ".*, Online"
+              index: 1
           timeout: 10000
       - takeScreenshot: computer-heading-folded
       - tapOn:
-          text: "Collapsed"
-          above: "Expanded"
+          text: ".*, Online"
+          index: 0
       - extendedWaitUntil:
           notVisible:
             text: "Collapsed"
-            above: "Expanded"
+            above:
+              text: ".*, Online"
+              index: 1
           timeout: 10000

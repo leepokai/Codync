@@ -129,7 +129,7 @@ mod tests {
     fn an_artifact_card_is_quoted_from_any_chat_its_bot_is_in() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         let group: crate::store::BotConfig = serde_json::from_value(
-            json!({"id": "g", "name": "Crew", "kind": "group", "members": ["b"], "backend": "claude", "cwd": "/tmp"}),
+            json!({"id": "g", "name": "Crew", "kind": "group", "members": ["b"], "backend": "claude", "cwd": "/nowhere"}),
         )
         .unwrap();
         store.save_bot(&group).unwrap();
@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(quote(&store, "g", &in_chat.id, None).unwrap()["artifact"], "a1", "its group, about its own chat's");
         assert!(quote(&store, "other", &in_room.id, None).is_err(), "a chat the bot isn't in");
         let left: crate::store::BotConfig = serde_json::from_value(
-            json!({"id": "g2", "name": "Old", "kind": "group", "members": [], "backend": "claude", "cwd": "/tmp"}),
+            json!({"id": "g2", "name": "Old", "kind": "group", "members": [], "backend": "claude", "cwd": "/nowhere"}),
         )
         .unwrap();
         store.save_bot(&left).unwrap();

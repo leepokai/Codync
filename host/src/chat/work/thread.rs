@@ -519,7 +519,7 @@ mod tests {
     #[tokio::test]
     async fn a_message_to_a_thread_whose_actor_just_ended_starts_it_again() {
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         let thread =
             BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), command: Some("true".into()), ..cfg };
@@ -542,7 +542,7 @@ mod tests {
     #[test]
     fn any_task_whose_thread_is_there_takes_a_message() {
         let hub = hub();
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         let refusal = |task: &Task| thread_of(&hub.store, task).expect_err("refused");
         let refused = |task: &Task| refusal(task).to_string();
         let category = |task: &Task| refusal(task).downcast_ref::<Refused>().map(|refused| refused.category);
@@ -574,8 +574,8 @@ mod tests {
     #[tokio::test]
     async fn files_sent_to_a_thread_are_its_own_uploads() {
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
         let root = crate::chat::uploads::root(&thread);
@@ -591,7 +591,7 @@ mod tests {
     #[test]
     fn a_reopened_task_works_again_and_keeps_what_it_reported() {
         let hub = hub();
-        let owner = bot("b1", "Mika", "/tmp");
+        let owner = bot("b1", "Mika", "/nowhere");
         let mut thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere/it/went") };
         let mut task = task(&json!({"result": "All green.", "endedAt": 5, "startedAt": 1, "progress": "half"}));
         reopen(&hub, &owner, &mut task, &mut thread).expect("reopened");
@@ -600,14 +600,14 @@ mod tests {
         assert!(task.restarted, "cut off now, it ends: it isn't done again from its brief");
         assert_eq!(task.said.as_deref(), Some("All green."));
         assert!(task.started_at.is_some_and(|at| at > 1), "timed from now");
-        assert_eq!(thread.cwd, "/tmp", "a folder that went is the bot's again");
+        assert_eq!(thread.cwd, "/nowhere", "a folder that went is the bot's again");
     }
 
     #[test]
     fn a_run_whose_result_its_routine_hasnt_saved_stays_ended() {
         let hub = hub();
-        let owner = bot("b1", "Mika", "/tmp");
-        let mut thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let owner = bot("b1", "Mika", "/nowhere");
+        let mut thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         let report = json!({"task": "i1", "title": "Digest", "outcome": {"Ok": "Three new issues."}, "hops": 0});
         let source = json!({"kind": "routine", "id": "r", "run": "u"});
         let mut unsaved = task(&json!({"title": "Digest", "endedAt": 5, "source": source, "report": report}));
@@ -625,7 +625,7 @@ mod tests {
     #[test]
     fn a_new_session_of_work_that_went_on_in_a_thread_hears_the_work_before_it() {
         let hub = hub();
-        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         let earlier = task(&json!({"id": "i0", "title": "Merge it", "said": "Merged.", "endedAt": 5}));
         let next = |more: &Value| {
             let mut next = json!({"id": "i1", "title": "Ship it", "status": "working", "began": true});
@@ -652,7 +652,7 @@ mod tests {
     #[test]
     fn what_the_user_wrote_stays_with_the_task_for_its_report_and_its_next_session() {
         let hub = hub();
-        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
         let words: Vec<String> = (0..=TOLD_KEPT).map(|n| format!(" word {n} ")).collect();
         heard(&hub, &cfg, &words);
@@ -664,7 +664,7 @@ mod tests {
     #[test]
     fn words_that_went_back_to_wait_are_the_tasks_once() {
         let hub = hub();
-        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
         let words = |said: &[&str]| said.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
         heard(&hub, &cfg, &words(&["earlier"]));
@@ -680,7 +680,7 @@ mod tests {
     #[test]
     fn a_user_started_threads_opening_message_is_not_said_about_it_again() {
         let hub = hub();
-        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let cfg = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         let initial = task(&json!({
             "id": "i1", "title": "Fix login", "brief": "Fix login", "status": "working",
             "source": {"kind": "user"},

@@ -103,7 +103,7 @@ The desktop app runs on a computer with its own host, so its account and the com
 | Computer | Its own app | Shown |
 | --- | --- | --- |
 | In A | Signed in to A | Nothing |
-| In A | Signed in to B | Asked once, **Move this computer to your account?** (*Keep it there* is remembered). After that, an amber notice above the sidebar's account button, its text in full: "This computer is in a•••@gmail.com's account", which opens the same choice |
+| In A | Signed in to B | Asked once, **Move this computer to your account?** (*Keep it there* is remembered). After that, the account notice: an amber icon at the foot of the window's [rail](../design/ui-conventions/desktop-rail.md), its tooltip "This computer is in a•••@gmail.com's account", which opens the same choice |
 | In no account | Signed in | Asked once, **Add this computer to your account?** (*Not now* is remembered; the Computers page can still add it). No notice: being in no account is a choice |
 
 The app manages its computer through loopback either way. A computer in an account lets in only phones of that account (rule 3), so a B phone that tries is told which account the computer is in and how to move it.

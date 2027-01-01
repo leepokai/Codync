@@ -6,6 +6,7 @@ appId: com.pokai.Codync.ios.dev
     visible:
       id: "tab-more"
     timeout: 60000
+- runFlow: past-splash.yaml
 - tapOn:
     id: "tab-more"
 - tapOn:

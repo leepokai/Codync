@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
@@ -125,13 +126,13 @@ internal enum class AppTab { Bots, Threads, More }
     val typing = keyboardUp()
     val gap = tabRowGap()
     val room = gap + TAB_ROW_HEIGHT
-    // A chat and a thread have what waits for access under their header; every other page over the row.
-    val underHeader = when (tab) {
+    // A chat and a thread have what waits for access over their box; every other page over the row.
+    val overBox = when (tab) {
         AppTab.Bots -> own != null
         AppTab.Threads -> threadsPage is ThreadsPage.Thread || threadsPage == ThreadsPage.New && starts.any
         AppTab.More -> false
     }
-    val waiting = app.access.isNotEmpty() && !underHeader
+    val waiting = app.access.isNotEmpty() && !overBox
     var waitingHeight by remember { mutableStateOf(0.dp) }
     // Over the cards' search box, where that shows.
     val searching = tab == AppTab.More && extensions.page == ExtensionsPage.Cards && extensions.shown(plain, app) != null
@@ -141,6 +142,9 @@ internal enum class AppTab { Bots, Threads, More }
     val bots = shown.flatMap { state -> roster(state.bots).map { MergedBot(state.computer.id, it) } }
     val others = bots.filterNot { it.isIn(own) }.highestDot { it.bot.dot }
     val listButton: @Composable () -> Unit = { DrawerButton(DrawerList.Bots.title, others, drawer::open) }
+    val outdated = rememberUnchanged(plain.outdated(shownIds, own?.computerId))
+    // What waits for access, over the box of the page a tab opens with.
+    val requests: @Composable () -> Unit = { AccessBanners(app, accounts, app.access.isNotEmpty(), Modifier.padding(bottom = Space.s8)) }
     // Over a tab's first page a swipe is Back.
     val swipes = if (tab == AppTab.More) extensions.page == ExtensionsPage.Cards else !covering
     DrawerStage(drawer, swipes, bots = {
@@ -156,13 +160,15 @@ internal enum class AppTab { Bots, Threads, More }
     }) {
         Box(Modifier.fillMaxSize()) {
             TabLayer(tab == AppTab.Bots, taps) {
-                BotsTab(chats, states, ChatOnTabs(listButton, room) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, back,
-                    none = { NoChatPage(app, states, accounts, listButton, create, manage, barSpace) }, chat)
+                BotsTab(chats, states, ChatOnTabs(listButton, room, notices = { NoticesOverChat(outdated, accounts) }, requests = requests), back, none = {
+                    if (app.removedChat != null) RemovedComputerPage(listButton, barSpace)
+                    else NoChatPage(app, states, outdated, accounts, listButton, create, manage, barSpace)
+                }, chat)
             }
             TabLayer(tab == AppTab.Threads, taps) {
                 val leading = @Composable { DrawerButton(DrawerList.Threads.title, app.threads.others(threads), drawer::open) }
-                ThreadsTab(app, threadsPage, states, shown, starts, accounts, ChatOnTabs(leading, room) { AccessBanners(app, accounts, app.access.isNotEmpty()) }, barSpace,
-                    typesThread, typed = { typesThread = false }) { startThread(NewThreadPlace.Bar) }
+                ThreadsTab(app, threadsPage, states, shown, starts, accounts, ChatOnTabs(leading, room, requests = requests), barSpace,
+                    typesThread, typed = { typesThread = false })
             }
             TabLayer(tab == AppTab.More, taps) { ExtensionsTab(app, listButton, plain, accounts, extensions, onExtensions, barSpace) }
             // Over the layer in front, which is raised itself.
@@ -231,10 +237,14 @@ internal enum class AppTab { Bots, Threads, More }
     }
 }
 
-/** One tab's content, which knows whether it shows ([LocalTabShown]), hears the [taps] that ask for its start and rests behind another. */
-@Composable private fun TabLayer(selected: Boolean, taps: Flow<Unit>, content: @Composable () -> Unit) {
+/** One tab's content, which knows whether it shows ([LocalTabShown]), hears the [taps] that ask for its start and rests behind
+ *  another; as it hides, a field in it lets go of the keyboard. */
+@Composable internal fun TabLayer(selected: Boolean, taps: Flow<Unit> = emptyFlow(), content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().tabLayer(selected)) {
-        CompositionLocalProvider(LocalTabShown provides selected, LocalStandsStill provides !selected, LocalTabTaps provides taps, content = content)
+        CompositionLocalProvider(LocalTabShown provides selected, LocalStandsStill provides !selected, LocalTabTaps provides taps) {
+            OnLeave(LocalFocusManager.current) { it.clearFocus() }
+            content()
+        }
     }
 }
 

@@ -1,7 +1,8 @@
 import CodyncKit
 import SwiftUI
 
-/// A bot in the drawer's list. What it says under its name is only what goes on now: the chat behind it has the rest.
+/// A bot in the drawer's list. Under its name stands what goes on now, or what it is before its first message: the chat behind
+/// it has the rest.
 public struct BotRow: View {
     let bot: Bot
     /// The agent whose logo marks the avatar, if any.
@@ -42,7 +43,7 @@ public struct BotRow: View {
     }
 
     public var body: some View {
-        DrawerRow(name: bot.name, chosen: chosen, dot: bot.dot) {
+        DrawerRow(name: bot.name, chosen: chosen, pinned: bot.pinned, dot: bot.dot) {
             AvatarWithStatus(bot: bot, size: avatar) { face }
         } beside: {
             if let owner = bot.ownedBy { OnComputer(owner: owner).font(.footnote) }
@@ -59,24 +60,31 @@ public struct BotRow: View {
     }
 
     /// The most pressing thing (`Bot.rosterLine`): what needs the user, the chat's own activity, its work in the
-    /// background, or that its last turn failed.
+    /// background, the last words of a turn that failed, or what a new one runs on.
     @ViewBuilder private var now: some View {
         switch bot.rosterLine {
         case _ where bot.ownedBy?.reach == .away:
             Text(L10n.fill(L10n.tr("{computer} is away"), ["computer": bot.ownedBy?.computer ?? ""]))
-        case .needsYou: Text(L10n.tr(bot.needsYouLine)).foregroundStyle(Palette.attention)
+        case .needsYou:
+            moving(ThinkingOrb(state: .listening, size: 16, color: Palette.warning), L10n.tr(bot.needsYouLine))
+                .foregroundStyle(Palette.attention)
         case .activity: working(L10n.tr(bot.activity.isEmpty ? "Working…" : bot.activity))
         case .work:
             let work = WorkSections(bot.work)
             if work.working.isEmpty { Text(work.counts()) } else { working(work.counts()) }
-        case .failed: Text(L10n.tr("Something went wrong")).foregroundStyle(Palette.danger)
+        case .failed:
+            Text(MessagePreview.text(bot.lastLine() ?? L10n.tr("Something went wrong"))).foregroundStyle(Palette.danger)
+        case .fresh where bot.isGroup: Text(L10n.fill(L10n.tr("{count} bots"), ["count": "\(bot.memberCount)"]))
+        case .fresh: Text("\(model.backendName(bot.backend)) · \(bot.folderName)")
         case nil: EmptyView()
         }
     }
 
-    private func working(_ text: String) -> some View {
+    private func working(_ text: String) -> some View { moving(ThinkingOrb(size: 13, color: Palette.secondary), text) }
+
+    private func moving(_ orb: ThinkingOrb, _ text: String) -> some View {
         HStack(spacing: Space.s6) {
-            ThinkingOrb(size: 13, color: Palette.secondary)
+            orb
             Text(text)
         }
     }

@@ -65,14 +65,14 @@ import kotlin.math.pow
 /**
  * "Add a widget", acted out on a drawn Android phone (iOS `WidgetSetupDemo`): hold the Home Screen,
  * Widgets, find Codync, pick a widget, Add. Every frame is a pure function of one clock, so it
- * loops, pauses and scrubs.
+ * loops, pauses and scrubs. `active` stops the clock while the State tab is hidden.
  */
-@Composable internal fun WidgetSetupDemo() {
+@Composable internal fun WidgetSetupDemo(active: Boolean) {
     val still = reduceMotion()
     var playing by remember { mutableStateOf(!still) }
     var scrubbing by remember { mutableStateOf(false) }
     var t by remember { mutableFloatStateOf(if (still) 6.6f else 0f) }
-    val running = playing && !scrubbing
+    val running = playing && !scrubbing && active
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var last = 0L

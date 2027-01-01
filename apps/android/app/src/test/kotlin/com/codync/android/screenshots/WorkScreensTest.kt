@@ -15,13 +15,13 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-rename`() = screen { openThreads(); hold(CHART); tap("Rename") }
     @Test fun thread() = screen { openThread(CHART) }
     @Test fun `thread-working`() = screen { openThread(FLAKY) }
-    @Test fun browser() = screen { openThread(FLAKY); tap("Browser · ci.pace.example.com") }
+    @Test fun browser() = screen { openThread(FLAKY); tap("ci.pace.example.com") }
     @Test fun `thread-stop`() = screen { openThread(FLAKY); tap("Stop") }
     @Test fun `thread-approval`() = screen { openThread("Deploy the staging build") }
     @Test fun `thread-failed`() = screen { openThread("Today 4:41\u202fAM") }
     @Test fun `thread-told`() = screen { openThread(CHART); tap("What it was told") }
     @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { openThread(CHART); tap("Model") }
-    @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { openThread(CHART); tap("More"); tap("Usage") }
+    @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { openThread(CHART); tap("Usage, Weekly · 47% used") }
     @Test fun `task-words`() = screen { openThread(NOTES); tap(NOTES) }
     @Test fun `thread-quotes`() = screen(twist = { answer("threadEntries", QUOTES) }) { openThread(CHART) }
     @Test fun `thread-request`() = screen(twist = { tell("task-thread-chart", """{"talk": false, "source": {"kind": "request", "id": "relay"},
@@ -31,8 +31,8 @@ class WorkScreensTest : Screens() {
     @Test fun `threads-empty`() = screen(twist = { forget() }) { openThreads() }
     @Test fun `no-threads`() = screen(twist = { forget(); tell("""{"startThread": false}""") }) { page(LinkPage.Threads) }
     @Test fun `thread-plan`() = screen { openThread(SYNC) }
-    @Test fun plan() = screen { openThread(SYNC); tap(PLAN) }
-    @Test fun `plan-versions`() = screen(twist = { answer("readPlan", VERSIONS) }) { openThread(SYNC); tap(PLAN); tap("Versions") }
+    @Test fun plan() = screen { openThread(SYNC); tap("Plan") }
+    @Test fun `plan-versions`() = screen(twist = { answer("readPlan", VERSIONS) }) { openThread(SYNC); tap("Plan"); tap("Versions") }
     @Test fun `thread-new`() = screen { page(LinkPage.Threads) }
     @Test fun `thread-bot`() = screen { page(LinkPage.Threads); tap("Choose a bot") }
     @Test fun `thread-computer`() = screen { page(LinkPage.Threads); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders") }
@@ -84,7 +84,6 @@ class WorkScreensTest : Screens() {
         const val FLAKY = "Fix the flaky sync test"
         const val NOTES = "Draft the 1.4 release notes"
         const val SYNC = "Offline sync"
-        const val PLAN = "Plan v1"
         const val RELEASE = "flow-release"
         const val FOLDERS = """{"path": "/Users/demo/code", "parent": "/Users/demo", "ancestors": [{"name": "Users", "path": "/Users"},
             {"name": "demo", "path": "/Users/demo"}, {"name": "code", "path": "/Users/demo/code"}], "dirs": [{"name": "pace", "path": "/Users/demo/code/pace", "isGit": true},

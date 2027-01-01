@@ -7,7 +7,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 fn fixture(dir: &std::path::Path) -> (Arc<Hub>, UnboundedReceiver<Cmd>) {
     std::fs::create_dir_all(dir).unwrap();
     let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
-    let bot = json!({"id":"b", "name":"B", "backend":"claude", "cwd":"/tmp", "connectors":["remote"]});
+    let bot = json!({"id":"b", "name":"B", "backend":"claude", "cwd":"/nowhere", "connectors":["remote"]});
     store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
     let hub = Hub::new(
         store,
@@ -133,7 +133,7 @@ async fn a_check_that_ends_a_pause_refreshes_the_bots_using_it() {
         .unwrap()
     };
     save_connectors(&hub.store, &[local("wrong")]).unwrap();
-    let bot = json!({"id":"b", "name":"B", "backend":"claude", "cwd":"/tmp", "connectors":[id]});
+    let bot = json!({"id":"b", "name":"B", "backend":"claude", "cwd":"/nowhere", "connectors":[id]});
     hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
     let pause = || async {
         for _ in 0..3 {

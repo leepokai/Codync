@@ -1,9 +1,13 @@
-# Opens the thread list: the Threads tab, then the drawer at its left; from a thread on that tab thread-list.yaml brings it
-# back. Each phone's list moves into the drawer with a part of its own (docs/plans/phone-navigation.md): until then the tab
-# shows the list itself, which leaves `output.threadsInDrawer` unset. A working row's spinner never lets the screen settle,
-# so the tap doesn't wait for that.
+# Opens the thread list: the Threads tab, once the app shows its tabs (up to a minute: a busy phone is slow to start), then
+# the drawer at its left; from a thread on that tab thread-list.yaml brings it back. Each phone's list moves into the drawer
+# with a part of its own (docs/plans/phone-navigation.md): until then the tab shows the list itself, which leaves
+# `output.threadsInDrawer` unset. A working row's spinner never lets the screen settle, so the tap doesn't wait for that.
 appId: com.pokai.Codync.ios.dev
 ---
+- extendedWaitUntil:
+    visible: "Threads(, .*)?"
+    timeout: 60000
+- runFlow: past-splash.yaml
 - tapOn:
     text: "Threads(, .*)?"
     waitToSettleTimeoutMs: 300

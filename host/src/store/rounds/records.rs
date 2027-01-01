@@ -709,4 +709,10 @@ impl Change<'_> {
             [run, home],
         )? == 1)
     }
+
+    /// Stopping a task must not leave the next task on its thread waiting for this run.
+    pub fn detach_workflows(&self, thread: &str) -> Result<()> {
+        self.tx.execute("DELETE FROM workflow_returns WHERE home=?1", [thread])?;
+        Ok(())
+    }
 }

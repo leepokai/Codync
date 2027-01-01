@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.Motion
 import com.codync.android.design.reduceMotion
@@ -19,8 +20,8 @@ import kotlinx.coroutines.launch
 
 /**
  * The list under the page at its left, and where the page stands: at rest, under a finger or on its way (iOS `Drawer`;
- * docs/design/ui-conventions/phone-navigation.md#the-drawer). Its lengths are pixels. [still]: with less motion asked for the
- * page changes places at once, while a finger still takes it along.
+ * docs/design/ui-conventions/phone-navigation.md#the-drawer). In a wide window they stand side by side. Its lengths are pixels.
+ * [still]: with less motion asked for the page changes places at once, while a finger still takes it along.
  */
 @Stable internal class Drawer(private val scope: CoroutineScope, private val still: Boolean) {
     /** How far the page stands aside. */
@@ -31,6 +32,9 @@ import kotlinx.coroutines.launch
         private set
     /** Some of it is on the screen. */
     var isShown by mutableStateOf(false)
+        private set
+    /** The window has room for a list and the page: they stand side by side, and nothing opens or closes. */
+    var stands by mutableStateOf(false)
         private set
     /** The list takes the whole screen, nothing of the page beside it: while something is searched for in it. */
     var fillsScreen by mutableStateOf(false)
@@ -49,13 +53,20 @@ import kotlinx.coroutines.launch
     private val width get() = if (fillsScreen) screen else room
 
     /** How much of the list is out, from 0 to 1. */
-    val progress: Float get() = minOf(1f, x / room)
+    val progress: Float get() = if (stands) 1f else minOf(1f, x / room)
 
-    /** On a [screen] this wide, of which the list takes [room]. */
-    fun fit(screen: Float, room: Float) {
+    /** On a [screen] this wide, of which the list takes [room]; whether it [stands] there for good. */
+    fun fit(screen: Float, room: Float, stands: Boolean = false) {
         this.screen = screen
         this.room = room
-        if (isOpen) rest(true)
+        if (stands && !this.stands) Analytics.capture(AnalyticsEvent.SidebarShown)
+        this.stands = stands
+        if (stands) {
+            motion?.cancel()
+            isOpen = false
+            isShown = false
+            x = 0f
+        } else if (isOpen) rest(true)
     }
 
     /** Puts [list] in it; never while some of the other is on the screen. */
@@ -66,7 +77,7 @@ import kotlinx.coroutines.launch
     }
 
     /** Whether [list] is on the screen, or some of it. */
-    fun shows(list: DrawerList): Boolean = isShown && this.list == list
+    fun shows(list: DrawerList): Boolean = (isShown || stands) && this.list == list
 
     fun fill(whole: Boolean) {
         if (whole == fillsScreen) return
@@ -75,6 +86,7 @@ import kotlinx.coroutines.launch
     }
 
     fun open() {
+        if (stands) return
         openedBy = DrawerOpening.Button
         rest(true)
     }
@@ -126,6 +138,9 @@ import kotlinx.coroutines.launch
 
         /** On a narrow [screen] less: the 44 left beside it close the drawer. */
         fun width(screen: Dp): Dp = (screen - 44.dp).coerceIn(0.dp, WIDTH)
+
+        /** Whether a page as wide as a phone's is left beside the list. Not on a phone on its side, which is how it lies under the screen viewer. */
+        fun stands(window: DpSize): Boolean = window.width - width(window.width) >= 390.dp && window.height >= 480.dp
 
         /** Whether a page let go at [x] comes to rest open: where the throw would take it decides, so a gentle flick counts. */
         fun opens(x: Float, velocity: Float, width: Float): Boolean = x + velocity * 0.42f > width / 2

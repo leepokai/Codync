@@ -1,5 +1,12 @@
 package com.codync.android
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+
 /**
  * The rows of a list that a finger is about to pick from, kept in their places (iOS `HeldRows`): while the list is open, what
  * only moves a row (a new message, another status) shows at its next opening, or the finger lands on the row that slid
@@ -26,6 +33,21 @@ internal class HeldRows<Rows : Any>(private val place: (now: Rows, held: Rows) -
         held = null
         arrangement = null
     }
+}
+
+/** How long nobody touches a list that stays on the screen before it catches up with what came and moved meanwhile. */
+private const val REST_MILLIS = 10_000L
+
+/** Goes up each time a list has rested that long while it [isShown]: part of its arrangement, so its rows are held anew (iOS `catchesUp`). */
+@Composable internal fun rests(isShown: Boolean): Int {
+    var rests by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isShown) {
+        if (isShown) while (true) {
+            AppTouches.awaitIdle(REST_MILLIS)
+            rests++
+        }
+    }
+    return rests
 }
 
 /** The rows of [held], each as it is now; [key] tells them apart. */

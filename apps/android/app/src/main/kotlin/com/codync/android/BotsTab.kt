@@ -75,23 +75,23 @@ import com.codync.android.design.*
 }
 
 /** In place of a chat whose computer was removed from this phone, until another one is chosen from the list (iOS `RemovedComputerPage`). */
-@Composable internal fun RemovedComputerPage(leading: @Composable () -> Unit, bottomInset: Dp) = Box(Modifier.fillMaxSize().background(Palette.background)) {
+@Composable internal fun RemovedComputerPage(leading: (@Composable () -> Unit)?, bottomInset: Dp) = Box(Modifier.fillMaxSize().background(Palette.background)) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Box(Modifier.padding(start = Space.s16, top = Space.s6)) { leading() }
+        Box(Modifier.padding(start = Space.s16, top = Space.s6)) { leading?.invoke() }
         EmptyState("desktopcomputer.trianglebadge.exclamationmark", "This computer was removed", Modifier.fillMaxSize().padding(bottom = bottomInset))
     }
     TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
 }
 
 /** The Bots tab before there is a bot: what its computers wait for ([outdated]: those the list shows that need an update), or how to
- *  make the first one (iOS `NoChatPage`). */
+ *  make the first one (iOS `NoChatPage`). Without the [leading] button the list stands beside it, and says so itself. */
 @Composable internal fun NoChatPage(app: AccountContext, states: List<AppState>, shown: List<String>, outdated: List<AppState>, accounts: AccountStore,
-    leading: @Composable () -> Unit, create: NewChats, manage: () -> Unit, bottomInset: Dp) {
+    leading: (@Composable () -> Unit)?, create: NewChats, manage: () -> Unit, bottomInset: Dp) {
     if (LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Bots))
     val summary = connectionSummary(states)
     Box(Modifier.fillMaxSize()) {
         HeaderStage(bottomInset, { ListHeader(leading, tr("Bots"), TitleLine.Words(summary.filled(tr(summary.template)))) }) { room ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
+            if (leading != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
                 UpdateNotices(outdated, accounts)
                 if (outdated.isEmpty()) EmptyRoster(create.bot, states.waitsForBots(app.chats.firstOrNull(), shown), hasComputer = states.any { !app.isStale(it, states) }, showComputers = manage)
             }

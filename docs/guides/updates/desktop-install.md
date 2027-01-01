@@ -87,13 +87,14 @@ by itself meanwhile. Then:
   menu bar's Updates menu say that the update didn't install. Only someone who chose the update (**Restart to update**
   or the badge, kept over the restart in `updateRelaunchInFront`) gets a dialog too, `UpdateNotInstalled`, with
   **Try again**. All of this stays while the app checks by itself, also when that check fails, until one finds another
-  release or none.
+  release, none, or this one when it may install by itself (the next point).
 - **It isn't installed by itself again**, also after another start (`updateFailed`), or the app would close every day
   for nothing. It isn't even downloaded, since macOS installs what it has on the next Quit. **Update**, **Check for
   updates** and another device's request try it again; after **Check for updates** it still waits for **Restart to
-  update**. A newer release installs by itself as always. So does this one when its install was only stopped on the way
-  out (`onlyStopped`), which says nothing against the release: the app was quitting anyway, and ShipIt was cut off
-  (`interrupted`), never ran (`not_run`) or found Codync open again (`app_running`).
+  update** or a Quit. A newer release installs by itself as always. So does this one when its install was only stopped
+  on the way out (`onlyStopped`), which says nothing against the release: the app was quitting anyway, and ShipIt was
+  cut off (`interrupted`), never ran (`not_run`) or found Codync open again (`app_running`). Only ShipIt's log tells
+  that, so on Windows and Linux a release that isn't in place always waits.
 
 A release macOS refuses before the app closes is told the same way, with the stage `unpack`, and so is an installer's
 error while the app is still open, with `install`. The dialog then also answers **Check for updates**. The one reason a
@@ -137,9 +138,10 @@ longer than the 30 seconds after which the app checks by itself: save a fresh `u
 `host-prefs.json` before it, or what the walk presses comes too late.
 
 Walked that way on macOS (2027-01-01): a refused release, a failed swap and the retry that then installs it, **Update**
-pressed while the release downloads, Codync's own Quit while macOS unpacks and with a release ready, a shutdown that stops
-ShipIt and the install that then follows by itself, and the menu bar's Updates menu after both failures. Unverified: a
-real shutdown or logout, and on Windows and Linux any update that doesn't install; only unit tests stand in for that.
+pressed while the release downloads, Codync's own Quit while macOS unpacks and with a release ready, a shutdown that
+stops ShipIt, after which the release downloads by itself and goes in at the next Quit, and the menu bar's Updates menu
+after both failures. Unverified: a real shutdown or logout, and on Windows and Linux any update that doesn't install;
+only unit tests stand in for that.
 
 The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed

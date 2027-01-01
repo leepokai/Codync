@@ -79,13 +79,13 @@ export function updaterFixture(options: { version?: string; packaged?: boolean; 
     timers.set(id, { callback, ms })
     return id
   }
-  const { Updates, yieldsToInstall } = loadMainModule<{ Updates: new (host: unknown, track: (event: AnalyticsEvent) => void) => UpdatesInstance; yieldsToInstall: () => boolean }>('updates', {
+  // What the updater and its module for macOS's installer both reach.
+  const system = {
     'node:child_process': {
       execFile: launchctl,
       execFileSync: list,
       spawn: (_bin: string, args: string[]) => { spawned.push([...args]); return { unref() {} } },
     },
-    'node:events': { EventEmitter },
     'node:fs': {
       existsSync: (file: string) => file === '/Users/me/Library/Caches/com.pokai.Codync.ShipIt/ShipItState.plist' ? shipIt.request
         : file === '/Users/me/Library/Caches/com.pokai.Codync.ShipIt/ShipIt_stderr.log' && shipIt.log !== undefined,
@@ -96,20 +96,26 @@ export function updaterFixture(options: { version?: string; packaged?: boolean; 
     },
     'node:os': { homedir: () => '/Users/me' },
     'node:path': path,
+    './environment': { identity: { environment: options.main === false ? 'dev' : 'main', appId: 'com.pokai.Codync' } },
+    '../shared/update-failure': updateFailure,
+  }
+  const globals = {
+    Date: class extends Date { static override now() { return now } },
+    Buffer,
+    process: { platform },
+    setTimeout: timer, setInterval: timer, clearInterval: (id: number) => timers.delete(id),
+  }
+  const { Updates, yieldsToInstall } = loadMainModule<{ Updates: new (host: unknown, track: (event: AnalyticsEvent) => void) => UpdatesInstance; yieldsToInstall: () => boolean }>('updates', {
+    ...system,
+    './ship-it': loadMainModule('ship-it', system, globals),
+    'node:events': { EventEmitter },
     electron: { app, autoUpdater: macInstaller, ipcMain: ipc, shell: { openPath: async (target: string) => { opened.push(target); return '' } }, BrowserWindow: { getFocusedWindow: () => behavior.focused }, powerMonitor: { getSystemIdleTime: () => behavior.idleSeconds } },
     'electron-updater': { autoUpdater: updater },
     './mac-provider': { MacDevProvider: class {} },
     '../shared/mac-release': { isMacBuild },
     './account': { isMainEnvironment: () => options.main ?? true },
-    './environment': { identity: { environment: options.main === false ? 'dev' : 'main', appId: 'com.pokai.Codync' } },
-    '../shared/update-failure': updateFailure,
     './host-controller': { prefs: { get: (key: string) => preferences.get(key), set: (key: string, value: unknown) => preferences.set(key, value) } },
-  }, {
-    Date: class extends Date { static override now() { return now } },
-    Buffer,
-    process: { platform },
-    setTimeout: timer, setInterval: timer, clearInterval: (id: number) => timers.delete(id),
-  })
+  }, globals)
   const tracked: AnalyticsEvent[] = []
   const updates = new Updates(host, (event) => tracked.push({ ...event }))
   const sent: { window: number; channel: string; state: UpdateState }[] = []

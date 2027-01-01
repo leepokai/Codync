@@ -1,18 +1,16 @@
-import { execFile, execFileSync, spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app, autoUpdater as macInstaller, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
 import electronUpdater, { type UpdateInfo } from 'electron-updater'
 import type { AnalyticsEvent } from '../shared/analytics'
 import type { UpdateState } from '../shared/ipc'
-import { installerFailure, MOVE_TO_APPLICATIONS, NOT_INSTALLED, updateFailure, type AppUpdateError, type AppUpdateStage } from '../shared/update-failure'
+import { MOVE_TO_APPLICATIONS, NOT_INSTALLED, updateFailure, type AppUpdateError, type AppUpdateStage } from '../shared/update-failure'
 import { isMainEnvironment } from './account'
 import { identity } from './environment'
 import { prefs, type HostController } from './host-controller'
 import { isMacBuild } from '../shared/mac-release'
 import { MacDevProvider } from './mac-provider'
+import { removeStuckShipIt, reopenAfterInstall, shipItRunning, swapFailure } from './ship-it'
 
 const { autoUpdater } = electronUpdater
 
@@ -25,8 +23,6 @@ const { autoUpdater } = electronUpdater
 const isMac = process.platform === 'darwin'
 const macDev = app.isPackaged && isMac && identity.environment === 'dev' && isMacBuild(app.getVersion())
 const enabled = app.isPackaged && (isMainEnvironment() || macDev)
-const shipIt = `${identity.appId}.ShipIt`
-const shipItFile = (name: string) => join(homedir(), 'Library/Caches', shipIt, name)
 
 const bundlePath = () => join(app.getPath('exe'), '../../..')
 
@@ -52,14 +48,8 @@ const openedMeanwhile = (install: PendingInstall) => install.from === app.getVer
 export function yieldsToInstall(): boolean {
   const pending = pendingInstall()
   if (!pending || !openedMeanwhile(pending) || !shipItRunning()) return false
-  reopenAfterInstall()
+  reopenAfterInstall(bundlePath())
   return true
-}
-
-/** A detached wait (two minutes at most) for the installer job to stop, then `open`. */
-function reopenAfterInstall() {
-  const script = 'for _ in $(seq 120); do /bin/launchctl list "$0" 2>/dev/null | grep -q \'"PID" =\' || break; sleep 1; done; exec /usr/bin/open "$1"'
-  spawn('/bin/sh', ['-c', script, shipIt, bundlePath()], { detached: true, stdio: 'ignore' }).unref()
 }
 
 export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCanceled: []; setAutoCheck: [on: boolean]; setAutoDownload: [on: boolean] }> {
@@ -361,53 +351,11 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   }
 }
 
-/**
- * macOS's installer job (Squirrel's ShipIt) restarts every 2 s until it exits cleanly, so once its
- * update request is gone (a cleaned Caches folder) it fails forever and its log grows without
- * bound. An idle job without a request can't install anything: remove it.
- */
-function removeStuckShipIt() {
-  if (!isMac) return
-  if (existsSync(shipItFile('ShipItState.plist'))) return
-  execFile('/bin/launchctl', ['list', shipIt], (error, stdout) => {
-    // Not submitted, or running right now (the next check finds it idle).
-    if (error || stdout.includes('"PID" =')) return
-    execFile('/bin/launchctl', ['remove', shipIt], () => {})
-  })
-}
-
 /** What the person can do about a release that didn't install. Only a Mac runs an app from where it can't be replaced. */
 const whatToDo = (why: AppUpdateError) => (isMac && why === 'read_only' ? MOVE_TO_APPLICATIONS : NOT_INSTALLED)
 
 /** Whether the app closed for this release once and opened again without it (`Updates.afterInstall`). */
 const failedBefore = (version: string | null) => version !== null && version === prefs.get('updateFailed')
-
-/** Why the installer asked at `at` didn't put the release in place, by its own log. Only macOS's keeps one. */
-function swapFailure(at: number): AppUpdateError {
-  if (!isMac) return 'other'
-  const file = shipItFile('ShipIt_stderr.log')
-  if (!existsSync(file)) return 'not_run'
-  // The end is enough: an installer that failed for a long time leaves a big one.
-  const log = openSync(file, 'r')
-  try {
-    const { size } = fstatSync(log)
-    const tail = Buffer.alloc(Math.min(size, 64 * 1024))
-    readSync(log, tail, 0, tail.length, size - tail.length)
-    return installerFailure(tail.toString('utf8'), at)
-  } finally {
-    closeSync(log)
-  }
-}
-
-function shipItRunning() {
-  if (!isMac) return false
-  try {
-    return execFileSync('/bin/launchctl', ['list', shipIt], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).includes('"PID" =')
-  } catch {
-    // Not submitted.
-    return false
-  }
-}
 
 /** autoUpdater reports a failed check or download through its 'error' event as well, handled in the constructor. */
 function reportedByEvent(promise: Promise<unknown>) {

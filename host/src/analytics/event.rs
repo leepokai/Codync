@@ -53,6 +53,9 @@ pub enum Event {
     HandoffRestoreFailed,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// A bot waited over 5 s for one step around its agent's work, taking no message meanwhile (`by`, `seconds`)
+    /// (`agent::bot::held_up`).
+    BotHeldUp,
     /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
     /// one it is on again): the client saved an old copy of the bot over the change (`hub::agent_flip`).
     BotAgentReverted,
@@ -583,6 +586,9 @@ pub enum Event {
     FolderTrustDeclined,
     /// A request card closed with no answer (`kind`, `reason`: `age`, `connector_removed`).
     ConnectionRequestExpired,
+    /// A request card's answer didn't complete it (`connectorRequestFinish`; `kind`, `source`: `chat`, `thread` or
+    /// `group`, `error`). Bug: through 2.67.0 `actor_gone` for every card in a thread whose work had ended.
+    ConnectionRequestFailed,
     /// The user looked at a thread they started whose dot was white or red, so it went on every device (`dot`:
     /// `unread`, `failed`).
     ThreadSeen,
@@ -762,6 +768,9 @@ pub enum Event {
     ConnectorInstalled,
     /// `installConnector` failed: its `error` category, never the message.
     ConnectorInstallFailed,
+    /// An app card's sign-in couldn't start (`composioConnect`; `error`: `no_key` when this computer has no Composio
+    /// key). Bug: through 2.67.0 a bot's `request_app` posted such a card on every computer without one (#1907).
+    AppConnectFailed,
     ConnectorsImported,
     BotsImported,
     BotsExported,
@@ -1019,6 +1028,7 @@ impl Event {
             Self::OrphanAgentsStopped => "orphan_agents_stopped",
             Self::HandoffRestoreFailed => "handoff_restore_failed",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::BotHeldUp => "bot_held_up",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
@@ -1271,6 +1281,7 @@ impl Event {
             Self::FolderTrustGranted => "folder_trust_granted",
             Self::FolderTrustDeclined => "folder_trust_declined",
             Self::ConnectionRequestExpired => "connection_request_expired",
+            Self::ConnectionRequestFailed => "connection_request_failed",
             Self::ThreadSeen => "thread_seen",
             Self::ThreadAlertSkipped => "thread_alert_skipped",
             Self::AlertPushed => "alert_pushed",
@@ -1348,6 +1359,7 @@ impl Event {
             Self::ScreenTakenOver => "screen_taken_over",
             Self::ConnectorInstalled => "connector_installed",
             Self::ConnectorInstallFailed => "connector_install_failed",
+            Self::AppConnectFailed => "app_connect_failed",
             Self::ConnectorsImported => "connectors_imported",
             Self::BotsImported => "bots_imported",
             Self::BotsExported => "bots_exported",

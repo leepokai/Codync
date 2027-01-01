@@ -18,6 +18,7 @@ that already cover one part in depth are linked instead of repeated:
 | Plan limits in the apps | [usage limits](usage-limits.md) |
 | An agent that keeps working through a host restart | [agent shim](../architecture/agent-shim.md) |
 | Another agent taking a turn over | [agent fallbacks](agent-fallback.md) |
+| Listing processes, and a bot held up by it | [what runs on the computer](codync-agent/what-runs.md) |
 | Each agent's bugs and what works around them | [upstream agent bugs](../upstream-agents/README.md) |
 | Releasing the crate | [crate releases](../guides/development/releases.md#crate-releases) |
 
@@ -320,10 +321,10 @@ What is left is ended by `process.rs`, which owns everything the agent started:
 
 `acp::stopped()` waits for every agent being stopped; `acp::stop_all()` stops every agent left and refuses new ones,
 which the host calls before it exits (`main.rs`). The same `Process` runs the host's
-[dev servers](dev-servers.md), and `process::list_processes` (every process on the computer, on Unix and Windows) /
-`Acp::job_processes` list a tree for [background work](work.md#background-work-left-running); the host's
-[versions](bot-workspaces.md#versions) also use `list_processes` to see whether any git runs before removing an old
-`index.lock`.
+[dev servers](dev-servers.md), and `process::list_processes` with `process::tree` (Unix) and
+`Acp::job_processes` (Windows) list a tree for [background work](work.md#background-work-left-running),
+[never through `ps`](codync-agent/what-runs.md); the host's [versions](bot-workspaces.md#versions) also use
+`list_processes` to see whether any git runs before removing an old `index.lock`.
 
 ## Events
 

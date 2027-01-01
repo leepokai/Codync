@@ -234,7 +234,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "removeConnector" => {
             let id = str_arg(&b, "id")?;
-            let registry = match id.strip_prefix(market::composio::PREFIX) {
+            let registry = match market::composio::toolkit_of(&hub.store, id)? {
                 Some(toolkit) => {
                     market::composio::disconnect(&hub.store, toolkit).await?;
                     None

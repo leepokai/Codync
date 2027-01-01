@@ -6,6 +6,8 @@ description: Read when converting workflow scripts to canvas nodes or changing p
 
 ## Script and canvas
 
+`codync_workflow::script` parses source, validates literal requests against a caller-supplied harness lookup and builds previews without opening the host database. The host supplies its own catalog for every parse and checks the request against the actual starter and fallback chain before execution. A parsed request carries no credentials or permissions.
+
 The canvas and the script are two faces of one workflow. A person draws on the desktop. A bot reads and rewrites the script. The host stores one `revision`. Triggers (manual, schedule, webhook), pause, secrets and keep-awake follow the trigger nodes. They are not written into the script. The script is the body after a trigger fires.
 
 `workflows.source` is `graph` or `script`. A run's `source` is a different field: `manual`, `schedule` or `webhook`. `workflow_runs.exec` is `graph` or `script`, copied when the run starts. Do not fold these into one enum.
@@ -15,7 +17,7 @@ The canvas and the script are two faces of one workflow. A person draws on the d
 - Saving a script from a bot or the script panel parses it first. Identical text and unchanged triggers do not bump `revision`. A script in the static subset compiles back to body nodes and `source` becomes `graph`. Anything else that passes the checks stays `source = script` and runs by replay.
 - The two executors do not run the same run.
 
-The static subset is the shape the canvas can already draw (`script_draw.rs`): prompts, `agent`, `approval` and `output` one after another, and conditions with any number of steps on each side, further conditions included. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
+The static subset is the shape the canvas can already draw (`host/crates/workflow/src/script_draw.rs`): prompts, `agent`, `approval` and `output` one after another, and conditions with any number of steps on each side, further conditions included. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
 
 Every trigger has a text line to each step that reads `args.input`. When the first step doesn't read it, every trigger has an order line to that step, so a schedule or a webhook starts it too. Only reading a script draws that line: a step left unconnected on the canvas runs with the whole workflow, not from a trigger.
 

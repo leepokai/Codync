@@ -119,6 +119,20 @@ export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
   }, keys)
 }
 
+/** Until the window loads again, holds back which bots of other computers a group here can take in, which a sandbox has none
+ * of: `tell` answers all who asked, and who asks later, with `bots` (the host's `groupBots`). */
+export async function holdGroupBots(page: Page) {
+  await exposeConnectedApp(page)
+  await page.evaluate(() => {
+    type Client = { call(method: string, ...rest: unknown[]): Promise<unknown> }
+    const client = ((window as unknown as { e2eApp(): App | undefined }).e2eApp()!.local as unknown as { client: Client }).client
+    const call = client.call.bind(client)
+    const told = new Promise((tell) => Object.assign(window, { e2eTellGroupBots: tell }))
+    client.call = (method, ...rest) => (method === 'groupBots' ? told : call(method, ...rest))
+  })
+  return { tell: (bots: object[]) => page.evaluate((bots) => (window as unknown as { e2eTellGroupBots(answer: object): void }).e2eTellGroupBots({ bots }), bots) }
+}
+
 /** Until the window loads again, shows what a sandbox has none of at the rail: a release to update to at its foot (`update`),
  * the notice that this computer is in another account (`notice`), and an install that failed (`failedInstall`). */
 export async function showOnRail(page: Page, { update = false, notice = false, failedInstall = false }: { update?: boolean; notice?: boolean; failedInstall?: boolean }) {

@@ -55,7 +55,7 @@ async fn bound(
         }
         "save_workflow" => {
             let script = args["script"].as_str().context("`script` is required")?;
-            if !super::script::draws(script)? {
+            if !super::script::draws(crate::workflows::executor::known_harness, script)? {
                 bail!(
                     "the canvas can't draw this script, so the user couldn't edit it there: keep the shape read_workflow \
                      gave, one `// @node` line and one `await agent(text, {{ bot: botId, required: true, label }})` per step, with a step's \
@@ -113,7 +113,7 @@ fn step_bots(hub: &Hub) -> Result<Vec<Value>> {
 fn named_bots(hub: &Hub, script: &str) -> Result<Vec<String>> {
     let bots = step_bots(hub)?;
     let mut names = Vec::new();
-    for id in super::script::agent_ids(script)? {
+    for id in super::script::agent_ids(crate::workflows::executor::known_harness, script)? {
         let Some(bot) = bots.iter().find(|bot| bot["id"] == id.as_str()) else {
             bail!("agent() names {id}, which isn't a bot on this computer: read_workflow lists them");
         };
@@ -226,7 +226,7 @@ fn require_owner(hub: &Hub, bot: &str, id: &str) -> Result<()> {
 }
 
 fn own_agents(script: &str, bot: &str) -> Result<()> {
-    if super::script::agent_ids(script)?.iter().any(|id| id != bot) {
+    if super::script::agent_ids(crate::workflows::executor::known_harness, script)?.iter().any(|id| id != bot) {
         bail!("Name your own bot in agent()");
     }
     Ok(())
@@ -392,7 +392,7 @@ mod tests {
     use crate::agent::bot::Cmd;
     use crate::remote::identity::Identity;
     use crate::store::{BotConfig, Store};
-    use crate::workflows::script::tests::body;
+    use crate::workflows::script::fixtures::body;
     use std::time::Duration;
 
     fn hub() -> Arc<Hub> {
@@ -652,9 +652,9 @@ return args.input;"#;
         };
         assert_eq!(named_bots(&hub, &script("dev")).expect("named"), vec!["Dev".to_owned()]);
         assert!(named_bots(&hub, &script("nobody")).is_err());
-        assert!(super::super::script::draws(&script("dev")).expect("read"));
+        assert!(super::super::script::draws(crate::workflows::executor::known_harness, &script("dev")).expect("read"));
         // A task in the options instead of the text leaves the canvas nothing to draw.
         let decided = "export const meta = {\n  name: \"T\",\n  description: \"\"\n}\n\n  // @node a1\n  const step1 = await agent(args.input, { bot: \"dev\", required: true, label: \"Agent\", task: \"Hi\" })\n  return step1\n";
-        assert!(super::super::script::draws(decided).is_err());
+        assert!(super::super::script::draws(crate::workflows::executor::known_harness, decided).is_err());
     }
 }

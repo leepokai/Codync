@@ -4,13 +4,10 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,24 +20,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
 
 /**
- * The Settings tab: what belongs to this phone alone (appearance, language, notification permission,
- * analytics, Start over; iOS `SettingsView`). Each computer's own settings (voice chat, push, connection,
- * hidden bots) are in Computer management (`ComputersView`).
+ * Settings, a page of the Account sheet: what belongs to this phone alone (appearance, language, notification permission,
+ * analytics, Start over; iOS `SettingsView`). Each computer's own settings (voice chat, push, connection, hidden bots) are
+ * on the page beside it, Computer management (`ComputersView`).
  */
-@Composable internal fun SettingsView(state: AccountContext, computers: List<AppState>, store: AccountStore, bottomInset: Dp, status: () -> Unit,
-    usage: () -> Unit) {
+@Composable internal fun SettingsView(state: AccountContext, computers: List<AppState>, store: AccountStore, status: () -> Unit, usage: () -> Unit) {
     val uri = LocalUriHandler.current
     var confirmStartOver by remember { mutableStateOf(false) }
     var aboutAnalytics by remember { mutableStateOf(false) }
-    CardForm(Modifier.background(Palette.background).statusBarsPadding(), PaddingValues(start = Space.s20, top = Space.s12, end = Space.s20, bottom = bottomInset)) {
-        Text(tr("Settings"), Modifier.semantics { heading() }, style = Type.largeTitle.bold, color = Palette.text)
+    CardForm {
         CardSection {
             row { RowLabel("Show status", "rectangle.stack.fill", chevron = true, modifier = Modifier.plainButton(action = status)) }
         }

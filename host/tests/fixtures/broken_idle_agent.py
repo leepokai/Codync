@@ -1,13 +1,14 @@
 """ACP agent whose state breaks while it sits idle, like one whose files vanished under it: its first session opens
-and answers, and every later session/new in the same process fails with an uncategorized internal error. A new
-process works again. Each start appends a line to `starts` in its folder. A prompt with `DETACH` leaves a process
-running in a session of its own, like a dev server, which ends with the agent."""
+and answers, and every later session/new in the same process fails with an uncategorized internal error, in the words
+of `broken` in its folder when that is there. A new process works again. Each start appends a line to `starts` in its
+folder. A prompt with `DETACH` leaves a process running in a session of its own, like a dev server, which ends with the
+agent."""
 
 import json
+import os
 import subprocess
 import sys
 
-BROKEN = {"code": -32603, "message": "Internal error: ENOENT: no such file or directory"}
 opened = 0
 detached = []
 
@@ -18,6 +19,14 @@ with open("starts", "a", encoding="utf-8") as starts:
 def send(value):
     sys.stdout.write(json.dumps({"jsonrpc": "2.0", **value}) + "\n")
     sys.stdout.flush()
+
+
+def broken():
+    words = "ENOENT: no such file or directory"
+    if os.path.exists("broken"):
+        with open("broken", encoding="utf-8") as f:
+            words = f.read()
+    return {"code": -32603, "message": f"Internal error: {words}"}
 
 
 def say(sid, text):
@@ -35,7 +44,7 @@ for line in sys.stdin:
     elif method == "session/new":
         opened += 1
         if opened > 1:
-            send({"id": message["id"], "error": BROKEN})
+            send({"id": message["id"], "error": broken()})
         else:
             send({"id": message["id"], "result": {"sessionId": "s1"}})
     elif method == "session/prompt":

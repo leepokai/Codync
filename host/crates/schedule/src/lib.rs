@@ -19,7 +19,7 @@ pub fn local_zone() -> String {
 }
 
 /// `at` (Unix milliseconds) on this computer's clock, with its zone: what a bot tells the user.
-pub(super) fn local_time(at: i64) -> Option<String> {
+pub fn local_time(at: i64) -> Option<String> {
     let zone = Tz::from_str(&local_zone()).ok()?;
     Some(DateTime::from_timestamp_millis(at)?.with_timezone(&zone).format("%Y-%m-%d %H:%M (%Z)").to_string())
 }

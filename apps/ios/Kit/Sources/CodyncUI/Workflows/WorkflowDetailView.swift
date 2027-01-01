@@ -73,7 +73,6 @@ public struct WorkflowDetailView: View {
         .navigationTitle(detail?.title ?? "")
         .navigationSubtitle(detail.map(stepCaption) ?? "")
         .navigationBarTitleDisplayMode(.large)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -89,10 +88,12 @@ public struct WorkflowDetailView: View {
         }
         .navigationDestination(item: $showingRuns) { _ in
             WorkflowRunsList(workflowId: workflowId, title: detail?.title ?? "")
+                .overTabRow()
                 .environment(model)
         }
         .navigationDestination(item: $openedRun) { route in
             WorkflowRunView(target: route.target)
+                .overTabRow()
                 .environment(model)
         }
         .task { await reload() }

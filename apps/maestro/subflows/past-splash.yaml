@@ -1,0 +1,8 @@
+# Waits until the splash of a launch is gone (iPhone, `LaunchSplash.swift`): for up to two seconds it lies over the first
+# page, which a flow sees under it already, and takes the tap that was for that page. The step before waits for the page.
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil:
+    notVisible:
+      id: "launch-splash"
+    timeout: 10000

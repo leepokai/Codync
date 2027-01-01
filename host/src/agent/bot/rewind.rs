@@ -247,8 +247,7 @@ impl Actor {
             } else if pending && card.kind == EntryKind::Permission.as_str() {
                 crate::chat::side::cards::press(&self.hub, card, refusal(card))
             } else if request["status"] == "pending" {
-                let held = request["entryIds"].as_array().into_iter().flatten().filter_map(Value::as_str);
-                crate::market::agent_sign_in::send_again(&self.hub, held)
+                crate::market::agent_sign_in::send_again(&self.hub, crate::market::requests::held(card))
             } else {
                 Ok(())
             };

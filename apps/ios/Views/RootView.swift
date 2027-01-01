@@ -16,6 +16,7 @@ struct RootView: View {
     @AppStorage(ListLayout.botsByComputer) private var botsByComputer = true
     @AppStorage(MergedRoster.storageKey) private var mergedOrder = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var width
     /// First launch only: past the welcome, on to setup.
     @State private var welcomed = false
     /// In the pairing flow by choice: a computer turning up in the account doesn't pull it back to the choice.
@@ -85,7 +86,6 @@ struct RootView: View {
         .codyncSheet(item: $asking) { computer in
             AccessRequestView(computer: computer, pending: accounts.pendingAccess[computer.computerId])
         }
-        .codyncSheet(isPresented: Bindable(app).showStatus) { StateTab() }
         .codyncSheet(isPresented: Bindable(app).showUsage) { UsageSheet() }
     }
 
@@ -145,8 +145,8 @@ struct RootView: View {
         }
     }
 
-    /// The system tab bar; every tab stays alive (scroll position, open chat) and the bar hides while a
-    /// chat is open.
+    /// The system's tabs, each kept alive (scroll position, open chat; the bot list starts over after `botsStack`), under
+    /// the app's own row of them. In a window as wide as an iPad's the system's bar along the top stands in the row's place.
     private var tabs: some View {
         let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData),
                                             merged: botsByComputer ? nil : mergedOrder)
@@ -156,40 +156,35 @@ struct RootView: View {
         let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
         // A workflow's run waits for an approval, on any computer.
         let extensionsDot: NotificationDot? = accounts.computers.contains { accounts.store(for: $0.id)?.runWaits == true } ? .needsYou : nil
-        return TabView(selection: Bindable(app).tab) {
-            Tab(L10n.tr("Bots"), image: "bot", value: AppTab.bots) {
+        let dots = [AppTab.bots: botsDot, .threads: threadsDot, .more: extensionsDot].compactMapValues { $0 }
+        let bar: Visibility = width == .regular && !tabRowGivesWay ? .visible : .hidden
+        return TabView(selection: Binding(get: { app.tab }, set: choose)) {
+            Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
                 NavigationStack(path: path) {
                     BotListView()
-                        .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
-                        // The list decides the bar, from the open chat: hidden on the chat itself, it came back only
-                        // once Back's transition had ended. The selection clears as Back starts, so the bar comes back
-                        // with the transition.
-                        .toolbar(accounts.selection == nil ? .visible : .hidden, for: .tabBar)
+                        .overTabRow()
                         .navigationDestination(for: BotReference.self) { ref in
                             ChatScreen(ref: ref)
                         }
                 }
                 .id(botsStack)
+                .toolbar(bar, for: .tabBar)
             }
             .tabDot(botsDot)
-            Tab(L10n.tr("Threads"), systemImage: "checklist", value: AppTab.threads) {
-                ThreadsTab(roster: threads)
-                    .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+            Tab(L10n.tr(AppTab.threads.title), systemImage: "checklist", value: AppTab.threads) {
+                ThreadsTab(roster: threads).toolbar(bar, for: .tabBar)
             }
             .tabDot(threadsDot)
-            Tab(L10n.tr("Extensions"), systemImage: "square.grid.2x2", value: AppTab.extensions) {
-                ExtensionsTab()
-                    .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+            Tab(L10n.tr(AppTab.more.title), systemImage: "circle.grid.2x2", value: AppTab.more) {
+                ExtensionsTab().toolbar(bar, for: .tabBar)
             }
             .tabDot(extensionsDot)
-            Tab(L10n.tr("Settings"), systemImage: "gearshape", value: AppTab.settings) {
-                SettingsView()
-                    .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
-            }
         }
         .tint(Palette.text)
         .tabDots([0: botsDot, 1: threadsDot, 2: extensionsDot])
+        .withTabRow(away: tabRowGivesWay, dots: dots, choose: choose)
         .tracked(.screenViewed(screen))
+        .createsBots()
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in
             if ref != nil {
@@ -210,9 +205,24 @@ struct RootView: View {
         switch app.tab {
         case .bots: .bots
         case .threads: .allWork
-        case .extensions: .extensions
-        case .settings: .settings
+        case .more: .more
         }
+    }
+
+    /// Under a chat or a thread, whose own way back is at the top. The selection clears as Back starts, so the row comes
+    /// back with the transition.
+    private var tabRowGivesWay: Bool {
+        switch app.tab {
+        case .bots: accounts.selection != nil
+        case .threads: app.thread != nil || app.newThread
+        case .more: false
+        }
+    }
+
+    /// A tap on the tab in front goes back to its first page; there already, to the page's start.
+    private func choose(_ tab: AppTab) {
+        guard tab == app.tab else { return app.tab = tab }
+        if tab == .more, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart[tab, default: 0] += 1 }
     }
 
     /// Signed out, a build with accounts offers signing in or going on without one. While Clerk restores, the last
@@ -315,28 +325,15 @@ private struct ChatScreen: View {
 }
 
 /// Where your bots show up outside the app: Widget, Live Activity and Dynamic Island,
-/// each designed and switched on here.
-private struct StateTab: View {
+/// each designed and switched on here. A sheet over Settings.
+struct StateSheet: View {
     enum Surface: Hashable { case widget, liveActivity, island }
 
-    @Environment(AppStore.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    // Screenshots: CODYNC_STATE_SURFACE=widget|liveActivity|island opens the tab on that gallery.
-    @State private var surface: Surface = {
-        #if DEBUG
-            switch ProcessInfo.processInfo.environment["CODYNC_STATE_SURFACE"] {
-            case "liveActivity": return .liveActivity
-            case "island": return .island
-            default: return .widget
-            }
-        #else
-            return .widget
-        #endif
-    }()
+    @State private var surface = Surface.widget
 
     var body: some View {
         VStack(spacing: 0) {
-            ModalHeader("State")
             SegmentedChoice(selection: $surface, options: [
                 (.widget, "Widget"), (.liveActivity, "Live Activity"), (.island, "Dynamic Island"),
             ])
@@ -345,7 +342,7 @@ private struct StateTab: View {
             ZStack {
                 // Its pushes (Lock Screen widgets) go on the sheet's stack.
                 WidgetGalleryView()
-                    .environment(\.stateSurfaceActive, app.showStatus && surface == .widget)
+                    .environment(\.stateSurfaceActive, surface == .widget)
                     .tabLayer(surface == .widget)
                 ActivityGalleryView(forms: [.lockScreen])
                     .tabLayer(surface == .liveActivity)
@@ -354,14 +351,14 @@ private struct StateTab: View {
             }
             .animation(Motion.reduced(Motion.fade, reduceMotion), value: surface)
         }
-        .background(Palette.background)
+        .page("State")
         .tracked(.screenViewed(.state))
     }
 }
 
-/// Usage for one computer at a time (opened from the Settings tab's Usage card): the last active one, which the Usage
-/// widget shows too.
-private struct UsageSheet: View {
+/// Usage for one computer at a time: the last active one, which the Usage widget shows too. A sheet over Settings, or over
+/// the tab in front where a link or the widget opens it.
+struct UsageSheet: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
     /// Picked here; also becomes the computer the Usage widget shows.
@@ -369,15 +366,7 @@ private struct UsageSheet: View {
 
     var body: some View {
         let store = picked.flatMap(accounts.store(for:)) ?? app.currentStore
-        VStack(spacing: 0) {
-            ModalHeader("Usage") {
-                if let store, accounts.computers.count > 1 {
-                    ComputerPicker(shown: store.computer) { id in
-                        picked = id
-                        UsageWidgets.select(id, in: accounts.storage)
-                    }
-                }
-            }
+        Group {
             if let store {
                 UsageView()
                     .environment(store)
@@ -387,7 +376,15 @@ private struct UsageSheet: View {
                            message: "Usage shows up once a computer is connected.")
             }
         }
-        .background(Palette.background)
+        .page("Usage") {
+            if let store, accounts.computers.count > 1 {
+                ComputerPicker(shown: store.computer) { id in
+                    picked = id
+                    UsageWidgets.select(id, in: accounts.storage)
+                    WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage")
+                }
+            }
+        }
         // What failed here (a switch, a drag) shows over this sheet, not under it at the root,
         // where the same error clears with this one.
         .notice("Something went wrong", isPresented: Binding(
@@ -397,62 +394,41 @@ private struct UsageSheet: View {
     }
 }
 
-/// A page's title row inside a modal: the close button on the modal's first page,
-/// a back button once pushed inside it.
-struct PageHeader<Trailing: View>: View {
+private struct PageTitle: View {
     let title: String
-    var pushed = false
-    var icon: String?
-    let trailing: Trailing
-    @Environment(\.dismiss) private var pop
-
-    init(_ title: String, pushed: Bool = false, icon: String? = nil, @ViewBuilder trailing: () -> Trailing) {
-        self.title = title
-        self.pushed = pushed
-        self.icon = icon
-        self.trailing = trailing()
-    }
+    let icon: String?
 
     var body: some View {
-        if pushed {
-            ScreenHeader {
-                BackButton { pop() }
-            } title: {
-                headerTitle
-            } trailing: {
-                trailing
-            }
-        } else {
-            ModalHeader { headerTitle } trailing: { trailing }
-        }
-    }
-}
-
-private extension PageHeader {
-    var headerTitle: some View {
         HStack(spacing: Space.s8) {
-            if let icon {
-                Image(systemName: icon).font(.title2).accessibilityHidden(true)
-            }
+            if let icon { Image(systemName: icon).font(.title2).accessibilityHidden(true) }
             Text(L10n.tr(title)).font(.body.weight(.semibold))
         }
         .foregroundStyle(Palette.text)
     }
 }
 
-extension PageHeader where Trailing == EmptyView {
-    init(_ title: String, pushed: Bool = false, icon: String? = nil) { self.init(title, pushed: pushed, icon: icon) { EmptyView() } }
-}
-
 extension View {
-    /// Tops a screen with its `PageHeader`: a modal's first page in the system bar, a pushed page in place of it.
-    @ViewBuilder func page(_ title: String, pushed: Bool = false, icon: String? = nil) -> some View {
-        let page = VStack(spacing: 0) {
-            PageHeader(title, pushed: pushed, icon: icon)
-            self
+    /// Titles a page of a sheet: its first one beside the sheet's Close, one pushed over it beside the system's Back. The
+    /// title follows the page's `icon`, where it has one.
+    @ViewBuilder func page<Actions: View>(_ title: String, pushed: Bool = false, icon: String? = nil,
+                                          @ViewBuilder actions: () -> Actions = { EmptyView() }) -> some View {
+        if pushed {
+            background(Palette.background)
+                .navigationTitle(L10n.tr(title))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    if let icon {
+                        ToolbarItem(placement: .principal) { PageTitle(title: title, icon: icon).accessibilityAddTraits(.isHeader) }
+                    }
+                    ToolbarItemGroup(placement: .topBarTrailing) { actions() }
+                }
+        } else {
+            VStack(spacing: 0) {
+                ModalHeader { PageTitle(title: title, icon: icon) } trailing: { actions() }
+                self
+            }
+            .background(Palette.background)
         }
-        .background(Palette.background)
-        if pushed { page.hidesSystemNavigationBar() } else { page }
     }
 }
 
@@ -462,45 +438,5 @@ private extension View {
         opacity(selected ? 1 : 0)
             .allowsHitTesting(selected)
             .accessibilityHidden(!selected)
-    }
-}
-
-/// Access requests still waiting after their sheet closed: the code to check, until the computer answers.
-private struct AccessBanners: View {
-    @Environment(AccountStore.self) private var accounts
-
-    var body: some View {
-        VStack(spacing: Space.s8) {
-            ForEach(Array(accounts.pendingAccess.values).sorted { $0.requestId < $1.requestId }) { ticket in
-                let computer = accounts.cloudComputers.first { $0.computerId == ticket.computerId }
-                let name = computer?.name ?? L10n.tr("Your computer")
-                HStack(spacing: Space.s12) {
-                    Spinner(size: 16)
-                    VStack(alignment: .leading, spacing: Space.s2) {
-                        if computer?.cloud != nil {
-                            // A cloud computer approves this iPhone by itself: no code to check.
-                            Text(L10n.tr("Connecting to \(name)…")).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)
-                        } else {
-                            Text(L10n.tr("Approve on \(name)")).font(.subheadline.weight(.medium)).foregroundStyle(Palette.text)
-                            Text(verbatim: "\(L10n.tr("Code")) \(ticket.code.prefix(3)) \(ticket.code.suffix(3))")
-                                .font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
-                        }
-                    }
-                    Spacer(minLength: Space.s8)
-                    IconButton("Cancel request", systemImage: "xmark") {
-                        Task { await accounts.cancelAccess(ticket.computerId) }
-                    }
-                }
-                .padding(.leading, Space.s14)
-                .padding(.trailing, Space.s6)
-                .padding(.vertical, Space.s8)
-                .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.l, style: .continuous))
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .padding(.horizontal, Space.s16)
-        .padding(.bottom, accounts.pendingAccess.isEmpty ? 0 : Space.s8)
-        .animation(Motion.layout, value: accounts.pendingAccess.keys.sorted())
-        .accessibilityElement(children: .contain)
     }
 }

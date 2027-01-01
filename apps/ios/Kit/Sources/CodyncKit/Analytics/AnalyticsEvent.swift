@@ -77,6 +77,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// disagreed with *Show bot threads' status*, or listed no older threads the first page had. The `_without_copy`
     /// causes are the reorder-on-open bug fixed in 2.58.1: they fire only on a launch with no saved copy yet.
     case threadListMovedOnOpen(ThreadListMove)
+    /// The Bots list said *No bots yet* of a computer that had bots still to send: the bug of a list that doesn't wait.
+    case botListEmptyEarly
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     case hiddenSectionToggled(open: Bool)
     /// A hidden bot was shown in the Bots list again, from its row's menu in the Hidden section.
@@ -96,6 +98,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case chatScrollStuttered(ScrollStutter, working: Bool)
     /// Glass turned light by itself, once per start of the app and reason.
     case glassLightened(LightGlassReason)
+    /// The keyboard was still up a second after a drag down or a tap on empty ground should have put it away.
+    case keyboardStayed(KeyboardGesture)
     case switchNoticeTruncated
     /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
     /// staying on as an empty page.
@@ -405,7 +409,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum Screen: String, Sendable {
         case bots, state, chat, botDetails = "bot_details", botComputer = "bot_computer", memory, routines, marketplace
         case settings, computers, usage, account, pairing, voiceSettings = "voice_settings", remoteScreen = "remote_screen", ownBrowser = "own_browser"
-        case extensions, browserSessions = "browser_sessions"
+        case more, browserSessions = "browser_sessions"
         case library, artifact, network, thread, allWork = "all_work", threadUsage = "thread_usage"
         case workflows, workflow, workflowRun, workflowStep
     }
@@ -603,6 +607,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
         case .threadListMovedOnOpen: "thread_list_moved_on_open"
+        case .botListEmptyEarly: "bot_list_empty_early"
         case .hiddenSectionToggled: "hidden_section_toggled"
         case .botUnhidden: "bot_unhidden"
         case .skillChipRemoved: "skill_chip_removed"
@@ -611,6 +616,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .chatPictureMoved: "chat_picture_moved"
         case .chatScrollStuttered: "chat_scroll_stuttered"
         case .glassLightened: "glass_lightened"
+        case .keyboardStayed: "keyboard_stayed"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
         case .chatScrollUndone: "chat_scroll_undone"
@@ -685,7 +691,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted, .createdBotOpened,
-             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened: return [:]
+             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened, .botListEmptyEarly: return [:]
         case let .agentBrowsed(outcome): return ["outcome": .string(outcome.rawValue)]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
@@ -760,6 +766,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
         case let .chatPictureMoved(place): return ["size": .string(place.rawValue)]
         case let .glassLightened(reason): return ["reason": .string(reason.rawValue)]
+        case let .keyboardStayed(gesture): return ["by": .string(gesture.rawValue)]
         case let .chatScrollStuttered(stutter, working): return ["late": .string(stutter.rawValue), "working": .bool(working)]
         case let .linkOpened(link), let .linkOpenFailed(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]

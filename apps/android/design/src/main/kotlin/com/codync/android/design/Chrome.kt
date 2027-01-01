@@ -2,7 +2,6 @@ package com.codync.android.design
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,9 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,10 +38,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -53,8 +46,7 @@ import com.kyant.shapes.Capsule
 import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 
-// Codync's screen chrome, as CodyncUI `Chrome.swift` has it: headers, back buttons, the tab bar
-// and the push navigation of a `NavigationStack`.
+// Codync's screen chrome, as CodyncUI `Chrome.swift` has it: headers, back buttons and the push navigation of a `NavigationStack`.
 
 /** A header's title. Two lines of it fill the bar, and a third makes it taller, so the app's own words show whole; a longer name ends in "…". */
 @Composable fun HeaderTitle(title: String, textAlign: TextAlign = TextAlign.Start) =
@@ -144,45 +136,6 @@ private const val BAR_TEXT = 1.3f
     if (pop != null) ScreenHeader({ BackButton(pop) }, heading, trailing)
     else ModalHeader({ heading() }, trailing)
 }
-
-/** A tab's dot at its icon's corner, no number (iOS: `tabDot`, the tab badge's `●` on a clear badge): its [color], what TalkBack says
- *  ([label], translated) and what UI tests find it by ([tag]). */
-class TabDot(val color: Color, val label: String, val tag: String)
-
-/** One tab of the system tab bar; [dot] shows at its icon's corner, none when all is seen. */
-class TabItem<T>(val value: T, val title: String, val systemImage: String, val dot: TabDot? = null)
-
-/** The iOS 26 tab bar: a floating glass capsule whose selection pill slides between tabs. */
-@Composable fun <T> GlassTabBar(selection: T, tabs: List<TabItem<T>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
-    val index = tabs.indexOfFirst { it.value == selection }.coerceAtLeast(0)
-    BoxWithConstraints(modifier.glass(Capsule()).padding(Space.s4)) {
-        // A narrow window shares its width among the tabs.
-        val width = minOf(TAB_WIDTH, maxWidth / tabs.size)
-        val pill by animateDpAsState(width * index, Motion.layout(), label = "Tab selection")
-        Box(Modifier.offset(x = pill).size(width, 54.dp).clip(Capsule()).background(Palette.field))
-        Row {
-            for (tab in tabs) {
-                val on = tab.value == selection
-                Column(Modifier.size(width, 54.dp).clip(Capsule()).selectable(on, role = Role.Tab) { select(tab.value) },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box {
-                        Symbol(tab.systemImage, size = 28.dp, tint = Palette.text)
-                        tab.dot?.let { dot ->
-                            Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 1.dp).size(TAB_DOT).clip(CircleShape).background(dot.color)
-                                .semantics { contentDescription = dot.label; testTagsAsResourceId = true }.testTag(dot.tag))
-                        }
-                    }
-                    FixedTextSize { Text(tr(tab.title), style = Type.mini.medium, color = Palette.text, maxLines = 1) }
-                }
-            }
-        }
-    }
-}
-
-private val TAB_WIDTH = 82.dp
-
-/** A tab's dot: small, at its icon's corner without covering it (docs/design/notification-dots.md). */
-private val TAB_DOT = 8.dp
 
 /** Whether the tab a view is in shows. A hidden tab stays composed: its pages leave Back alone ([NavStack]), and what it
  *  has open over the app closes ([OverlayCloses]). */

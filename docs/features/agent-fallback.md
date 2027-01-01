@@ -371,7 +371,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
 
 - **Settings → Agent card** (the Settings page of the bot's details; the desktop's, the phones' [differ](agent-fallback/phones.md)): while on a fallback, a first row worded as the
   whole sentence the message box's status row reads on hover, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" (only a usage limit gives
-  a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code is signed out", none or a refused key says
+  a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code is signed out", none, a refused key or a silence says
   "… can't answer", and once its own agent rests no more, "Claude Code has recovered; your next message goes back to
   it") with **Switch back** (a login on a login profile goes by it, "Claude Code (Work)", and when both are one agent so does the
   computer's own, "Claude Code (Default login profile)"); under Model and Fast mode, **Fallbacks** with an info button and

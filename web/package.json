@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "npm ci --prefix lint --ignore-scripts && node lint/node_modules/eslint/bin/eslint.js",
+    "lint": "npm ci --prefix lint --ignore-scripts && node lint/node_modules/eslint/bin/eslint.js --max-warnings 0",
     "check:docs": "node scripts/check-docs.mjs"
   },
   "dependencies": {

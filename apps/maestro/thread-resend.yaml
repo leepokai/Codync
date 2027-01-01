@@ -14,7 +14,7 @@ onFlowComplete:
 ---
 - runScript: thread-resend.js
 - runFlow: subflows/bot-list.yaml
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/show-threads.yaml
 # Only now, so the minute it waits isn't spent on the app's start.
 - runScript:
     file: thread-resend.js

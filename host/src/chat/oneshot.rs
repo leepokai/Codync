@@ -2,7 +2,7 @@
 //! naming, call titles), and side questions (`chat::side`), which run in the bot's own permission mode inside the OS
 //! sandbox and ask the user about what that mode asks about ([`crate::chat::side::cards`]).
 
-use crate::agent::bot::{Adapter, Conn, Instructions, Pick, pick};
+use crate::agent::bot::{Adapter, Asks, Instructions, Pick, Picked, TurnedDown, pick};
 use crate::agent::fallback::jobs::{Answer, Jobs, Unfit};
 use crate::analytics::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 use crate::chat::side::cards::{Outcome, Waiting};
@@ -16,10 +16,13 @@ use codync_agent::modes::{Modes, Switch};
 use codync_agent::project_mcp::JobSettings;
 use codync_network::Access;
 use serde_json::{Value, json};
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::mpsc;
 
-/// How long the agent may work on a job, not counting the time a side question's card waits on the user.
+/// How long the agent may take for each request of a job, not counting the time a side question's card waits on the
+/// user.
 const TIMEOUT: Duration = Duration::from_mins(3);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -198,11 +201,21 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     }
     grants.held_by(&conn.acp);
     let acp = conn.acp.clone();
-    let turbo = conn.turbo;
+    let (turbo, adapter, instructions) = (conn.turbo, conn.adapter(), conn.instructions());
     let mut opened = None;
     let work = async {
+        let mut talk = Talk {
+            cfg,
+            acp: acp.clone(),
+            adapter_name: conn.adapter_name().map(str::to_owned),
+            // A background job asks nobody.
+            cards: profile.map(|_| Waiting::new(hub)),
+            out: String::new(),
+            pending_limit: None,
+            rx: &mut conn.rx,
+        };
         let mut params = json!({"cwd": cwd, "mcpServers": []});
-        let (text, gateway) = match conn.instructions() {
+        let (text, gateway) = match instructions {
             Instructions::ClaudeMeta => {
                 let (meta, gateway) = claude_job(hub, cfg, system, &env, model, profile.is_some()).await?;
                 params["_meta"] = meta;
@@ -214,7 +227,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             }
             Instructions::FirstMessage => (format!("{system}\n\n---\n\n{user}"), false),
         };
-        let res = acp.request("session/new", params).await?;
+        let res = talk.request("session/new", params).await?;
         let sid = res["sessionId"].as_str().ok_or_else(crate::agent::bot::StartFailure::no_session)?.to_owned();
         opened = Some(sid.clone());
         // Same model as the bot: the harness default may be another (local) model that
@@ -222,66 +235,25 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         // also Claude's behind a gateway, which may serve no cheapest model (#772), and one the config names.
         // A model the agent no longer lists gives way to its default, as the bot's own turn does (`model_refused`); the
         // turn, not a job, clears the stored model.
-        let session = if conn.adapter() != Adapter::Claude || gateway || matches!(model, JobModel::AsSet) {
-            crate::agent::bot::select_or_default(&acp, &res, &sid, cfg, true).await?.0
+        let session = if adapter != Adapter::Claude || gateway || matches!(model, JobModel::AsSet) {
+            let (session, picked) = crate::agent::bot::select_or_default(&mut talk, &res, &sid, cfg, true).await?;
+            if let Picked::Kept { wanted, .. } = picked {
+                bail!("You turned down the switch to {wanted}, so the question wasn't answered.");
+            }
+            session
         } else {
             res
         };
         // A side question works in the mode the bot's chat would.
         if profile.is_some() {
-            bots_mode(hub, cfg, &conn, ceiling, &sid, &session).await?;
+            bots_mode(hub, &mut talk, turbo, ceiling, &sid, &session).await?;
         }
         let on = acp::models::current(&session).or_else(|| cfg.model.clone());
         let prompt =
             async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
-        tokio::pin!(prompt);
-        let deadline = tokio::time::sleep(TIMEOUT);
-        tokio::pin!(deadline);
-        // A side question's cards; a background job asks nobody (its requests are refused).
-        let mut cards = profile.map(|_| Waiting::new(hub));
-        let mut out = String::new();
-        let mut pending_limit = None;
-        // Whether the agent sent anything after the prompt: a job that times out silent hung, one that didn't was slow.
-        let mut heard = false;
-        let adapter_name = conn.adapter_name().map(str::to_owned);
-        let answer = loop {
-            let card_waits = cards.as_ref().is_some_and(Waiting::any);
-            tokio::select! {
-                r = &mut prompt => break r,
-                outcome = next_card(cards.as_mut(), &cfg.backend) => match outcome {
-                    // The agent goes on: it has its whole time again.
-                    Outcome::Answered => deadline.as_mut().reset(tokio::time::Instant::now() + TIMEOUT),
-                    Outcome::Expired { title } => bail!(crate::chat::side::cards::Expired { title }),
-                },
-                inc = conn.rx.recv() => {
-                    let asked = match (&inc, &cards) {
-                        (Some(Incoming::Request(request)), Some(_)) => request.permission(),
-                        _ => None,
-                    };
-                    match (inc, asked, cards.as_mut()) {
-                        (Some(Incoming::Request(request)), Some(permission), Some(cards)) => {
-                            cards.ask(cfg, request, &permission)?;
-                        }
-                        (inc, _, cards) => {
-                            if let (Some(Incoming::Update(update)), Some(cards)) = (&inc, cards) {
-                                cards.hear(&update.event);
-                            }
-                            heard |= matches!(inc, Some(Incoming::Update(_)));
-                            if !collect(inc, &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit) {
-                                bail!(JobEnded::Exited);
-                            }
-                        }
-                    }
-                }
-                // The agent's time stops while the user decides on a card.
-                () = &mut deadline, if !card_waits => bail!(if heard { JobEnded::TimedOut } else { JobEnded::Hung }),
-            }
-        };
-        // Text sent just before the answer is still queued; the refusal check reads it too.
-        while let Ok(inc) = conn.rx.try_recv() {
-            collect(Some(inc), &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit);
-        }
-        reply(answer, out, pending_limit).map_err(|e| acp::provider_auth::prompt_error(e, &cfg.backend, on.as_deref()))
+        let answer = talk.answer(prompt).await?;
+        let reply = reply(answer, talk.out, talk.pending_limit);
+        crate::agent::auth::prompt_result(hub, cfg, workspace, reply, on.as_deref()).await
     };
     // The ceiling first: once a stricter one came, the agent is given nothing more.
     let result = tokio::select! {
@@ -289,7 +261,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         () = hub.ceilings.stricter_than(&cfg.id, ceiling), if profile.is_some() => Err(ceiling_came(hub, turbo)),
         result = work => result,
     };
-    if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
+    if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && adapter != Adapter::Claude) {
         forget(&acp, &cfg.id, &sid).await;
     }
     acp.kill().await;
@@ -297,6 +269,89 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         crate::sandbox::restore(hub, cfg, ready.locks, crate::sandbox::Ran::Side).await;
     }
     result
+}
+
+/// A job's talk with its agent, one request after the other.
+struct Talk<'a> {
+    cfg: &'a BotConfig,
+    acp: Arc<Acp>,
+    adapter_name: Option<String>,
+    rx: &'a mut mpsc::UnboundedReceiver<Incoming>,
+    /// What a side question's agent asks before it answers; a background job's is refused.
+    cards: Option<Waiting>,
+    /// The text that came with the last answer, and the limit notice it ended in.
+    out: String,
+    pending_limit: Option<acp::refusal::LimitNotice>,
+}
+
+impl Asks for Talk<'_> {
+    async fn request(&mut self, method: &'static str, params: Value) -> Result<Value> {
+        let acp = self.acp.clone();
+        self.answer(acp.request(method, params)).await?
+    }
+}
+
+impl Talk<'_> {
+    /// The agent's answer to `request`. Fails where it gives none: it exited, had [`TIMEOUT`] for it, or its card to the
+    /// user expired.
+    async fn answer(&mut self, request: impl Future<Output = Result<Value>>) -> Result<Result<Value>> {
+        self.out.clear();
+        self.pending_limit = None;
+        // One that runs out of time in silence hung, any other was slow.
+        let mut heard = false;
+        let mut turned_down = false;
+        let mut request = pin!(request);
+        let mut deadline = pin!(tokio::time::sleep(TIMEOUT));
+        let answer = loop {
+            let card_waits = self.cards.as_ref().is_some_and(Waiting::any);
+            tokio::select! {
+                answer = &mut request => break answer,
+                outcome = next_card(self.cards.as_mut(), &self.cfg.backend) => match outcome {
+                    Outcome::Answered { allowed } => {
+                        turned_down |= !allowed;
+                        // The agent goes on: it has its whole time again.
+                        deadline.as_mut().reset(tokio::time::Instant::now() + TIMEOUT);
+                    }
+                    Outcome::Expired { title } => bail!(crate::chat::side::cards::Expired { title }),
+                },
+                inc = self.rx.recv() => {
+                    heard |= matches!(inc, Some(Incoming::Update(_)));
+                    self.hear(inc)?;
+                }
+                // The agent's time stops while the user decides on a card.
+                () = &mut deadline, if !card_waits => bail!(if heard { JobEnded::TimedOut } else { JobEnded::Hung }),
+            }
+        };
+        // Text sent just before the answer is still queued; the refusal check reads it too.
+        while let Ok(inc) = self.rx.try_recv() {
+            self.collect(Some(inc));
+        }
+        Ok(match answer {
+            Err(error) if turned_down => Err(error.context(TurnedDown)),
+            answer => answer,
+        })
+    }
+
+    /// Hears what the agent says before it answers.
+    fn hear(&mut self, inc: Option<Incoming>) -> Result<()> {
+        let inc = match (inc, &mut self.cards) {
+            (Some(Incoming::Request(request)), Some(cards)) => match request.permission() {
+                Some(permission) => return cards.ask(self.cfg, request, &permission),
+                None => Some(Incoming::Request(request)),
+            },
+            (Some(Incoming::Update(update)), Some(cards)) => {
+                cards.hear(&update.event);
+                Some(Incoming::Update(update))
+            }
+            (inc, _) => inc,
+        };
+        anyhow::ensure!(self.collect(inc), JobEnded::Exited);
+        Ok(())
+    }
+
+    fn collect(&mut self, inc: Option<Incoming>) -> bool {
+        collect(inc, &self.cfg.backend, self.adapter_name.as_deref(), &mut self.out, &mut self.pending_limit)
+    }
 }
 
 /// The sandbox a background job of `cfg`'s bot runs in: none unless the user turned Codync's on for it.
@@ -318,21 +373,29 @@ async fn next_card(cards: Option<&mut Waiting>, agent: &str) -> Outcome {
     }
 }
 
-/// Puts side question session `sid` (listed as `session`) of agent `conn` in the mode the bot's own chat works in under
-/// `ceiling`, by the same choice ([`pick`]), so it is never freer than the chat:
+/// Puts side question session `sid` (listed as `session`) in the mode the bot's own chat works in under `ceiling`, by the
+/// same choice ([`pick`]), so it is never freer than the chat (`turbo`: its agent was launched with the flag):
 /// - Turbo where its agent was launched with the flag, which leaves nothing to ask;
 /// - under a ceiling, the mode no freer than it, whatever the bot's;
 /// - else the agent's own mode of the bot's, or its stand-in, never a freer one (Turbo's too, where no official CLI
 ///   carries the flag). Codync's own Approve automatically isn't one: it stays in the mode it opened in.
 ///
 /// What that mode asks about is a card the user answers.
-async fn bots_mode(hub: &Hub, cfg: &BotConfig, conn: &Conn, ceiling: Access, sid: &str, session: &Value) -> Result<()> {
+async fn bots_mode(
+    hub: &Hub,
+    talk: &mut Talk<'_>,
+    turbo: bool,
+    ceiling: Access,
+    sid: &str,
+    session: &Value,
+) -> Result<()> {
+    let cfg = talk.cfg;
     let modes = Modes::from_session(session, &cfg.backend);
     let agent = || crate::agent::fallback::name(&cfg.backend);
-    let mode = match pick(cfg, ceiling, conn.turbo, modes.as_ref()) {
+    let mode = match pick(cfg, ceiling, turbo, modes.as_ref()) {
         Pick::Turbo => return Ok(()),
         // Not reached: the flag is only given under a ceiling that allows it, and that is `ceiling`. It fails closed.
-        Pick::TurboRefused => return Err(ceiling_came(hub, conn.turbo)),
+        Pick::TurboRefused => return Err(ceiling_came(hub, turbo)),
         Pick::Under(mode) => mode,
         Pick::NoneCareful => {
             crate::analytics::network_failed(hub, crate::analytics::NetworkStage::Ceiling);
@@ -361,7 +424,7 @@ async fn bots_mode(hub: &Hub, cfg: &BotConfig, conn: &Conn, ceiling: Access, sid
         return Ok(());
     }
     let (method, params) = crate::agent::bot::mode_request(sid, listed.and_then(|m| m.config_id.as_deref()), &mode.id);
-    conn.acp.request(method, params).await.with_context(|| format!("couldn't switch the agent to {}", mode.name))?;
+    talk.request(method, params).await.with_context(|| format!("couldn't switch the agent to {}", mode.name))?;
     Ok(())
 }
 
@@ -636,6 +699,65 @@ mod tests {
             assert_eq!(reply, "on current-a", "{model:?}");
         }
         assert_eq!(hub.store.bot("b").expect("read").expect("bot").config.model.as_deref(), Some("gone-model"));
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// What a job asks for before its prompt had no limit, so one whose agent didn't answer never ended (#1844).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_job_whose_agent_never_opens_its_session_ends_as_hung() {
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-silent-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("silent"), "").expect("its agent never answers a switch");
+        let agent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/switch_asking_agent.py");
+        let command = format!("{} {}", codync_agent::shell::python(&agent), dir.display());
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "B", "backend": "custom", "cwd": dir, "notify": false, "command": command, "model": "big",
+        }))
+        .expect("bot");
+        let hub = hub(&dir, &cfg);
+        let job = job(&hub, &cfg, "Sum it up.", "hello", Job::Background(JobModel::AsSet));
+        tokio::pin!(job);
+        let asked = async {
+            let requests = dir.join("requests.jsonl");
+            while !std::fs::read_to_string(&requests).unwrap_or_default().contains("session/set_config_option") {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::select! {
+            ended = &mut job => panic!("before its agent had the switch: {ended:?}"),
+            () = asked => {}
+        }
+        tokio::time::pause();
+        let ended = tokio::time::timeout(Duration::from_hours(1), job).await.expect("it ends by itself");
+        tokio::time::resume();
+        let error = ended.expect_err("it got no answer");
+        assert_eq!(error.downcast_ref::<JobEnded>(), Some(&JobEnded::Hung), "{error:#}");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A background job works in Codync's own folder, where `OpenCode` reads none of the configs of the bot's folder: a
+    /// variable only those read is not what its refused provider lacked.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_refused_background_job_names_no_variable_of_a_config_it_never_read() {
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-refused-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let project = json!({"provider": {"gateway": {"options": {"apiKey": "{env:CODYNC_TEST_PROJECT_ONLY_KEY}"}}}});
+        std::fs::write(dir.join("opencode.json"), project.to_string()).expect("write");
+        let refused = json!({"code": -32000, "message": "Authentication required: provider authentication required"});
+        std::fs::write(dir.join("own.error.json"), refused.to_string()).expect("write");
+        let agent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/relay_agent.py");
+        let command = format!("{} {}", codync_agent::shell::python(&agent), dir.join("own").display());
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "B", "backend": "opencode", "cwd": dir, "notify": false,
+            "command": command, "model": "gateway/glm",
+        }))
+        .expect("bot");
+        let hub = hub(&dir, &cfg);
+        let job = job(&hub, &cfg, "Sum it up.", "hello", Job::Background(JobModel::AsSet)).await;
+        let failure = job.expect_err("refused").to_string();
+        assert!(failure.contains("The provider gateway refused the request."), "{failure}");
         std::fs::remove_dir_all(dir).ok();
     }
 }

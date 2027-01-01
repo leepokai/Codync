@@ -90,7 +90,7 @@ with tempfile.TemporaryDirectory() as tmp:
     android.write_text("## 1.0.0\n### en-US\n- One\n- Two\n")
     with mock.patch.object(store_release, "ROOT", root), \
             mock.patch.object(store_release, "NOTES", {"iPhone": ios, "Android": android}), \
-            mock.patch.object(store_release, "git", lambda *args: "<!-- old words -->\n\n## 1.0.0\n### en-US\n- One"):
+            mock.patch.object(store_release, "git", lambda cmd, *args: "<!-- old words -->\n\n## 1.0.0\n### en-US\n- One" if cmd == "show" else ""):
         assert store_release.written("HEAD^1") == ["android.md"]  # only the comment differs in the other
 print("ok")
 

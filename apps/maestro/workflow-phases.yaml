@@ -12,28 +12,62 @@ onFlowComplete:
     file: workflows.js
     env:
       PHASES: "true"
+- runFlow: subflows/start-app.yaml
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- tapOn: "Workflows(, .*)?"
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
 - extendedWaitUntil:
     visible: ".*${output.workflow.title}.*"
     timeout: 20000
 - tapOn: ".*${output.workflow.title}.*"
+# Compose sets enabled on the button. Its child label always reports true.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Run now"
+            enabled: false
+          timeout: 10000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            containsChild: "Run now"
+            enabled: false
+          timeout: 10000
+# A different client stops the active run while detail stays open.
+- runScript:
+    file: workflows.js
+    env:
+      STOP_ACTIVE: "true"
 - extendedWaitUntil:
-    visible: "Run now"
-    timeout: 10000
+    visible: ".*Stopped.*"
+    timeout: 15000
+# Use the same disabled selector in both directions. Starting Build below
+# also proves the button is present and accepts the tap.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible:
+            text: "Run now"
+            enabled: true
+          timeout: 25000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          notVisible:
+            containsChild: "Run now"
+            enabled: false
+          timeout: 25000
 - tapOn: "Run now"
 - extendedWaitUntil:
     visible: "Build"

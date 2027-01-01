@@ -65,6 +65,7 @@ import com.codync.android.core.holds
 import com.codync.android.core.mixesAgents
 import com.codync.android.core.runningAgent
 import com.codync.android.core.savedOrder
+import com.codync.android.core.memberCount
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import kotlinx.serialization.json.JsonPrimitive
@@ -107,7 +108,7 @@ private class RosterBlock(private val context: Context, val key: String, private
  * computer shows a flat list; more get a heading each, which folds its bots and drags to reorder the computers.
  */
 @Composable internal fun BotListView(app: AccountContext, states: List<AppState>, accounts: AccountStore, account: () -> Unit, manage: () -> Unit,
-    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, extensions: (String) -> Unit, bottomInset: Dp,
+    newBot: (String) -> Unit, newGroup: (String) -> Unit, edit: (String, Bot) -> Unit, bottomInset: Dp,
     hidden: String, setHidden: (String) -> Unit, sectionOrders: MutableMap<String, List<String>>, byComputer: Boolean,
     setByComputer: (Boolean) -> Unit, mergedOrder: List<String>, setMergedOrder: (List<String>) -> Unit) {
     var confirmDelete by remember { mutableStateOf<Pair<String, Bot>?>(null) }
@@ -122,7 +123,6 @@ private class RosterBlock(private val context: Context, val key: String, private
         OpenHiddenSections.save(context, openHidden)
         Analytics.capture(AnalyticsEvent.HiddenSectionToggled(open = scope in openHidden))
     }
-    var pins by remember { mutableStateOf(0) }
     // The search field is open, and what it finds bots by.
     // Saveable: kept while a page pushed over the list is open, so Back returns to the search, as on iOS.
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -220,7 +220,7 @@ private class RosterBlock(private val context: Context, val key: String, private
         ScrollEdge(Edge.Top, top + 64.dp)
         // The title over how its computers are connected; the desktop list header's buttons: the computers to show, Search and New.
         val summary = connectionSummary(shown)
-        ListHeader(app, account, "Bots", TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
+        ListHeader({ AccountSwitcherButton(app, account) }, tr("Bots"), TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
             Modifier.statusBarsPadding(), prompt = "Search bots") {
             ComputerFilterHeader(states, hidden, setHidden, { for (state in shown) accounts.store(state.computer.id)?.reconnect() }, manage, options)
             HeaderButton("magnifyingglass", "Search") { searching = true }
@@ -253,16 +253,13 @@ private class RosterBlock(private val context: Context, val key: String, private
                 // Search: the matching bots of every shown computer, flat, folded ones included.
                 if (grouped && search.isEmpty()) item("computer:$id") {
                     ComputerHeading(state, store, computerReorder, folded = movingComputer || id in collapsed, stale = app.isStale(state, states),
-                        toggle = { collapsed = if (id in collapsed) collapsed - id else collapsed + id; RosterComputers.setFolded(context, collapsed) },
-                        extensions = { extensions(id) })
+                        toggle = { collapsed = if (id in collapsed) collapsed - id else collapsed + id; RosterComputers.setFolded(context, collapsed) })
                 }
                 if (grouped && search.isEmpty() && (movingComputer || id in collapsed)) continue
                 if (state.offersWorkflows && search.isEmpty()) {
-                    val pinned = pinnedWorkflows(context, state).let { if (pins < 0) emptyList() else it }
-                    items(pinned, key = { "workflow:$id:${it.id}" }) { workflow ->
+                    items(pinnedWorkflows(context, state), key = { "workflow:$id:${it.id}" }) { workflow ->
                         PinnedWorkflowRow(workflow, pinned = true, onOpen = { accounts.focusWorkflows(id, workflow.id) }) {
                             WorkflowPins.toggle(context, id, workflow.id)
-                            pins++
                         }
                     }
                 }
@@ -287,7 +284,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     val target = lastOf(confirmDelete)
     val deleting = target?.second
     ConfirmationDialog(fill(tr("Delete {name}?"), "name" to deleting?.name.orEmpty()), confirmDelete != null, { confirmDelete = null },
-        message = if (deleting?.kind == "group") "Its bots and their own chats stay." else "Files it changed on your computer stay as they are.") {
+        message = deleting?.let { deleteMessage(it, translator()) }) {
         // lastOf keeps the target through the fade-out and the press (dismiss clears confirmDelete first).
         listOfNotNull(target?.let { (id, bot) ->
             DialogAction(if (bot.kind == "group") "Delete group chat" else "Delete bot and its conversation", destructive = true) {
@@ -305,13 +302,12 @@ private class RosterBlock(private val context: Context, val key: String, private
 
 /** A computer's heading (and, while it needs one, its update notice) that drags to reorder the computers. */
 @Composable private fun LazyItemScope.ComputerHeading(state: AppState, store: AppStore, reorder: ListReorder, folded: Boolean, stale: Boolean,
-    toggle: () -> Unit, extensions: () -> Unit) {
+    toggle: () -> Unit) {
     val id = state.computer.id
     Column(reorderable(reorder, id)) {
         // Not synced while it needs an update: "No bots yet" wouldn't be true; nor over its Hidden section.
         ComputerSection(state, empty = state.mismatch == null && roster(state.bots).isEmpty() && hiddenBots(state.bots).isEmpty(), folded = folded, stale = stale,
             toggle = { headingTapped(ComputerHeadingTarget.Fold, toggle) }, move = { reorder.move(id, it) },
-            extensions = { headingTapped(ComputerHeadingTarget.Extensions, extensions) }.takeIf { state.connection is LinkState.Ready && state.mismatch == null },
             drag = reorder.handle(id), dot = roster(state.bots).highestDot { it.dot },
             reconnect = { headingTapped(ComputerHeadingTarget.Reconnect) { store.reconnect() } }.takeIf { state.canReconnect })
         state.mismatch?.let { UpdateNeededCard(state, it, store::requestHostUpdate, Modifier.padding(vertical = Space.s8)) }
@@ -417,7 +413,7 @@ private fun LazyListScope.hiddenLines(prefix: String, owners: List<Owner>, open:
 
 /** Edit profile (Edit group), Mark as read and New session: in every row's menu, hidden or not (iOS `sharedItems`). */
 private fun sharedItems(bot: Bot, id: String, store: AppStore, actions: RosterActions): List<MenuItem> = listOfNotNull(
-    if (bot.kind == "group") MenuItem("Edit group", icon = "person.2") { actions.edit(id, bot) }
+    if (bot.kind == "group") MenuItem(if (bot.ownedBy == null) "Edit group" else "Group chat", icon = "person.2") { actions.edit(id, bot) }
     else MenuItem("Edit profile", icon = "pencil") { actions.edit(id, bot) },
     MenuItem("Mark as read", icon = "checkmark.message") {
         store.command("markRead", buildJsonObject { put("botId", bot.id) }, "roster:" + bot.id)
@@ -562,6 +558,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
                     if (bot.pinned) Symbol("pin.fill", size = 13.dp, tint = Palette.tertiary)
                     Text(bot.name, Modifier.weight(1f, fill = false), style = Type.body.semibold, color = Palette.text, maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
+                    bot.ownedBy?.let { OnComputer(it) }
                     if (state.screen?.agentBot == bot.id) Symbol("cursorarrow.motionlines", size = 14.dp, tint = Palette.accent,
                         contentDescription = tr("Using the computer"))
                 }
@@ -581,7 +578,10 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
 /** What goes on, the most pressing first ([botLine]), otherwise the last message (Grok Bot row behavior). */
 @Composable private fun Preview(bot: Bot, state: AppState) {
     val line = botLine(bot, translator())
+    val owner = bot.ownedBy
     when {
+        owner?.reach == "away" -> Text(fill(tr("{computer} is away"), "computer" to owner.computer), style = Type.subheadline, color = Palette.secondary,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         line != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
             val color = if (line.kind == BotLineKind.NeedsYou) Palette.warning else Palette.secondary
             when (line.kind) {
@@ -593,7 +593,7 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
         }
         bot.status == "failed" -> Text(messagePreview(bot.lastLine() ?: tr("Something went wrong")), style = Type.subheadline, color = Palette.danger,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        else -> Text(messagePreview(bot.lastLine() ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.members.size}")
+        else -> Text(messagePreview(bot.lastLine() ?: if (bot.kind == "group") fill(tr("{count} bots"), "count" to "${bot.memberCount}")
             else "${backendName(state, bot.backend)} · ${bot.folderName ?: tr("Own folder")}"),
             style = Type.subheadline, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

@@ -68,7 +68,7 @@ pub use turbo::{TurboLaunch, TurboRefusal, TurboWork, turbo_launch};
 pub use turns::{
     Carried, CompactionFailure, IdleBy, IdleHold, IdleStop, IdleTimer, Knows, Missed, NetworkWait, ProjectWithheld,
     Rebase, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind,
-    SessionStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, WorkBeside,
+    SessionStart, StalledStart, Steer, StepKind, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource, WorkBeside,
     agent_build_installed, agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired,
     agent_returned, agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user,
     agent_tools_missing, approval_cut, approval_in_script, approval_unmatched, cache_warming_applied,
@@ -76,8 +76,8 @@ pub use turns::{
     decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, job_fell_back,
     memory_notice, message_steered, model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut,
     plugin_skills_checked, project_folder_withheld, queued_message_recalled, rebase, resend, saved_login_settled,
-    session_started, skill_command_sent, stop_crossed_message, stop_forced, subagent_steps_closed,
-    thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
+    session_start_stalled, session_started, skill_command_sent, stop_crossed_message, stop_forced,
+    subagent_steps_closed, thread_fallbacks_stale, thread_phase_invalid, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -228,13 +228,14 @@ pub enum ApprovalsStage {
 
 /// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
 /// bot's (`agent::bot::model_refused`); `cleared` when the bot's stored model was cleared (a thread's comes from its bot
-/// and isn't), `alias` when that model names a family (`fable`), not one version. Never which model: a custom one's name
-/// can be the user's own.
-pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool) {
+/// and isn't), `alias` when that model names a family (`fable`), not one version, `in_project` when the bot's project
+/// sets it up in agent settings the chat doesn't use. Never which model: a custom one's name can be the user's own.
+pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool, in_project: bool) {
     let p = Map::from_iter([
         ("agent".to_owned(), agent.into()),
         ("cleared".to_owned(), cleared.into()),
         ("alias".to_owned(), alias.into()),
+        ("in_project".to_owned(), in_project.into()),
     ]);
     capture(hub, Event::BotModelDropped, p);
 }

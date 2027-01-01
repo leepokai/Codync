@@ -5,10 +5,12 @@
 //! as before (`fallback::reason`).
 
 use super::Actor;
-use super::launch::select_model;
+use super::launch::{Asks, select_model};
+use super::opening::TurnedDown;
+use crate::agent::project_settings;
 use crate::store::BotConfig;
 use anyhow::Result;
-use codync_agent::acp::{self, Acp, Failure, FailureKind};
+use codync_agent::acp::{self, Failure, FailureKind};
 use serde_json::{Value, json};
 
 /// The model a session was put on.
@@ -16,28 +18,38 @@ use serde_json::{Value, json};
 pub(crate) enum Picked {
     /// The bot's own (or none was set).
     Own,
-    /// The agent's default, the bot's `model` being one the agent no longer lists.
-    AgentsDefault { refused: String },
+    /// The agent's default, the bot's `model` being one the agent no longer lists; `has_provider`: it lists others of
+    /// that model's provider (`openai` of `openai/gpt-old`).
+    AgentsDefault { refused: String, has_provider: bool },
+    /// The one the agent opened it on (`current`, where it says so): the agent asked before it switched to the bot's
+    /// `wanted` model, and the user turned that down.
+    Kept { wanted: String, current: Option<String> },
 }
 
 /// [`select_model`]; where `may_drop` and the agent refused the bot's model because it no longer lists it, the
-/// session stays on the agent's default model, without the refused model's options.
+/// session stays on the agent's default model, without the refused model's options. A model the user turned down
+/// leaves it on the one it opened on.
 pub(crate) async fn select_or_default(
-    acp: &Acp,
+    asks: &mut impl Asks,
     res: &Value,
     sid: &str,
     cfg: &BotConfig,
     may_drop: bool,
 ) -> Result<(Value, Picked)> {
-    match select_model(acp, res, sid, cfg).await {
+    match select_model(asks, res, sid, cfg).await {
         Ok(selected) => Ok((selected, Picked::Own)),
+        Err(error) if error.is::<TurnedDown>() => {
+            let wanted = cfg.model.clone().unwrap_or_default();
+            Ok((res.clone(), Picked::Kept { wanted, current: acp::models::current(res) }))
+        }
         Err(error) => {
             let Some(refused) = cfg.model.as_deref().filter(|m| may_drop && unlisted_refused(res, m, &error)) else {
                 return Err(error);
             };
             let default = BotConfig { model: None, model_options: std::collections::BTreeMap::new(), ..cfg.clone() };
-            let selected = select_model(acp, res, sid, &default).await?;
-            Ok((selected, Picked::AgentsDefault { refused: refused.to_owned() }))
+            let selected = select_model(asks, res, sid, &default).await?;
+            let has_provider = lists_provider_of(res, refused);
+            Ok((selected, Picked::AgentsDefault { refused: refused.to_owned(), has_provider }))
         }
     }
 }
@@ -49,6 +61,13 @@ fn unlisted_refused(res: &Value, model: &str, error: &anyhow::Error) -> bool {
     let listed = acp::models::model_ids(res);
     let base = acp::models::cursor_variant(model).map_or(model, |(name, _)| name);
     refused && !listed.is_empty() && !listed.iter().any(|id| id == model || id == base)
+}
+
+/// Whether the session's model list (`res`) has a model of the provider `model` names (`openai` of `openai/gpt-old`).
+fn lists_provider_of(res: &Value, model: &str) -> bool {
+    let Some((provider, _)) = model.split_once('/') else { return false };
+    let listed = acp::models::model_ids(res);
+    listed.iter().any(|id| id.split_once('/').is_some_and(|(other, _)| other == provider))
 }
 
 /// Whether `model` names a family whose version the agent picks (`fable`, `opus[1m]`), not one version
@@ -104,21 +123,59 @@ impl Actor {
         }
     }
 
-    /// The session opened on the agent's default for lack of `picked`'s refused model: the bot's stored model and its
-    /// options are cleared, unless the user picked another meanwhile, and the chat says so. A thread's or group chat's
-    /// model comes from its bot (or the user's pick for it), which gives it back, so only its session gives way.
-    pub(super) fn settle_picked(&mut self, picked: Picked) {
-        let Picked::AgentsDefault { refused } = picked else { return };
+    /// The project that sets `model` up in its own agent settings, which the chat doesn't use
+    /// (`project_settings::kept_from_chat`).
+    async fn project_with(&self, model: &str, has_provider: bool) -> Option<String> {
+        let (cfg, model) = (self.cfg.clone(), model.to_owned());
+        let read = tokio::task::spawn_blocking(move || project_settings::kept_from_chat(&cfg, &model, has_provider));
+        read.await.unwrap_or_else(|error| {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read the project's agent settings");
+            None
+        })
+    }
+
+    /// Says in the chat when the session opened on another model than the bot's.
+    pub(super) async fn settle_picked(&mut self, picked: Picked) {
+        match picked {
+            Picked::Own => {}
+            Picked::AgentsDefault { refused, has_provider } => self.settle_refused(refused, has_provider).await,
+            Picked::Kept { wanted, current } => {
+                let text = match current {
+                    Some(current) => format!(
+                        "You turned down the switch to {wanted}, so this conversation stays on {current}. To stop being \
+                         asked, pick that one under Model."
+                    ),
+                    None => format!(
+                        "You turned down the switch to {wanted}, so this conversation stays on the model it was on. To \
+                         stop being asked, pick another under Model."
+                    ),
+                };
+                self.notice(&text, super::NoticeStyle::Info);
+            }
+        }
+    }
+
+    /// The session opened on the agent's default for lack of the `refused` model: the bot's stored model and its
+    /// options are cleared, unless the user picked another meanwhile, and the chat says so, and where the model is when
+    /// the bot's project sets it up. A thread's or group chat's model comes from its bot (or the user's pick for it),
+    /// which gives it back, so only its session gives way.
+    async fn settle_refused(&mut self, refused: String, has_provider: bool) {
         let clear = !self.cfg.is_thread() && self.clear_refused(&refused);
-        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, is_alias(&refused));
+        let project = self.project_with(&refused, has_provider).await;
+        crate::analytics::bot_model_dropped(&self.hub, &self.cfg.backend, clear, is_alias(&refused), project.is_some());
         let agent = crate::agent::fallback::name(&self.cfg.backend);
-        self.notice(
-            &format!(
+        let text = match project {
+            Some(project) => format!(
+                "{agent} doesn't have {refused} in this chat: the project {project} sets it up in its own agent \
+                 settings, which the chat doesn't use. Turn on “Use the project's agent settings in the chat” in this \
+                 bot's settings, then set the model again. Until then this works on the agent's default model."
+            ),
+            None => format!(
                 "{agent} no longer offers {refused}, the model set here, so this works on {agent}'s default model \
                  now. Pick another under Model."
             ),
-            super::NoticeStyle::Info,
-        );
+        };
+        self.notice(&text, super::NoticeStyle::Info);
     }
 }
 
@@ -142,6 +199,15 @@ mod tests {
         assert!(!unlisted_refused(&json!({}), "gpt-old", &refused), "an agent that lists none can't tell");
         let option = super::super::StartFailure::error(super::super::StartKind::OptionRefused, "effort=max");
         assert!(!unlisted_refused(&listing(&["gpt-5.5"]), "gpt-old", &option), "an option, not the model");
+    }
+
+    #[test]
+    fn a_refused_models_provider_is_there_when_another_of_its_models_is_listed() {
+        assert!(lists_provider_of(&listing(&["opencode/big-pickle", "openai/gpt-new"]), "openai/gpt-old"));
+        for list in [listing(&["opencode/big-pickle", "openai-eu/gpt-new", "openai"]), json!({})] {
+            assert!(!lists_provider_of(&list, "openai/gpt-old"), "{list}");
+        }
+        assert!(!lists_provider_of(&listing(&["gpt-new"]), "gpt-old"), "an agent whose models name no provider");
     }
 
     #[test]
@@ -169,5 +235,33 @@ mod tests {
         let mut login = opened.clone();
         login.login_profile = Some("work".into());
         assert!(!still_refused(&login, &opened, "gpt-old"), "another login stays");
+    }
+
+    /// The *Bug fixes* insight of #1690 tells a model only the project sets up from one the agent dropped.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_dropped_model_is_reported_with_whether_the_bots_project_sets_it_up() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-dropped-model-{}", uuid::Uuid::new_v4()));
+        let project = dir.join("app");
+        std::fs::create_dir_all(&project).expect("create the project");
+        std::fs::write(project.join("opencode.jsonc"), r#"{"providers": {"company": {}}}"#).expect("write its config");
+        let mut cfg = turbo_cfg("dropped", &dir, None, false);
+        cfg.backend = "opencode".into();
+        cfg.projects = vec![project.to_string_lossy().into_owned()];
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        for (model, has_provider) in [("company/coder", false), ("other/coder", false), ("company/coder", true)] {
+            fixture.actor.settle_picked(Picked::AgentsDefault { refused: model.into(), has_provider }).await;
+        }
+
+        let events = hub.analytics.take_events();
+        let dropped = events.iter().filter(|e| e["event"] == "bot_model_dropped");
+        let in_project: Vec<&Value> = dropped.map(|e| &e["properties"]["in_project"]).collect();
+        assert_eq!(in_project, [true, false, false]);
+        assert!(!json!(events).to_string().contains("coder"), "never which model");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -111,9 +111,9 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 7: `running` marks a row written
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 8: `running` marks a row written
 while the host ran; version 1 upgrades with `running: false`, version 2 with no limit notice held back, version 3 with
-no model, version 4 with no sandbox, so an agent that needs one starts again, and version 6 with a side's turn named by its round) is written while the host runs, not
+no model, version 4 with no sandbox, so an agent that needs one starts again, version 6 with a side's turn named by its round, and version 7 with no turn of the agent's own) is written while the host runs, not
 only as it stops, so the next host takes the agent over however this one ended:
 
 - at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
@@ -128,7 +128,7 @@ only as it stops, so the next host takes the agent over however this one ended:
 - a prompt's answer that arrived before the turn's end went through holds back only its own line: earlier updates are
   still recorded and confirmed, while the prompt answer stays held in the shim until `finish_turn` clears the turn;
 - while something ties the agent to this host (`shim::Tie`: a stop the agent hasn't answered, a steer, a compaction, a
-  turn of the agent's own, a workflow turn or another that a restart doesn't resume, a switch, keeper grants,
+  [turn of the agent's own](../features/chat-messages/own-turns.md#across-a-host-restart) whose end goes untold, a workflow turn or another that a restart doesn't resume, a switch, keeper grants,
   a plan thread's sandbox, on Linux any sandbox with locked files to put back, a limited network, a ceiling over an
   idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes
   its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
@@ -166,7 +166,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   restart. No ordinary chat resume prompt goes to a side.
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no compaction, joined steer or
-  turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
+  such turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
   next host wouldn't know of it and would let the turn go on, so the agent stops with this host), no prompt still to go out (`opening`), no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
   the first message still unread in its inbox) and saves a record (the actor row: [`Durable`](agent-shim/handoff-state.md) kind `actor` in the `durable` table, `store/durable.rs`) with the socket, the
@@ -199,7 +199,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   old way.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
   names is stopped, waited for before any agent starts ([no agent left behind](#no-agent-left-behind)). A record stays until its actor takes it, so a kept turn counts as resumable however long
-  it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
+  it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped, but for one no agent had heard), for the bot and for its
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
   once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent

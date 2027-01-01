@@ -116,6 +116,8 @@ import Testing
     #expect(AnalyticsEvent.chatScrollUndone.name == "chat_scroll_undone")
     #expect(try json(.agentBrowsed(.left)) == #"{"outcome":"left"}"#)
     #expect(AnalyticsEvent.agentBrowsed(.left).name == "agent_browsed")
+    #expect(AnalyticsEvent.drawerUsed(.swipe, .row).name == "drawer_used")
+    #expect(try json(.drawerUsed(.swipe, .row)) == #"{"by":"swipe","ended":"row"}"#)
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)
     #expect(try json(.connectorConnectTapped(.extensions, step: .signIn)) == #"{"from":"extensions","step":"sign_in"}"#)

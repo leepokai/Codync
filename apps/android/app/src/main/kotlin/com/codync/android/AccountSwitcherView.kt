@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -105,7 +103,7 @@ import com.kyant.shapes.RoundedRectangle
 /** Every account on this phone as a face; tap one to switch, + to add another. */
 @Composable private fun Switcher(state: AccountContext, store: AccountStore, busy: Boolean, add: () -> Unit) {
     val addAccount = tr("Add account")
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.s4),
+    Row(Modifier.fillMaxWidth().scrollsAcross().padding(horizontal = Space.s4),
         horizontalArrangement = Arrangement.spacedBy(Space.s14, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         for (item in state.account.accounts) {
             val current = item.userId == state.account.userId

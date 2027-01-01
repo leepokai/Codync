@@ -161,6 +161,9 @@ pub fn start(hub: &Arc<Hub>) {
                     props.insert("outcome".into(), f.outcome.as_str().into());
                     if f.step == Step::Login {
                         props.insert("loginMode".into(), json!(f.mode));
+                        if f.profile.is_some() {
+                            props.insert("loginProfile".into(), true.into());
+                        }
                     }
                     if !f.backend.is_empty() {
                         props.insert("agent".into(), f.backend.into());

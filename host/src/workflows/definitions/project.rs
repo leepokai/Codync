@@ -7,10 +7,14 @@ use anyhow::{Context as _, Result, ensure};
 use cap_std::fs::Dir;
 use rusqlite::{OptionalExtension as _, Transaction, params};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-const CLAUDE: &str = ".claude/workflows";
-const CODYNC: &str = ".codync/workflows";
+const CLAUDE: &str = ".claude";
+const CODYNC: &str = ".codync";
+
+fn directory(source: &str) -> PathBuf {
+    Path::new(source).join("workflows")
+}
 
 // The identifier travels unchanged through preview, approval and storage.
 // Bare names identify Claude sources. Only a fixed prefix can select Codync.
@@ -40,9 +44,9 @@ fn valid(file: &str) -> bool {
     })
 }
 
-fn open(tx: &Transaction<'_>, root: &str, directory: &str) -> Result<Dir> {
+fn open(tx: &Transaction<'_>, root: &str, source: &str) -> Result<Dir> {
     let root = location::checked_root(tx, root)?;
-    Ok(crate::opened::inside(root, Path::new(directory), false)?)
+    Ok(crate::opened::inside(root, &directory(source), false)?)
 }
 
 fn layout(tx: &Transaction<'_>, id: &str) -> Result<super::Graph> {
@@ -73,7 +77,8 @@ fn stamp(root: &str, file: &str, data: &[u8]) -> Result<String> {
 impl Project {
     pub(super) fn location(&self) -> Value {
         let root = Path::new(&self.root);
-        json!({"project":root.file_name().and_then(|s|s.to_str()),"file":root.join(source(&self.file).0).join(source(&self.file).1),"readOnly":true})
+        let (folder, name) = source(&self.file);
+        json!({"project":root.file_name().and_then(|s|s.to_str()),"file":root.join(directory(folder)).join(name),"readOnly":true})
     }
 
     fn data(&self, tx: &Transaction<'_>) -> Result<Vec<u8>> {
@@ -85,7 +90,15 @@ impl Project {
     pub(super) fn read(&self, tx: &Transaction<'_>, id: &str) -> Result<Definition> {
         let digest = approved(tx, id)?.context("review this project's workflow first")?;
         let data = self.data(tx)?;
-        ensure!(stamp(&self.root, &self.file, &data)? == digest, "This workflow was edited somewhere else");
+        let current = stamp(&self.root, &self.file, &data)?;
+        if current != digest {
+            // Only earlier Claude references approved the bytes without a branch.
+            ensure!(
+                source(&self.file).0 == CLAUDE && digest_of(&data) == digest,
+                "This workflow was edited somewhere else"
+            );
+            tx.execute("UPDATE workflow_files SET digest=?2 WHERE workflow_id=?1", params![id, current])?;
+        }
         Ok(Definition { script: String::from_utf8(data)?, graph: layout(tx, id)?, source: "script".into() })
     }
 
@@ -121,8 +134,8 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
                 .query_map([root], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
                 .collect::<rusqlite::Result<std::collections::HashMap<_, _>>>()?)
         })?;
-        for directory in [CLAUDE, CODYNC] {
-            let dir = match db.with_immediate(|tx| open(tx, root, directory)) {
+        for folder in [CLAUDE, CODYNC] {
+            let dir = match db.with_immediate(|tx| open(tx, root, folder)) {
                 Ok(dir) => dir,
                 Err(error)
                     if error
@@ -142,8 +155,8 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
                 if !entry.file_type()?.is_file() {
                     continue;
                 }
-                let path = Path::new(root).join(directory).join(&file);
-                let file = if directory == CLAUDE { file } else { format!("{directory}/{file}") };
+                let path = Path::new(root).join(directory(folder)).join(&file);
+                let file = if folder == CLAUDE { file } else { format!(".codync/workflows/{file}") };
                 let id = ids.get(&file);
                 rows.push(json!({"root":root,"file":file,"path":path,"workflowId":id}));
                 ensure!(rows.len() <= 1024, "too many project workflows");
@@ -151,7 +164,18 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
         }
     }
     rows.sort_by(|a, b| (a["root"].as_str(), a["file"].as_str()).cmp(&(b["root"].as_str(), b["file"].as_str())));
-    Ok(json!({"files":rows,"unavailable":unavailable}))
+    // Keep the project-only list intact for callers that discover project files.
+    let mut review: Vec<_> = rows.iter().filter(|row| row["workflowId"].is_null()).cloned().collect();
+    db.with_immediate(|tx| {
+        let mut ids = tx.prepare("SELECT id FROM workflows ORDER BY updated_at DESC, id")?;
+        for id in ids.query_map([], |row| row.get::<_, String>(0))? {
+            let id = id?;
+            let location = location::describe(tx, &id)?;
+            review.push(json!({"workflowId":id,"file":location["file"]}));
+        }
+        Ok(())
+    })?;
+    Ok(json!({"files":rows,"reviewFiles":review,"unavailable":unavailable}))
 }
 
 pub(crate) fn review(db: &Store, root: &str, file: &str, approval: Option<&str>) -> Result<Value> {

@@ -1,6 +1,5 @@
 package com.codync.android.design
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -41,6 +40,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -53,15 +53,18 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
 
 /**
  * The iOS sheet at its large detent: slides up over a dimmed app, a grabber on top, and
- * drags down to close (also from content scrolled to its top). Content titles itself with
- * `ModalHeader` and closes with `LocalDismissModal`.
+ * drags down to close (also from content scrolled to its top). The keyboard of the page under
+ * it goes as it opens, as iOS puts it away. Content titles itself with `ModalHeader` and closes
+ * with `LocalDismissModal`.
  */
 @Composable fun CodyncSheet(isPresented: Boolean, onDismiss: () -> Unit, fitted: Boolean = false, content: @Composable () -> Unit) {
     val shown = remember { Animatable(0f) }
     var mounted by remember { mutableStateOf(isPresented) }
+    val focus = LocalFocusManager.current
     LaunchedEffect(isPresented) {
         if (isPresented) {
             mounted = true
+            focus.clearFocus()
             shown.animateTo(1f, Motion.present())
         } else {
             shown.animateTo(0f, Motion.present())
@@ -70,7 +73,7 @@ val LocalDismissModal = staticCompositionLocalOf<() -> Unit> { {} }
     }
     if (!mounted) return
     val dismiss by rememberUpdatedState(onDismiss)
-    BackHandler(isPresented) { dismiss() }
+    OverlayCloses(isPresented) { dismiss() }
     Overlay { SheetFrame(shown.value, fitted, { dismiss() }, content) }
 }
 

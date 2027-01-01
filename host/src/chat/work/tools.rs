@@ -310,7 +310,8 @@ fn checked<'a>(title: Option<&'a str>, brief: Option<&'a str>) -> Result<(&'a st
 }
 
 /// Puts `task` last in `tasks`, unless as many wait already as `cap` (the bot's `limits.waitingTasks`, when on) or it
-/// follows nothing that is working or waiting.
+/// follows nothing that is working or waiting. A thread from outside takes no follow-up: whoever started it reads and
+/// asks it after its end too, so it holds that one's work alone.
 fn place_task(tasks: &mut Vec<Task>, mut task: Task, cap: Option<usize>) -> Result<String, Refusal> {
     if let Some(cap) = cap.filter(|cap| tasks.iter().filter(|i| i.status == Status::Waiting).count() >= *cap) {
         let why = anyhow!(
@@ -319,7 +320,7 @@ fn place_task(tasks: &mut Vec<Task>, mut task: Task, cap: Option<usize>) -> Resu
         return Err((Admission::Full, why));
     }
     if let Some(after) = &task.after
-        && !tasks.iter().any(|i| i.id == *after && !i.status.ended())
+        && !tasks.iter().any(|i| i.id == *after && !i.status.ended() && i.started_by.is_none())
     {
         return Err((Admission::Invalid, anyhow!("after names no task that is working or waiting: see work_status")));
     }
@@ -670,6 +671,22 @@ mod tests {
     }
 
     #[test]
+    fn the_bots_work_never_goes_on_in_a_thread_an_outside_app_started() {
+        let mut tasks = Vec::new();
+        let launched = place_task(&mut tasks, waiting(None), None).unwrap_or_else(|(_, why)| panic!("{why}"));
+        let by = json!({"client": "app-1", "label": "Helper", "level": "full"});
+        for status in [Status::Waiting, Status::Working] {
+            (tasks[0].status, tasks[0].started_by) = (status, None);
+            place_task(&mut tasks.clone(), waiting(Some(&launched)), None).unwrap_or_else(|(_, why)| panic!("{why}"));
+            tasks[0].started_by = serde_json::from_value(by.clone()).expect("an app");
+            let (outcome, why) = place_task(&mut tasks, waiting(Some(&launched)), None).expect_err("it is the app's");
+            assert_eq!(outcome, Admission::Invalid);
+            assert!(why.to_string().contains("see work_status"), "which doesn't show it: {why}");
+        }
+        assert_eq!(tasks.len(), 1);
+    }
+
+    #[test]
     fn a_tasks_place_says_why_when_it_cant_apply() {
         let repo = std::env::temp_dir().join(format!("codync-place-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(repo.join(".git")).expect("a repository");
@@ -713,7 +730,7 @@ mod tests {
     fn update_task_adds_to_a_waiting_task_refuses_one_it_cant_go_on_with_and_is_the_chats_alone() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let tasks = json!([
             {"id": "i1", "title": "Docs", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0},
             {"id": "i2", "title": "Login", "brief": "x", "status": "done", "order": 0, "createdAt": 0, "endedAt": 1,
@@ -750,7 +767,7 @@ mod tests {
         let unnamed = call_now(&hub, "b1", UPDATE, &json!({"thread": "i1", "text": "x"})).expect_err("no task named");
         assert_eq!(category(unnamed), Some("invalid"));
 
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         assert!(refuse_chat_only(&hub, "thread-1", UPDATE).is_err(), "a thread changes no work");
         let fork = chats::id("g1", "b1");
@@ -768,11 +785,11 @@ mod tests {
     async fn a_change_the_user_had_the_chat_make_starts_a_threads_rounds_over() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         let group = chats::id("g1", "b1");
-        let chat = BotConfig { thread_of: Some("b1".into()), ..bot(&group, "Mika", "/tmp") };
+        let chat = BotConfig { thread_of: Some("b1".into()), ..bot(&group, "Mika", "/nowhere") };
         hub.store.save_bot(&chat).expect("saved");
         let members = vec!["b1".into()];
         let page = BotConfig { kind: crate::store::BotKind::Group, members, ..bot("g1", "Team", "") };
@@ -819,10 +836,10 @@ mod tests {
         use crate::store::{Limit, LimitKey};
         let hub = hub();
         hub.rounds.hold();
-        let mut owner = bot("b1", "Mika", "/tmp");
+        let mut owner = bot("b1", "Mika", "/nowhere");
         owner.limits.set(LimitKey::ConversationRounds, Limit { on: true, at: 4 });
         hub.store.save_bot(&owner).expect("saved");
-        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/tmp") };
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
         hub.store.save_bot(&thread).expect("saved");
         let tasks = json!([{"id": "i1", "title": "Docs", "brief": "x", "status": "done", "order": 1, "createdAt": 0,
             "startedAt": 1, "thread": "thread-1"}]);
@@ -842,7 +859,7 @@ mod tests {
     fn the_users_own_thread_is_neither_seen_nor_steered_by_the_bot() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let tasks = json!([
             {"id": "i1", "title": "Docs", "brief": "x", "status": "waiting", "order": 1, "createdAt": 0},
             {"id": "u1", "title": "Mine", "brief": "x", "status": "waiting", "order": 2, "createdAt": 0,
@@ -874,9 +891,9 @@ mod tests {
     async fn a_plan_thread_from_the_chat_is_the_bots_to_see_tell_and_stop() {
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         for id in ["thread-p", "thread-q"] {
-            let thread = BotConfig { thread_of: Some("b1".into()), plan: true, ..bot(id, "Mika", "/tmp") };
+            let thread = BotConfig { thread_of: Some("b1".into()), plan: true, ..bot(id, "Mika", "/nowhere") };
             hub.store.save_bot(&thread).expect("saved");
         }
         let now = now_ms();
@@ -925,7 +942,7 @@ mod tests {
         use crate::chat::decision::{self, Answers};
         use crate::store::{EntryKind, Lane};
         let hub = hub();
-        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let card = decision::card("Start working on this plan?", &["Start working".into()], None, Answers::OptionsOnly);
         let card = hub.add_entry(&Lane::main("thread-p"), EntryKind::Notice, 1, &card).expect("the start card");
         let now = now_ms();

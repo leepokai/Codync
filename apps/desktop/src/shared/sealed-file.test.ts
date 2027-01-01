@@ -102,3 +102,17 @@ test("a key the OS refuses for this run keeps nothing new, and leaves the sealed
   assert.equal(files.has('/data/key.bin'), false)
   assert.deepEqual(reports, ['session:no_encryption', 'device_key:no_encryption'])
 })
+
+test('a session file read failure reports only its category, a missing file reports nothing', async () => {
+  reset()
+  assert.equal(await readSealed('/data/session.bin', 'session'), null)
+  assert.deepEqual(reports, [])
+  const read = fs.readFile
+  try {
+    fs.readFile = async () => { throw Object.assign(new Error('private path'), { code: 'EACCES' }) }
+    assert.equal(await readSealed('/data/session.bin', 'session'), null)
+    assert.deepEqual(reports, ['session:read_failed'])
+  } finally {
+    fs.readFile = read
+  }
+})

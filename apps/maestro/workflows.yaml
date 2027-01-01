@@ -15,21 +15,11 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: workflows.js
+- runFlow: subflows/start-app.yaml
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- tapOn: "Workflows(, .*)?"
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
 - extendedWaitUntil:
     visible: ".*${output.workflow.title}.*"
     timeout: 20000
@@ -60,6 +50,21 @@ onFlowComplete:
 - assertVisible: "Stop"
 - assertNotVisible: "Retry"
 - takeScreenshot: workflows-approval
+# A link to the workflow leads to its page also from the run over it (the iPhone's own link; Android has none).
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: codync-dev://workflows/${output.workflow.id}
+            FROM: "Approve"
+            EXPECT: "Run history"
+      - tapOn: "Run 1.*"
+      - extendedWaitUntil:
+          visible: "Approve"
+          timeout: 10000
 - tapOn: "Approve"
 - extendedWaitUntil:
     notVisible: "Approve"

@@ -70,7 +70,8 @@ import kotlinx.coroutines.CancellationException
  */
 @Composable internal fun PlanLines(planning: Boolean, hold: String?, links: PlanLinks, open: (String) -> Unit) {
     var explaining by remember { mutableStateOf(false) }
-    if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"), maxLines = Int.MAX_VALUE,
+    // The header lies over the messages: at a large text size the words, folded, stood three lines down over them.
+    if (planning) PlanLine("lock.fill", tr("Planning · read only"), Modifier.testTag("thread-plan-read-only"), maxLines = if (largeText()) 1 else Int.MAX_VALUE,
         action = hold?.let { { explaining = true } })
     for (task in links.working) PlanLine("arrow.triangle.branch", fill(tr("Working · {title}"), "title" to task.title), Modifier.testTag("thread-plan-working")) {
         open(task.id)

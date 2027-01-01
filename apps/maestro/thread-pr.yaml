@@ -15,21 +15,8 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: thread-pr.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- tapOn: "Threads(, .*)?"
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
     visible: ".*${output.bot.task}.*"
     timeout: 20000
@@ -52,6 +39,14 @@ onFlowComplete:
       id: "thread-pr"
     timeout: 60000
 - assertVisible: "Pull request #684, Merged.*"
+# The thread's name makes room for it, and shows once.
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible:
+    id: "thread-title"
+- assertNotVisible:
+    id: "thread-title"
+    index: 1
 - takeScreenshot: thread-pr-after
 - runFlow: subflows/thread-back.yaml
 # Its row shows it too, before its mark.

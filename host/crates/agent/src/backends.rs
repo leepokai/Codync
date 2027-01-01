@@ -135,9 +135,9 @@ pub struct LaunchTrail {
 }
 
 impl LaunchTrail {
-    /// Antigravity reports every launch, another harness only one that skipped an archived CLI.
+    /// Antigravity reports every launch, another harness only one that passes over its CLI (an archived or outdated one).
     pub fn new(id: &str, cli_skipped: Option<antigravity::Fallback>) -> Self {
-        let reports = id == "antigravity" || cli_skipped == Some(antigravity::Fallback::Archived);
+        let reports = id == "antigravity" || cli_skipped.is_some();
         Self { reports, fallback: cli_skipped }
     }
 

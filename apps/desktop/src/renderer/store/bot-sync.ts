@@ -1,5 +1,5 @@
 import { isChat, unseen, type AccessRequest, type CloudStatus, type Entry, type Hello, type PairingRequest } from '@shared/models'
-import { isUndelivered } from '@shared/groups-across'
+import { isUndelivered, type GroupReach } from '@shared/groups-across'
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
 import { HostClient, HostError, type HostEvent } from '../client/host-client'
@@ -626,18 +626,27 @@ export class BotSync extends BotMirror {
     this.entries = keptEntries(this.entries, (e) => e.id.startsWith('local-') || kept.has(e.id))
   }
 
-  /** Whether the newest messages of the group `botId`, which another computer has, are to be read now (`readGroup`). */
-  needsRead(botId: string): boolean {
-    return !!this.live && this.toRead.has(botId) && this.bots.get(botId)?.ownedBy?.reach === 'here'
+  /** How the group `botId`, which another computer has, stands, where its newest messages are to be read for that now
+   * (`readGroup`); null: not now. */
+  reachToRead(botId: string): GroupReach | null {
+    const reach = this.live && this.toRead.has(botId) ? this.bots.get(botId)?.ownedBy?.reach : null
+    return reach && reach !== 'connecting' ? reach : null
   }
 
   /** Reads them: this app keeps none, so it asks after each catch-up and once that computer is back. One that failed waits
-   * for the next of those. */
+   * for the next of those. While it can't be read, what waits for it, or what it refused, is all there is, and the rest is
+   * read once it is back. */
   async readGroup(botId: string) {
-    if (!this.live || !this.needsRead(botId)) return
+    const reach = this.reachToRead(botId)
+    if (!this.live || !reach) return
     const asked = this.rev
     try {
       const page = await this.live.history(botId, Number.MAX_SAFE_INTEGER, 100)
+      if (reach !== this.bots.get(botId)?.ownedBy?.reach) return
+      if (reach !== 'here') {
+        for (const e of page) this.upsert(e)
+        return this.changed()
+      }
       this.toRead.delete(botId)
       // Taken in while it was asked, or not there yet.
       const kept = (this.entries.get(botId) ?? []).filter((e) => e.rev > asked || e.id.startsWith('local-') || isUndelivered(e))

@@ -16,6 +16,7 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 
 ## Contents
 
+- [On a Linux computer](#on-a-linux-computer)
 - [Menu shortcuts and System Events](#menu-shortcuts-and-system-events)
 - [Temporary files](#temporary-files)
 - [What a spec leaves and finds in the sandbox](#what-a-spec-leaves-and-finds-in-the-sandbox)
@@ -23,6 +24,28 @@ npm run e2e            # in a second shell: e2e/*.spec.ts against that sandbox
 - [A shard of the desktop e2e](#a-shard-of-the-desktop-e2e)
 - [Windows in CI](#windows-in-ci)
 - [The app's own host on Windows](#the-apps-own-host-on-windows)
+
+## On a Linux computer
+
+The app and its specs run there as on a Mac, once the computer has three things. `tools/desktop-here.mjs` looks for them, and [the plan](../after-code-change/tiers-and-tests.md#how-tests-are-picked) names what is missing beside the specs it picks (`e2e.lacks`).
+
+1. **A user that isn't root**: Electron doesn't start as root.
+2. **A display.** A cloud VM has none, so give it one that is only in memory, as CI does: `Xvfb :99 -screen 0 1920x1080x24 &`, then `export DISPLAY=:99`. `tools/untrusted-vm.yaml` lists the packages for Ubuntu 24.04 (`xvfb`, and the libraries Electron needs).
+3. **Leave for Chromium's sandbox**, the one around the app's pages. Ubuntu 23.10 and later keep user namespaces, which it is made of, from every program no AppArmor profile names, and the app quits as it starts. Our profile names the Electron of a checkout in your home folder:
+
+```sh
+sudo install -m 644 apps/desktop/tools/codync-dev-app.apparmor /etc/apparmor.d/codync-dev-app
+sudo apparmor_parser -r /etc/apparmor.d/codync-dev-app
+```
+
+Install that rather than switch the protection off for the whole computer (`kernel.apparmor_restrict_unprivileged_userns=0`), as many guides say: then every program on it can make user namespaces, which "have been repeatedly used to exploit kernel vulnerabilities" ([Ubuntu](https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007)).
+
+What to know of the profile:
+
+- **It goes by the path**, so whatever can write a checkout's `node_modules/electron` gets the same leave.
+- **A checkout outside your home folder gets none**: the plan says so, and the way out is to work from one inside it.
+- **Tried on GitHub's Ubuntu 24.04** ([run](https://github.com/leepokai/Codync/actions/runs/52769545922), 2026-12-30): a checkout's Electron opened a test window with the profile and quit without it, and `unshare` was still refused user namespaces. Not yet on a Linux computer someone works on.
+- **CI's Linux job installs the same file** before it starts the app (`desktop-e2e-platform.yml`), so a profile that stops working fails a pull request's final run.
 
 ## Menu shortcuts and System Events
 
@@ -35,6 +58,8 @@ Every unpackaged sandbox app is a process named "Electron", so `find.spec.ts` pi
 ## Temporary files
 
 A run's temporary files (Playwright's trace recordings of each test, about 10 GB over a full run) go in a folder of its own that its teardown deletes; what an interrupted run leaves, the daily [cleanup](../dev-app/cleaning-up.md) deletes.
+
+A spec that needs a folder outside the temporary ones, which a bot's [Codync sandbox](../../features/codync-sandbox.md#a-bots-sandbox-setting) leaves writable, makes it in the user's cache folder (`newFolder` in `bot-sandbox.spec.ts`), never in the worktree: a Codync task's worktree lies in the data folder of the Codync that runs the task, and the host refuses to add a folder in any Codync's data folder to a bot's sandbox.
 
 | When you | Read |
 |---|---|
@@ -67,7 +92,7 @@ It runs:
 - on pull requests that change `apps/desktop/`, `host/` or the workflow: [after-code-change](../after-code-change.md) runs only a change's own specs locally, so a UI or host change that breaks another one shows on its own PR. Into `dev` it runs on the pull request's [final run](../pr-loops.md#the-outer-loop-final-gate), once its reviews are settled, not on each push of its review rounds. A pull request into `dev` runs it on an `ubuntu-24.04` runner under Xvfb, and a release pull request into `main` on macOS (the macOS minutes are free on this public repository; the price there is about 20 minutes of wall time and three macOS runners: the host build, then the two shards).
 - nightly on `dev` (19:00 UTC) and by hand (`gh workflow run desktop-e2e.yml`), on macOS and Windows: it catches what pull requests that skip it (the phones, Cloudflare Workers) or two merges together broke. GitHub runs schedules and manual runs from the default branch, so both start once the workflow has reached `main`; the scheduled run checks out `dev`, with `main`'s steps ([a limit](ci-jobs.md#the-nightly-runs)).
 
-It works the way a worktree does: a `host` job builds the host the commit has once (`tools/ci-desktop-host.sh`, which runs `tools/native-host.mjs dev` on macOS and Windows and `cargo build` on Linux, on the dependency cache `rust-cache.yml` saves on `dev`) and hands it to two `e2e` shards (`--shard=1/2`, `2/2`: the spec files split between them), which run on the OS the host job ran on and are named after it (`Desktop Linux · 1 of 2`, `Desktop macOS · 2 of 2` on the checks page), and each shard starts its own headless `npm run dev -- --sandbox --cdp` on that host (`CODYNC_HOST_BIN`; the checkout is a main checkout, so `--sandbox`; the specs that need a real agent skip themselves, and so do `cloud-key.spec.ts` and `cloud-import.spec.ts`, which would send test keys to the real cloud providers).
+It works the way a worktree does: a `host` job builds the host the commit has once (`tools/ci-desktop-host.sh`, which runs `tools/native-host.mjs dev` on macOS and Windows and `cargo build` on Linux, on a [shared cache](ci-caches.md) of its dependencies) and hands it to two `e2e` shards (`--shard=1/2`, `2/2`: the spec files split between them), which run on the OS the host job ran on and are named after it (`Desktop Linux · 1 of 2`, `Desktop macOS · 2 of 2` on the checks page), and each shard starts its own headless `npm run dev -- --sandbox --cdp` on that host (`CODYNC_HOST_BIN`; the checkout is a main checkout, so `--sandbox`; the specs that need a real agent skip themselves, and so do `cloud-key.spec.ts` and `cloud-import.spec.ts`, which would send test keys to the real cloud providers).
 
 | When you | Read |
 |---|---|

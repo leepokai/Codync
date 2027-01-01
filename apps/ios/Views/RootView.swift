@@ -30,6 +30,10 @@ struct RootView: View {
     /// Cloud computers the wait was left with Back: setup doesn't wait for them again.
     @State private var passedCloud: Set<String> = []
 
+    /// The Bots tab's stack, a new one each time its chat closes behind another tab: the system leaves that pop unfinished,
+    /// and the next chat opened on it stayed empty.
+    @State private var botsStack = 0
+
     /// The open bot, as a NavigationStack path.
     private var path: Binding<[BotReference]> {
         Binding(get: { accounts.selection.map { [$0] } ?? [] }, set: { accounts.selection = $0.last })
@@ -84,13 +88,6 @@ struct RootView: View {
         }
         .codyncSheet(isPresented: Bindable(app).showStatus) { StateTab() }
         .codyncSheet(isPresented: Bindable(app).showUsage) { UsageSheet() }
-        .codyncSheet(item: Binding(get: { app.marketplace.map(MarketplaceTarget.init) }, set: { app.marketplace = $0?.computerId })) { target in
-            // Each computer has its own; it's opened from that computer's heading or row.
-            if let store = accounts.store(for: target.computerId) {
-                MarketplaceView()
-                    .environment(store)
-            }
-        }
     }
 
     /// First run, until a computer is reached or setup is skipped.
@@ -156,8 +153,10 @@ struct RootView: View {
                                             merged: botsByComputer ? nil : mergedOrder)
         // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
         let shown = ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown
-        let botsDot = accounts.roster.filter { shown.contains($0.ref.computerId) }.highestDot(\.bot.dot)
+        let botsDot = accounts.roster(of: Set(shown)).highestDot(\.bot.dot)
         let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
+        // A workflow's run waits for an approval, on any computer.
+        let extensionsDot: NotificationDot? = accounts.computers.contains { accounts.store(for: $0.id)?.runWaits == true } ? .needsYou : nil
         return TabView(selection: Bindable(app).tab) {
             Tab(L10n.tr("Bots"), image: "bot", value: AppTab.bots) {
                 NavigationStack(path: path) {
@@ -171,6 +170,7 @@ struct RootView: View {
                             ChatScreen(ref: ref)
                         }
                 }
+                .id(botsStack)
             }
             .tabDot(botsDot)
             Tab(L10n.tr("Threads"), systemImage: "checklist", value: AppTab.threads) {
@@ -178,25 +178,26 @@ struct RootView: View {
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
             .tabDot(threadsDot)
-            Tab(L10n.tr("Workflows"), image: "workflow", value: AppTab.workflows) {
-                WorkflowsTab()
+            Tab(L10n.tr("Extensions"), systemImage: "square.grid.2x2", value: AppTab.extensions) {
+                ExtensionsTab()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
-            Tab(L10n.tr("Browser"), systemImage: "globe", value: AppTab.browser) {
-                BrowserManager { AccountSwitcherButton() }
-                    .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
-            }
+            .tabDot(extensionsDot)
             Tab(L10n.tr("Settings"), systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView()
                     .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
             }
         }
         .tint(Palette.text)
-        .tabDots([0: botsDot, 1: threadsDot])
+        .tabDots([0: botsDot, 1: threadsDot, 2: extensionsDot])
         .tracked(.screenViewed(screen))
         // Opening a bot (notification, widget, link) always lands on the Bots tab.
         .onChange(of: accounts.selection) { _, ref in
-            if ref != nil { app.tab = .bots }
+            if ref != nil {
+                app.tab = .bots
+            } else if app.tab != .bots {
+                botsStack += 1
+            }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.
         .codyncSheet(isPresented: Binding(get: { app.whatsNew.isPresented && !app.launching },
@@ -210,8 +211,7 @@ struct RootView: View {
         switch app.tab {
         case .bots: .bots
         case .threads: .allWork
-        case .workflows: .workflows
-        case .browser: .browserSessions
+        case .extensions: .extensions
         case .settings: .settings
         }
     }
@@ -373,18 +373,11 @@ private struct UsageSheet: View {
         VStack(spacing: 0) {
             ModalHeader("Usage") {
                 if let store, accounts.computers.count > 1 {
-                    DropdownMenu {
-                        accounts.computers.map { computer in
-                            MenuItem(computer.name, selected: computer.id == store.computer.id) {
-                                picked = computer.id
-                                accounts.storage.lastComputerId = computer.id
-                                WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage")
-                            }
-                        }
-                    } label: {
-                        ComputerBadge(store.computer, size: 28)
+                    ComputerPicker(shown: store.computer) { id in
+                        picked = id
+                        accounts.storage.lastComputerId = id
+                        WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage")
                     }
-                    .accessibilityLabel(L10n.fill(L10n.tr("Computer: {name}"), ["name": store.computer.name]))
                 }
             }
             if let store {
@@ -403,37 +396,6 @@ private struct UsageSheet: View {
             get: { store?.lastError != nil }, set: { if !$0 { store?.lastError = nil } }
         ), message: store?.lastError)
         .tracked(.screenViewed(.usage))
-    }
-}
-
-/// A centered icon, title and optional line: what a screen shows when it has nothing yet.
-struct EmptyState: View {
-    let title: String
-    /// A symbol, or a resizable asset (the Workflows mark), shown 40 points high.
-    let image: Image
-    var message: String?
-
-    init(title: String, systemImage: String, message: String? = nil) {
-        self.init(title: title, image: Image(systemName: systemImage), message: message)
-    }
-
-    init(title: String, image: Image, message: String? = nil) {
-        self.title = title
-        self.image = image
-        self.message = message
-    }
-
-    var body: some View {
-        VStack(spacing: Space.s8) {
-            image.font(.system(size: 40)).aspectRatio(contentMode: .fit).frame(height: 40).foregroundStyle(Palette.tertiary)
-            Text(L10n.tr(title)).font(.title3.weight(.semibold)).foregroundStyle(Palette.text)
-            if let message {
-                Text(L10n.tr(message)).font(.subheadline).foregroundStyle(Palette.secondary)
-            }
-        }
-        .multilineTextAlignment(.center)
-        .padding(Space.s24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -543,10 +505,4 @@ private struct AccessBanners: View {
         .animation(Motion.layout, value: accounts.pendingAccess.keys.sorted())
         .accessibilityElement(children: .contain)
     }
-}
-
-/// The marketplace sheet's item, so it keeps its computer while sliding away.
-private struct MarketplaceTarget: Identifiable {
-    let computerId: ComputerID
-    var id: String { "marketplace" }
 }

@@ -106,7 +106,7 @@ import com.kyant.shapes.RoundedRectangle
     val (shown, more, answered) = all.several()
     FairRow(Space.s8, modifier) {
         for (one in shown) key(one.id) {
-            val bot = state.bots.firstOrNull { it.id == one.bot }
+            val bot = state.bots.side(one.bot)
             val named = all.size < 3 || bot == null
             Row(if (named) Modifier.share(RowShare.Even) else Modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
                 if (bot != null) BotAvatar(bot, state.bots, 18.dp)
@@ -131,7 +131,7 @@ import com.kyant.shapes.RoundedRectangle
 
 /** Whether text is so large that a line hasn't room for both what a row is about and how it stands (iOS
  *  `isAccessibilitySize`). */
-@Composable private fun largeText() = LocalDensity.current.fontScale >= 1.5f
+@Composable internal fun largeText() = LocalDensity.current.fontScale >= 1.5f
 
 /** A line of what may be cut ([head], whose text takes the room it is given) and what never is ([rest]); [stacked], each
  *  on a line of its own. */

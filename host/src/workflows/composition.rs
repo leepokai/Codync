@@ -51,6 +51,7 @@ pub(super) fn resolve(db: &Store, id: &str, cfg: &BotConfig, file: &str, src: &s
     } else {
         crate::agent::workspace::default_project(cfg)
     };
+    let project = project.map(dunce::canonicalize).transpose()?;
     let rows = store::list(db)?;
     let refs = rows
         .iter()
@@ -74,7 +75,7 @@ pub(super) fn resolve(db: &Store, id: &str, cfg: &BotConfig, file: &str, src: &s
                 }
                 continue;
             }
-            let Some(root) = project.map(Path::new) else { continue };
+            let Some(root) = project.as_deref() else { continue };
             if path && location == root.join(&call)
                 || !path
                     && location.starts_with(root)
@@ -87,9 +88,9 @@ pub(super) fn resolve(db: &Store, id: &str, cfg: &BotConfig, file: &str, src: &s
             }
         }
         if matching.is_empty() && !path {
-            if let Some(root) = project {
+            if let Some(root) = project.as_deref() {
                 for directory in [".claude/workflows", ".codync/workflows"] {
-                    let folder = crate::opened::inside(Path::new(root), Path::new(directory), false);
+                    let folder = crate::opened::inside(root, Path::new(directory), false);
                     match folder {
                         Ok(dir) => ensure!(!dir.try_exists(format!("{call}.js"))?, "review the project workflow first"),
                         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}

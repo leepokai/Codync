@@ -2,7 +2,6 @@ package com.codync.android
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,7 +61,7 @@ import kotlinx.coroutines.CancellationException
             header()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton("Parent folder", "chevron.left", enabled = trail.isNotEmpty()) { trail = trail.dropLast(1) }
-                Box(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                Box(Modifier.weight(1f).scrollsAcross()) {
                     Text(at?.let { "$computer:$it" } ?: fill(tr("Folders on {computer}"), "computer" to computer),
                         style = Type.caption, color = Palette.secondary, maxLines = 1)
                 }

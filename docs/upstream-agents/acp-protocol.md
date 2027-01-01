@@ -14,10 +14,13 @@ Not one agent's bug: the protocol leaves these open, and the host covers them fo
   reports its background work through its `asyncTasks` extension instead
   ([Claude Code](claude-code/background-work.md)), so a Claude thread isn't checked this way.
 - No structured MCP server and tool name on a tool call: `host/src/agent/bot/tool_entry.rs` parses titles (`mcp__x__y`, `mcp.x.y`).
-- Every adapter names its error category differently (`errorKind`, `category`, `codexErrorInfo`): `host/crates/agent/src/acp.rs`.
-- Agents that ignore `session/cancel` are killed after 15 s; a hung `session/new`, `session/load`, `session/resume` or `session/fork` after 3 min;
-  an old CLI that hangs on `initialize` gets 20 s when another way to start it is left (`host/src/agent/bot/mod.rs`,
-  `host/src/agent/bot/session.rs`).
+- Every adapter names its error category differently (`errorKind`, `category`, `codexErrorInfo`, `errorName`): `host/crates/agent/src/acp.rs`.
+- Agents that ignore `session/cancel` are killed after 15 s; one that leaves a request of a turn's start unanswered (a
+  session's opening, its model, options or mode) after 3 min; an old CLI that hangs on `initialize` gets 20 s when
+  another way to start it is left (`host/src/agent/bot/mod.rs`, `host/src/agent/bot/opening.rs`).
+- An agent may ask the user something before it answers a request the host waits on, with no prompt running (Hermes
+  before a switch of model): it is a card, and the start goes on with the answer
+  ([a turn's start](../features/chat-messages/turn-start.md)).
 - Agents that send no `compaction_update`: a drop in context use by more than half stands in for one, and a stream's
   provisional zero (reported before the model answers) is not a reading at all (`host/src/agent/bot/compaction.rs`).
 - No request to compact a session (only the `usage_update` and `compaction_update` notifications): the host prompts

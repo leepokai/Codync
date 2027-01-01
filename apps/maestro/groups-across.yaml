@@ -1,0 +1,147 @@
+# A group with bots of two of the user's computers (docs/features/groups-across-computers.md). First one made on the phone
+# for its computer: it takes in Rex of `laptop`, whose user allows it there, and Rex answers here. Then one that laptop
+# has: Ada is let in from the phone, the group shows as "on laptop", its page only shows who is in it, and what is written
+# while laptop is off waits for it.
+# The phone must already be signed in to the sandbox's own local cloud and paired with its host (docs/guides/dev-app.md#worktree-sandboxes),
+# or be CI's, paired in no account:
+#   node tools/maestro-run.mjs --flows groups-across.yaml
+# maestro-run: setup groups-across-setup.mjs
+# maestro-run: alone. It turns the other computer off, which every phone's groups share.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - network
+---
+- runScript: groups-across.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: "New"
+- tapOn: "New group chat"
+- extendedWaitUntil:
+    visible: "laptop"
+    timeout: 30000
+- tapOn: "${ADA}"
+- scrollUntilVisible:
+    element: "${REX}"
+    centerElement: true
+- tapOn: "${REX}"
+- assertVisible: "A bot on another computer takes part once you allow it there."
+- takeScreenshot: groups-across-new
+- tapOn: "Create"
+- runScript:
+    file: groups-across.js
+    env:
+      DO: "/allow"
+- extendedWaitUntil:
+    visible: "${REX} on laptop takes part now."
+    timeout: 60000
+- tapOn: "Message · @ to pick.*"
+- inputText: "@${REX} Is the login safe?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "I looked at the login."
+    timeout: 90000
+- takeScreenshot: groups-across-answered
+
+# Its form: Rex taken out and picked again says where he is, not that laptop is away. What a new group's form says of
+# allowing him there isn't said again.
+- tapOn: "${ADA}, ${REX}, view details"
+- extendedWaitUntil:
+    visible: "On laptop"
+    timeout: 15000
+- tapOn: "Remove ${REX}"
+- assertNotVisible: "On laptop"
+- tapOn: "Add Member"
+- scrollUntilVisible:
+    element: "Add ${REX}"
+- tapOn: "Add ${REX}"
+- scrollUntilVisible:
+    element: "On laptop"
+    direction: UP
+- assertNotVisible: "Asked once laptop is back"
+- assertNotVisible: "A bot on another computer takes part once you allow it there."
+- takeScreenshot: groups-across-form
+- tapOn: "Close"
+
+# The other way: laptop has the group.
+- runScript:
+    file: groups-across.js
+    env:
+      DO: "/group"
+- runFlow: subflows/thread-back.yaml
+- tapOn: "${ADA}(?!, ${REX}).*" # not the group both are in, "Ada, Rex"
+- extendedWaitUntil:
+    visible: ".*Let ${ADA} take part in the group Team ${RUN} on laptop.*"
+    timeout: 60000
+- takeScreenshot: groups-across-allow
+- tapOn: "Allow"
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "(?s)Team ${RUN}.*"
+    timeout: 60000
+- tapOn: "(?s)Team ${RUN}.*"
+- assertVisible: "on laptop"
+- tapOn: "Team ${RUN}.*view details"
+- extendedWaitUntil:
+    visible: "This group is on laptop: change it there."
+    timeout: 15000
+- assertVisible: "Delete group chat"
+- assertNotVisible: "Save"
+- takeScreenshot: groups-across-page
+- tapOn: "Close"
+- tapOn: "Message · @ to pick.*"
+- inputText: "@${ADA} What is left?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "The release notes are left."
+    timeout: 90000
+- takeScreenshot: groups-across-elsewhere
+- runScript:
+    file: groups-across.js
+    env:
+      DO: "/quit"
+- extendedWaitUntil:
+    visible: "laptop has this group and is away.*"
+    timeout: 90000
+- assertNotVisible: "The release notes are left."
+- tapOn: "Message · @ to pick.*"
+- inputText: "@${REX} Anyone home?"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Waits for laptop"
+    timeout: 20000
+- takeScreenshot: groups-across-away
+
+# The phone saves nothing of that group, and shows what waits again when it is opened anew.
+- runFlow: subflows/bot-list.yaml
+- extendedWaitUntil:
+    visible: "(?s)Team ${RUN}.*"
+    timeout: 60000
+- tapOn: "(?s)Team ${RUN}.*"
+- extendedWaitUntil:
+    visible: "Waits for laptop"
+    timeout: 20000
+- takeScreenshot: groups-across-away-reopened
+
+# A new group's form says so too, as soon as the host lists laptop as away. It asks only when it opens.
+- runFlow: subflows/bot-list.yaml
+- runScript:
+    file: groups-across.js
+    env:
+      DO: "/away"
+- tapOn: "New"
+- tapOn: "New group chat"
+- extendedWaitUntil:
+    visible: "Asked once laptop is back"
+    timeout: 20000
+- takeScreenshot: groups-across-new-away
+- tapOn: "Close"
+- tapOn: "(?s)Team ${RUN}.*"
+- runScript:
+    file: groups-across.js
+    env:
+      DO: "/restart"
+- extendedWaitUntil:
+    visible: "I looked at the login."
+    timeout: 120000
+- assertVisible: "The release notes are left."
+- assertNotVisible: "Waits for laptop"
+- takeScreenshot: groups-across-back

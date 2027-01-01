@@ -124,7 +124,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   while you answer in this group chat`), while as many tasks
   wait as the bot's **Limit waiting tasks** allows (`limits.waitingTasks`, off by default, 20 unless moved: [usage
   brakes](usage-limits.md#usage-brakes); outcome `full`), when `after` names
-  no task that is working or waiting, and from a turn the user didn't start (a task added from a report's turn is one
+  no task that is working or waiting, or an outside app's, and from a turn the user didn't start (a task added from a report's turn is one
   round further than that report) while the bot's agent or the one its threads start on is past the percent of **Pause bot-to-bot work near usage limit**, when that is on (the
   [usage brake](bot-collaboration.md#limits): the user gets a Continue notice; outcome `usage`), or past **Limit conversation rounds**, when that is on (outcome `rounds`). Stopping the turn that added a task drops it. Refused
   too in a turn a network rule holds to a ceiling, such as one that reads another computer's answer
@@ -354,7 +354,7 @@ its bot's threads' (`work::follow`) or, with `own`, settings of its own (`tasks:
 it that agent's stand-in by its last read model list (`codync_agent::modes::in_effect`); `null` is the agent's
 default. `fastMode` and `compaction` on the row are the rest of its panel's footer as it works now. The footer changes
 them ([a thread's permissions](#a-threads-permissions-fast-mode-and-compaction)). A pick there heads its chain
-like any other (a model alone is a pick of the login it runs on), and a picked login that rests stops resting, as
+like any other (a model alone is a pick of the login it runs on), and a picked login or model stops resting, as
 **Switch back** ends it: a running actor gets `Cmd::SwitchBack` and moves now when idle, else after the turn that runs;
 with none, it starts there next, told what the fallback did. **Switch back** itself (`switchBack {botId, taskId}`)
 moves it back to its head. The switch is saved under the box's lock, and a new thread
@@ -463,8 +463,8 @@ chat's records: a host restart before then sends it again. The chat's turn carri
 A task the user stopped reports nothing. Reports are `from: host`: memory and dreaming don't take them as the user's words. A
 report of a task that worked in a [worktree](#worktrees) says where its changes are (the branch and the folder,
 unless its report says it merged them as the project's own rules ask), that the worktree had none and was removed,
-or that its folder is gone (`Left::Gone`: its commits stay on the branch), and ends with what the user wrote to its
-[thread](#talking-to-a-thread) meanwhile.
+that its folder is gone (`Left::Gone`: its commits stay on the branch) or, while it isn't looked over yet, that it
+goes if it has none, and ends with what the user wrote to its [thread](#talking-to-a-thread) meanwhile.
 
 A task that doesn't finish reports why, the same way: its thread's agent couldn't start (`it could not start: …`),
 failed mid-turn, or ended short of `end_turn`. Every way a thread's turn ends goes through `Actor::turn_over`, so no
@@ -553,8 +553,8 @@ diff; the crate puts them back (`acp/calls.rs`), so every event reads as from an
   for in that turn), or in no phase (`invalid`), a bug (`thread_phase_invalid` `found_by: idle`); one that waits on
   something else (a limit's reset, the network, a sign-in) stops as before.
 - **A host restart** leaves the agent running in its shim while its task still works, the list with it, and the next
-  host takes it over
-  ([agents that outlive a host restart](../architecture/agent-shim.md)).
+  host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)),
+  [in its own turn](chat-messages/own-turns.md#across-a-host-restart) too.
 - **A stop.** The agent hears nothing of a stopped piece, so no turn of its own follows: when the stopped piece was
   the last that ran and no turn runs, the host asks the thread for its report (`settling`, `background_stopped`). Stopping the task while it waits between turns stops its agent and that work
   (`Actor::stop`).
@@ -1141,20 +1141,20 @@ another stays in that one's folder, and the bot's own folder never gets one.
   included): a worktree with nothing in `git status --porcelain --untracked-files=all` (untracked files count whatever
   the user's `status.showUntrackedFiles` says; a tracked file deleted, staged or not, is work), on
   its own branch, with that branch still at the commit it started from or merged into the repository's own checkout
-  (`git merge-base --is-ancestor <tip> HEAD`), and not locked (`git worktree lock`), is removed, and the report says
-  so. First what runs in it stops: the dev servers the host runs there ([dev servers](dev-servers.md)), and what
+  (`git merge-base --is-ancestor <tip> HEAD`), not locked (`git worktree lock`) and not
+  [held by a worktree inside it](work/nested-worktrees.md), is removed, and the report says so. First what runs in it stops: the dev servers the host runs there ([dev servers](dev-servers.md)), and what
   the thread left running through its shell, a program that left the agent's tree included (a sandbox's host and
   app: `leftovers.rs`, SIGTERM, then SIGKILL after 5 s; never an agent, what an agent runs itself, a shell or a
   device every session shares). Then the folder is moved to `worktrees-trash` beside the worktrees (a rename, at
   once) and deleted there in the background with no time limit (a worktree holds hundreds of thousands of build
   files: `git worktree remove` under a time limit left half of one), then `git worktree prune` and `git branch -d`
   (not forced). One that can't be removed stays, and is counted (`worktree_remove_failed` with its `reason`). A
-  worktree folder whose `.git` went (a removal cut short) goes the same way. Anything else that is still there is
-  kept, with its branch, and the task's report to the chat names the branch and the folder, for the bot to tell the
-  user and merge when asked; what its thread left running there through its shell stops when its task ends
-  (`orphan_dev_servers_stopped`): only what has an agent above it, or left its tree there; the dev servers the host
-  runs and what the user runs there (a terminal, an editor) stay. A task the user
-  stopped is looked over once its thread's turn has ended; it reports nothing.
+  worktree folder whose `.git` went (a removal cut short) goes the same way. Anything else still there is kept, with
+  its branch, and the task's report names both, for the bot to tell the user and merge when asked; what its thread
+  left running there through its shell stops when its task ends (`orphan_dev_servers_stopped`): only what has an agent
+  above it, or left its tree there; the host's dev servers and what the user runs there (a terminal, an editor) stay.
+  A task the user stopped is looked over once its thread's turn has ended, a worktree a side session answers
+  in once that is done (`sides_work`).
 - **At host start** every kept worktree, and one whose look the last process didn't finish, is looked over again
   (`recheck`, from `pick_up`): one the user has merged since goes, with its branch. So does a worktree under
   `~/.codync/worktrees` that no task has as its own or works in any more (one inherited by a task that followed
@@ -1166,9 +1166,9 @@ another stays in that one's folder, and the bot's own folder never gets one.
   task's worktree is being looked over (`Left::Settling`) or removed (`Left::Removing`) the task tried again waits; the
   look notes kept, removed or gone and runs the dispatcher again. A message to the task's thread while it is looked over
   takes the worktree back as in use, and it stays. Before the look touches the folder it claims it under the box's lock
-  (`claim_removal`, `Removing`): from there a message moves the thread to its task's folder at once, though the old one
-  may still be on disk (`Worktree::leaves`), and an actor still running from before moves at its next turn
-  (`leave_gone_folder`, also when a worktree disappeared on disk). A host that stops halfway finishes the removal when it
+  (`claim_removal`, `Removing`) and looks again: from there a message moves the thread to its task's folder at
+  once, though the old one may still be on disk (`Worktree::leaves`), and an actor still running from before moves at
+  its next turn (`leave_gone_folder`, also when a worktree disappeared on disk). A host that stops halfway finishes the removal when it
   starts (`recheck`). If a reopened finished task still cannot start, it stays **Done** with its earlier result,
   reports the failed attempt on its own in plain words naming any missing folder, and counts `work_resume_failed`; work
   that did start again and failed mid-turn is still **Failed**.
@@ -1225,7 +1225,7 @@ thread bot's `read_rev`, how it ended through `Task::read_at`. A thread the user
 
 ## Older threads
 
-A box is read and written whole on every change, so a task leaves it a week after it ended (`KEEP_MS`, at host
+A box is read and written whole on every change, so a task leaves it a week after it ended, once its thread owes no answer (`KEEP_MS`, at host
 start and once a day: `work::age`) for the **archive** (`work/archive.rs`, table `thread_archive`: bot, task, thread,
 `endedAt`, the task's JSON). Its thread bot, once no task left in the box names it, is **parked** (table
 `parked_threads`): out of `bots`, so the lists of threads every dispatcher pass and host start read stay short, with
@@ -1386,11 +1386,12 @@ A thread's task knows the GitHub pull request its thread is tied to (`work::pull
 ## A thread's header
 
 The phones' thread page takes its top right from Claude's app: after the [pull request](#pull-requests), one glass
-capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatView`, Android `ThreadChat`).
+capsule holds what a tap reaches (`ThreadChatView`, Android `ThreadChat`), a plan thread's `v3` too (on Android before
+Try again). The title takes the room left, or on iPhone [a line under the bar](work/in-the-apps.md#a-threads-page).
 
 - **Try again** (`arrow.clockwise`), only on a thread that failed or was stopped (`quickAction`): it is the one
-  action nothing else on the page offers. Stop stays the composer's (or the read-only line's), the model its chip,
-  the folder path its where line, and the pull request its glyph, so nothing shows twice.
+  action nothing else in sight offers (⋯ has it too). Stop stays the composer's (or the read-only line's) and the model
+  its chip, so nothing in sight shows twice.
 - **The usage ring**: how much of its plan the account the thread runs on has used, the percent inside. The host
   picks the window and sends it as `work[].plan` `{id, label, percent, level, resetsAt?, outOfDate?}`
   (`usage::ring`, `work::plan_ring`): of the windows that hold the thread back (`for_model`: a model's own week only
@@ -1400,10 +1401,10 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   stop the thread first (a full 5-hour window shows over a calm week); an agent without a weekly window shows its
   fullest. Weekly first because it is the window Claude's apps lead with, and it moves slowly enough to read at a
   glance; the 5-hour window shows only once it matters. `level` sets the color: `low` ink (`Palette.text`), `near`
-  amber (`Palette.attention`) past 75%, the guard's line, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
-  100%. `outOfDate` (the agent's checks fail since that reading, the Usage tab's **Out of date**) greys the ring and
+  amber (`Palette.attention`) past 75%, and `exhausted` coral (`dotFailed`, #C4503E / #E07A66) only at
+  100%. `outOfDate` (the agent's checks fail since that reading, the Usage screen's **Out of date**) greys the ring and
   dashes its track. No reading of that login's plan (an agent Codync doesn't read, a custom one, an older host), or an
-  agent whose usage the user turned off in the Usage tab (still read for the guard, but shown nowhere): no ring, and
+  agent whose usage the user turned off in the Usage screen (still read for the guard, but shown nowhere): no ring, and
   with it no Usage sheet or tooltip, so the phones and the desktop show such a thread's context nowhere (the terminal
   still says it in the heading). An older thread's row (`olderThreads`, paged once and kept by the apps) carries no
   ring, since no reading could move it; it shows one again once it works again, back in its bot's `work`. The rows
@@ -1412,7 +1413,7 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   `work` again (`plan_ring::resend_moved`, from the rings its `work` last carried, compared under the usage lock with the rings a bot's last broadcast `work` carried, which `Hub::emit_bot` notes under that same lock, sending again if a reading landed meanwhile, `plan_ring::broadcast`; a read that sends nothing, such as an API answer, notes only whose plan each row reads);
   a reading that moves no whole percent sends nothing, and a deleted bot's rings go with its box. A tap opens **Usage** (`screen_viewed`, `screen: thread_usage`): every window of
   that plan (5-hour, weekly, a model's own week) with how much is used and when it resets, in the ring's colors, as the
-  computer reads them for the Usage tab ([usage limits](usage-limits.md); **Out of date** under them when the computer
+  computer reads them for the Usage screen ([usage limits](usage-limits.md); **Out of date** under them when the computer
   couldn't refresh them); then **Context**, how full the thread's conversation is (`88% full`, `176k of 200k tokens`):
   each ACP `usage_update` (`used`, `size`) of the thread's session is kept per thread (`work::context_use`, kv
   `thread.context.<thread>`) and sent as `work[].context` `{used, size}` when its whole percent or its window changes; a
@@ -1421,9 +1422,10 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   `CONTEXT:<used>/<size>` too; and, while a task of the bot waits for usage (`wait: usage`), "Running one thread at a
   time: near the usage limit". The switch that turns that hold off is the usage guard's own setting, not this sheet's.
 - **⋯**, the system menu with line icons and dividers (iOS `ThreadMenu`, Android `threadMenuItems`, the same builder
-  as the Threads row's long press): Rename and Details (the bot's; none without a bot); Stop, First, Cut in or Try
-  again as its box allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path,
-  a tap copying the full path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
+  as the Threads row's long press): Rename, Open pull request, Open chat (at the card it waits on: Answer in chat),
+  Details (the bot's; neither without a bot) and, on a fallback, Switch back; Stop, First, Cut in or Try again as its box
+  allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path, a tap copying the full
+  path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
   `hello.renameThreads`) names the bot's own work, the user's threads and a routine's run, in one line of at most 80
   characters. A host before 2.63.0 refuses a routine's run and another bot's request (`read_only`), so every client
   offers it on a routine's run only where the host says `hello.routineRunsTalk` too, and never on a request
@@ -1524,7 +1526,8 @@ A held turn's cards have no **Always allow**: the host leaves it out, and the cl
 At host start (`work::restore`): tasks ended over 7 days ago leave the box for the [archive](#older-threads), their
 thread bots parked, and the archive drops what the user's `threadKeepDays` no longer keeps; a working task whose thread's turn was cut
 off and can be resumed (`agent::bot::resumable`: a restart mark under an hour old, or any age while its agent still
-works on it in a shim) stays working, and its thread's actor resumes the turn, or on macOS and Linux takes over the
+works on it in a shim or when no agent had heard it yet) stays working, and its thread's actor resumes the turn, [starts
+it again](chat-messages/turn-start.md#across-a-host-restart) if no agent had heard it, or on macOS and Linux takes over the
 turn its agent kept working on through the restart, with no resume prompt, or the idle agent the last host left
 running with the background work the task waits on ([agents that outlive a host
 restart](../architecture/agent-shim.md)); one whose thread can't goes back to waiting once, as a task that was cut in on, and fails with
@@ -1700,8 +1703,8 @@ at host start (`mod.rs`), the archive, parked threads coming back in their sessi
 older host's past tasks (`archive.rs`, `store/archive.rs`), the terminal's Delete old threads choices and older pages
 (`tui/app/thread_keep.rs`, `tui/manage/older.rs`), the user's words a dropped turn gave back heard once (`thread.rs`), the agent a new thread starts on (`agent/fallback/mod.rs`), a thread's held message sent again however
 old and not once its task ended (`market/agent_sign_in.rs`), a task's end and the restart rule, also for a run (`mod.rs`), a source on the wire (`tasks.rs`), a bot's own work's source (`sources.rs`), the waiting-tasks limit and the title and brief lengths (`tools.rs`), the prompts and the box's lines. Not
-covered by a test: a reopened task's kept worktree becoming its folder again and a removed one's thread moving to the bot's folder end to end (the unit test covers the folder), a message to a task whose thread is on a task that followed it, a message that arrives as the task's turn ends (the lock that orders them), a real agent resuming a reopened session, a replaced brief carrying what waited, a worktree reused by a task that starts again, one inherited by a task that follows, a
-stopped task's worktree looked over, a task stopped while it waits for a sign-in ending its thread, a worktree's dev server and artifact, git failing, a real agent in a worktree, the host-start reclaim end to end (`tidy` spawning
+covered by a test: a reopened task's kept worktree becoming its folder again and a removed one's thread moving to the bot's folder end to end (the unit test covers the folder), a message to a task whose thread is on a task that followed it, a message that arrives as the task's turn ends (the lock that orders them), a real agent resuming a reopened session, a replaced brief carrying what waited, a worktree reused by a task that starts again, one inherited by a task that follows,
+a task stopped while it waits for a sign-in ending its thread, a worktree's dev server and artifact, git failing, a real agent in a worktree, the host-start reclaim end to end (`tidy` spawning
 `tidy_orphans`, `pick_up` settling what `recheck` took),
 the Live Activity push itself (the relay isn't in the tests), a routine's time limit in a thread, a lost run at the hourly look, a run the box lost at host start, `send_message` to `bot:<id>` from a run's thread, a thread's voice note, a choice card's timeout and its end at a host restart, the usage and in-a-row limits, the desktop's Add a fallback opening Settings, a report turn that fails, a
 thread's dev server, a task sent back to waiting by a restart end to end, a task moving to the past ones end to end,

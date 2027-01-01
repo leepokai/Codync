@@ -229,6 +229,7 @@ impl Workflows {
         }
         // A canvas step can run without a run. Keep its reservation if deletion rolls back.
         let agents = running_agents(hub, None, id)?;
+        super::results::before_removal(hub, id)?;
         store::remove(&hub.store, id)?;
         stop_agents(hub, agents);
         self.changed();
@@ -428,9 +429,6 @@ fn stop_locked(hub: &Hub, run_id: &str) -> Result<()> {
 }
 
 pub fn start(hub: &Arc<Hub>) {
-    if let Err(e) = super::native::recover(&hub.store) {
-        tracing::warn!(error = format!("{e:#}"), "could not close interrupted native runs");
-    }
     hub.workflows.hub.get_or_init(|| Arc::downgrade(hub));
     let running = hub.clone();
     let task = tokio::spawn(async move {
@@ -657,7 +655,22 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
         EditMode::Script => "script",
         EditMode::ReadOnly => "readOnly",
     });
-    summary["phases"] = json!(super::script::phases_of(summary["script"].as_str().unwrap_or("")));
+    let (phases, preview) = super::script::presentation(summary["script"].as_str().unwrap_or(""));
+    summary["phases"] = json!(phases);
+    if mode == EditMode::Script {
+        if !preview.is_empty() {
+            summary["preview"] = serde_json::to_value(super::script::preview_layout(&graph, &preview))?;
+        }
+        let outcome = if preview.is_empty() {
+            "invalid"
+        } else if preview.iter().any(|row| row["kind"] == "runtime") {
+            "partial"
+        } else {
+            "shown"
+        };
+        let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowScriptPreview, props);
+    }
     let public = crate::remote::cloud::codync_url(hub)
         .ok()
         .map(|base| format!("{}/v1/hooks/{}", base.trim_end_matches('/'), hub.identity.computer_id()));
@@ -670,9 +683,8 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
 pub fn restore(workflows: &Workflows, hub: &Hub, id: &str, version: &str) -> Result<Value> {
     let _gate = workflows.gate.locked();
     let saved = store::version_snapshot(&hub.store, id, version)?;
-    let Some((summary, current)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
+    let Some((summary, _)) = store::load(&hub.store, id)? else { bail!("This workflow was deleted") };
     let revision = summary["revision"].as_i64().unwrap_or(0);
-    store::record_version(&hub.store, id, revision, super::model::VersionKind::Restore, &current)?;
     match store::restore_saved(&hub.store, id, revision, &saved.graph, &saved.script, &saved.source) {
         Ok(Saved::Ok { .. }) => {
             workflows.changed();
@@ -760,7 +772,7 @@ mod tests {
     #[test]
     fn a_canvas_stored_with_a_script_that_said_less_keeps_everything_through_a_script_save() {
         crate::analytics::tests::queued(|hub| {
-            let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/tmp"});
+            let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/nowhere"});
             hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
             // Each canvas with the statements 2.64 wrote for it.
             for (written, stored) in [

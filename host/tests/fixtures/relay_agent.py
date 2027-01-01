@@ -17,7 +17,9 @@ While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34)
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
 While `<name>.toolless` exists, every reply is followed by that extension's notification that pi's MCP support is off.
 Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
-agent's `/review` command. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
+agent's `/review` command. While `<name>.models` exists, a session lists the models in it (`configOptions`) and opens on
+the first, which it names once more just before it answers a change of model, as OpenCode does when its list changes
+meanwhile. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
 exists, a prompt on that model reports that model's own weekly limit used up (Claude's adapter's `_claude/rateLimit`,
 the login's other windows with room) and fails with the usage-limit error. Every request goes to
 `<name>.jsonl` in its folder. While `<name>.nostart` exists, it quits as it starts, saying it needs signing in.
@@ -26,7 +28,7 @@ the network down, or a firewall in the way. While `<name>.authtext` exists, ever
 whose text alone says it's about signing in (no ACP code, no category). While `<name>.stuck` exists, a prompt waits for
 the Stop, after which the process refuses every prompt as busy, as Kimi Code 2.11.0 may. It answers with the text in
 `<name>.says` instead when that is there; `<name>.last` makes its next answer the last before its limit
-(`<name>.limit`)."""
+(`<name>.limit`). While `<name>.held` exists, a prompt waits; once it's gone, it goes as the other files say."""
 
 import json
 import os
@@ -68,6 +70,16 @@ def update(sid, update):
     send({"method": "session/update", "params": {"sessionId": sid, "update": update}})
 
 
+def options():
+    if not os.path.exists(f"{NAME}.models"):
+        return {}
+    with open(f"{NAME}.models", encoding="utf-8") as f:
+        models = f.read().split()
+    listed = [{"value": m, "name": m} for m in models]
+    return {"configOptions": [{"id": "model", "name": "Model", "category": "model", "type": "select",
+                               "currentValue": model or models[0], "options": listed}]}
+
+
 for line in sys.stdin:
     message = json.loads(line)
     method, params = message.get("method"), message.get("params") or {}
@@ -84,7 +96,7 @@ for line in sys.stdin:
         send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})
     elif method == "session/new":
         sessions += 1
-        send({"id": message["id"], "result": {"sessionId": f"{NAME}-s{sessions}"}})
+        send({"id": message["id"], "result": {"sessionId": f"{NAME}-s{sessions}", **options()}})
         if os.path.exists(f"{NAME}.commands"):
             commands = [{"name": "review", "description": "Review the changes"}]
             update(f"{NAME}-s{sessions}", {"sessionUpdate": "available_commands_update", "availableCommands": commands})
@@ -94,8 +106,14 @@ for line in sys.stdin:
         if method == "session/set_model":
             model = params.get("modelId")
         send({"id": message["id"], "result": {}})
+    elif method == "session/set_config_option":
+        update(params["sessionId"], {"sessionUpdate": "config_option_update", **options()})
+        model = params.get("value")
+        send({"id": message["id"], "result": options()})
     elif method == "session/prompt":
         sid = params["sessionId"]
+        while os.path.exists(f"{NAME}.held"):
+            time.sleep(0.02)
         revoked = os.path.exists(f"{NAME}.revoked") and os.path.getmtime(f"{NAME}.revoked") > STARTED
         if busy:
             send({"id": message["id"], "error": BUSY})

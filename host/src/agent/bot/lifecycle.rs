@@ -4,10 +4,11 @@
 //! The next message starts the agent again and reopens the session, so the conversation carries on.
 //! Agents that can't reopen a session keep everything: stopping them would lose the conversation.
 //! An agent whose keeper grants are gone (a cloud computer's keeper started again) starts again too, and so does one
-//! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
+//! whose sign-in was replaced, whose keys were changed or whose connector was edited ([`Actor::restart_stale`]).
 
 use super::background_work::{background_work, what_holds};
 use super::{Actor, Conn};
+use crate::agent::login_profiles::Login;
 use crate::analytics::{IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
 use crate::chat::work::SettleWhy;
 use codync_mem::cache_ttl::CacheTtl;
@@ -221,11 +222,20 @@ impl Actor {
         }
     }
 
-    /// The process is stale (the sign-in it started with was replaced, or a connector it runs was edited and its old
-    /// proxy refuses): the next turn starts a new one. An agent that can reopen its session goes on in it, so a thread
-    /// keeps its brief and what it did; one that can't starts a new session, told the conversation so far as after a
-    /// move to another agent (a thread, of its own work alone). With no process (it quit, or couldn't
-    /// start), the next turn starts one and reopens the session where it can, as after any exit.
+    /// The user changed the keys of `login` (`Cmd::KeysChanged`): an agent that started with them keeps the ones it
+    /// was started with, being variables of its process, so the next turn starts a new one.
+    pub(super) fn keys_changed(&mut self, login: &Login) {
+        if self.conn.is_some() && Login::of(&self.hub.store, &self.cfg).starts_with(login) {
+            crate::analytics::agent_retired(&self.hub, &login.backend, Retired::KeysChanged, None);
+            self.restart_stale();
+        }
+    }
+
+    /// The process is stale (the sign-in or a key it started with was replaced, or a connector it runs was edited and
+    /// its old proxy refuses): the next turn starts a new one. An agent that can reopen its session goes on in it, so a
+    /// thread keeps its brief and what it did; one that can't starts a new session, told the conversation so far as
+    /// after a move to another agent (a thread, of its own work alone). With no process (it quit, or couldn't start),
+    /// the next turn starts one and reopens the session where it can, as after any exit.
     pub(super) fn restart_stale(&mut self) {
         let Some(conn) = &self.conn else { return };
         if conn.sessions.reopen().is_some() {
@@ -302,14 +312,21 @@ impl Actor {
         self.kill_agent().await;
     }
 
-    /// Stops the agent's process: what it ran in the background goes with it (`background_lost`).
+    /// Stops the agent's process: what it ran in the background goes with it (`background_lost`). Whole, also where a
+    /// turn's start that waits on it is cut short (`open_session`).
     pub(super) async fn kill_agent(&mut self) {
         let Some(conn) = self.conn.take() else { return };
         self.forget_row();
-        conn.acp.kill().await;
         self.background_lost();
-        if let Some(locks) = conn.locks {
-            crate::sandbox::restore(&self.hub, &self.cfg, locks, crate::sandbox::Ran::Thread).await;
+        let (hub, cfg) = (self.hub.clone(), self.cfg.clone());
+        let stopped = tokio::spawn(async move {
+            conn.acp.kill().await;
+            if let Some(locks) = conn.locks {
+                crate::sandbox::restore(&hub, &cfg, locks, crate::sandbox::Ran::Thread).await;
+            }
+        });
+        if let Err(error) = stopped.await {
+            tracing::error!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't stop the agent");
         }
     }
 
@@ -380,7 +397,7 @@ impl Actor {
     }
 
     /// Ends session `sid` by `method`, which its agent takes.
-    async fn end_session(&mut self, sid: &str, method: &str) {
+    async fn end_session(&mut self, sid: &str, method: &'static str) {
         let closed = self.session_request(method, json!({ "sessionId": sid })).await;
         let Some(conn) = self.conn.as_mut() else { return };
         match closed {

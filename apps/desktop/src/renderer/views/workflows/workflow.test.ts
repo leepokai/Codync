@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { projectFiles } from './api.ts'
+import type { HostClient } from '../../client/host-client'
 import {
+  canRetryNode,
   cloneGraphNewIds,
   connectionProblem,
   copyTitle,
@@ -123,4 +126,15 @@ test('a card that grows with its fields ignores a stored height', () => {
   assert.equal(nodeBox(note, 400).height, 180)
   const shape = { ...node('s', 'shape'), size: { width: 120, height: 80 } }
   assert.equal(nodeBox(shape, 200).height, 80)
+})
+
+test('a failed canvas step keeps Retry on older hosts and respects an explicit refusal', () => {
+  assert.equal(canRetryNode({ status: 'failed' }), true)
+  assert.equal(canRetryNode({ status: 'failed', canRetry: false }), false)
+  assert.equal(canRetryNode({ status: 'done' }), false)
+})
+
+test('an older host without file change detection cannot offer reapproval', async () => {
+  const client = { call: async () => ({ files: [{ workflowId: 'saved', file: 'sample.js' }], unavailable: [] }) } as unknown as HostClient
+  await assert.rejects(projectFiles(client), /Update Codync/)
 })

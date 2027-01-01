@@ -6,6 +6,7 @@ import { Text } from '../../components/Text'
 import { VStack } from '../../components/Stack'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
+import { errorText } from '../routines/routine'
 import { projectFiles, approveFile, previewFile, type WorkflowFile, type FilePreview } from './api'
 
 export function WorkflowFiles({ store, open }: { store: BotStore; open: (id: string) => void }) {
@@ -20,14 +21,13 @@ export function WorkflowFiles({ store, open }: { store: BotStore; open: (id: str
     setBusy(true)
     setError('')
     try { await action() } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(errorText(reason))
     } finally { setBusy(false) }
   }
   async function list() {
     setFiles([])
     const result = await projectFiles(await store.ready())
-    const registered = store.workflows.flatMap(w => w.location ? [{ root: '', file: w.location.file, workflowId: w.id }] : [])
-    setFiles([...result.files.filter(f => !f.workflowId), ...registered])
+    setFiles(result.reviewFiles)
     if (result.unavailable.length) setError(result.unavailable.join(' · '))
   }
   async function approve() {
@@ -53,7 +53,7 @@ export function WorkflowFiles({ store, open }: { store: BotStore; open: (id: str
             <Text mono>{source.path ?? source.file}</Text>
           </Action>
         ))}
-        {!busy && !files?.length ? <Text>{tr('No workflows yet')}</Text> : null}
+        {!busy && !error && !files?.length ? <Text>{tr('No workflows yet')}</Text> : null}
         {error ? <Text tone="danger">{tr(error)}</Text> : null}
         <Button kind="secondary" disabled={busy} onClick={close}>Cancel</Button>
       </VStack>

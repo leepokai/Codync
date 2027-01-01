@@ -32,8 +32,8 @@ the installer relaunches from the background, so a one-shot `updateRelaunchInFro
 preference asks for it). A check the person starts that finds nothing new opens a
 **You're up to date** dialog in the chat window; scheduled checks stay silent.
 
-While a release is available, an **Update** badge sits right of **Extensions** in the
-chat window's sidebar (`UpdateBadge`). One click restarts into the release
+While a release is available, an **Update** badge sits at the bottom of the chat window's
+rail, above **Settings** (`UpdateBadge` in `NavRail.tsx`). One click restarts into the release
 (`updates.install()`): straight away when it is staged, otherwise once its download
 finishes, without a second click. Codync stays usable while it downloads; the badge fills a
 ring with the progress, then spins while the app restarts. The badge disappears once Codync
@@ -71,11 +71,11 @@ terminal (an install, a sign-in), and a turn, or a thread whose task waits betwe
 - **whatever the agent does**: for a plan thread's, for one whose bot's
   [network is limited](../features/codync-sandbox.md#a-bots-network), on Linux for one in
   [Codync's sandbox](../features/codync-sandbox.md), and on a cloud computer for one holding keeper grants;
-- **as long as it runs**: a workflow step's, one the agent began by itself (about work it left in the background, or
-  [towards a goal](../features/chat-messages/own-turns.md)), a call's opening, one with a switch waiting for its end (another agent, model or folder), and a compaction, but not one
+- **as long as it runs**: a workflow step's, one that Kilo or DeepSeek Harness began by itself, whose
+  [end they don't tell](../features/chat-messages/own-turns.md#across-a-host-restart), a call's opening, one with a switch waiting for its end (another agent, model or folder), and a compaction, but not one
   [beside running work](../features/context-and-memory/compact-beside-work.md);
-- **for a moment**: until a turn's prompt is out, while the agent takes in a message sent into it, and until it answers
-  a stop.
+- **for a moment**: until a turn's prompt is out (longer while [its start](../features/chat-messages/turn-start.md) waits on a card), while the agent takes in a message sent into it, until it answers
+  a stop, and between two rounds towards a goal.
 
 A thread whose task waits between turns for the user (an answer, a sign-in, trust in a folder), for a usage limit to
 reset or for the network has no row as a rule: its agent is let go with the turn (`release_spent`). A card left open
@@ -214,7 +214,10 @@ timers; they never stop a real host or replace an installed app. Coverage includ
 manual and idle installation, renderer state broadcasts, download errors, repeated
 clicks, errors during shutdown, staged Quit, host restart markers, binary health
 checks and development-build exclusion. The native quit event ordering has a
-separate regression test and an updater integration test.
+separate regression test and an updater integration test. The `latest.yml` merged for
+both Windows architectures is read back with electron-updater's own parser
+(`windows-update-feed.test.ts`), so an upgrade of electron-updater or of its js-yaml that
+can't read it fails there.
 
 The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed

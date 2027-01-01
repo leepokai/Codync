@@ -356,6 +356,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ThreadListMovedOnOpen(val cause: ThreadListMove) : AnalyticsEvent("thread_list_moved_on_open") {
         override val properties get() = mapOf("cause" to cause.json)
     }
+    /** The Bots list said *No bots yet* of a computer that had bots still to send (iOS `botListEmptyEarly`): the bug of a list that doesn't wait. */
+    data object BotListEmptyEarly : AnalyticsEvent("bot_list_empty_early")
     /** The Bots list's Hidden section was unfolded ([open]) or folded, on this device (iOS `hiddenSectionToggled`). */
     data class HiddenSectionToggled(val open: Boolean) : AnalyticsEvent("hidden_section_toggled") {
         override val properties get() = mapOf("open" to JsonPrimitive(open))

@@ -3,7 +3,7 @@ description: Read before you change how a routine's schedule reads (`Trigger::de
 ---
 # How a schedule reads
 
-The host writes one English sentence per trigger (`Trigger::description` in `host/src/routines/schedule.rs`), sent as
+The host writes one English sentence per trigger (`Trigger::description` in `host/crates/schedule/src/lib.rs`), sent as
 `triggerDescriptions` and as the editor preview's `summary`. Each client translates the whole sentence through its
 [catalog](../../guides/localization.md), so a sentence reads translated only when the catalogs have its pattern.
 

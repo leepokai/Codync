@@ -121,7 +121,7 @@ impl WorkflowSheet {
 }
 
 impl WorkflowRun {
-    fn activity_due(&mut self, now: Instant) -> Option<String> {
+    fn activity_due(&mut self, now: Instant) -> Option<(String, bool)> {
         let step = &self.run.as_ref()?["steps"][self.cursor];
         if !self.output || step["supportsActivity"] != true {
             self.requested = None;
@@ -137,9 +137,10 @@ impl WorkflowRun {
         {
             return None;
         }
+        let opened = self.requested.as_ref().is_none_or(|(previous, _, _)| previous != id);
         self.reading_activity = true;
         self.requested = Some((id.to_owned(), status.to_owned(), now));
-        Some(id.to_owned())
+        Some((id.to_owned(), opened))
     }
 }
 
@@ -148,8 +149,12 @@ impl App {
     pub(in crate::tui) fn refresh_workflow_activity(&mut self, now: Instant) {
         let Some(Overlay::Workflows(sheet)) = self.overlays.last_mut() else { return };
         let WorkflowPage::Run(page) = &mut sheet.page else { return };
-        if let Some(id) = page.activity_due(now) {
-            self.sheet("workflowStepEntries", json!({"stepId":id}), Reply::Workflow(WorkflowReply::Activity(id, now)));
+        if let Some((id, opened)) = page.activity_due(now) {
+            self.sheet(
+                "workflowStepEntries",
+                json!({"stepId":id,"opened":opened}),
+                Reply::Workflow(WorkflowReply::Activity(id, now)),
+            );
         }
     }
 
@@ -662,17 +667,17 @@ mod activity_tests {
         let now = Instant::now();
         assert_eq!(page.activity_due(now), None);
         page.output = true;
-        assert_eq!(page.activity_due(now).as_deref(), Some("a"));
+        assert_eq!(page.activity_due(now), Some(("a".to_owned(), true)));
         assert_eq!(page.activity_due(now), None);
         page.cursor = 1;
-        assert_eq!(page.activity_due(now).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(now), Some(("b".to_owned(), true)));
         assert_eq!(page.activity_due(now), None);
         let later = now + Duration::from_secs(3);
         assert_eq!(page.activity_due(later), None, "no overlapping reads");
         page.reading_activity = false;
-        assert_eq!(page.activity_due(later).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(later), Some(("b".to_owned(), false)));
         page.run.as_mut().unwrap()["steps"][1]["status"] = json!("done");
-        assert_eq!(page.activity_due(later).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(later), Some(("b".to_owned(), false)));
         assert_eq!(page.activity_due(later + Duration::from_secs(5)), None);
         page.cursor = 2;
         assert_eq!(page.activity_due(later), None);

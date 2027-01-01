@@ -14,7 +14,8 @@ import { WindowBarSlots } from '../WindowBar'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { StepActivity, StepDuration } from './StepActivity'
+import { WorkflowCalls } from './WorkflowCalls'
+import { StepDuration } from './StepActivity'
 import { moveWorkflowFile, createWorkflow, deleteWorkflow, fetchWorkflow, fetchWorkflowRun, renameWorkflow, restoreWorkflowVersion, retryWorkflowStep, runWorkflowStep, saveWorkflowGraph, saveWorkflowScript, setWorkflowEnabled, startWorkflowRun, stopWorkflowRun, stopWorkflowStep, decideWorkflowStep, workflowRuns, workflowVersion, workflowVersions } from './api'
 import { UndoStack } from './history'
 import { isWorkflowPinned, pinWorkflow } from './pins'
@@ -376,22 +377,12 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   const stepMap = latestStepByNode(steps)
   const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set())
   const visible = (step: WorkflowStep) => !step.foldedUnder || unfolded.has(step.foldedUnder)
-  const details = (step: WorkflowStep) => {
-    const counts = Object.entries(step.moreStates ?? {}).map(([state, count]) => count + ' ' + tr(runStatusLabel(state)))
-    const open = unfolded.has(step.id)
-    return <>
-      <StepDuration step={step} />
-      {counts.length ? <HStack gap={8}>
-        <Button onClick={() => {
-          const next = new Set(unfolded)
-          if (open) next.delete(step.id)
-          else next.add(step.id)
-          setUnfolded(next)
-        }}>{open ? 'Show less' : 'Show more'}</Button>
-        <Text tone="secondary">{counts.join(' · ')}</Text>
-      </HStack> : null}
-    </>
-  }
+  const toggleGroup = (id: string) => setUnfolded(current => {
+    const next = new Set(current)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
   if (native) {
     const observed = liveRun?.id === selected ? liveRun : null
     const issued = observed?.steps.filter(visible) ?? []
@@ -407,7 +398,11 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
               {/* eslint-disable-next-line interface/text -- phase title from the workflow author */}
               {step.phase && step.phase !== issued[index - 1]?.phase ? <Text weight="semibold">{step.phase}</Text> : null}
               <Text>{stepTitle(step, tr)}</Text>
-              {details(step)}
+              <StepDuration step={step} />
+              {step.moreStates && Object.keys(step.moreStates).length > 0 && <HStack gap={8}>
+                <IconButton title={unfolded.has(step.id) ? 'Show less' : 'Show more'} icon={unfolded.has(step.id) ? 'chevron.down' : 'chevron.right'} onClick={() => toggleGroup(step.id)} />
+                <Text tone="secondary">{Object.entries(step.moreStates).map(([state, count]) => count + ' ' + tr(runStatusLabel(state))).join(' · ')}</Text>
+              </HStack>}
               <Text tone="secondary">{step.agents?.join(' → ')} · {tr(runStatusLabel(step.status))}</Text>
             </VStack>
           ))}
@@ -415,6 +410,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       </div>
     )
   }
+  const displayedRun = historical ? viewed : liveRun
   const calls = steps.filter((step) => visible(step) && step.nodeId.startsWith('call-') && !shown.nodes.some((node) => node.id === step.nodeId))
 
   return (
@@ -501,29 +497,8 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
           </VStack>
         </div>
       )}
-      {calls.length > 0 ? (
-        <div className="workflow-calls">
-          {calls.map((step, index) => (
-            <VStack key={step.id} gap={4}>
-              {/* eslint-disable-next-line interface/text -- the workflow author's own phase title */}
-              {step.phase && step.phase !== calls[index - 1]?.phase ? <Text weight="semibold">{step.phase}</Text> : null}
-              <Text>{stepTitle(step, tr)}</Text>
-              {step.agents?.length ? <Text tone="secondary">{step.agents.join(' → ')}</Text> : null}
-              {details(step)}
-              {step.canRetry ? <Button onClick={() => void retry(step.id)}>Retry</Button> : null}
-              {step.kind === 'agent' ? <StepActivity key={step.id} step={step} /> : null}
-              {step.status === 'approval' ? (
-                <HStack gap={8}>
-                  <Button onClick={() => void decide(step.id, true)}>Approve</Button>
-                  <Button onClick={() => void decide(step.id, false)}>Reject</Button>
-                </HStack>
-              ) : (
-                <Text tone={runTone(step.status)}>{tr(runStatusLabel(step.status))}</Text>
-              )}
-            </VStack>
-          ))}
-        </div>
-      ) : null}
+      {calls.length > 0 && <WorkflowCalls key={displayedRun?.id ?? selected} run={displayedRun} calls={calls}
+        unfolded={unfolded} toggle={toggleGroup} retry={id => void retry(id)} decide={(id, approved) => void decide(id, approved)} />}
       {review && selected === review.id ? <WorkflowReview workflow={review} close={() => setReview(null)} started={showStarted} /> : null}
       <Dialog open={renaming} title={tr('Rename')} actions={[{ title: 'Rename', action: () => void rename() }]} onClose={() => setRenaming(false)}>
         <TextInput className="workflow-input" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
@@ -752,14 +727,6 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     })
     setHasMore(page.hasMore)
   }
-}
-
-function runTone(status: string): 'text' | 'added' | 'danger' | 'attention' | 'secondary' {
-  if (status === 'done') return 'added'
-  if (status === 'failed') return 'danger'
-  if (status === 'approval') return 'attention'
-  if (status === 'running' || status === 'stopping') return 'text'
-  return 'secondary'
 }
 
 function upsertRun(current: RunSummary[], run: RunSummary): RunSummary[] {

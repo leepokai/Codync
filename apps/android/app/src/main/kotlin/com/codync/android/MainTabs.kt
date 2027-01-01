@@ -58,6 +58,7 @@ internal enum class AppTab { Bots, Threads, Extensions, Settings }
     val plain = rememberUnchanged(states.map(AppState::withoutRows))
     val listed = rememberUnchanged(plain.withEachGroupOnce(shownIds))
     val workflowDetail = tab == AppTab.Extensions && extensions.page == ExtensionsPage.Workflows && extensions.shown(plain, app)?.workflow?.id != null
+    val create = remember(app, plain, newBot, newGroup) { newChats(app, plain, newBot, newGroup) }
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
     val covering = open != null || workflowDetail || (tab == AppTab.Threads && thread != null)
@@ -154,7 +155,7 @@ internal enum class AppTab { Bots, Threads, Extensions, Settings }
                 else if (open != null || app.removedChat) accounts.openBot(null)
             }) { entry ->
                 when {
-                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, newBot, newGroup, edit, barSpace,
+                    entry == "roster" -> BotListView(app, listed, accounts, account, manage, create, edit, barSpace,
                         hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                         mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                     entry == REMOVED_CHAT -> RemovedComputer { accounts.openBot(null) }

@@ -1,0 +1,25 @@
+appId: com.pokai.Codync.ios.dev
+---
+# A long chat (story/long: Scout's) read back and on again: the row of tabs goes and the box comes down into its place, then both are back.
+- tapOn:
+    id: open-drawer
+- waitForAnimationToEnd: { timeout: 3000 }
+- scrollUntilVisible: { element: "Scout, .*|Scout", direction: DOWN, timeout: 30000, visibilityPercentage: 100 }
+- tapOn: "Scout, .*|Scout"
+- extendedWaitUntil:
+    notVisible:
+      id: close-drawer
+    timeout: 30000
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: b1-newest
+- swipe: { start: "50%,35%", end: "50%,62%", duration: 700 }
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: b2-back
+- swipe: { start: "50%,60%", end: "50%,50%", duration: 700 }
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: b3-on
+- swipe: { start: "50%,35%", end: "50%,62%", duration: 700 }
+- waitForAnimationToEnd: { timeout: 4000 }
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: b4-typing-there

@@ -10,6 +10,13 @@ const isWhole = (field: Locator) => field.evaluate((el) => el.scrollWidth <= el.
 /** A group's editor. */
 const editorOf = (page: Page) => page.getByRole('dialog', { name: 'Group chat', exact: true })
 
+/** New group chat, opened from the + menu. */
+async function openNewGroup(page: Page) {
+  await page.locator('.sidebar-header').getByRole('button', { name: 'New', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'New group chat' }).click()
+  return page.getByRole('dialog', { name: 'New group chat', exact: true })
+}
+
 test('a new group has a row per bot, which a click picks or leaves out with no row moving, and Return makes it', async () => {
   const { browser, page } = await attach()
   const stamp = Date.now()
@@ -17,9 +24,7 @@ test('a new group has a row per bot, which a click picks or leaves out with no r
   const made: string[] = []
   try {
     for (const name of names) made.push((await echoBot(page, name)).id)
-    await page.locator('.sidebar-header').getByRole('button', { name: 'New', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'New group chat' }).click()
-    const sheet = page.getByRole('dialog', { name: 'New group chat', exact: true })
+    const sheet = await openNewGroup(page)
     const field = sheet.getByRole('textbox', { name: 'Name', exact: true })
     await expect(field).toBeFocused()
     const create = sheet.getByRole('button', { name: 'Create', exact: true })
@@ -64,9 +69,7 @@ test("a new group's sheet is as tall as its bots, and grows down under them as a
     await setViewport(cdp, 1280, 1600)
     for (const n of [1, 2, 3, 4, 5]) made.push((await echoBot(page, `Tall sheet ${n} ${stamp}`)).id)
     const { tell } = await holdGroupBots(page)
-    await page.locator('.sidebar-header').getByRole('button', { name: 'New', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'New group chat' }).click()
-    const sheet = page.getByRole('dialog', { name: 'New group chat', exact: true })
+    const sheet = await openNewGroup(page)
     const rows = sheet.getByRole('button', { name: new RegExp(`^Tall sheet . ${stamp}$`) })
     await expect(rows).toHaveCount(5)
     await animationsDone(sheet)

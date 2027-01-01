@@ -59,9 +59,7 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
           {bots.length + offered.length ? null : <Text tone="secondary">{tr(`No bots yet. Create a bot first.`)}</Text>}
           {bots.map((b) => choice(b))}
           {byComputer(offered).flatMap(({ computer, bots }) => [
-            <CandidatesHeading key={computer} computer={computer} bots={bots}>
-              {bots.some((b) => b.online) ? null : <Text size="caption" tone="tertiary">{fill(tr('Asked once {computer} is back'), { computer })}</Text>}
-            </CandidatesHeading>,
+            <CandidatesHeading key={computer} computer={computer} bots={bots} note={bots.some((b) => b.online) ? undefined : fill(tr('Asked once {computer} is back'), { computer })} />,
             ...bots.map((b) => choice(asBot(b), computer)),
           ])}
         </MembersSection>

@@ -65,7 +65,7 @@ export function Sheet({ open, onClose, width, height, maxHeight, growsTo, dismis
   children: ReactNode
 }) {
   const last = useRef(children)
-  const card = useRef<HTMLDivElement | null>(null)
+  const card = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const grows = growsTo !== undefined
   const opened = useCallback((el: HTMLDivElement | null) => {

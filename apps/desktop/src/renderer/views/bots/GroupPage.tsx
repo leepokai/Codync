@@ -81,20 +81,20 @@ export function MembersSection({ note, children }: { note?: string; children: Re
   )
 }
 
-/** The row over the bots of another computer that a group can take in: its name, who else reads the group then, and
- * what else there is to say of them. */
-export function CandidatesHeading({ computer, bots, children }: { computer: string; bots: GroupCandidate[]; children?: ReactNode }) {
+/** The row over the bots of another computer that a group can take in: its name, who else reads the group then, and a
+ * `note`. */
+export function CandidatesHeading({ computer, bots, note }: { computer: string; bots: GroupCandidate[]; note?: string }) {
   return (
     <VStack gap={2}>
       <Text size="footnote" weight="medium" tone="secondary" truncate>{computer}</Text>
       <CloudNote bots={bots} />
-      {children}
+      {note ? <Text size="caption" tone="tertiary">{note}</Text> : null}
     </VStack>
   )
 }
 
 /** A member, or a bot that could be one: its face, its name over what there is to say of it, and a control at the end. */
-export function MemberRow({ bot, line, dimmed = false, children }: { bot: Bot; line?: string | null; dimmed?: boolean; children: ReactNode }) {
+export function MemberRow({ bot, line, dimmed = false, children }: { bot: Bot; line?: string; dimmed?: boolean; children: ReactNode }) {
   return (
     <HStack as="span" gap={14} grow className="group-member fade-in">
       <BotAvatar bot={bot} size={32} animated={false} />

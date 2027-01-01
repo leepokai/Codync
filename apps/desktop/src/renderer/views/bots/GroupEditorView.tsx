@@ -103,7 +103,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
         <MembersSection>
           {picked.map((bot) => member(bot, () => toggle(bot.id)))}
           {remote.map((bot) => member(asBot(bot), () => toggleRemote(bot), standing(bot)))}
-          {adding ? (
+          {adding ? [
             <label key="search" className="whole-row">
               <IconSlot width={32} tone="secondary"><Icon name="magnifyingglass" size={16} /></IconSlot>
               <TextInput
@@ -120,15 +120,14 @@ export function GroupEditorView({ group }: { group: Bot }) {
                   if (e.key === 'Escape') setAdding(false)
                 }}
               />
-            </label>
-          ) : null}
-          {adding ? candidates.map((bot) => candidate(bot, () => toggle(bot.id))) : null}
-          {adding ? byComputer(elsewhere).flatMap(({ computer, bots }) => [
-            <CandidatesHeading key={computer} computer={computer} bots={bots} />,
-            ...bots.map((bot) => candidate(asBot(bot), () => toggleRemote(bot), bot.online ? undefined : fill(tr('Asked once {computer} is back'), { computer }))),
-          ]) : null}
-          {!adding && candidates.length + elsewhere.length ? (
-            <Action key="add" className="whole-row group-choice press" onClick={() => setAdding(true)}>
+            </label>,
+            candidates.map((bot) => candidate(bot, () => toggle(bot.id))),
+            byComputer(elsewhere).flatMap(({ computer, bots }) => [
+              <CandidatesHeading key={computer} computer={computer} bots={bots} />,
+              ...bots.map((bot) => candidate(asBot(bot), () => toggleRemote(bot), bot.online ? undefined : fill(tr('Asked once {computer} is back'), { computer }))),
+            ]),
+          ] : candidates.length + elsewhere.length ? (
+            <Action className="whole-row group-choice press" onClick={() => setAdding(true)}>
               <IconSlot width={32} tone="secondary"><Icon name="plus" size={16} /></IconSlot>
               <Text tone="text" grow>{tr(`Add Member`)}</Text>
             </Action>

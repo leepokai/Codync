@@ -1029,10 +1029,10 @@ agent, login profile, model and its settings, and approvals (the folder is each 
 answers it with `lastPlainThread` (`{setup}`, null when there was none or its agent isn't installed now, its login is
 signed out or gone, or the profile is no longer that agent's: `plain::last`, as `setThreadModel` checks an agent).
 Each app's New thread page asks for it when No bot is picked on a computer and fills it in unless the user picked
-already; with none, the app's own default (Claude Code where it's ready, else the first agent that is, on its first
+already ([on the phones](../design/ui-conventions/new-thread.md)); with none, the app's own default (Claude Code where it's ready, else the first agent that is, on its first
 login, asking in Auto mode). Where no agent has a login the phones offer no thread without a bot, and the desktop starts
-it on the first agent it can run (`plainLogin`), whose thread says what is missing. A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on the bot's
-setup, as before. `work_added`'s `lastChoice` says whether the user's thread starts as their last one did; with a bot it
+it on the first agent it can run (`plainLogin`), whose thread says what is missing. A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on its
+setup, with what was picked for [the last one on that device](../design/ui-conventions/new-thread.md#what-it-opens-with). `work_added`'s `lastChoice` says whether the user's thread starts as their last one did; with a bot it
 goes by kv `user.lastStart`, kept for this alone.
 
 Its thread is told nothing of Codync's (`plain` on the thread bot, copied from the box): no system prompt or

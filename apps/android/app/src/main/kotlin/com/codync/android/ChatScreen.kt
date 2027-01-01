@@ -122,9 +122,9 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
     val startCall = rememberStartVoice(bot.id, state, store) { micDenied = true }
     // Whether this phone is on a call with this bot, and hears it: no more of it, as how loud it is would draw the chat again each time.
     val call = LocalCall.current
-    val here = ShownChat(state.computer.id, bot.id)
-    val calling by remember(call, here) { derivedStateOf { call.value?.isWith(here) == true } }
-    val hearing by remember(call, here) { derivedStateOf { call.value?.let { it.isSpeaking && it.isWith(here) } == true } }
+    val chat = ShownChat(state.computer.id, bot.id)
+    val calling by remember(call, chat) { derivedStateOf { call.value?.isWith(chat) == true } }
+    val hearing by remember(call, chat) { derivedStateOf { call.value?.let { it.isSpeaking && it.isWith(chat) } == true } }
     // "Talk to Codync" asked for a call here: taken even during a call, which goes on, so it can't start one after it, and never behind
     // another tab.
     LaunchedEffect(state.callRequest, onScreen) { if (onScreen && store.takeCallRequest(bot.id) && call.value == null) startCall() }
@@ -197,7 +197,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
         Box(Modifier.padding(top = header).onSizeChanged { noticesHeight = it.height }) { tabs?.notices?.invoke() }
         Column(Modifier.padding(top = top + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-            CallBarSlot(chat = here)
+            CallBarSlot(chat = chat)
             AnimatedVisibility(find != null,
                 enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
                 find?.let { current ->

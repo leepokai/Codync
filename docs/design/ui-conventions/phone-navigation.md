@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer with the bot list or the thread list (its swipe, its bar, its rows), what the Bots or the Threads tab opens on, what stands at the top right of a thread, when a list may move, what the Account sheet holds, the More tab (its cards, its search, how each picks its computer), or when a page opens empty on iPhone.
+description: Read when changing the phones' row of tabs, the drawer (its swipe, its bar, when a list may move), what the Bots or the Threads tab opens on, what stands at the top right of a thread, what the Account sheet holds, or when a page opens empty on iPhone. The bot list's rows and the More tab have pages of their own.
 ---
 
 # Phone navigation
@@ -38,16 +38,7 @@ The bot list lies under the page at its left on **Bots** and **More**, the threa
 
 ## The bot list
 
-What the drawer holds. A row says who is there, and more only while there is something to know: the chat behind it has the rest. Code: `BotListView.swift`, `BotRow.swift` and `DrawerRow.swift` on iPhone, `RosterList.kt` and `DrawerRow.kt` on Android.
-
-- **A row** is a mark of 34, the name (a pinned bot's pin before it) and sometimes a second line, the most pressing thing first: the bot needs the user (amber, behind its moving mark), it works or its threads do, its last turn failed (its last words, in danger ink), or nobody has written to it yet (its agent and folder, or how many bots a group has). A chat that only has messages has no second line, and no row says a time. The name is semibold where there is a [dot](../notification-dots.md) and in the row of the chat that shows, which has a ground. A finger's ground stands 8 from the edge with corner `m`; at the accessibility text sizes the words wrap.
-- **A pinned workflow's row** says where it runs and its short id, then how its run stands or its last one went and when. It ends in an arrow, since it opens a page.
-- **Pinned** comes first: the workflows of every shown computer, then their bots, each computer's in its own order. The bots right under it have the **Bots** label when they have no heading of their own, or they would read as pinned too.
-- **A computer's heading** has the symbol of its route at the end, Wi-Fi or a cloud, and words only while it isn't simply online (*Connecting…*, *Offline*, *Updating…*): the symbol says that, and VoiceOver and TalkBack say *Online*. While it can't be reached its bots and pinned workflows are faint too: what they say was last known before. One that is asleep or updating only says so.
-- **Before there is a bot** it offers to make the first one, or leads to Computers. While a computer still sends its bots it only shows that it loads (`awaitsBots`): nobody knows yet that there is none. One that can't be reached isn't waited for, also while it is tried again, or the list would come and go with every attempt. With several computers, *No bots yet* stands by the same rule under the heading of each one without bots.
-- **A question about a bot** (Delete, New session) is asked at its row (`RowQuestions`): iOS points the card at the view that asks, and for the whole drawer that arrow pointed at nothing. Android asks at the bottom of the screen, as it does everywhere (`ConfirmationDialog`).
-- **The filter button** (`line.3.horizontal.decrease`, filled while a computer is left out) has the list's options first, as on the desktop. **Group by computer** is on at first; off, several computers' bots are one list without headings: pinned bots on top, same-named sections as one, a bot dragged freely among every computer's in its band and section (`MergedRoster`: the interleaving is this device's, each computer's own order its host's). **Group by status**, off at first, puts the bots in no section under Needs you, Unread, Working and Idle with counts (`rosterStatus`, the desktop's `botStatusGroup`); a drag stays in its group and moves the bot among that group's places in the order kept (`keepPlaces`). Both are kept on the device (`ListLayout`). **Sort by last active** is the computers' own [Move active bots to the top](../../features/computer-order.md), there while a shown online one has it. `list_layout_changed` tells of each switch. Then come the computers to show, Reconnect and Manage computers.
-- **Known gap:** VoiceOver reads a row's name and its dot, not the line under the name, since the row's own label stands for all that is in it. TalkBack wasn't tried.
+What the drawer holds on **Bots** and **More**: what a row says and what it leaves out, in which order they stand and what the filter changes have [their own page](phone-bot-list.md).
 
 ## Bots
 
@@ -84,27 +75,4 @@ A list's filter menu (**Manage computers**), `codync://computers` and `codync://
 
 ## More
 
-The third tab (`circle.grid.2x2`) holds what a computer has beside its bots: four cards in two columns, **Workflows**, **Browser**, **Network** and **Extensions** (agents, connectors and skills, by the name and the four squares they have on every client), each pushing its page over them. The tab has a name and a mark of its own, since Extensions is one of the four. The ⋯ of a thread and of a few pages is called More too: a test finds the tab by its id, `tab-more`. Its bar has the drawer's button at the leading end. Code: `ExtensionsTab.swift` on iPhone, `ExtensionsTab.kt` on Android; the pages keep their own files.
-
-A card is the agent bubble's ground with corner `xl`, at least 132 high: the name (body, semibold), one line under it and its symbol at the bottom left. The symbols are the text's ink, not a color each: a color there would only decorate, and amber has to stand out. In a window wide enough for a sidebar the four stand in one row; at the accessibility text sizes they are one column, so no name is cut.
-
-The line says what would make somebody open the card, never what the card is for (`ExtensionLine`, the same type with the same tests in both apps):
-
-| Card | Its line |
-| --- | --- |
-| Workflows | *2 need you* while runs wait for an approval, else how many workflows there are, else *No workflows yet* |
-| Browser | *1 needs you* while a page does, else *2 open*, else *No open browsers*, counted over every connected computer |
-| Network | *2 of 3 online*, a computer in two networks counted once, else *No network yet* |
-| Extensions | *12 installed*, its connectors and skills, else *Nothing installed* |
-
-*Needs you* is amber, with the [dot](../notification-dots.md) at the card's top right. A computer that can't be reached says why on the three cards about it. Until it has answered once, a card whose number would be none says nothing: *Nothing installed* must be true when it is read.
-
-**One computer for three cards.** Workflows, Network and Extensions are one computer's. Its badge at the top right (`ComputerPicker`, a menu of every computer with what is wrong beside one that can't be reached) picks it for all three, on the cards and on those pages, and the line under the title names it. A computer whose workflow waits for an approval says *Needs you* in that menu, and while it isn't the one shown, the badge has the amber dot: the tab's dot counts the runs of every computer, so something on the page has to say where. With one computer there is no badge, and the cards' title stands alone. It starts on the computer used last, as Usage does. Browser has no badge: it lists every computer's, each in a card of its own, because a page that needs the user can be on any of them.
-
-**Search** is a box on glass (`SearchBox`) where a chat has its message box: 48 high, its end 80 from the bottom of the screen, 8 over the keyboard. Words in it put results in place of the cards, for the picked computer: **Workflows**, **Agents**, **Skills**, then **Connectors**, last because the registry is asked only once typing pauses for 0.3 s and answers late. A row opens what its own list opens. Its × empties the box and puts the keyboard away. `more_searched` says what was opened from it, or that nothing was ([events](../../reference/analytics-events.md)).
-
-**Links** land on the page with the cards under it, so Back always leads to them: a pinned workflow (and on iPhone `codync://workflows`; Android has no such link) on Workflows (and that workflow, at the run or step they name), a workflow's notification on its run, `codync://plugins` on the agents, connectors and skills. The same workflow link or notification opened again leads there again, also from a page opened over it. An account that is left takes the pages and the picked computer with it.
-
-**Workflows** adds Search to its bar (a title that holds the words, or an id that starts with them; **No results** when none do) and has no New: a workflow is made and changed on a computer. Touch and hold pins one on the bot list. **Extensions** opens with a card of what this computer has: **Connectors & skills** and **Credentials**. **Network** is there for every computer, also without a network, and says so.
-
-**A card and the page behind it share a name.** So a Maestro flow opens a card by its id, made of its English name (`card-workflows`, `card-browser`, `card-network`, `card-extensions`; `apps/maestro/subflows/extension.yaml` taps it), and one that opens Extensions by its link waits for *Credentials*, which no card says.
+The third tab holds what a computer has beside its bots, on four cards: [its own page](phone-more.md).

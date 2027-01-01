@@ -40,7 +40,7 @@ import org.junit.Test
 
 /**
  * A chat's, a thread's and an artifact's message box over the keyboard of a small phone (docs/guides/composer.md#on-a-small-phone):
- * a page as wide as one of 360 by 640 dp and as high as its keyboard leaves it, in the place of that phone.
+ * a page as large as the keyboard leaves one of 360 by 640 dp, in the place of that phone.
  */
 class SmallPhoneBoxTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
@@ -56,7 +56,7 @@ class SmallPhoneBoxTest {
     }
 
     @Test fun aListOfCommandsShowsWhatThereIsRoomFor() {
-        open(Bot("small", "Scout", agentCommands = COMMANDS), "/", under = 100.dp)
+        open(Bot("small", "Scout", agentCommands = COMMANDS), "/", height = 202.dp)
         compose.onNodeWithContentDescription("Side question").assertIsDisplayed()
         compose.onNodeWithContentDescription("Send").assertIsDisplayed()
         assertEquals(0, cutsReported())
@@ -64,7 +64,7 @@ class SmallPhoneBoxTest {
 
     /** What nothing that gives way can help: the box is cut, and PostHog hears of it. */
     @Test fun aScreenShorterThanTheBoxIsReported() {
-        open(Bot("small", "Scout"), "And the tests", under = (-20).dp)
+        open(Bot("small", "Scout"), "And the tests", height = 82.dp)
         assertEquals(1, cutsReported())
     }
 
@@ -116,11 +116,11 @@ class SmallPhoneBoxTest {
     }
 
     /**
-     * The chat with [bot], or its [thread] or [artifact], on a computer that says which model a thread runs on, with room for [under]
-     * below its header.
+     * The chat with [bot], or its [thread] or [artifact], on a computer that says which model a thread runs on, on a page [height] high.
+     * It never goes by the device's status bar: while that was on its way in, the page was too low for what the test looks for.
      */
     private fun open(bot: Bot, draft: String, others: List<Bot> = emptyList(), entries: List<Entry> = emptyList(), thread: WorkTask? = null,
-        artifact: Artifact? = null, under: Dp = UNDER_HEADER) {
+        artifact: Artifact? = null, height: Dp = OVER_KEYBOARD) {
         val store = previewStore()
         val key = thread?.let { threadDraftKey(bot.id, it.id) } ?: artifact?.let { artifactDraftKey(bot.id, it.id) } ?: bot.id
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = others + bot, entries = entries,
@@ -134,7 +134,7 @@ class SmallPhoneBoxTest {
                 Hosted {
                     header = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         if (artifact == null) GLASS_HEADER_HEIGHT else SCREEN_HEADER_HEIGHT
-                    Box(Modifier.size(360.dp, header + under).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
+                    Box(Modifier.size(360.dp, height).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
                         when {
                             thread != null -> ThreadChat(bot, thread.id, state, store, inDetails = false, openDetails = null, openArtifact = {},
                                 openThread = {}, back = {})
@@ -162,7 +162,7 @@ class SmallPhoneBoxTest {
             val bounds = node.getUnclippedBoundsInRoot()
             assertEquals("$button is as tall as ever", BUTTON.value, bounds.height.value, 0.5f)
             assertTrue("$button lies under the words", bounds.top >= words.bottom)
-            assertTrue("$button ends on the page", bounds.bottom <= header + UNDER_HEADER)
+            assertTrue("$button ends on the page", bounds.bottom <= OVER_KEYBOARD)
         }
         assertEquals("a whole box is not reported", 0, cutsReported())
     }
@@ -175,8 +175,8 @@ class SmallPhoneBoxTest {
     }
 
     private companion object {
-        /** What a 312 dp keyboard leaves under the header of a phone 640 dp high with a status bar of 52. */
-        val UNDER_HEADER = 226.dp
+        /** What a 312 dp keyboard leaves of a phone 640 dp high. */
+        val OVER_KEYBOARD = 328.dp
         val BUTTON = 34.dp
         val LINES = (1..14).joinToString("\n") { "Line $it of what to check" }
         val COMMANDS = (1..12).map { AgentCommand("check-$it", "What it checks") }

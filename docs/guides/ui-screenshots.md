@@ -78,7 +78,7 @@ A changed step (a renamed button) fails the screen that takes it, and only once 
 Every screen above, and every page and sheet of the terminal, is also drawn where texts have the least room, and each text on it is measured. A new screen is measured as soon as it is pictured. It fails, naming the screen, the look and the words, where a text:
 
 - sticks out of its button, card or the screen, or lies over a neighbour,
-- is cut anywhere but in an "…", or is a text of the app's own (one in the [catalogs](localization.md), with any number in it) that ends in one,
+- is cut anywhere but in an "…", or is a text of the app's own (one in the [catalogs](localization.md), with any number in it) that ends in one; Android's ruler passes over **Planning · read only**, [which may](../design/visual-language/text-that-fits.md),
 - runs down a column a few letters wide,
 
 and also where its neighbours press an icon flat (on Android a switch or a whole text too), on the desktop where an icon or a button sticks out of its box, a list scrolls through a slit a line or two high, or a text lies where no scrolling reaches it: out of the window, or above the start of its list, and in the terminal where the row that is picked, or the field typed in, is out of sight. A text past the end of a row that scrolls sideways is no finding: it is a scroll away, on the iPhone also where the row doesn't clip it (`.scrollClipDisabled()`).

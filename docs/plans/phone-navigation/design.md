@@ -81,7 +81,7 @@ At rest one row: 48 high, corner 24, 80 from the bottom (28 when the tabs gave w
 
 ## Threads
 
-A thread's title is in the middle when it fits there, else between the buttons. Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread.
+A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread.
 
 ## Extensions
 

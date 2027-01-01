@@ -91,10 +91,6 @@ zip = { version = "9.2.0", default-features = false, features = ["deflate"] }
 listeners = "0.6.1"
 mdns-sd = "0.21.7"
 boa_engine = "0.21.1"
-boa_parser = "0.21.1"
-boa_ast = "0.21.1"
-boa_interner = "0.21.1"
-jsonschema = { version = "0.68.0", default-features = false, features = ["idna"] }
 serde_yaml_ng = "0.10.0"
 
 [dev-dependencies]

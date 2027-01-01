@@ -4,91 +4,14 @@ use crate::agent::fallback::{self, chain};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Fallback, Store};
 use anyhow::{Context as _, Result, ensure};
-use serde::{Deserialize, Serialize};
+use codync_workflow::request::ALIASES;
+pub(super) use codync_workflow::request::{Harness, Request};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const MODEL_NAMES: &str = "workflows.modelNames";
-const ALIASES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
-
-#[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize, Debug)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct Harness {
-    pub id: String,
-    #[serde(default)]
-    pub model: Option<String>,
-    #[serde(default)]
-    pub effort: Option<String>,
-}
-
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Debug)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub(super) struct Request {
-    /// Parser metadata only. Approval still checks each alternative individually.
-    #[serde(skip)]
-    pub repeated_label_in_call: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub isolation: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent_type: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub disallowed_tools: Vec<String>,
-    pub bot: Option<String>,
-    pub harness: Option<Harness>,
-    pub model: Option<String>,
-    pub effort: Option<String>,
-    pub label: Option<String>,
-}
-
-fn word(value: &str) -> bool {
-    !value.trim().is_empty() && value.len() <= 200 && !value.chars().any(char::is_control)
-}
-
-impl Harness {
-    fn check(&self) -> Result<()> {
-        ensure!(
-            word(&self.id) && self.model.as_deref().is_none_or(word) && self.effort.as_deref().is_none_or(word),
-            "invalid workflow agent setting"
-        );
-        ensure!(self.id == "custom" || codync_agent::backends::harness(&self.id).is_some(), "unknown workflow harness");
-        Ok(())
-    }
-}
-
-impl Request {
-    pub(super) fn check(&self) -> Result<()> {
-        ensure!(self.bot.as_deref() != Some(""), "Choose a bot for this step");
-        self.check_draft()
-    }
-
-    // Unassigned canvas steps can be saved, but cannot run.
-    pub(super) fn check_draft(&self) -> Result<()> {
-        if self.agent_type.is_some() || !self.disallowed_tools.is_empty() {
-            ensure!(self.bot.is_none(), "agent types and tool restrictions require a one-off agent");
-            super::agent_type::check(self)?;
-        }
-        if let Some(mode) = &self.isolation {
-            ensure!(mode == "worktree" && self.bot.is_none(), "worktree isolation requires a one-off agent");
-        }
-        if let Some(bot) = &self.bot {
-            ensure!(bot.is_empty() || word(bot), "Choose a bot for this step");
-            ensure!(
-                self.harness.is_none() && self.model.is_none() && self.effort.is_none(),
-                "a bot uses its own model and effort"
-            );
-        }
-        if let Some(harness) = &self.harness {
-            ensure!(self.model.is_none(), "choose a harness or a model name");
-            harness.check()?;
-        } else if let Some(model) = self.model.as_deref() {
-            ensure!(
-                word(model) && (ALIASES.contains(&model) || model.starts_with("claude-")),
-                "use harness: {{ id, model }} for a model outside Claude Code"
-            );
-        }
-        ensure!(self.effort.as_deref().is_none_or(word), "invalid workflow effort");
-        Ok(())
-    }
+pub(super) fn known_harness(id: &str) -> bool {
+    codync_agent::backends::harness(id).is_some()
 }
 
 pub(super) type Names = BTreeMap<String, Harness>;
@@ -136,7 +59,7 @@ fn save_names(store: &Store, value: &Value) -> Result<()> {
     let entries: Names = serde_json::from_value(value.clone())?;
     for (key, harness) in &entries {
         ensure!(ALIASES.contains(&key.as_str()), "unknown workflow model name");
-        harness.check()?;
+        harness.check(known_harness)?;
     }
     store.kv_set_stamped(MODEL_NAMES, |_| Ok(serde_json::to_string(&entries)?))
 }
@@ -209,7 +132,7 @@ pub(super) fn resolve(
     base: Option<&BotConfig>,
     table: &Names,
 ) -> Result<(BotConfig, &'static str, bool)> {
-    request.check()?;
+    request.check(known_harness)?;
     let (mut cfg, source) = if let Some(bot) = &request.bot {
         (starter(store, bot)?, "bot")
     } else {
@@ -273,7 +196,7 @@ pub(crate) fn plan(hub: &Hub, body: &Value) -> Result<Value> {
 
 fn inspect(hub: &Hub, body: &Value) -> Result<Value> {
     let script = body["script"].as_str().context("script is required")?;
-    let requests = super::script::requests(script)?;
+    let requests = super::script::requests(known_harness, script)?;
     let base = body["starter"].as_str().map(|id| starter(&hub.store, id)).transpose()?;
     let table = names(&hub.store)?;
     let overrides = super::worker::Overrides::checked(body.get("overrides"), &requests)?;
@@ -336,7 +259,7 @@ mod tests {
             "{harness:{id:'codex'},model:'sonnet'}",
         ] {
             let script = format!("export const meta = {{name:'Test'}}\nreturn await agent('read', {options})");
-            assert!(crate::workflows::script::requests(&script).is_err(), "{options}");
+            assert!(crate::workflows::script::requests(known_harness, &script).is_err(), "{options}");
         }
     }
 

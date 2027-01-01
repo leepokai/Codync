@@ -38,21 +38,6 @@ fn list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D
     }))
 }
 
-fn safe(name: &str) -> bool {
-    name.len() <= 80
-        && name.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-}
-
-pub(super) fn check(r: &Request) -> Result<()> {
-    ensure!(r.agent_type.as_deref().is_none_or(safe), "invalid workflow agent name");
-    ensure!(
-        r.disallowed_tools.len() <= 64 && r.disallowed_tools.iter().all(|s| safe(s)),
-        "use plain workflow tool names"
-    );
-    Ok(())
-}
-
 fn parse(name: &str, text: &str) -> Result<Profile> {
     let text = text.replace("\r\n", "\n");
     let (yaml, prompt) = text
@@ -66,7 +51,10 @@ fn parse(name: &str, text: &str) -> Result<Profile> {
         "check workflow agent name, description and prompt"
     );
     for names in [&p.tools, &p.disallowed_tools].into_iter().flatten() {
-        ensure!(names.len() <= 64 && names.iter().all(|s| safe(s)), "use plain workflow tool names");
+        ensure!(
+            names.len() <= 64 && names.iter().all(|s| codync_workflow::request::valid_name(s)),
+            "use plain workflow tool names"
+        );
     }
     prompt.clone_into(&mut p.prompt);
     Ok(p)
@@ -88,7 +76,7 @@ fn load(root: &Path, name: &str) -> std::io::Result<String> {
 pub(super) fn read(cfg: &BotConfig, file: &str, requests: &[Request]) -> Result<Types> {
     let mut result = Types::new();
     for r in requests {
-        check(r)?;
+        codync_workflow::request::check_agent(r)?;
         let Some(name) = &r.agent_type else { continue };
         if result.contains_key(name) {
             continue;
@@ -124,7 +112,7 @@ pub(super) fn model(types: &Types, mut r: Request) -> Result<Request> {
     {
         r.model = types.get(name).context("missing workflow agent")?.model.clone().filter(|m| m != "inherit");
     }
-    r.check()?;
+    r.check(super::executor::known_harness)?;
     Ok(r)
 }
 
@@ -254,7 +242,10 @@ mod tests {
             "bot:'bot',agentType:'checker'",
         ] {
             let script = format!("export const meta = {{name:'Test'}}\nreturn await agent('Read',{{{option}}})");
-            assert!(super::super::script::requests(&script).is_err(), "{option}");
+            assert!(
+                super::super::script::requests(crate::workflows::executor::known_harness, &script).is_err(),
+                "{option}"
+            );
         }
     }
     #[cfg(unix)]

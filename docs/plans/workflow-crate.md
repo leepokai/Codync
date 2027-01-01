@@ -21,7 +21,7 @@ Run the same graph decisions in the host and in an offline test with a fake exec
 | Part | State | Pull request |
 |---|---|---|
 | Model, validation, outlines, graph traversal and transitions, shared trigger values, standalone executor tests | built | #1984 |
-| Portable script requests, parsing, canvas conversion and round-trip tests | open | |
+| Portable script requests, parsing, canvas conversion and round-trip tests | building | |
 | Script engine decisions and host parity tests with isolation retained in the host | open | |
 
 ## Open decisions

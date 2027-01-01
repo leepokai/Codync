@@ -182,10 +182,12 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
         reportFind(matches.isNotEmpty())
     }
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
+        // What the page ends in comes down as one.
+        val pageEnd = Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading)
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
         ScrollEdge(Edge.Top, top + 34.dp)
-        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading))
-        if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter).comesDown(tabs.reading))
+        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, pageEnd)
+        if (tabs?.room != null) TabRowGround(tabRowGap(), pageEnd)
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
         ChatHeader(bot, state, store, tabs, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
@@ -204,8 +206,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
             }
         }
         // Measured with what is under it (a keyboard too), so the last message clears that as well.
-        Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
-            .staysUnder(header).overTabs(tabs?.room)) {
+        Column(pageEnd.fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(header).overTabs(tabs?.room)) {
             tabs?.requests?.invoke()
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },

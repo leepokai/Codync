@@ -205,9 +205,11 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     val headerBottom = maxOf(with(density) { headerHeight.toDp() }, top + GLASS_HEADER_HEIGHT)
     // As the bot's chat: the header's glass buttons float over the rows, which blur away under it and over the composer.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
+        // What the page ends in comes down as one.
+        val pageEnd = Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading)
         HeaderEdge(headerBottom, plan = task.kind == TaskKind.Plan || planLinks(task, bot.work).from != null)
-        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading))
-        if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter).comesDown(tabs.reading))
+        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, pageEnd)
+        if (tabs?.room != null) TabRowGround(tabRowGap(), pageEnd)
         val details = openDetails?.takeIf { tabs != null }
         val clipboard = LocalContext.current.getSystemService(ClipboardManager::class.java)
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
@@ -227,8 +229,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         }
         ThreadHeader(bot, task, pr, state, showsWhere = !talks, tabs, back, actions, showUsage = { showingUsage = true }, showWords = { showingWords = true },
             Modifier.onSizeChanged { headerHeight = it.height }.padding(top = top), showPlan = { planShown = PlanOpen(null) }, openThread = openThread)
-        Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
-            .staysUnder(headerBottom)
+        Column(pageEnd.fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(headerBottom)
             .then(if (tabs == null) Modifier else Modifier.overTabs(tabs.room))) {
             tabs?.requests?.invoke()
             ThreadFooter(bot, task, state, store, talks, queued, online) { confirming = true }

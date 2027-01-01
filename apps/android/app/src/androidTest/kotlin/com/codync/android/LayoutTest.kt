@@ -48,11 +48,11 @@ class LayoutTest {
     private val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
     private val computers = hasContentDescription("Computers,", substring = true)
     /** Bot 1's chat, longer than the screen. */
-    private val long: AppState get() {
+    private val long = run {
         val now = System.currentTimeMillis()
         val said = (1L..40L).map { Entry("said-$it", it, "bot-1", rev = it, kind = "agent", createdAt = now + it,
             data = buildJsonObject { put("text", "Answer $it"); put("author", "bot-1"); put("final", true) }) }
-        return state.copy(entries = said, historyEnd = mapOf("bot-1" to HistoryEnd.Complete))
+        state.copy(entries = said, historyEnd = mapOf("bot-1" to HistoryEnd.Complete))
     }
 
     @Test fun theBotListShowsFiveRowsAndKeepsActionsOnDemand() = compose.withPreviewAccounts(computer) { accounts ->
@@ -236,8 +236,7 @@ class LayoutTest {
     }
 
     @Test fun theTabsGiveWayToTheBoxWhileAChatIsReadBackAndTheMessagesStayUnderTheFinger() = compose.withPreviewAccounts(computer) { accounts ->
-        val chat = long
-        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to chat), accounts) } }
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to long), accounts) } }
         val bots = compose.onNode(tab("Bots"))
         fun top(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.top
         fun settle() = compose.mainClock.advanceTimeBy(1_000)

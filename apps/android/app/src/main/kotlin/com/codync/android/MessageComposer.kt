@@ -31,7 +31,6 @@ import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,7 +95,8 @@ import kotlinx.coroutines.launch
 @Composable internal fun MessageComposer(bot: Bot, state: AppState, store: AppStore, onCall: (() -> Unit)?,
     onInterrupt: (() -> Unit)? = null, replyTo: ReplyQuote? = null, cancelReply: () -> Unit = {}, about: ArtifactBox? = null,
     draftKey: String = bot.id, queued: List<Entry> = emptyList(), restoreReply: (ReplyQuote) -> Unit = {},
-    dictationService: (Context) -> DictationService = store::dictationService, calls: CallGuard = remember { CallGuard() }) {
+    dictationService: (Context) -> DictationService = store::dictationService, calls: CallGuard = remember { CallGuard() },
+    modifier: Modifier = Modifier) {
     val draft = state.drafts[draftKey]
     val text = rememberTextFieldState(initialText = draft?.text.orEmpty())
     // The commands a `/<name>` word in the box stands for, drawn as capsules in the text, which stays the draft as typed.
@@ -222,7 +222,7 @@ import kotlinx.coroutines.launch
     // The camera card (+ → Camera) in the box's place; another chat's box never opens on it.
     var camera by remember(draftKey) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+    BoxUnderLists(modifier) {
     QueuedMessages(queued, state, store, Modifier.padding(horizontal = Space.s16), edit = { store.recallQueued(it, draftKey) })
     CommandListSlot(commands, state, ::run)
     AnimatedVisibility(mentions.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
@@ -277,7 +277,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry> = emptyList(),
     steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
-    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, send: (String, clear: () -> Unit) -> Unit) {
+    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, modifier: Modifier = Modifier, send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
     // A new thread may go to another computer under its box, which then holds what was written for that one.
     var filledFrom by remember { mutableStateOf(store) }
@@ -297,7 +297,7 @@ import kotlinx.coroutines.launch
     val files = state.drafts[draftKey]?.files.orEmpty()
     val importing = "attachments" in state.busy
     val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
-    Column(verticalArrangement = Arrangement.spacedBy(Space.s6)) {
+    BoxUnderLists(modifier) {
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = Space.s16), steer, remove, edit)
         CommandListSlot(commands, state) { text.fillCommand(it.name) }
         val flash = recallFlash(state.lastRecall, draftKey) { text.setTextAndPlaceCursorAtEnd(state.drafts[draftKey]?.text.orEmpty()) }
@@ -432,7 +432,7 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
 }
 
 /** A box's `/` list above it, [commands] matching what is typed; [pick] takes the one tapped. */
-@Composable private fun ColumnScope.CommandListSlot(commands: List<SlashCommand>, state: AppState, pick: (SlashCommand) -> Unit) =
+@Composable private fun CommandListSlot(commands: List<SlashCommand>, state: AppState, pick: (SlashCommand) -> Unit) =
     AnimatedVisibility(commands.isNotEmpty(), enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         CommandList(commands, backendNamer(state), { agentRegistry(state, it) }, pick, Modifier.padding(horizontal = Space.s16))
@@ -460,8 +460,10 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
             ctrlEnter
         }
         val capsuleLayer = remember(text) { CommandCapsules(text) }
-        Row(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier) {
-            BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8).then(field).then(sendKey).keepsSwipesWhileTyping(),
+        // The row under the words first: where there is no room for all of them, they scroll.
+        Row(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier.weight(1f, fill = false)) {
+            BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8)
+                .canDoWith(Type.body.line()).then(field).then(sendKey).keepsSwipesWhileTyping(),
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),

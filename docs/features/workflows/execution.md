@@ -34,7 +34,10 @@ Deleting the bot removes its observations.
 ## Nested workflows
 
 Use `workflow("review", args)` or a literal `workflow({scriptPath: ".claude/workflows/review.js"}, args)`.
-Resolve project files first and local titles second. A path never falls back. Resolve at most 16 distinct calls, one
+A literal path can also select `.codync/workflows/review.js`. It never falls back to a local title.
+A name first matches a registered project workflow by title or filename stem. If none matches,
+an unreviewed `review.js` in either directory blocks fallback to a local workflow named `review`.
+Resolve at most 16 distinct calls, one
 level deep. Require unambiguous, enabled, approved scripts accessible to the starter. Bind the selected files, their
 revisions and branches to the starter. A changed dependency requires another review before running.
 The parent supplies its settings, budget and journal. Keep the child's arguments scoped to the call.
@@ -44,15 +47,24 @@ Declare bot, agent type and permission options directly. The host verifies dispa
 
 ## Project scripts
 
+Desktop and terminal offer **Files** on the local computer. Phones cannot review files.
+The host returns unregistered project files and registered workflow locations once each in `reviewFiles`. Both clients hide Files before host 2.67.1 and require this field before review. A preview identifies the source path.
+The host reports whether an existing file changed. The clients open unchanged versions without writing a new revision.
+The preview shows the script and, when available, the graph. Approving the digest does not start a run.
+
 The local client lists plain JavaScript files in registered projects with `workflowProjectFiles`.
-A file at `.claude/workflows/<name>.js` stays read-only. The name accepts ASCII letters, digits, dashes,
+Existing files in `.claude/workflows/` and `.codync/workflows/` open as read-only references.
+The chooser returns a bare filename for Claude or `.codync/workflows/<name>.js` for Codync.
+Pass that identifier unchanged to preview and approval. A workflow linked on this computer keeps its existing id and editing rights.
+A checkout cannot enable a schedule on another computer. Only the script runs with separately approved local settings. The name accepts ASCII letters, digits, dashes,
 underscores and internal dots. A link cannot supply the directory or the script.
 `previewProjectWorkflow` takes a project root and filename. Pass both and the returned digest to
 `approveProjectWorkflow` to pin that file in the computer list. Discovery never runs or approves a script.
 An approved reference has its own id, history, starter and local triggers. Removing it leaves the checkout alone.
 External edits block all new runs until the usual file review approves the new bytes.
-Existing content-only approvals acquire a branch on the first matching read. On upgrade the host pins the current model mapping for older starter approvals before accepting edits or running schedules. A matching starter without a recorded branch acquires it after its first successful preflight. A later branch change requires review even with identical bytes.
-The host reports only the outcome of project reviews in `workflow_project_reviewed`.
+Older content-only approvals for Claude files acquire a branch on the first matching read. On upgrade the host pins the current model mapping for older starter approvals before accepting edits or running schedules. A matching starter without a recorded branch acquires it after its first successful preflight. A later branch change requires review even with identical bytes.
+The host records project review outcomes in `workflow_project_reviewed`.
+For registered files, `previewWorkflowFile` and `approveWorkflowFile` report `workflow_file_reviewed` without paths, IDs or content.
 
 ## Agent definitions and tool restrictions
 

@@ -36,14 +36,15 @@ internal fun List<AppState>.outdated(shown: List<String>, own: String? = null): 
     return filter { it.computer.id in shown && it.computer.id != own && it.mismatch != null && !(said && forApp(it)) }
 }
 
-/** A bot may still come where none shows: that of [own], or a computer's first ones. */
-internal fun List<AppState>.waitsForBots(own: ShownChat?): Boolean = own != null && !isGone(own) || any(AppState::awaitsBots)
+/** A bot may still come where none shows: that of [own], or the first ones of a [shown] computer. */
+internal fun List<AppState>.waitsForBots(own: ShownChat?, shown: List<String>): Boolean =
+    own != null && !isGone(own) || any { it.computer.id in shown && it.awaitsBots }
 
 /** The bot at the top of a list of the [shown] computers, a pinned one if there is any; with every bot hidden, the first of those.
- *  Null while that isn't known, as a computer still sends its bots ([awaitsBots]; iOS `AccountStore.firstBot`). */
+ *  Null while that isn't known, as one of them still sends its bots ([awaitsBots]; iOS `AccountStore.firstBot`). */
 internal fun List<AppState>.firstBot(shown: List<String>): ShownChat? {
-    if (any(AppState::awaitsBots)) return null
     val listed = filter { it.computer.id in shown }
+    if (listed.any(AppState::awaitsBots)) return null
     val bots = listed.flatMap { state -> roster(state.bots).map { state to it } }
     val (state, bot) = bots.firstOrNull { (_, bot) -> bot.pinned } ?: bots.firstOrNull() ?: hiddenRoster(listed) { it.bots }.firstOrNull() ?: return null
     return ShownChat(state.computer.id, bot.id)

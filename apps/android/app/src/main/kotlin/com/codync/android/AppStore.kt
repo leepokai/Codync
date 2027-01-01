@@ -74,6 +74,8 @@ class AppStore internal constructor(
     internal var mirrorBots: List<Bot> = emptyList()
     /** A page of older threads was asked since launch (`thread_list_moved_on_open`). */
     internal var olderThreadsOpened = false
+    /** When the Bots list last said *No bots yet* of this computer ([listedEmpty]); null again once that is counted as said too early. */
+    internal var listedEmptyAt: Long? = null
     /** Section moves shown but not answered yet, oldest first. */
     internal val pendingSectionMoves = mutableListOf<SectionMove>()
     /** Queued messages taken back here, by the `rev` they had; the state leaves them out until a newer one (`withRemovals`). */
@@ -244,6 +246,10 @@ class AppStore internal constructor(
             },
             pending = snapshot.pending, usage = snapshot.usage, screen = screen, mirrorRevision = snapshot.rev, icons = snapshot.icons,
             historyEnd = if (stranded) current.historyEnd - open else current.historyEnd) }
+        if (listedEmptyEarly(listedEmptyAt, state.value.bots)) {
+            listedEmptyAt = null
+            Analytics.capture(AnalyticsEvent.BotListEmptyEarly)
+        }
         if (voiceBinding != null && snapshot.bots.none { it.id == voiceBinding?.botId && !it.deleted }) endVoice("Voice chat ended because its bot was removed.")
         if (PushPreferences.tasks(application)) {
             val watched = withContext(Dispatchers.IO) { feed.all().filter { !it.finished }.map { it.botId }.toSet() }

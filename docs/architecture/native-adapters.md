@@ -64,7 +64,8 @@ turns (with no prompt waiting, or a `/compact` it hasn't begun, to answer what b
 the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
 for sure; [work](../features/work.md#background-work-its-agent-reports)). One that crossed a new prompt goes out at its
 own `result`, before that prompt's answer. A client that asks for them apart
-(`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, after the prompt's answer, with
+(`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, once the prompt's answer has gone
+out (`answered`, which `serve.rs` hands to every request and closes then), with
 the background work as it starts and ends, subagents too; `session/cancel` interrupts one as it does a prompt's. A turn Codex starts with no prompt waiting
 goes out as a `goal` task while the thread has an active goal, else as a `turn` one, to a client that asks for either;
 `session/cancel` interrupts it too, and nothing else when it names it (`_meta.codync.ownTurn`)

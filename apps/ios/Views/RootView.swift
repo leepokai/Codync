@@ -221,13 +221,13 @@ struct RootView: View {
         }
     }
 
-    /// A tap on the tab in front: the chat's newest message, a new thread, or back to the cards.
+    /// A tap on the tab in front: the chat's newest message, a new thread, or the cards, from their start once they show.
     private func choose(_ tab: AppTab) {
         guard tab == app.tab else { return app.tab = tab }
         switch tab {
-        case .bots: app.chatReturns += 1
         case .threads: app.startThread(by: .tab)
-        case .more: app.extensions = []
+        case .more where !app.extensions.isEmpty: app.extensions = []
+        case .bots, .more: app.toStart[tab, default: 0] += 1
         }
     }
 

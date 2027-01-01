@@ -20,6 +20,10 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
+import com.codync.android.core.ThreadSetup
+import com.codync.android.core.WorkStatus
+import com.codync.android.core.WorkTask
+import com.codync.android.core.threadDraftKey
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -28,8 +32,8 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * A chat's message box over the keyboard of a small phone (docs/guides/composer.md#on-a-small-phone): a page as wide as one of
- * 360 by 640 dp and as high as its keyboard leaves it, in the place of that phone.
+ * A chat's and a thread's message box over the keyboard of a small phone (docs/guides/composer.md#on-a-small-phone): a page as
+ * wide as one of 360 by 640 dp and as high as its keyboard leaves it, in the place of that phone.
  */
 class SmallPhoneBoxTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
@@ -61,17 +65,31 @@ class SmallPhoneBoxTest {
         compose.onNodeWithText("Then check number 1").assertIsDisplayed()
     }
 
-    private fun open(bot: Bot, draft: String, others: List<Bot> = emptyList(), entries: List<Entry> = emptyList()) {
+    /** In a thread the model's chip stands in a row, which asks how wide it would be with no height to go by: the app closed there. */
+    @Test fun aListInAThreadLeavesItsBoxWhole() {
+        val thread = WorkTask("task-small", "Check the build", WorkStatus.Done, thread = "thread-small", talk = true, talkFiles = true,
+            model = ThreadSetup.Model("gpt-5"))
+        open(Bot("small", "Scout", agentCommands = (1..12).map { AgentCommand("check-$it", "What it checks") }, work = listOf(thread)), "/", thread = thread)
+        theBoxIsWhole()
+        compose.onNodeWithContentDescription("Model").assertIsDisplayed()
+        showWhole("check-1", "check-2")
+    }
+
+    /** The chat with [bot], or its [thread], on a computer that says which model a thread runs on. */
+    private fun open(bot: Bot, draft: String, others: List<Bot> = emptyList(), entries: List<Entry> = emptyList(), thread: WorkTask? = null) {
         val store = previewStore()
+        val key = thread?.let { threadDraftKey(bot.id, it.id) } ?: bot.id
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = others + bot, entries = entries,
-            historyEnd = mapOf(bot.id to HistoryEnd.Complete), drafts = mapOf(bot.id to ComposerDraft(bot.id, draft)),
+            historyEnd = mapOf(bot.id to HistoryEnd.Complete), drafts = mapOf(key to ComposerDraft(key, draft)),
+            hello = thread?.let { buildJsonObject { put("threadModel", true) } },
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct))
         compose.runOnUiThread {
             compose.activity.setContent {
                 Hosted {
                     header = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + GLASS_HEADER_HEIGHT
                     Box(Modifier.size(360.dp, header + UNDER_HEADER).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
-                        ChatScreen(state, store, {})
+                        if (thread == null) ChatScreen(state, store, {})
+                        else ThreadChat(bot, thread.id, state, store, inDetails = false, openDetails = null, openArtifact = {}, openThread = {}, back = {})
                     }
                 }
             }

@@ -5,10 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,7 +40,7 @@ import com.codync.android.design.*
 import kotlinx.coroutines.CancellationException
 
 /**
- * One computer's workflows, a page of the Extensions tab, view only: list, one workflow, its runs, or one run, where an
+ * One computer's workflows, a page of the More tab, view only: list, one workflow, its runs, or one run, where an
  * approval step is answered. [leave] goes back to the cards from the list, whose header has the computer's [picker].
  */
 @Composable internal fun WorkflowsView(state: AppState, store: AppStore, bottomInset: Dp, leave: () -> Unit, picker: @Composable () -> Unit) {
@@ -75,10 +75,10 @@ import kotlinx.coroutines.CancellationException
     NavStack(pages, key = { it.key }, pop = { back.value() }, Modifier.fillMaxSize()) { page ->
         when (page) {
             WorkflowPage.List -> WorkflowListView(state, store, search, bottomInset, leave, picker)
-            is WorkflowPage.Detail -> WorkflowDetailView(state, store, page.id, { back.value() }) { runsOn = true }
-            is WorkflowPage.Runs -> WorkflowRunsView(state, store, page.id, { back.value() }) { store.showWorkflow(page.id, it) }
-            is WorkflowPage.Run -> WorkflowRunView(state, store, page.id, page.runId) { back.value() }
-            is WorkflowPage.Step -> WorkflowStepView(state, store, page.stepId) { back.value() }
+            is WorkflowPage.Detail -> WorkflowDetailView(state, store, page.id, bottomInset, { back.value() }) { runsOn = true }
+            is WorkflowPage.Runs -> WorkflowRunsView(state, store, page.id, bottomInset, { back.value() }) { store.showWorkflow(page.id, it) }
+            is WorkflowPage.Run -> WorkflowRunView(state, store, page.id, page.runId, bottomInset) { back.value() }
+            is WorkflowPage.Step -> WorkflowStepView(state, store, page.stepId, bottomInset) { back.value() }
         }
     }
 }
@@ -129,7 +129,7 @@ private sealed class WorkflowPage {
             if (state.workflows.isNotEmpty() && shown.isEmpty()) Text(tr("No results"), Modifier.padding(top = Space.s8), style = Type.callout, color = Palette.secondary)
             if (shown.isNotEmpty()) CardSection(footer = "Hold a workflow to pin it on the bot list.") {
                 for (workflow in shown) row {
-                    WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }, inCard = true) {
+                    WorkflowSummaryRow(workflow, workflow.id in pinned, { store.showWorkflow(workflow.id) }) {
                         WorkflowPins.toggle(context, state.computer.id, workflow.id)
                     }
                 }
@@ -138,11 +138,29 @@ private sealed class WorkflowPage {
     }
 }
 
-@Composable internal fun PinnedWorkflowRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, onTogglePin: () -> Unit) {
-    WorkflowSummaryRow(workflow, pinned, onOpen, onTogglePin = onTogglePin)
+@Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, onTogglePin: () -> Unit) =
+    WorkflowSummaryLine(workflow, Modifier.contextActions(onClick = onOpen, items = {
+        if (workflow.id.startsWith("claude:")) emptyList() else listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
+    }), inCard = true)
+
+/** A workflow in a list (iOS `WorkflowSummaryLine`): its name, where it runs, its id and how its last run went. */
+@Composable internal fun WorkflowSummaryLine(workflow: WorkflowSummary, modifier: Modifier, inCard: Boolean = false) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
+        Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
+            Symbol("workflow", size = 16.dp, tint = Palette.text)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+            Text(workflow.title.ifBlank { tr("Workflow") }, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            workflow.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            WorkflowIdLine(workflow.id)
+            WorkflowOutcome(workflow)
+        }
+        Symbol("chevron.right", size = 14.dp, tint = Palette.tertiary)
+    }
 }
 
-@Composable private fun WorkflowSummaryRow(workflow: WorkflowSummary, pinned: Boolean, onOpen: () -> Unit, inCard: Boolean = false, onTogglePin: () -> Unit) {
+/** How a workflow's run stands, or how its last one went and when (iOS `WorkflowOutcome`). */
+@Composable internal fun WorkflowOutcome(workflow: WorkflowSummary, maxLines: Int = 1) {
     val status = workflow.statusLabel()
     val ended = workflow.lastRun?.endedAt
     val line = when {
@@ -155,20 +173,7 @@ private sealed class WorkflowPage {
         "Needs you" -> Palette.attention
         else -> Palette.secondary
     }
-    Row(Modifier.fillMaxWidth().contextActions(onClick = onOpen, items = {
-        if (workflow.id.startsWith("claude:")) emptyList() else listOf(MenuItem(if (pinned) "Unpin" else "Pin", icon = if (pinned) "pin.slash" else "pin", action = onTogglePin))
-    }).then(if (inCard) Modifier else Modifier.padding(vertical = Space.s8)), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-        Box(Modifier.size(32.dp).background(if (inCard) Palette.background else Palette.surface, RoundedCornerShape(Radius.tile(32.dp))), contentAlignment = Alignment.Center) {
-            Symbol("workflow", size = 16.dp, tint = Palette.text)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.s2)) {
-            Text(workflow.title.ifBlank { tr("Workflow") }, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            workflow.location?.let { Text(it.project ?: tr("This computer"), style = Type.caption, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            WorkflowIdLine(workflow.id)
-            Text(line, style = Type.footnote, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Symbol("chevron.right", size = 14.dp, tint = Palette.tertiary)
-    }
+    Text(line, style = Type.footnote, color = tint, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 /** The workflow's own id, so two workflows with the same name stay distinct. */
@@ -179,7 +184,7 @@ private sealed class WorkflowPage {
 
 @Composable internal fun WorkflowScreen(title: String, back: () -> Unit, trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
         PageHeader(title, pop = back, trailing = trailing)
         content()
     }
@@ -188,7 +193,7 @@ private sealed class WorkflowPage {
 /** A name the user typed, shown as they typed it. */
 @Composable internal fun WorkflowTitle(title: String, back: () -> Unit, id: String = "", trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
         ScreenHeader({ BackButton(back) }, {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                 Text(title.ifBlank { tr("Workflow") }, Modifier.weight(1f, fill = false), style = Type.body.semibold, color = Palette.text, maxLines = 1)
@@ -199,6 +204,11 @@ private sealed class WorkflowPage {
         content()
     }
 }
+
+/** What scrolls under a workflow page's header, [spacing] apart. It ends [bottomInset] over the window's end: clear of the row of tabs. */
+@Composable internal fun ColumnScope.WorkflowBody(bottomInset: Dp, spacing: Dp, content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = Space.s20, top = Space.s20, end = Space.s20, bottom = bottomInset),
+        verticalArrangement = Arrangement.spacedBy(spacing), content = content)
 
 internal fun AppState.workflowBotName(id: String?): String? =
     id?.let { wanted -> bots.firstOrNull { it.id == wanted && !it.deleted }?.name }

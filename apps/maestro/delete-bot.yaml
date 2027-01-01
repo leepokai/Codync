@@ -21,9 +21,10 @@ onFlowComplete:
 - longPressOn: ${output.bot.name}
 - tapOn: "Delete"
 - assertVisible: "Delete ${output.bot.name}?"
-# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it.
+# A confirmation has no Cancel button (the system sheet's way, on Android too): a tap outside it closes it. It stands by the
+# bot's row on iPhone, at the bottom on Android.
 - tapOn:
-    point: "50%,45%"
+    point: "50%,60%"
 - assertNotVisible: "Delete ${output.bot.name}?"
 - assertVisible: ${output.bot.name}
 # The group goes first: deleting its only member could take the group with it.

@@ -5,7 +5,7 @@ import com.codync.android.core.NodeKind
 import com.codync.android.core.WorkflowEdge
 
 /**
- * The phone's step list. Same rules as `host/src/workflows/outline.rs`.
+ * The phone's step list. Same rules as `host/crates/workflow/src/outline.rs`.
  * A graph the phone can express reads as columns; any other shape shows as on the canvas.
  * Shapes covered by the tests match `host/tests/fixtures/workflow-graph.json`.
  */

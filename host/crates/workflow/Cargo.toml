@@ -1,0 +1,27 @@
+[package]
+name = "codync-workflow"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+description = "Workflow graphs, validation and execution decisions without a host"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+boa_parser = "0.21.1"
+boa_ast = "0.21.1"
+boa_interner = "0.21.1"
+jsonschema = { version = "0.68.0", default-features = false, features = ["idna"] }
+anyhow = "1.0.104"
+chrono = "0.4.45"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["preserve_order", "float_roundtrip"] }
+codync-schedule = { path = "../schedule" }
+regex = "1.12.3"
+uuid = { version = "1.26.1", features = ["v4"] }
+
+[features]
+test-support = []
+
+[lints]
+workspace = true

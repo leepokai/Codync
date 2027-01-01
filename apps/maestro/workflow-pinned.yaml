@@ -1,4 +1,4 @@
-# A workflow pinned on the bot list opens its own page of the Extensions tab, with the list and the cards under it: Back
+# A workflow pinned on the bot list opens its own page of the More tab, with the list and the cards under it: Back
 # leads to each in turn. The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own workflow there:
 #   node tools/maestro-run.mjs --flows workflow-pinned.yaml
@@ -27,6 +27,15 @@ onFlowComplete:
     file: subflows/show-bots.yaml
     env:
       ROW: ".*${output.workflow.title}.*"
+# Its row says which one it is and how its run stands.
+- assertVisible: ".*${output.workflow.id.slice(0, 8)}.*"
+- assertVisible: ".*Needs you.*"
+# The whole row as VoiceOver reads it: that it needs you is said once, by the dot.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "${output.workflow.title}, .*${output.workflow.id.slice(0, 8)}, Needs you"
 - takeScreenshot: ${maestro.platform}-workflow-pinned
 - tapOn: ".*${output.workflow.title}.*"
 - extendedWaitUntil:

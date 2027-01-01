@@ -84,7 +84,7 @@ async function findings(root, lint) {
   const samples = found.filter(({ file }) => file === SAMPLES).map(({ rule_id: rule }) => rule)
   if (!samples.length) throw new Unavailable('SwiftLint applies none of our rules here, as when it finds no SourceKit')
   const wrong = rules.filter((rule) => samples.filter((other) => other === rule).length !== 1)
-  if (wrong.length) throw new Error(`${SAMPLES} must break each rule of ${CONFIG} exactly once, and SwiftLint finds it otherwise for ${wrong.join(', ')}: fix the rule or its sample.`)
+  if (wrong.length) throw new Error(`${SAMPLES} must break each rule of ${CONFIG} exactly once, and SwiftLint finds it otherwise for ${wrong.join(', ')}: fix the rule (one with \`included\` must name samples.swift there too) or its sample.`)
   return found.filter(({ file }) => file !== SAMPLES)
 }
 

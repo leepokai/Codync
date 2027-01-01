@@ -1,0 +1,11 @@
+# Opens Settings: the first row of the Account sheet, which the avatar opens on the first page of every tab. Waits for the
+# tabs (up to a minute: a busy phone is slow to start).
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+    timeout: 60000
+- runFlow: past-splash.yaml
+- tapOn: "Account"
+- tapOn: "Settings"

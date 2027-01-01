@@ -2,18 +2,18 @@
 
 #[path = "script_draw.rs"]
 mod draw;
-pub(super) use draw::returned_agents;
+pub use draw::returned_agents;
 #[path = "script_format.rs"]
-pub(super) mod format;
+pub mod format;
 #[path = "script_parse.rs"]
 mod parse;
 #[path = "script_preview.rs"]
 mod preview;
 #[path = "preview_graph.rs"]
 mod preview_graph;
-pub(super) use preview_graph::layout as preview_layout;
+pub use preview_graph::layout as preview_layout;
 #[path = "script_upgrade.rs"]
-pub(super) mod upgrade;
+pub mod upgrade;
 
 use super::graph::{BotState, loop_edges};
 use super::limits::MAX_TITLE;
@@ -74,7 +74,7 @@ pub fn generate(title: &str, graph: &Graph) -> String {
 /// The script of a canvas as it is stored, or a new one. Until 2.65 the host wrote one without what a condition and an
 /// approval hand on, without a condition no outline has, and without the task of a step with several inputs, so a save
 /// of that script would take them off the canvas.
-pub fn current(title: &str, graph: &Graph, stored: &str) -> String {
+pub fn current(known: fn(&str) -> bool, title: &str, graph: &Graph, stored: &str) -> String {
     // What the steps are given: a text on each line and a task.
     let given = |graph: &Graph| {
         let tasks = graph.nodes.iter().filter(|node| !field_str(&node.fields, "task").unwrap_or("").is_empty());
@@ -82,7 +82,7 @@ pub fn current(title: &str, graph: &Graph, stored: &str) -> String {
     };
     // Of the scripts that were drawn, only the host's own had a `let`, for its condition. Others had just the `if`.
     let by_host = stored.contains("\n  let ");
-    let stale = match parse::check(stored, &|_| BotState::Ok).map(|checked| checked.kind) {
+    let stale = match parse::check(known, stored, &|_| BotState::Ok).map(|checked| checked.kind) {
         Ok(Kind::Static(steps)) => {
             (by_host || !stored.contains("if (")) && given(&draw::assemble(graph, &steps)) < given(graph)
         }
@@ -96,33 +96,34 @@ pub fn script_title(script: &str) -> Option<String> {
 }
 
 /// Whether the canvas can draw `script`: its steps are fixed, not decided while it runs.
-pub fn draws(script: &str) -> Result<bool> {
-    Ok(matches!(parse::check(script, &|_| BotState::Ok)?.kind, Kind::Static(_)))
+pub fn draws(known: fn(&str) -> bool, script: &str) -> Result<bool> {
+    Ok(matches!(parse::check(known, script, &|_| BotState::Ok)?.kind, Kind::Static(_)))
 }
 
-pub(super) fn children(script: &str) -> Result<std::collections::BTreeSet<String>> {
-    Ok(parse::inspect(script)?.children)
+pub fn children(known: fn(&str) -> bool, script: &str) -> Result<std::collections::BTreeSet<String>> {
+    Ok(parse::inspect(known, script)?.children)
 }
 
-pub(super) fn requests(script: &str) -> Result<Vec<super::executor::Request>> {
-    Ok(parse::inspect(script)?.agents)
+pub fn requests(known: fn(&str) -> bool, script: &str) -> Result<Vec<crate::request::Request>> {
+    Ok(parse::inspect(known, script)?.agents)
 }
 
-pub fn agent_ids(script: &str) -> Result<Vec<String>> {
-    let requests = requests(script)?;
+pub fn agent_ids(known: fn(&str) -> bool, script: &str) -> Result<Vec<String>> {
+    let requests = requests(known, script)?;
     for request in &requests {
-        request.check()?;
+        request.check(known)?;
     }
     Ok(requests.into_iter().filter_map(|r| r.bot).collect())
 }
 
 pub fn prepare(
+    known: fn(&str) -> bool,
     script: &str,
     previous: &Graph,
     previous_script: &str,
     bots: &impl Fn(&str) -> BotState,
 ) -> Result<Applied> {
-    let checked = parse::check(script, bots)?;
+    let checked = parse::check(known, script, bots)?;
     let title = title_change(&checked.meta, previous_script);
     let (source, graph, left) = match &checked.kind {
         Kind::Static(steps) => ("graph", draw::assemble(previous, steps), None),
@@ -147,7 +148,7 @@ fn title_change(meta: &Meta, previous_script: &str) -> Option<String> {
     }
 }
 
-pub(super) fn triggers_only(previous: &Graph) -> Graph {
+pub fn triggers_only(previous: &Graph) -> Graph {
     Graph {
         nodes: previous
             .nodes
@@ -474,11 +475,98 @@ pub fn json_str(text: &str) -> Value {
     json!(text)
 }
 
+/// The crate's network and filesystem resolvers are disabled in Cargo.toml.
+/// Bound pattern backtracking even when validation runs outside the script realm.
+pub fn validator(schema: &Value) -> Result<jsonschema::Validator> {
+    jsonschema::options()
+        .with_pattern_options(jsonschema::PatternOptions::fancy_regex().backtrack_limit(10_000))
+        .build(schema)
+        .map_err(|_| anyhow::anyhow!("this step's schema isn't supported"))
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod fixtures {
+    use super::{Applied, BotState, Graph, Node, NodeKind, field_map, json, node, prepare};
+    use crate::walk::fixtures::lines;
+    /// A script that runs `statements`.
+    pub fn body(statements: &str) -> String {
+        format!("export const meta = {{ name: \"N\", description: \"\" }}\n{statements}\n  return \"\"\n")
+    }
+
+    /// What a save of `script` over `canvas` stores: always a graph the host takes.
+    pub fn saved_over(script: &str, canvas: &Graph) -> Applied {
+        let applied = prepare(|_| true, script, canvas, "", &|_| BotState::Ok).expect("valid fixture script");
+        crate::graph::validate(&applied.graph, &|_| BotState::Ok).expect("valid fixture graph");
+        applied
+    }
+
+    /// What a new workflow stores for a script that runs `statements`.
+    pub fn saved(statements: &str) -> Applied {
+        saved_over(&body(statements), &crate::model::default_graph())
+    }
+
+    /// Canvases a script can draw, as `canvas` reads them.
+    pub const DRAWN: [&str; 13] = [
+        "t>a a>c c.yes>b b>o c.no>q",
+        "t>c c.yes>o c.no>q",
+        "t>a u>a a>c c.yes>b c.no>n",
+        // Both sides lead into one step, from a step of theirs or straight from the condition.
+        "t>a a>c c.yes>b c.no>n b>o n>o",
+        "t>a a>c c.yes>b b>x c.no>x",
+        "t>a a>c c.yes>x c.no>x",
+        "t>a a>c c.yes>d d.yes>b d.no>n",
+        "t>a a>c m>c c.yes>b",
+        // An approval before the condition, on a side and after both.
+        "t>a a>p p>c c.yes>b c.no>o",
+        "t>a a>c c.yes>b b>p p>x c.no>x",
+        "t>a a>c c.yes>b b>p c.no>p p>x",
+        // `b` also reads `s`, and only on the Yes side.
+        "t>s s>a:order t>a a>c c.yes>b:order a>b s>b c.no>o",
+        // Either trigger starts `a`, which reads neither.
+        "t>a:order u>a:order a>c c.yes>b c.no>o",
+    ];
+
+    /// Canvases no script draws, because a line from outside a side starts a step whichever side is taken.
+    pub const NOT_DRAWN: [&str; 5] = [
+        "t>a a>c a>o c.yes>b b>o",
+        "t>a t>s a>c c.yes>b b>o s>o",
+        "t>a a>c c.yes>b m>b",
+        "t>a a>c a>d c.yes>o d.yes>o",
+        // No trigger leads to `o`, which an outline lists before the condition.
+        "a>o t>b c.yes>o a>c",
+    ];
+
+    /// The canvas with these lines (see `walk::fixtures::lines`). A step's id says what it is.
+    pub fn canvas(written: &str) -> Graph {
+        let edges = lines(written);
+        let mut nodes: Vec<Node> = Vec::new();
+        for id in edges.iter().flat_map(|edge| [&edge.from, &edge.to]) {
+            if nodes.iter().any(|node| node.id == *id) {
+                continue;
+            }
+            let (kind, fields) = match id.as_str() {
+                "t" | "u" => (NodeKind::Trigger, field_map(&[("trigger", json!("manual"))])),
+                // interface-text-ok: test input shared with the host script snapshots.
+                "m" => (NodeKind::Prompt, field_map(&[("text", json!("Be brief."))])),
+                "c" => (NodeKind::Condition, field_map(&[("op", json!("contains")), ("value", json!("ship"))])),
+                "d" => (NodeKind::Condition, field_map(&[("op", json!("contains")), ("value", json!("now"))])),
+                "p" => (NodeKind::Approval, field_map(&[("question", json!("Ship?"))])),
+                "o" | "q" => (NodeKind::Output, field_map(&[("target", json!("notify"))])),
+                // interface-text-ok: test input shared with the host script snapshots.
+                bot => (NodeKind::Agent, field_map(&[("botId", json!(bot)), ("task", json!("Do it."))])),
+            };
+            let x = nodes.last().map_or(80.0, |last| last.at.x + 400.0);
+            nodes.push(node(id.clone(), kind, x, 80.0, fields));
+        }
+        Graph { nodes, edges, strokes: Vec::new() }
+    }
+}
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
+    use super::fixtures::*;
     use super::*;
-    use crate::workflows::model::Point;
-    use crate::workflows::walk::tests::{calls, lines};
+    use crate::model::Point;
+    use crate::walk::fixtures::calls;
     use std::collections::BTreeSet;
 
     fn manual(id: &str) -> Node {
@@ -504,7 +592,7 @@ pub(super) mod tests {
         let script = generate("Review", &graph);
         assert!(script.contains("// @node a1"), "{script}");
         assert!(!script.contains("|| \"\""), "{script}");
-        let applied = prepare(&script, &graph, "", &|_| BotState::Ok).unwrap();
+        let applied = prepare(|_| true, &script, &graph, "", &|_| BotState::Ok).unwrap();
         assert_eq!(applied.source, "graph");
         let trigger = applied.graph.nodes.iter().find(|n| n.kind == NodeKind::Trigger).unwrap();
         assert_eq!(trigger.id, "t1");
@@ -520,7 +608,7 @@ pub(super) mod tests {
     fn an_approval_waits_without_copying_its_text() {
         let script = "export const meta = { name: \"Ship\", description: \"\" }\n  const a = await agent(\"Review\", { bot: \"bot\", required: true, label: \"Review\" })\n  const b = await agent(\"Sum up\", { bot: \"bot\", required: true })\n  await approval(\"Ship?\")\n  await output({ target: \"notify\", text: a })\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
-        let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
+        let applied = prepare(|_| true, script, &graph, "", &|_| BotState::Ok).unwrap();
         let output = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Output).unwrap();
         let approval = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Approval).unwrap();
         let into_output: Vec<_> = applied.graph.edges.iter().filter(|edge| edge.to == output.id).collect();
@@ -535,7 +623,7 @@ pub(super) mod tests {
             "return agent('test', {bot:'a', bot:'b'});",
             "return agent('test', {bot:args.input});",
         ] {
-            assert!(agent_ids(&body(source)).is_err());
+            assert!(agent_ids(|_| true, &body(source)).is_err());
         }
     }
 
@@ -543,7 +631,7 @@ pub(super) mod tests {
     fn awaited_calls_keep_their_order() {
         let script = "export const meta = { name: \"N\", description: \"\" }\n  const a = await agent(\"first\", { bot: \"a\", required: true });\n  const b = await agent(\"second\", { bot: \"b\", required: true });\n  await output({ target: \"chat\", bot: \"a\", text: a });\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
-        let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
+        let applied = prepare(|_| true, script, &graph, "", &|_| BotState::Ok).unwrap();
         let agent = |bot: &str| {
             applied
                 .graph
@@ -589,7 +677,7 @@ pub(super) mod tests {
     fn every_call_that_reads_the_trigger_receives_it() {
         let script = "export const meta = { name: \"N\", description: \"\" }\n  const a = await agent(args.input, { bot: \"a\", required: true });\n  const b = await agent(args.input, { bot: \"b\", required: true });\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
-        let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
+        let applied = prepare(|_| true, script, &graph, "", &|_| BotState::Ok).unwrap();
         let trigger = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Trigger).unwrap();
         let agents: Vec<_> = applied.graph.nodes.iter().filter(|node| node.kind == NodeKind::Agent).collect();
         assert_eq!(agents.len(), 2);
@@ -610,8 +698,8 @@ pub(super) mod tests {
     fn one_output_can_follow_another() {
         let script = "export const meta = { name: \"N\", description: \"\" }\n  const a = await agent(\"first\", { bot: \"a\", required: true });\n  await output({ target: \"notify\", text: a });\n  await output({ target: \"notify\", text: a });\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
-        let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
-        crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
+        let applied = prepare(|_| true, script, &graph, "", &|_| BotState::Ok).unwrap();
+        crate::graph::validate(&applied.graph, &|_| BotState::Ok).expect("valid fixture graph");
         let outputs: Vec<_> = applied.graph.nodes.iter().filter(|node| node.kind == NodeKind::Output).collect();
         assert_eq!(outputs.len(), 2);
         assert!(
@@ -621,23 +709,6 @@ pub(super) mod tests {
                 .iter()
                 .any(|edge| { edge.from == outputs[0].id && edge.to == outputs[1].id && edge.id.ends_with(":order") })
         );
-    }
-
-    /// A script that runs `statements`.
-    pub fn body(statements: &str) -> String {
-        format!("export const meta = {{ name: \"N\", description: \"\" }}\n{statements}\n  return \"\"\n")
-    }
-
-    /// What a save of `script` over `canvas` stores: always a graph the host takes.
-    pub fn saved_over(script: &str, canvas: &Graph) -> Applied {
-        let applied = prepare(script, canvas, "", &|_| BotState::Ok).unwrap();
-        crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
-        applied
-    }
-
-    /// What a new workflow stores for a script that runs `statements`.
-    pub fn saved(statements: &str) -> Applied {
-        saved_over(&body(statements), &crate::workflows::model::default_graph())
     }
 
     #[test]
@@ -785,60 +856,6 @@ pub(super) mod tests {
         }
     }
 
-    /// Canvases a script can draw, as `canvas` reads them.
-    pub const DRAWN: [&str; 13] = [
-        "t>a a>c c.yes>b b>o c.no>q",
-        "t>c c.yes>o c.no>q",
-        "t>a u>a a>c c.yes>b c.no>n",
-        // Both sides lead into one step, from a step of theirs or straight from the condition.
-        "t>a a>c c.yes>b c.no>n b>o n>o",
-        "t>a a>c c.yes>b b>x c.no>x",
-        "t>a a>c c.yes>x c.no>x",
-        "t>a a>c c.yes>d d.yes>b d.no>n",
-        "t>a a>c m>c c.yes>b",
-        // An approval before the condition, on a side and after both.
-        "t>a a>p p>c c.yes>b c.no>o",
-        "t>a a>c c.yes>b b>p p>x c.no>x",
-        "t>a a>c c.yes>b b>p c.no>p p>x",
-        // `b` also reads `s`, and only on the Yes side.
-        "t>s s>a:order t>a a>c c.yes>b:order a>b s>b c.no>o",
-        // Either trigger starts `a`, which reads neither.
-        "t>a:order u>a:order a>c c.yes>b c.no>o",
-    ];
-
-    /// Canvases no script draws, because a line from outside a side starts a step whichever side is taken.
-    pub const NOT_DRAWN: [&str; 5] = [
-        "t>a a>c a>o c.yes>b b>o",
-        "t>a t>s a>c c.yes>b b>o s>o",
-        "t>a a>c c.yes>b m>b",
-        "t>a a>c a>d c.yes>o d.yes>o",
-        // No trigger leads to `o`, which an outline lists before the condition.
-        "a>o t>b c.yes>o a>c",
-    ];
-
-    /// The canvas with these lines (see `walk::tests::lines`). A step's id says what it is.
-    pub fn canvas(written: &str) -> Graph {
-        let edges = lines(written);
-        let mut nodes: Vec<Node> = Vec::new();
-        for id in edges.iter().flat_map(|edge| [&edge.from, &edge.to]) {
-            if nodes.iter().any(|node| node.id == *id) {
-                continue;
-            }
-            let (kind, fields) = match id.as_str() {
-                "t" | "u" => (NodeKind::Trigger, field_map(&[("trigger", json!("manual"))])),
-                "m" => (NodeKind::Prompt, field_map(&[("text", json!("Be brief."))])),
-                "c" => (NodeKind::Condition, field_map(&[("op", json!("contains")), ("value", json!("ship"))])),
-                "d" => (NodeKind::Condition, field_map(&[("op", json!("contains")), ("value", json!("now"))])),
-                "p" => (NodeKind::Approval, field_map(&[("question", json!("Ship?"))])),
-                "o" | "q" => (NodeKind::Output, field_map(&[("target", json!("notify"))])),
-                bot => (NodeKind::Agent, field_map(&[("botId", json!(bot)), ("task", json!("Do it."))])),
-            };
-            let x = nodes.last().map_or(80.0, |last| last.at.x + 400.0);
-            nodes.push(node(id.clone(), kind, x, 80.0, fields));
-        }
-        Graph { nodes, edges, strokes: Vec::new() }
-    }
-
     fn line_ids(graph: &Graph) -> BTreeSet<String> {
         graph.edges.iter().map(|edge| edge.id.clone()).collect()
     }
@@ -877,17 +894,19 @@ pub(super) mod tests {
     fn a_string_that_mentions_date_is_not_a_use_of_date() {
         let script = "export const meta = { name: \"Date note\", description: \"\" }\n\n  await output({ target: \"notify\", text: \"Date\" })\n  return \"\"\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
-        assert!(prepare(script, &graph, "", &|_| BotState::Ok).is_ok());
+        assert!(prepare(|_| true, script, &graph, "", &|_| BotState::Ok).is_ok());
     }
 
     #[test]
     fn date_and_workflow_are_rejected() {
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let date = "export const meta = { name: \"N\", description: \"\" }\n  return Date.now()\n";
-        let err = prepare(date, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
+        let err =
+            prepare(|_| true, date, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("Date"), "{err}");
         let nested = "export const meta = { name: \"N\", description: \"\" }\n  return workflow()\n";
-        let err = prepare(nested, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
+        let err =
+            prepare(|_| true, nested, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("workflow"), "{err}");
     }
 
@@ -895,7 +914,8 @@ pub(super) mod tests {
     fn eval_inside_a_for_loop_is_rejected() {
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let script = "export const meta = { name: \"N\", description: \"\" }\n  for (;;) { eval(\"1\") }\n";
-        let err = prepare(script, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
+        let err =
+            prepare(|_| true, script, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("eval"), "{err}");
     }
 
@@ -927,7 +947,7 @@ pub(super) mod tests {
                 "e",
             ),
         ] {
-            let err = prepare(&body(statements), &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string());
+            let err = prepare(|_| true, &body(statements), &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string());
             assert_eq!(err, Some(format!("This script uses \"{name}\", which isn't available")), "{statements}");
         }
     }
@@ -937,7 +957,8 @@ pub(super) mod tests {
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let inner = format!("{}1{}", "[".repeat(80), "]".repeat(80));
         let script = format!("export const meta = {{ name: \"N\", description: \"\" }}\n  return {inner}\n");
-        let err = prepare(&script, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
+        let err =
+            prepare(|_| true, &script, &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(err.contains("nested"), "{err}");
     }
 }

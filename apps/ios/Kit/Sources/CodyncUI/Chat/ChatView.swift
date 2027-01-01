@@ -203,7 +203,6 @@ public struct ChatView: View {
             .navigationDestination(item: $pushedThread) {
                 ThreadChatView(botId: $0.botId, task: $0.task)
                     .environment(model)
-                    .toolbar(.hidden, for: .tabBar)
             }
     }
 
@@ -472,7 +471,6 @@ extension View {
             // A pushed destination doesn't inherit this view's environment objects.
             ChatView(botId: $0.id, goHome: overChat ? { chat.wrappedValue = nil } : nil, conversationAnchor: $0.anchor)
                 .environment(model)
-                .toolbar(.hidden, for: .tabBar)
         }
     }
 }

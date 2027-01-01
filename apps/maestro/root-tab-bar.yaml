@@ -1,7 +1,7 @@
-# The tab bar around a bot's chat on the phones: hidden while the chat is open, back on the Bots list after Back, and
-# (iPhone) still hidden after a swipe-back let go midway. On iPhone the list decides the bar from the open chat, so the
-# bar slides in with Back's transition instead of after it (#789). The flow guards only hidden/shown, not that timing:
-# Maestro's assertions wait, so a bar arriving 0.4 s late passes too; the timing shows only in a screen recording.
+# The phones' row of tabs around a bot's chat: away while the chat is open, back on the Bots list after Back, and
+# (iPhone) still away after a swipe-back let go midway. On iPhone the row goes by which chat is open, so it comes in with
+# Back's transition instead of after it (#789). The flow guards only away/there, not that timing: Maestro's assertions
+# wait, so a row arriving 0.4 s late passes too; the timing shows only in a screen recording.
 # The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot there:
 #   node tools/maestro-run.mjs --flows root-tab-bar.yaml
@@ -16,12 +16,14 @@ onFlowComplete:
 ---
 - runScript: root-tab-bar.js
 - runFlow: subflows/bot-list.yaml
-# The tab bar's Extensions tab stands for the bar: nothing else on the list or the chat reads so.
-- assertVisible: "Extensions"
+# The third tab stands for the row.
+- assertVisible:
+    id: "tab-more"
 - tapOn: ${output.bot.name}
 - assertVisible: "${output.bot.name}, view details"
-- assertNotVisible: "Extensions"
-# A swipe-back let go early leaves the chat open, its bar still hidden.
+- assertNotVisible:
+    id: "tab-more"
+# A swipe-back let go early leaves the chat open, the row still away.
 - runFlow:
     when:
       platform: iOS
@@ -32,8 +34,10 @@ onFlowComplete:
           duration: 800
       - waitForAnimationToEnd
       - assertVisible: "${output.bot.name}, view details"
-      - assertNotVisible: "Extensions"
+      - assertNotVisible:
+          id: "tab-more"
 - runFlow: subflows/thread-back.yaml
 - assertVisible: ${output.bot.name}
-- assertVisible: "Extensions"
+- assertVisible:
+    id: "tab-more"
 - takeScreenshot: root-tab-bar

@@ -44,10 +44,10 @@ class WorkScreensTest : Screens() {
 
     @Test fun workflows() = screen { page(LinkPage.Workflows) }
     @Test fun `workflow-menu`() = screen { page(LinkPage.Workflows); hold("Weekly release") }
-    @Test fun workflow() = screen(1000) { open(RELEASE) }
+    @Test fun workflow() = screen(1080) { open(RELEASE) }
     @Test fun `workflow-mode`() = screen { open(RELEASE); tap("Mode") }
-    @Test fun `workflow-lines`() = screen(1000) { open(RELEASE); tap("Mode"); tap("Line mode") }
-    @Test fun `workflow-run`() = screen(1200) { open(RELEASE, "flow-run-12") }
+    @Test fun `workflow-lines`() = screen(1080) { open(RELEASE); tap("Mode"); tap("Line mode") }
+    @Test fun `workflow-run`() = screen(1280) { open(RELEASE, "flow-run-12") }
 
     @Test fun `workflow-runs`() = screen(twist = { answer("workflowRuns", RUNS) }) { open(RELEASE); reach("Show older runs"); tap("Show older runs") }
     @Test fun `workflow-step`() = screen(twist = { answer("workflowStep", STEP) }) { open(RELEASE, step = "step-alone") }

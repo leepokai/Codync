@@ -400,6 +400,8 @@ pub enum Event {
     WorkflowStepRan,
     /// Whether the host accepted a request to retry a workflow step.
     WorkflowStepRetried,
+    /// Opening a workflow step transcript, excluding pagination and refresh.
+    WorkflowActivityOpened,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
@@ -561,9 +563,11 @@ pub enum Event {
     /// A new bot's agent said it isn't signed in, so its chat asks to sign in before the first message (`agent`;
     /// Codex on a config provider that needs no ChatGPT login wrongly said so, fixed in 2.58.1).
     SignInAskedBeforeFirst,
-    /// A bot's sign-in card waited on an agent the bot no longer runs as its own, and was cancelled (`agent`: the
-    /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
-    /// with the card still there, which is bug #1118, fixed in 2.64.3).
+    /// An agent's sign-in card went by itself, as nobody needed the sign-in any more (`agent`: the card's; `stage`:
+    /// `switched` when its bot's agents changed, `recovered` for a fallback once an agent above it takes the turns again,
+    /// `over` when its thread's task ended, `answered` when its bot answered with the card still there after such a
+    /// change, which is bug #1118, fixed in 2.64.3, `left` when the host found it as it started, which an older version
+    /// never let go: bug #1861, fixed in 2.67.1).
     StaleSignInCard,
     /// A turn worked on a login Codync showed as signed out although its check said signed in, because a prompt was refused
     /// before (`agent`). Bug: every sign-in done in a terminal outside Codync read signed out until then (#1635).
@@ -1209,6 +1213,7 @@ impl Event {
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowStepRetried => "workflow_step_retried",
+            Self::WorkflowActivityOpened => "workflow_activity_opened",
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",

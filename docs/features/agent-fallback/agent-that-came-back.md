@@ -20,7 +20,8 @@ When the agent working on the turn then fails too, the turn goes back to the one
   [nothing had come from it](../chat-messages/silent-turns.md) (`Relay::given_up`, which a restart forgets too).
 - **Still signed out, it asks again.** Its first sign-in card is done by then, so a new one goes in the chat when it
   refuses the turn once more, also when another agent then answers (`Actor::left_signed_out`). A fallback that was signed
-  out too leaves a card of its own, which stays open and holds nothing, though the turn was answered.
+  out too leaves a card of its own, which holds nothing and [goes once an agent above that fallback
+  answers](../marketplace/sign-in-cards.md#who-needs-the-sign-in).
 - **It hears what the others did meanwhile**, as after any move
   ([carrying the turn over](../agent-fallback.md#carrying-the-turn-over)), and the chat shows a way back up the chain
   as ever: "Codex → Claude Code (Switched back)".

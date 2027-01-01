@@ -27,16 +27,16 @@ import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
-/** A page of the Extensions tab: its cards, or what one of them opens over them. [screen]: what it counts as. */
+/** A page of the More tab: its cards, or what one of them opens over them. [screen]: what it counts as. */
 internal enum class ExtensionsPage(val title: String, val icon: String, val screen: AnalyticsScreen) {
-    Cards("Extensions", "square.grid.2x2", AnalyticsScreen.Extensions),
+    Cards("More", "circle.grid.2x2", AnalyticsScreen.More),
     Workflows("Workflows", "workflow", AnalyticsScreen.Workflows),
     Browser("Browser", "globe", AnalyticsScreen.BrowserSessions),
     Network("Network", "codync.network", AnalyticsScreen.Network),
     Marketplace("Extensions", "square.grid.2x2", AnalyticsScreen.Marketplace),
 }
 
-/** Where the Extensions tab is: its [page], and the [computer] picked for the ones about one computer. */
+/** Where the More tab is: its [page], and the [computer] picked for the ones about one computer. */
 internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Cards, val computer: String? = null) : java.io.Serializable {
     /** The computer its pages show: the last active one while none is picked, or once that one is gone. */
     fun shown(states: List<AppState>, app: AccountContext): AppState? =
@@ -44,7 +44,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 }
 
 /**
- * The Extensions tab (iOS `ExtensionsTab`): a card for each thing a computer has beside its bots, opening its page over the
+ * The More tab (iOS `ExtensionsTab`): a card for each thing a computer has beside its bots, opening its page over the
  * cards ([go] moves it from [place]). Workflows, Network and Extensions (its agents, connectors and skills) are one computer's,
  * picked at the top right for all three; Browser lists every computer's.
  */
@@ -112,12 +112,14 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
         ExtensionsPage.Marketplace to ofComputer(ExtensionLine.marketplace(installed, translate), known = installed > 0),
     )
     val measurer = rememberTextMeasurer()
+    val scroll = rememberScrollState()
+    ReturnsToStart { scroll.animateScrollTo(0) }
     BoxWithConstraints {
         // Four in a row, two, or one with a large text: as many as leave every name whole.
         val name = cards.maxOf { (page) -> measurer.measure(translate(page.title), Type.body.semibold).multiParagraph.minIntrinsicWidth }
         val fit = (maxWidth - Space.s16 * 2 + Space.s12) / (with(LocalDensity.current) { name.toDp() } + Space.s16 * 2 + Space.s12)
         val columns = if (fit >= 4) 4 else if (fit >= 2) 2 else 1
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.s16)
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = Space.s16)
             .padding(top = room.calculateTopPadding(), bottom = room.calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(Space.s12)) {
             for (row in cards.chunked(columns)) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
                 for ((page, line) in row) ExtensionCard(page, line, Modifier.weight(1f).fillMaxHeight()) { open(page) }
@@ -128,7 +130,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 
 @Composable private fun ExtensionCard(page: ExtensionsPage, line: ExtensionLine, modifier: Modifier, open: () -> Unit) {
     val (source, pressed) = rememberPress()
-    // The tab and a page say Extensions too, so flows find a card by its id.
+    // A card's page has the card's name, so flows find a card by its id.
     Column(modifier.semantics { testTagsAsResourceId = true }.testTag("card-${page.title.lowercase()}").heightIn(min = 132.dp)
         .pressScale(pressed).clip(RoundedRectangle(Radius.xl)).background(Palette.bubbleAgent)
         .clickable(source, null, role = Role.Button, onClick = open).padding(Space.s16), verticalArrangement = Arrangement.SpaceBetween) {

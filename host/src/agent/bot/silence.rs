@@ -177,7 +177,8 @@ impl Actor {
         let Some(reply) = reply.claim() else { return };
         let picked = self.pick_way(wanted);
         let way = picked.as_ref().ok().map(|(_, way)| *way);
-        // Before the stop, which may take the agent its whole grace.
+        // Before the stop, which may take the agent its whole grace. Whoever pressed may be gone by now and misses only
+        // this answer: the press is on the card already (`pick_way`), and what it asks for is done all the same.
         let _ = reply.send(picked.map(|(choice, _)| json!({"choice": choice})));
         match way {
             Some(Way::StartAgain) => self.stop_to(StoppedTo::StartAgain, "Starting the agent again…").await,

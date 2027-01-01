@@ -15,7 +15,7 @@ mod report;
 pub use report::left_for_a_deleted_chat;
 mod retry;
 mod runner;
-mod schedule;
+use codync_schedule as schedule;
 pub mod setup;
 pub use runner::{Ran, STOPPED_BY_USER, TIMED_OUT, could_not_start, start};
 pub use schedule::{Trigger, local_zone};

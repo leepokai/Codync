@@ -226,7 +226,7 @@ private fun CoroutineScope.decideStep(store: AppStore, stepId: String, approved:
             RunMark(step.status)
             Text(title, modifier = Modifier.weight(1f), style = Type.body.medium, color = Palette.text,
                 maxLines = if (step.status == "approval") Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
-            if (logo != null && name != null) {
+            if (logo != null) {
                 Box(Modifier.semantics { contentDescription = name }) { AgentIcon(logo, 16.dp) }
             }
             step.startedAt?.let { start -> step.endedAt?.let { end ->

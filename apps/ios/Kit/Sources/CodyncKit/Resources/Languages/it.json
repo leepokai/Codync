@@ -4531,6 +4531,7 @@
   "Starting the agent again…": "Riavvio dell'agente…",
   "Moving on to the next agent…": "Passaggio all'agente successivo…",
   "The agent couldn't pick its session up again after it was started again. Send a message to go on.": "L'agente non è riuscito a riprendere la sua sessione dopo il riavvio. Invia un messaggio per continuare.",
+  "nothing came from it for a long time": "non ha inviato nulla per molto tempo",
   "{mode} applies from the next turn": "{mode} si applica dal prossimo turno",
   "Stop and apply now": "Interrompi e applica ora",
   "Apply permissions now": "Applica i permessi ora",

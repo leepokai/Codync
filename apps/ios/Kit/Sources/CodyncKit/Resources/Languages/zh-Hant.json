@@ -4531,6 +4531,7 @@
   "Starting the agent again…": "正在重啟 agent…",
   "Moving on to the next agent…": "正在換到下一個 agent…",
   "The agent couldn't pick its session up again after it was started again. Send a message to go on.": "agent 重啟後沒辦法接回原本的會話。傳一則訊息就能繼續。",
+  "nothing came from it for a long time": "很久沒有任何動靜",
   "{mode} applies from the next turn": "{mode} 從下一輪開始生效",
   "Stop and apply now": "停下並立即套用",
   "Apply permissions now": "立即套用許可權",

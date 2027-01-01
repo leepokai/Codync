@@ -4531,6 +4531,7 @@
   "Starting the agent again…": "Redémarrage de l’agent…",
   "Moving on to the next agent…": "Passage à l’agent suivant…",
   "The agent couldn't pick its session up again after it was started again. Send a message to go on.": "L’agent n’a pas pu reprendre sa session après son redémarrage. Envoyez un message pour continuer.",
+  "nothing came from it for a long time": "il n’a rien envoyé pendant longtemps",
   "{mode} applies from the next turn": "{mode} s’appliquera au prochain tour",
   "Stop and apply now": "Arrêter et appliquer",
   "Apply permissions now": "Appliquer les droits",

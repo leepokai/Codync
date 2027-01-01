@@ -113,6 +113,7 @@ struct WorkflowRunView: View {
     private func stepCard(_ step: WorkflowStep) -> some View {
         let open = expanded.contains(step.id)
         let inputOpen = expandedInput.contains(step.id)
+        let logo = stepLogo(step)
         let live = step.status == "running" || step.status == "stopping"
         return VStack(alignment: .leading, spacing: Space.s10) {
             HStack(alignment: .center, spacing: Space.s10) {
@@ -123,7 +124,7 @@ struct WorkflowRunView: View {
                         .foregroundStyle(Palette.text)
                         .lineLimit(step.status == "approval" ? nil : 2)
                 } beside: {
-                    if let logo = stepLogo(step), let name = step.agents?.first {
+                    if let logo, let name = step.agents?.first {
                         AgentIcon(registry: logo, size: 16).accessibilityElement().accessibilityLabel(name)
                     }
                     if let start = step.startedAt, let end = step.endedAt {
@@ -132,7 +133,7 @@ struct WorkflowRunView: View {
                     }
                 }
             }
-            if let agents = step.agents, !agents.isEmpty, stepLogo(step) == nil {
+            if let agents = step.agents, !agents.isEmpty, logo == nil {
                 Text(agents.joined(separator: " → ")).font(.caption).foregroundStyle(Palette.secondary)
             }
             if step.status == "approval" {

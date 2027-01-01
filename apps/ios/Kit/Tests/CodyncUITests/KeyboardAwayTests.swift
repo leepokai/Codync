@@ -230,4 +230,23 @@ private final class Finger: UITouch {
         #expect(await until { KeyboardAway.leftOut.contains(chat) })
         #expect(!KeyboardAway.leftOut.contains(message), "shown first, so it would be left out by now")
     }
+
+    /// A hook in the window before it has its place looks for the field where the field isn't. Nothing about the one that
+    /// keeps the keyboard ever changes, so no update makes it look again.
+    @Test func aHookFindsItsFieldOnceItIsLaidBehindIt() async throws {
+        let window = phoneWindow(UIViewController())
+        defer { window.isHidden = true }
+        let page = try #require(window.rootViewController?.view)
+        let field = UITextView(frame: CGRect(x: 20, y: 300, width: 300, height: 40))
+        page.addSubview(field)
+        let hook = FieldTextViewFinder()
+        var found: [UITextView] = []
+        hook.found = { found.append($0) }
+        page.addSubview(hook)
+        for _ in 0..<5 { await Task.yield() }
+        #expect(found.isEmpty, "it has no place yet")
+
+        hook.frame = field.frame
+        #expect(await until { found == [field] })
+    }
 }

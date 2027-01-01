@@ -42,6 +42,12 @@ class SmallScreensTest : Screens() {
     @Test fun `small-thread-lines`() = screen(640, 360) { thread(); keyboard(); type(LINES) }
     @Test fun `tiny-chat-lines`() = screen(568, 320) { chat("relay"); keyboard(); type(LINES) }
     @Test fun `tiny-new-thread-lines`() = screen(568, 320) { page(LinkPage.Threads); keyboard(); type(LINES) }
+    @Test fun `tiny-thread-lines`() = screen(568, 320) { thread(); keyboard(); type(LINES) }
+    @Test fun `big-thread-lines`() = big { thread(); keyboard(); type(LINES) }
+    @Test fun `small-artifact-lines`() = screen(640, 360) { chat("atlas"); open("Weekly pace report"); tap(ABOUT); keyboard(); type(LINES) }
+    @Test fun `tiny-artifact-lines`() = screen(568, 320) { chat("atlas"); open("Weekly pace report"); tap(ABOUT); keyboard(); type(LINES) }
+    @Test fun `tall-chat-lines`() = screen { chat("relay"); keyboard(); type(LINES) }
+    @Test fun `tall-thread-lines`() = screen { thread(); keyboard(); type(LINES) }
     @Test fun `big-chat-lines`() = big { chat("relay"); keyboard(); type(LINES) }
     @Test fun `big-new-thread-lines`() = big { page(LinkPage.Threads); keyboard(); type(LINES) }
     @Test fun `tall-big-new-thread-lines`() = tall { page(LinkPage.Threads); keyboard(); type(LINES) }
@@ -72,8 +78,15 @@ class SmallScreensTest : Screens() {
         tap(CHART)
     }
 
+    /** Opens what a message further up holds. */
+    private fun StoryApp.open(label: String) {
+        reach(label)
+        tap(label)
+    }
+
     private companion object {
         const val CHART = "Add a weekly pace chart"
+        const val ABOUT = "Message about “Weekly pace report”"
         val LINES = (1..8).joinToString("\n") { "Line $it of what it should work on" }
     }
 }

@@ -104,7 +104,7 @@ internal data class OpenArtifact(val botId: String, val id: String, val title: S
                         color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }) { HeaderButton("square.and.arrow.up", "Share artifact") { store.shareArtifact(bot.id, open.id, title) } }
             }
-            Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { covered = with(density) { it.height.toDp() }.value.roundToInt() }.navigationBarsPadding()) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(top = headerBottom).onSizeChanged { covered = with(density) { it.height.toDp() }.value.roundToInt() }.navigationBarsPadding()) {
                 // No card (a workflow step published it): nothing a message could reply to. A card in another chat of the
                 // bot's (its own, or a group's) still takes a message from this one (`chat::replies`).
                 val quote = (artifact?.entryId ?: open.entryId)?.let { artifactQuote(it, bot.id, open.id, title) }

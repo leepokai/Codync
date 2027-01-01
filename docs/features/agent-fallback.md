@@ -230,7 +230,7 @@ since. The turn keeps its number, messages, routine run, room turn or bot reques
 - **What the next agent hears**, before the turn's messages (`fallback::carry`), decided once its session is up. Only
   the user's messages and the bot's replies count:
   - a new session (also when its parked session won't load): a recap of the chat (the last summary of the session it
-    takes over from, the latest messages, the open plan, the ledger below, a `search_history` bookmark), sized to
+    takes over from, the latest messages, the open plan, the ledger below, a [scoped history bookmark](agent-fallback/history-sections.md) when readable), sized to
     the agent's window once that is known; also on a thread's first turn, with no messages yet, when there is a
     summary, an open plan or a ledger to tell;
   - a session it had: a catch-up of what was said since it left, with the ledger of what the other agents did

@@ -819,6 +819,8 @@ impl Actor {
         let inflight = Inflight::load(&self.hub.store, &self.cfg.id).map(|turn| turn.under_row_now(&self.hub.store));
         let follow_up = inflight.and_then(|turn| turn.follow_up);
         let hold = inflight.and_then(|turn| turn.hold);
+        // Under way again, which its mark says no more: an actor that breaks here isn't at rest (`revive`).
+        self.turn = self.goes_on.map(|(turn, _)| turn).or_else(|| Some(self.hub.store.max_turn(&lane.chat)));
         self.set_inflight(false);
         self.resume_chain(inflight.map_or(0, |turn| turn.hops));
         let cut_off = self.kept_turn();
@@ -875,6 +877,11 @@ impl Actor {
         self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
         let why = if cut == Some(Cut::Broke) { work::BROKE } else { work::CUT_OFF };
         self.turn_over(Outcome::Failed(Failure::Restart, why.into()));
+        self.let_go();
+    }
+
+    /// The turn is over and what it came to told: nothing of it is left running, or says so.
+    pub(super) fn let_go(&mut self) {
         self.turn = None;
         // Its next turn reads what this one had of its records.
         self.end_host_turn(false);
@@ -1031,7 +1038,7 @@ pub(super) mod turbo_tests {
     }
 
     /// Something of a talk that wakes `actor`'s chat, held to `access`.
-    fn brings(actor: &Actor, access: Access) {
+    pub(in crate::agent::bot) fn brings(actor: &Actor, access: Access) {
         use crate::store::rounds::records::{How, News};
         let news = News { hops: 1, ..News::new(How::Now, "Bo", "It builds.".into(), access) };
         let home = &actor.cfg.id;

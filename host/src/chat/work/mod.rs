@@ -1785,12 +1785,34 @@ mod tests {
         put_working_for_test(&hub.store, "b1", "thread-1");
         disk.execute_batch("ALTER TABLE kv RENAME TO kv_gone").expect("broken");
         finished(&hub, &thread, Outcome::Done(Some("All green.".into())));
+        // Tried once more meanwhile, in vain too.
+        tokio::time::sleep(Duration::from_secs(5)).await;
         disk.execute_batch("ALTER TABLE kv_gone RENAME TO kv").expect("whole again");
         let task = || tasks::load(&hub.store, "b1").remove(0);
         assert_eq!(task().status, Status::Working);
 
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
         assert_eq!((task().status, task().result.as_deref()), (Status::Done, Some("All green.")));
+    }
+
+    /// What its thread has come to since is the task's end, not what couldn't be saved.
+    #[tokio::test(start_paused = true)]
+    async fn a_task_end_that_wouldnt_save_is_let_go_once_its_thread_goes_on() {
+        use crate::hub::BotStatus;
+        for (since, status, ended) in [("its next turn runs", BotStatus::Working, 1), ("one ended", BotStatus::Idle, 2)]
+        {
+            let (hub, thread, disk) = thread_on_disk();
+            let _actor = hub.attach_bot_for_test("thread-1");
+            put_working_for_test(&hub.store, "b1", "thread-1");
+            let turn = |status, ended| hub.set_runtime("thread-1", |r| (r.status, r.ended) = (status, Some(ended)));
+            turn(BotStatus::Idle, 1);
+            disk.execute_batch("ALTER TABLE kv RENAME TO kv_gone").expect("broken");
+            finished(&hub, &thread, Outcome::Done(Some("All green.".into())));
+            disk.execute_batch("ALTER TABLE kv_gone RENAME TO kv").expect("whole again");
+            turn(status, ended);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Working, "{since}");
+        }
     }
 
     /// A thread's task ended and the one that follows it works there before the first one's end is handed on (its

@@ -68,14 +68,7 @@ pub(super) async fn live(mut actor: Box<Actor>, interrupted: Option<Lane>, kept:
     let mut breaks = Breaks::default();
     let mut broken = broke(Box::pin(actor.run(interrupted, kept))).await;
     while broken {
-        let in_turn = actor.broke_in_turn();
-        let again = breaks.add(actor.hub.runtime(&actor.cfg.id).ended, in_turn);
-        let goes_on = actor.wind_up(again).await;
-        let turn = match (in_turn, goes_on) {
-            (false, _) => BrokenTurn::None,
-            (true, true) => BrokenTurn::GoesOn,
-            (true, false) => BrokenTurn::Failed,
-        };
+        let turn = actor.wind_up(&mut breaks).await;
         tracing::error!(bot = %actor.cfg.id, times = breaks.times, ?turn, "a bot's actor broke; another takes its place");
         analytics::bot_actor_died(&actor.hub, &actor.cfg.backend, actor.cfg.chat_kind(), turn);
         let stops = actor.inbox.until(|cmd| matches!(cmd, Cmd::Shutdown));
@@ -84,7 +77,7 @@ pub(super) async fn live(mut actor: Box<Actor>, interrupted: Option<Lane>, kept:
             broke(Box::pin(actor.shut_down())).await;
             return;
         }
-        broken = broke(Box::pin(actor.start_over(goes_on))).await;
+        broken = broke(Box::pin(actor.start_over(turn))).await;
     }
 }
 
@@ -99,78 +92,105 @@ impl Actor {
         Inflight::load(&self.hub.store, &self.cfg.id).is_some()
     }
 
-    /// Whether it broke with a turn under way: also one it was only taking up, or had just taken the messages of.
-    fn broke_in_turn(&mut self) -> bool {
-        if self.is_marked() {
-            self.turn.get_or_insert_with(|| self.hub.store.max_turn(&self.cfg.id));
+    /// Lets go of what this actor held when it broke, one of its bot's `breaks`: its agent first, so no two ever work in
+    /// one session, then its turn. Each step on its own, as what broke it may break one of them too. Answers what
+    /// becomes of that turn.
+    async fn wind_up(&mut self, breaks: &mut Breaks) -> BrokenTurn {
+        if self.hub.runtime(&self.cfg.id).turn_ended() {
+            // What that turn came to was told already, though the status still shows it.
+            broke(async { self.let_go() }).await;
         }
-        self.turn.is_some() || !self.taken().is_empty()
-    }
-
-    /// Lets go of what this actor held when it broke: its agent first, so no two ever work in one session, then its
-    /// turn. Each step on its own, as what broke it may break one of them too. Whether the turn goes on in the next
-    /// actor: one marked as running, unless it broke twice (`again`) or was being stopped.
-    async fn wind_up(&mut self, again: bool) -> bool {
-        // What a turn that is over came to was told already, though its status still shows it.
-        let over = self.hub.runtime(&self.cfg.id).turn_ended();
-        let goes_on = self.is_marked() && !again && !over && !self.is_stopped();
+        let in_turn = self.broke_in_turn();
+        let again = breaks.add(self.hub.runtime(&self.cfg.id).ended, in_turn);
+        let turn = if in_turn { self.broken_turn(again) } else { BrokenTurn::None };
         broke(Box::pin(self.stop_agent())).await;
-        broke(async { self.end_broken(goes_on, again, over) }).await;
+        broke(async { self.end_broken(turn) }).await;
         broke(Box::pin(self.shut_down())).await;
-        goes_on
+        turn
     }
 
-    /// Its agent, or the one the last host left that it was only taking over.
+    /// Whether it broke with a turn under way: also one it was only taking over, or had taken what it is for from its
+    /// queue.
+    fn broke_in_turn(&mut self) -> bool {
+        if self.turn.is_none() && self.is_marked() {
+            self.turn = Some(self.hub.store.max_turn(&self.cfg.id));
+        }
+        let begins = self.host_turn.is_some() || self.active_group.is_some() || self.active_workflow.is_some();
+        self.turn.is_some() || begins || !self.taken().is_empty()
+    }
+
+    /// What becomes of the turn it broke in. `again`: one before it broke in that turn already.
+    fn broken_turn(&self, again: bool) -> BrokenTurn {
+        if again {
+            BrokenTurn::Failed
+        } else if self.is_marked() && !self.is_stopped() {
+            BrokenTurn::GoesOn
+        } else if self.taken().is_empty() {
+            BrokenTurn::Failed
+        } else {
+            BrokenTurn::BeginsAgain
+        }
+    }
+
+    /// Its agent, and the one the last host left that it was only taking over.
     async fn stop_agent(&mut self) {
+        self.kill_agent().await;
         let left = self.hub.store.get::<Kept>(&self.cfg.id).unwrap_or_else(|failed| {
             analytics::handoff_restore_failed(&self.hub, &failed);
             None
         });
-        match left.filter(|_| self.conn.is_none()) {
-            Some(kept) => self.drop_kept(&kept, Unkept::NotResumed).await,
-            None => self.kill_agent().await,
+        if let Some(kept) = left {
+            self.drop_kept(&kept, Unkept::NotResumed).await;
         }
     }
 
-    fn end_broken(&mut self, goes_on: bool, again: bool, over: bool) {
+    fn end_broken(&mut self, turn: BrokenTurn) {
         for id in self.steers_in_flight.keys().cloned().collect::<Vec<_>>() {
             self.steered(&id, &Err(anyhow!("its agent was stopped")));
         }
-        if goes_on {
-            return self.close_attempt(true);
-        }
-        let taken = self.taken();
-        if again && !taken.is_empty() {
-            // Not a third time: the turn they were taken for failed.
-            self.reset_turn_state();
-            for mut e in taken {
-                self.turn = Some(e.turn);
-                e.data["status"] = serde_json::json!(RequestStatus::Sent);
-                self.hub.set_entry(&e.id, &e.data);
+        match turn {
+            BrokenTurn::None => {}
+            BrokenTurn::GoesOn => self.close_attempt(true),
+            BrokenTurn::BeginsAgain => {
+                for e in self.taken().into_iter().rev() {
+                    let text = crate::chat::prompt::of_entry(&self.hub, &self.cfg, &e);
+                    self.put_first(Queued::User { lane: Lane::main(&self.cfg.id), entry_id: e.id, text });
+                }
             }
-        } else {
-            for e in taken.into_iter().rev() {
-                let text = crate::chat::prompt::of_entry(&self.hub, &self.cfg, &e);
-                self.put_first(Queued::User { lane: Lane::main(&self.cfg.id), entry_id: e.id, text });
+            BrokenTurn::Failed => {
+                if self.turn.is_none() {
+                    // It had begun no turn yet with what it took: what is left here is of the one before.
+                    self.reset_turn_state();
+                    self.lane = Lane::main(&self.cfg.id);
+                    let taken = self.taken();
+                    self.turn = Some(taken.last().map_or_else(|| self.hub.store.max_turn(&self.cfg.id), |e| e.turn));
+                    for mut e in taken {
+                        e.data["status"] = serde_json::json!(RequestStatus::Sent);
+                        self.hub.set_entry(&e.id, &e.data);
+                    }
+                }
+                self.finish_turn(&Err(Broke.into()), None);
             }
         }
-        if !over {
-            self.finish_turn(&Err(Broke.into()), None);
-        }
-        self.settle_step(None, Some(&Broke.to_string()), false, None);
     }
 
     /// The messages it took from its queue and began no turn with yet.
     fn taken(&self) -> Vec<Entry> {
+        if self.turn.is_some() {
+            return Vec::new();
+        }
         let ids = self.turn_all_entries.iter().filter(|id| self.queued_at(id).is_none());
         ids.filter_map(|id| self.hub.store.entry(id)).filter(|e| e.data["status"] == "queued").collect()
     }
 
-    /// A new actor in this broken one's place, on the same inbox and with what waits in its queue. `goes_on`: with the
-    /// turn it broke in.
-    async fn start_over(&mut self, goes_on: bool) {
+    /// A new actor in this broken one's place, on the same inbox, which goes on with its `turn` if that goes on.
+    async fn start_over(&mut self, turn: BrokenTurn) {
+        let goes_on = turn == BrokenTurn::GoesOn;
         let mut next = at_rest(self.hub.clone(), self.base.clone(), self.inbox.clone(), self.dreamer.clone());
+        // What waits for no turn, or for the next one.
         next.queue = std::mem::take(&mut self.queue);
+        next.loose_cards = std::mem::take(&mut self.loose_cards);
+        next.handoff = self.handoff.take();
         next.goes_on = self.turn.filter(|_| goes_on).map(|turn| (turn, Cut::Broke));
         *self = next;
         if !goes_on {

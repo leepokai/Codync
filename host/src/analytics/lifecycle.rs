@@ -133,6 +133,8 @@ pub fn cloud_keeper_checked(hub: &Hub, state: KeeperState, sudo: bool) {
 pub enum BrokenTurn {
     /// The actor that takes its place goes on with it.
     GoesOn,
+    /// Its messages were only taken from the queue, and go first there again.
+    BeginsAgain,
     /// It failed: it broke twice, or is of a kind no other actor goes on with.
     Failed,
     /// None ran.

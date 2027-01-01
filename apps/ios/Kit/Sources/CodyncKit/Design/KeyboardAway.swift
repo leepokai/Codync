@@ -45,9 +45,10 @@ private struct KeyboardAwayListener: UIViewRepresentable {
     var stayed: (KeyboardGesture) -> Void = { _ in }
     /// What is typed in, or was last.
     private weak var field: UIView?
-    /// The finger, and when it came down.
+    /// The finger, and when and where it came down.
     private weak var finger: UITouch?
     private var touched: TimeInterval = 0
+    private var landed = CGPoint.zero
     private var check: Task<Void, Never>?
 
     override init() {
@@ -99,15 +100,17 @@ private struct KeyboardAwayListener: UIViewRepresentable {
         guard let field, field.isFirstResponder, !Self.leftOut.contains(field) else { return false }
         finger = touch
         touched = touch.timestamp
+        landed = touch.location(in: nil)
         let text = touch.view.flatMap { sequence(first: $0, next: \.superview).first { $0 is UITextInput } }
         // A tap in a text puts the cursor there.
         return gesture === drag ? text?.takesDrags != true : text == nil
     }
 
     public func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        guard let drag = gesture as? UIPanGestureRecognizer else { return true }
-        let moved = drag.translation(in: drag.view)
-        return moved.y > abs(moved.x) && !isHeld
+        guard gesture === drag else { return true }
+        // Not the pan's own count: that leaves out the ten points a finger comes before the pan asks, so it is zero right there.
+        guard let now = finger?.location(in: nil) else { return false }
+        return now.y - landed.y > abs(now.x - landed.x) && !isHeld
     }
 
     /// Held before it moves, the finger picks words or lifts a row.
@@ -145,12 +148,18 @@ private extension UIView {
 }
 
 private extension UIGestureRecognizer {
-    /// A sheet is dragged down by the view round its page, which no view controller has, and by the page itself once that has
-    /// nothing more above to scroll to.
+    /// A sheet is dragged down by the view round its page, and by the page itself once that has nothing more above to scroll
+    /// to. That view tells a sheet's page, not its presenter: the share sheet's is in another app.
     var movesSheet: Bool {
+        if isRoundSheet { return true }
+        guard self is UIPanGestureRecognizer, let scroller = view as? UIScrollView,
+              scroller.contentOffset.y <= -scroller.adjustedContentInset.top else { return false }
+        return sequence(first: scroller as UIView, next: \.superview).contains { $0.gestureRecognizers?.contains(where: \.isRoundSheet) == true }
+    }
+
+    /// The drag of the view round a sheet, which no view controller has.
+    private var isRoundSheet: Bool {
         guard self is UIPanGestureRecognizer, let view, !(view is UIWindow) else { return false }
-        guard let page = sequence(first: view as UIResponder, next: \.next).lazy.compactMap({ $0 as? UIViewController }).first else { return true }
-        guard page.presentingViewController != nil, let scroller = view as? UIScrollView else { return false }
-        return scroller.contentOffset.y <= -scroller.adjustedContentInset.top
+        return !sequence(first: view as UIResponder, next: \.next).contains { $0 is UIViewController }
     }
 }

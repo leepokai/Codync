@@ -27,12 +27,13 @@ onFlowComplete:
 - runFlow: subflows/keyboard-gone.yaml
 - assertVisible: "Sprint 12"
 - takeScreenshot: keyboard-away-drag
-# The same long drag twice, so fast that the finger's first move begins it: the keyboard's, then the sheet's.
+# One long enough to close the sheet is the keyboard's alone too. On the default iPhone simulator its first move is ten points,
+# just enough for a pan to begin and none that it counts.
 - tapOn: "Sprint 12"
 - runFlow: subflows/keyboard-up.yaml
 - swipe:
     start: "50%,20%"
-    end: "50%,85%"
+    end: "50%,67%"
 - runFlow: subflows/keyboard-gone.yaml
 - assertVisible: "Sprint 12"
 - swipe:

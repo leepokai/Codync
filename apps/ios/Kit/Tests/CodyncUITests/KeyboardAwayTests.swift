@@ -8,8 +8,9 @@ import UIKit
 private final class Finger: UITouch {
     private let under: UIView
     private let other: UIGestureRecognizer?
-    /// When it came down, then when it last moved.
+    /// When and where it came down, then when it last moved and where to.
     var at: TimeInterval = 10
+    var place = CGPoint(x: 100, y: 300)
 
     init(on view: UIView, heardBy other: UIGestureRecognizer? = nil) {
         under = view
@@ -19,19 +20,8 @@ private final class Finger: UITouch {
 
     override var view: UIView? { under }
     override var timestamp: TimeInterval { at }
+    override func location(in _: UIView?) -> CGPoint { place }
     override var gestureRecognizers: [UIGestureRecognizer]? { other.map { [$0] } }
-}
-
-/// A drag that has come this far.
-private final class Dragged: UIPanGestureRecognizer {
-    private let way: CGPoint
-
-    init(_ way: CGPoint) {
-        self.way = way
-        super.init(target: nil, action: nil)
-    }
-
-    override func translation(in view: UIView?) -> CGPoint { way }
 }
 
 /// A phone's window with `page` in it.
@@ -66,12 +56,15 @@ private final class Dragged: UIPanGestureRecognizer {
             .filter { away.gestureRecognizer($0.1, shouldReceive: Finger(on: view)) }.map(\.0)
     }
 
-    /// Whether the keyboard goes as the finger has moved this far, `seconds` after it came down.
+    /// Whether the keyboard goes as the finger has moved this far, `seconds` after it came down. The pan itself counts none of
+    /// that, as when the finger has come just far enough for it to ask.
     func goes(_ x: CGFloat, _ y: CGFloat, after seconds: TimeInterval = 0.1, heardBy other: UIGestureRecognizer? = nil) -> Bool {
         let finger = Finger(on: controller.view, heardBy: other)
         guard away.gestureRecognizer(away.drag, shouldReceive: finger) else { return false }
         finger.at += seconds
-        return away.gestureRecognizerShouldBegin(Dragged(CGPoint(x: x, y: y)))
+        finger.place.x += x
+        finger.place.y += y
+        return away.gestureRecognizerShouldBegin(away.drag)
     }
 }
 
@@ -165,7 +158,7 @@ private final class Dragged: UIPanGestureRecognizer {
         #expect(field.text == "Release ㄓㄨ")
     }
 
-    @Test func onlyWhatMovesASheetWaitsForTheDrag() {
+    @Test func onlyWhatMovesASheetWaitsForTheDrag() async {
         let page = TypedPage()
         defer { page.close() }
         func waits(_ other: UIGestureRecognizer) -> Bool { page.away.gestureRecognizer(page.away.drag, shouldBeRequiredToFailBy: other) }
@@ -183,7 +176,7 @@ private final class Dragged: UIPanGestureRecognizer {
         let sheet = UIViewController()
         page.controller.present(sheet, animated: false)
         let shown = list(in: sheet.view)
-        #expect(waits(shown.panGestureRecognizer), "at its top, a sheet's page moves the sheet")
+        #expect(await until { waits(shown.panGestureRecognizer) }, "at its top, a sheet's page moves the sheet")
         shown.contentOffset.y = 30
         #expect(!waits(shown.panGestureRecognizer), "scrolled down, it scrolls back")
 
@@ -193,6 +186,10 @@ private final class Dragged: UIPanGestureRecognizer {
         frame.addGestureRecognizer(press)
         #expect(waits(slide), "the view round the page moves the sheet")
         #expect(!waits(press))
+
+        let shared = UIViewController()
+        frame.addSubview(shared.view)
+        #expect(waits(list(in: shared.view).panGestureRecognizer), "the share sheet's page too, which another app presents")
     }
 
     /// The failure `keyboard_stayed` counts.

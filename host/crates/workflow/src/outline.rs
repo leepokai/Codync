@@ -486,7 +486,7 @@ fn step_rank(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workflows::model::{Node, Point};
+    use crate::model::{Node, Point};
     use serde_json::{Map, json};
 
     fn node(id: &str, kind: NodeKind) -> Node {

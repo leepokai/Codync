@@ -1,11 +1,14 @@
 package com.codync.android
 
 import android.app.Application
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
@@ -20,7 +23,10 @@ import kotlinx.coroutines.withContext
 internal fun SemanticsNodeInteractionsProvider.onControl(label: String) = onNode(hasText(label) or hasContentDescription(label))
 
 /** A screen as the app hosts it: the theme, and the overlay its sheets, menus and dialogs draw in. */
-@Composable internal fun Hosted(content: @Composable () -> Unit) = CodyncTheme { OverlayRoot(content) }
+@Composable internal fun Hosted(content: @Composable () -> Unit) = CodyncTheme { OverlayRoot(content = content) }
+
+/** Whether the phone's keyboard is up over this view's window. */
+internal fun View.showsKeyboard() = ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
 /** The computer screens rendered on their own show. */
 internal val previewComputer = Computer("fixture-computer-00001", "Fixture computer", "fixture")

@@ -1,0 +1,7 @@
+# Waits for the phone's keyboard, by a key of its own: the iPhone's delete key, the Back that Android's brings along.
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil:
+    visible:
+      id: "delete|.*input_method_nav_back"
+    timeout: 10000

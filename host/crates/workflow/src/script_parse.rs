@@ -1,9 +1,9 @@
 //! Parse a workflow script with boa and decide whether it is still a canvas.
 
 use super::draw::{self, Step};
-use crate::workflows::executor::Request;
-use crate::workflows::graph::{BotState, Problem};
-use crate::workflows::limits::{MAX_DESCRIPTION, MAX_PHASE_TITLE, MAX_SCRIPT_CHARS, MAX_TITLE, SCRIPT_PARSE_DEPTH};
+use crate::graph::{BotState, Problem};
+use crate::limits::{MAX_DESCRIPTION, MAX_PHASE_TITLE, MAX_SCRIPT_CHARS, MAX_TITLE, SCRIPT_PARSE_DEPTH};
+use crate::request::Request;
 use anyhow::{Result, bail};
 use boa_ast::declaration::{Binding, Declaration, ExportDeclaration, LexicalDeclaration, VariableList};
 use boa_ast::expression::access::{PropertyAccess, PropertyAccessField};
@@ -94,12 +94,12 @@ pub fn meta_name(script: &str) -> Option<String> {
     meta_of(&module, &interner).ok().map(|meta| meta.name)
 }
 
-pub fn presentation(script: &str) -> (Vec<String>, Vec<Value>) {
-    inspect_with(script, true).map(|(c, rows)| (c.meta.phases, rows)).unwrap_or_default()
+pub fn presentation(known: fn(&str) -> bool, script: &str) -> (Vec<String>, Vec<Value>) {
+    inspect_with(known, script, true).map(|(c, rows)| (c.meta.phases, rows)).unwrap_or_default()
 }
 
-pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> {
-    let checked = inspect(script)?;
+pub fn check(known: fn(&str) -> bool, script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> {
+    let checked = inspect(known, script)?;
     for request in &checked.agents {
         let Some(bot) = request.bot.as_deref() else { continue };
         if !bot.is_empty() && !matches!(bots(bot), BotState::Ok) {
@@ -109,11 +109,11 @@ pub fn check(script: &str, bots: &impl Fn(&str) -> BotState) -> Result<Checked> 
     Ok(checked)
 }
 
-pub(super) fn inspect(script: &str) -> Result<Checked> {
-    inspect_with(script, false).map(|(checked, _)| checked)
+pub(super) fn inspect(known: fn(&str) -> bool, script: &str) -> Result<Checked> {
+    inspect_with(known, script, false).map(|(checked, _)| checked)
 }
 
-fn inspect_with(script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
+fn inspect_with(known: fn(&str) -> bool, script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
     if script.chars().count() > MAX_SCRIPT_CHARS {
         bail!("This script is too long");
     }
@@ -124,12 +124,12 @@ fn inspect_with(script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
     let built = std::thread::Builder::new()
         .name("workflow-parse".into())
         .stack_size(8 * 1024 * 1024)
-        .spawn(move || parse_checked(&owned, preview))
+        .spawn(move || parse_checked(known, &owned, preview))
         .map_err(|_| anyhow::anyhow!("This script couldn't be read"))?;
     built.join().map_err(|_| anyhow::anyhow!("This script is nested too deeply"))?
 }
 
-fn parse_checked(script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
+fn parse_checked(known: fn(&str) -> bool, script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
     let (meta, body) = super::format::parts(script)?;
     let gap = &script[meta.len()..script.len() - body.len()];
     let shift = 2 - i64::try_from(gap.bytes().filter(|b| *b == b'\n').count())?;
@@ -144,6 +144,7 @@ fn parse_checked(script: &str, preview: bool) -> Result<(Checked, Vec<Value>)> {
         bail!("This script couldn't be read");
     }
     let mut forbidden = Forbid {
+        known,
         interner: &interner,
         declared: HashSet::new(),
         agents: Vec::new(),
@@ -249,6 +250,7 @@ fn unavailable(name: &str) -> anyhow::Error {
 }
 
 struct Forbid<'a> {
+    known: fn(&str) -> bool,
     interner: &'a Interner,
     declared: HashSet<String>,
     agents: Vec<(Request, Option<Value>)>,
@@ -588,6 +590,7 @@ impl Forbid<'_> {
                         let mut labels = HashSet::new();
                         for variant in variants {
                             let mut request = agent_request(&variant, self.interner)?;
+                            request.check_draft(self.known)?;
                             request.repeated_label_in_call = !labels.insert(request.label.clone());
                             self.agents.push((request, object_schema(&variant, self.interner)));
                         }
@@ -816,7 +819,6 @@ fn agent_request(options: &Expression, interner: &Interner) -> Result<Request> {
             _ => bail!("unsupported workflow option"),
         }
     }
-    request.check_draft()?;
     Ok(request)
 }
 
@@ -862,7 +864,7 @@ pub(super) fn literal_json(expr: &Expression, interner: &Interner) -> Option<Val
 }
 
 fn validate_schema(value: &Value) -> Result<()> {
-    crate::workflows::script_run::validator(value).map(drop)
+    super::validator(value).map(drop)
 }
 
 fn child(args: &[Expression], interner: &Interner) -> Result<String> {
@@ -952,71 +954,6 @@ fn variants(
 }
 
 #[cfg(test)]
-mod project_scripts {
-    #[test]
-    fn the_project_workflows_declare_their_agents_and_children() {
-        let mut errors = Vec::new();
-        for (name, script, nested) in [
-            ("after-code-change", include_str!("../../../.claude/workflows/after-code-change.js"), false),
-            ("release-pr", include_str!("../../../.claude/workflows/release-pr.js"), true),
-            ("review-issue-pr", include_str!("../../../.claude/workflows/review-issue-pr.js"), true),
-        ] {
-            let checked = match super::inspect(script) {
-                Ok(checked) => checked,
-                Err(e) => {
-                    errors.push(format!("{name}: {e}"));
-                    continue;
-                }
-            };
-            assert_ne!(checked.agents.len(), 0, "{name}");
-            assert_eq!(checked.children.contains("after-code-change"), nested, "{name}");
-            let body = super::super::format::parts(script).unwrap().1;
-            let source = crate::workflows::composition::wrap(body, &std::collections::BTreeMap::new()).unwrap();
-            let mut engine = crate::workflows::script_run::Engine::start(
-                &source,
-                r#"{"items":[{"kind":"issue","number":42}],"change":"fixture","ship":false}"#,
-                None,
-            )
-            .unwrap();
-            let opening = engine.slice(vec![]).unwrap();
-            if let Some(error) = opening.fatal {
-                errors.push(format!("{name}: {error:?}"));
-                continue;
-            }
-            let step = opening
-                .fresh
-                .iter()
-                .find(|x| x.kind == "agent")
-                .unwrap_or_else(|| panic!("{name}: {:?}", opening.output));
-            let (answer, expected) = match name {
-                "after-code-change" => (
-                    serde_json::json!({"tier":"light","reasons":[],"code":false,"subagents":0,"e2e":{"walk":false}}),
-                    "no code changed",
-                ),
-                "release-pr" => (serde_json::json!({"open_prs":[],"nothing_to_release":true}), "nothing"),
-                _ => (
-                    serde_json::json!({"items":[{"kind":"issue","number":42,"skip":"already handled"}]}),
-                    "already handled",
-                ),
-            };
-            let end = engine
-                .slice(vec![crate::workflows::script_child::WorkerCall {
-                    tokens: 12,
-                    index: step.index,
-                    status: "done".into(),
-                    output: Some(answer.to_string()),
-                    error: None,
-                    schema: step.schema.clone(),
-                }])
-                .unwrap();
-            assert_eq!(end.fatal, None, "{name}");
-            assert!(end.output.as_deref().is_some_and(|o| o.contains(expected)), "{name}: {:?}", end.output);
-        }
-        assert_eq!(errors, Vec::<String>::new());
-    }
-}
-
-#[cfg(test)]
 #[test]
 fn an_inner_model_binding_never_changes_a_later_outer_agent() {
     let script = r#"export const meta={name:"Scope"}
@@ -1026,13 +963,13 @@ if (args.alt) {
   await agent("inner", {model:MODEL})
 }
 return await agent("outer", {model:MODEL})"#;
-    let checked = inspect(script).unwrap();
+    let checked = inspect(|_| true, script).unwrap();
     let models: Vec<_> = checked.agents.iter().map(|r| r.model.as_deref()).collect();
     assert_eq!(models, [Some("opus"), Some("sonnet")]);
     let shadowed = script.replace("const MODEL = \"opus\"", "let MODEL = args.model");
-    assert!(inspect(&shadowed).is_err());
+    assert!(inspect(|_| true, &shadowed).is_err());
     let loop_shadow = r#"export const meta={name:"Scope"}
 const MODEL = "sonnet"
 for (const MODEL of args.models) await agent("inner", {model: MODEL})"#;
-    assert!(inspect(loop_shadow).is_err());
+    assert!(inspect(|_| true, loop_shadow).is_err());
 }

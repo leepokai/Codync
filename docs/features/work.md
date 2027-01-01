@@ -33,7 +33,8 @@ group, where its report goes back),
 since, by whom and when: [new words](work/updates.md)), `titleBy` and `stoppedBy` (who did), `askedFrom` (where its report goes), `status, order, after, thread, cutIn, hops, createdAt, startedAt, endedAt, result, report, failure, worktree,
 told` (what the user wrote to its thread since its last report), `said` (what it reported before the user wrote to
 it again). A bot's tasks are one
-JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tasks::change`).
+JSON list in kv `work.<bot>` (a host start drops any other key under `work.`); every change to a box is made under one
+lock (`tasks::change`).
 
 | Status | Meaning |
 | --- | --- |
@@ -1031,7 +1032,8 @@ Each app's New thread page asks for it when No bot is picked on a computer and f
 already; with none, the app's own default (Claude Code where it's ready, else the first agent that is, on its first
 login, asking in Auto mode). Where no agent has a login the phones offer no thread without a bot, and the desktop starts
 it on the first agent it can run (`plainLogin`), whose thread says what is missing. A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on the bot's
-setup, as before. `work_added` says `lastChoice` for the user's thread without a bot.
+setup, as before. `work_added`'s `lastChoice` says whether the user's thread starts as their last one did; with a bot it
+goes by kv `user.lastStart`, kept for this alone.
 
 Its thread is told nothing of Codync's (`plain` on the thread bot, copied from the box): no system prompt or
 `<bot_profile>`, no MCP servers (its own tools only), no memory folders, no message ids, no `<user_message>` or `<codync_note>` tags on
@@ -1247,7 +1249,8 @@ only recalled, never listed.
   millisecond (it takes them all), so the next one, before that `endedAt`, misses none. Each is a `work` row with `botId`; the newest overlap the bots' `work`, so an
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
-  `hello.threadKeepDays`. A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
+  `hello.threadKeepDays` ([a gap on the phones](work/in-the-apps.md#every-bots-work)).
+  A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
   the bot's `work` here, page by page with `botId`, before it opens; a thread that is gone says *That thread is no
   longer here*. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
   last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`

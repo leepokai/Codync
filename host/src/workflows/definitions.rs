@@ -39,10 +39,14 @@ struct Canvas {
 }
 
 fn projected(script: &str, graph: &Graph) -> Option<Graph> {
-    let prepare = |source: &str| script::prepare(source, graph, "", &|_| BotState::Ok).ok().map(|v| v.graph);
+    let prepare = |source: &str| {
+        script::prepare(crate::workflows::executor::known_harness, source, graph, "", &|_| BotState::Ok)
+            .ok()
+            .map(|v| v.graph)
+    };
     prepare(script).or_else(|| {
         // The previous file format projects its canvas from the old call syntax.
-        let converted = script::upgrade::convert(script).ok()?;
+        let converted = script::upgrade::convert(crate::workflows::executor::known_harness, script).ok()?;
         (converted != script).then(|| prepare(&converted)).flatten()
     })
 }

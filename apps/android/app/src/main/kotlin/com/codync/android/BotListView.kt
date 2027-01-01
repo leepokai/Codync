@@ -369,7 +369,7 @@ internal fun MergedBot.isIn(chat: ShownChat?): Boolean = ShownChat(computerId, b
             drag = sections.handle(line.name),
             move = { sections.move(line.name, it) })
         RosterLine.Label -> RosterLabel("Bots", reorderable(sections, ""), sections.handle("")) { sections.move("", it) }
-        is RosterLine.Status -> StatusLabel(line, Modifier.animateItem())
+        is RosterLine.Status -> StatusLabel(line.group.title(bots = true), line.count, Modifier.animateItem())
         // A bot has a line of its own (`ListLine.Row`).
         is RosterLine.Row -> Unit
     }

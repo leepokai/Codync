@@ -1,5 +1,5 @@
 ---
-description: "Read before you change a message box, on any client: its row of buttons, keys, drafts, attachments or queued messages."
+description: "Read before you change a message box or a list over it, on any client: its row of buttons, keys, drafts, attachments, queued messages, or what gives way on a small phone."
 ---
 
 # Composer behavior and regression checks
@@ -161,11 +161,15 @@ room is short, this gives way, in this order (`BoxRoom.kt`):
 1. the words, down to the line being typed;
 2. the queued messages over the box, down to one row, and that one too where a list needs its room (in one frame, so the
    chat shows there until the list has grown);
-3. the `/` or the `@` list, down to two rows, or to three in a `/` list with titles, which count as rows;
+3. the `/` or the `@` list, down to two rows, or to three in a `/` list with headings, which count as rows;
 4. only then the header, which the box goes on over. A screen too small for that too shows less of the list.
 
-The line being typed and the whole row of buttons always show. On a phone of 360 by 640 dp a keyboard of 312 dp leaves
-226 dp under the header: a box of one line takes 106 dp of them and leaves a list 114, two bots, or one command and a
+The box doesn't stop at the find bar or a call's bar, just under a chat's header: a long message or a list covers them
+(read in the code, not tried on a phone).
+
+The line being typed and the whole row of buttons always show, but on a screen shorter than the box
+([counted](../reference/analytics-events.md) as `message_box_cut`). On a phone of 360 by 640 dp a keyboard of 312 dp
+leaves 226 dp under the header: a box of one line takes 106 dp of them and leaves a list 114, two bots, or one command and a
 half with what they do under their names, so that list goes on over the header. A new list over the box puts its rows in
 `RowsToScroll`, which says how many it can do with; any other part keeps its whole height. Before it is laid out, every
 part is asked how high it must be, and one in a row how wide it would be with no end to its height: a `Layout` of our own
@@ -173,8 +177,8 @@ in the box must give a size then too (`ChipLabel`).
 
 The iPhone keeps no such order: in its chat the queued messages, the list and the box share what lies between the header
 and the keyboard (the bottom `safeAreaInset` in `ChatView.swift`), so none covers the header. Two known limits, seen on an
-iPhone SE: an `@` typed after eight lines opens its list and leaves the line being typed out of sight, and at the largest
-text size queued messages push part of the row of buttons under the keyboard.
+iPhone SE: an `@` typed after eight lines opens its list and leaves the line being typed out of sight (on a 13 mini too at
+the largest text size), and at that size queued messages push part of the row of buttons under the keyboard.
 
 ## Draft lifetime
 
@@ -236,8 +240,9 @@ the first takes the space, the second the whole command, out of the box and its 
 `command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
 
 `BoxRoomTest.kt` (Android, JVM) checks the order in which a small phone's parts give way, and `SmallPhoneBoxTest.kt`
-(instrumented) the real chat with a long `/` list, on a screen too small for it too, a long message, an `@` in one, queued
-messages and an `@` under them, and a thread with a `/` list over its model chip.
+(instrumented) the real boxes: a long message in a chat, in a thread and over an artifact; in a chat a long `/` list, on a
+screen too small for it too, an `@` in a long message, queued messages and an `@` under them; in a thread a `/` list over
+its model chip.
 
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must

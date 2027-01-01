@@ -52,7 +52,7 @@ public final class AccountStore {
                 cancelVoiceCallRequests()
                 keepLast()
             }
-            if let id = selection?.computerId { storage.lastComputerId = id }
+            if let id = selection?.computerId { UsageWidgets.select(id, in: storage) }
         }
     }
 

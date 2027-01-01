@@ -132,7 +132,7 @@ impl Overrides {
             );
         }
         for request in requests {
-            picks.apply(request).0.check()?;
+            picks.apply(request).0.check(executor::known_harness)?;
         }
         Ok(picks)
     }
@@ -230,7 +230,9 @@ struct Plan {
 
 pub(super) fn preflight(hub: &Hub, id: &str, summary: &Value) -> Result<Option<String>> {
     let src = summary["script"].as_str().context("missing script")?;
-    if super::script::children(src)?.is_empty() && super::script::requests(src)?.iter().all(|r| r.bot.is_some()) {
+    if super::script::children(executor::known_harness, src)?.is_empty()
+        && super::script::requests(executor::known_harness, src)?.iter().all(|r| r.bot.is_some())
+    {
         return Ok(None);
     }
     let store = &hub.store;
@@ -488,11 +490,12 @@ mod tests {
         let settings = json!({"steps":{"verify":{"id":"codex"}}});
         let call = r#"await agent("check",{label:"verify", ...(args.fast ? {model:"sonnet"} : {model:"opus"})})"#;
         let script = format!("export const meta={{name:'Test'}}\n{call}");
-        let requests = crate::workflows::script::requests(&script).unwrap();
+        let requests = crate::workflows::script::requests(executor::known_harness, &script).unwrap();
         assert_eq!(requests.len(), 2);
         let picks = Overrides::checked(Some(&settings), &requests).unwrap();
         assert!(requests.iter().all(|r| picks.apply(r).1 == Some("step")));
-        let repeated = crate::workflows::script::requests(&format!("{script}\n{call}")).unwrap();
+        let repeated =
+            crate::workflows::script::requests(executor::known_harness, &format!("{script}\n{call}")).unwrap();
         assert!(Overrides::checked(Some(&settings), &repeated).is_err());
     }
 

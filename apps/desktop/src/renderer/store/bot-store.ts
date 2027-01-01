@@ -25,7 +25,7 @@ import {
 } from '@shared/models'
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
-import { everyone } from '@shared/groups-across'
+import { everyone, type GroupCandidate } from '@shared/groups-across'
 import { localEntryId } from '@shared/threads'
 import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup, type WorkTask } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
@@ -1037,6 +1037,20 @@ export class BotStore extends BotSync {
     this.onRosterChanged?.()
     this.changed()
     void this.perform((c) => c.call('deleteBot', { botId: bot.id }), true)
+  }
+
+  /** The bots of the user's other computers that a group here can take in, as this one last said (`askGroupBots`). */
+  groupBots: GroupCandidate[] = []
+
+  /** Asks for `groupBots`. They stay as they were on a computer that takes none, or while it doesn't say. */
+  askGroupBots() {
+    if (!this.hello?.groupsAcross || !this.client) return
+    this.client.groupBots()
+      .then((bots) => {
+        this.groupBots = bots
+        this.changed()
+      })
+      .catch((error: unknown) => console.warn('groupBots failed', error))
   }
 
   /** Creates a group chat (or opens the one these bots already share) and selects it. */

@@ -645,7 +645,8 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
     let mode = outline::edit_mode(&graph, summary["source"].as_str().unwrap_or("graph"));
     if mode != EditMode::Script {
         let [title, stored] = ["title", "script"].map(|key| summary[key].as_str().unwrap_or(""));
-        summary["script"] = json!(super::script::current(title, &graph, stored));
+        summary["script"] =
+            json!(super::script::current(crate::workflows::executor::known_harness, title, &graph, stored));
     }
     summary["location"] = hub.store.with_immediate(|tx| super::definitions::location::describe(tx, id))?;
     summary["graph"] = serde_json::to_value(&graph)?;
@@ -655,7 +656,10 @@ fn detail(hub: &Hub, id: &str, reveal: bool) -> Result<Value> {
         EditMode::Script => "script",
         EditMode::ReadOnly => "readOnly",
     });
-    let (phases, preview) = super::script::presentation(summary["script"].as_str().unwrap_or(""));
+    let (phases, preview) = super::script::presentation(
+        crate::workflows::executor::known_harness,
+        summary["script"].as_str().unwrap_or(""),
+    );
     summary["phases"] = json!(phases);
     if mode == EditMode::Script {
         if !preview.is_empty() {
@@ -732,7 +736,7 @@ pub fn clear_bot(hub: &Hub, bot: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::script::tests::{body, canvas};
+    use super::super::script::fixtures::{body, canvas};
     use super::*;
     use std::collections::BTreeSet;
 

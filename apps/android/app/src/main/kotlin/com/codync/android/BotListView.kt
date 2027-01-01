@@ -249,7 +249,7 @@ private class RosterBlock(private val context: Context, val key: String, private
             scopes.values.map { it.roster.reorder.moves }))
     } else now.also { held.release() }
     val rows = lines.filterIsInstance<ListLine.Row>().groupBy(ListLine.Row::scope)
-    for ((name, scope) in scopes) scope.roster.reorder.run { held = rows[name].orEmpty().map { key(it.item.bot) } }
+    for ((name, scope) in scopes) scope.roster.reorder.let { reorder -> reorder.held = rows[name].orEmpty().map { reorder.key(it.item.bot) } }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {

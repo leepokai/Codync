@@ -10,18 +10,87 @@
 .workflow-calls {
   position: absolute;
   right: 16px;
-  bottom: 16px;
+  bottom: var(--space-16);
   z-index: 3;
-  width: min(360px, calc(100% - 32px));
+  width: min(320px, calc(100% - 32px));
   max-height: calc(100% - 96px);
-  overflow: auto;
   overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-12);
   background: var(--sheet);
   border-radius: var(--radius-l);
+  box-shadow: var(--shadow-l);
+  padding: var(--space-4);
+}
+
+.workflow-call-list {
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.workflow-call-heading,
+.workflow-call-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-12);
+  width: 100%;
+  min-height: 44px;
+  border-radius: var(--radius-m);
+  text-align: left;
+  transition: background var(--hover);
+}
+
+.workflow-call-heading {
+  flex: none;
+}
+
+.workflow-call-row {
+  flex-wrap: wrap;
+}
+
+.workflow-call-title {
+  flex: 1 1 6em;
+}
+
+.workflow-call-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--space-16);
+  color: var(--secondary);
+}
+
+.workflow-call[data-state="approval"] .workflow-call-row,
+.workflow-call[data-state="running"] .workflow-call-row {
+  background: var(--group);
+}
+
+.workflow-call[data-state="approval"] .workflow-call-row .workflow-call-status {
+  color: var(--attention);
+}
+
+.workflow-call:is([data-state="failed"], [data-state="lost"]) .workflow-call-row .workflow-call-status {
+  color: var(--danger);
+}
+
+.workflow-call-heading:hover,
+.workflow-call button.workflow-call-row:is(:hover, [aria-expanded="true"]) {
+  background: var(--field-strong);
+}
+
+.workflow-call-note,
+.workflow-call-phase,
+.workflow-call .workflow-activity {
+  display: block;
+  white-space: pre-wrap;
+  padding: var(--space-8) var(--space-12);
+}
+
+.workflow-call > .hstack,
+.workflow-call > .icon-button {
+  margin-inline: var(--space-8);
 }
 
 .workflow-viewport {

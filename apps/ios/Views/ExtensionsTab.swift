@@ -40,6 +40,7 @@ struct ExtensionsTab: View {
                         MoreResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
                     }
                 }
+                .returnsToStart(app.toStart[.more, default: 0])
             }
             .overTabRow {
                 // Without a computer there is nothing to search.
@@ -140,7 +141,6 @@ private struct ExtensionCards: View {
                 .padding(Space.s16)
             }
         }
-        .returnsToStart(app.toStart[.more, default: 0])
         .scrollEdgeEffectStyle(.soft, for: .top)
         .task(id: online) {
             guard online else { return }

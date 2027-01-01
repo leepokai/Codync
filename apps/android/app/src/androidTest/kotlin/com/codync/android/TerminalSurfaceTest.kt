@@ -29,10 +29,12 @@ class TerminalSurfaceTest {
     private val failures = AtomicInteger()
     private val inputs = CopyOnWriteArrayList<ByteArray>()
     private val sizes = CopyOnWriteArrayList<Pair<Int, Int>>()
+    @Volatile private var keyboardIsUp = false
 
     private fun show(height: State<Int> = mutableStateOf(400), visible: State<Boolean> = mutableStateOf(true)): TerminalRenderer {
         compose.setContent {
             Hosted {
+                HearsKeyboard { keyboardIsUp = it }
                 if (visible.value) TerminalSurface(Modifier.fillMaxWidth().height(height.value.dp), ready::set,
                     inputs::add, { cols, rows -> sizes.add(cols to rows) }, { failures.incrementAndGet() }, created = created::set)
             }
@@ -174,7 +176,7 @@ class TerminalSurfaceTest {
         val renderer = show()
         compose.waitUntil(5_000) { renderer.view.hasWindowFocus() }
         compose.runOnIdle { renderer.focus(showKeyboard = true) }
-        compose.waitUntil(10_000) { renderer.view.showsKeyboard() }
+        compose.waitUntil(10_000) { keyboardIsUp }
         compose.onRoot().performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.3f) }
         compose.waitUntil(5_000) { !renderer.view.showsKeyboard() }
     }

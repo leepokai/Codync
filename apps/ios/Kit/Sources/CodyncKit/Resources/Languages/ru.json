@@ -4545,5 +4545,8 @@
   "Next field": "Следующее поле",
   "{count} open": "Открыто: {count}",
   "{online} of {count} online": "В сети: {online} из {count}",
-  "No network yet": "Сети пока нет"
+  "No network yet": "Сети пока нет",
+  "Codync is still on version {version}": "Codync всё ещё версии {version}",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "Обновление не установилось. Попробуйте ещё раз или скачайте Codync заново с codync.dev. Ваши боты и чаты сохранятся.",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "Codync не может обновиться там, где он сейчас находится. Переместите его в папку «Программы», откройте оттуда и обновите ещё раз."
 }

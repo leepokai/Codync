@@ -34,7 +34,7 @@ An agent taking over can make the first correct move with minimal reading, even 
 
 | Part | State | Pull request |
 |---|---|---|
-| Capture current prompt fixtures and replay costs for each entry point | building | |
+| Capture current prompt fixtures and replay costs for each entry point | built | #1995 |
 | Build a host view of the receiving session and authorized source ranges, compare in tests | open | |
 | Expose scoped read-only sections with provenance and test revocation | open | |
 | Use the view for manual and automatic switches, returns and interrupted attempts | open | |

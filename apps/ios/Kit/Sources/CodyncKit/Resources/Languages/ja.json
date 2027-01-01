@@ -4545,5 +4545,8 @@
   "Next field": "次の入力欄",
   "{count} open": "{count} 件を表示中",
   "{online} of {count} online": "{count} 台中 {online} 台がオンライン",
-  "No network yet": "ネットワークはまだありません"
+  "No network yet": "ネットワークはまだありません",
+  "Codync is still on version {version}": "Codync はまだバージョン {version} です",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "アップデートをインストールできませんでした。もう一度試すか、codync.dev から Codync をダウンロードし直してください。ボットとチャットはそのまま残ります。",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "Codync は今の場所では自分をアップデートできません。「アプリケーション」フォルダに移動し、そこから開いてもう一度アップデートしてください。"
 }

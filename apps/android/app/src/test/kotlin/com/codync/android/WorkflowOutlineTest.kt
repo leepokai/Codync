@@ -15,7 +15,7 @@ import org.junit.Test
 
 /**
  * Reading a graph as an outline. The shapes match `host/tests/fixtures/workflow-graph.json`
- * and `host/src/workflows/outline.rs`: a line, a condition branch, a loop, two conditions.
+ * and `host/crates/workflow/src/outline.rs`: a line, a condition branch, a loop, two conditions.
  */
 class WorkflowOutlineTest {
     @Test fun `a straight line reads as one column`() {

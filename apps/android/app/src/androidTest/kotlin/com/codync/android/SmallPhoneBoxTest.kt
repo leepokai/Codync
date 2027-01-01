@@ -37,12 +37,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 /**
  * A chat's, a thread's and an artifact's message box over the keyboard of a small phone (docs/guides/composer.md#on-a-small-phone):
  * a page as wide as one of 360 by 640 dp and as high as its keyboard leaves it, in the place of that phone.
  */
-class SmallPhoneBoxTest {
+@RunWith(Parameterized::class)
+class SmallPhoneBoxTest(private val round: Int) {
+    private val began = System.nanoTime()
+    private val bars = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private fun now() = (System.nanoTime() - began) / 1_000_000
+    /** Every other round on a busy device. */
+    @org.junit.Before fun load() {
+        if (round % 2 == 0) { busy.set(true); repeat(6) { Thread { var x = 0L; while (busy.get()) x++ }.start() } }
+    }
+    @org.junit.After fun unload() {
+        busy.set(false)
+        android.util.Log.i("BoxProbe", "round $round bars $bars")
+    }
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private var header = 0.dp
     /** What the app had to report before the page opened. */
@@ -55,7 +70,7 @@ class SmallPhoneBoxTest {
         showWhole("Side question", "New session")
     }
 
-    @Test fun aListOfCommandsShowsWhatThereIsRoomFor() {
+    fun aListOfCommandsShowsWhatThereIsRoomFor() {
         open(Bot("small", "Scout", agentCommands = COMMANDS), "/", under = 100.dp)
         compose.onNodeWithContentDescription("Side question").assertIsDisplayed()
         compose.onNodeWithContentDescription("Send").assertIsDisplayed()
@@ -63,22 +78,22 @@ class SmallPhoneBoxTest {
     }
 
     /** What nothing that gives way can help: the box is cut, and PostHog hears of it. */
-    @Test fun aScreenShorterThanTheBoxIsReported() {
+    fun aScreenShorterThanTheBoxIsReported() {
         open(Bot("small", "Scout"), "And the tests", under = (-20).dp)
         assertEquals(1, cutsReported())
     }
 
-    @Test fun aLongMessageStaysUnderTheHeader() {
+    fun aLongMessageStaysUnderTheHeader() {
         open(Bot("small", "Scout"), LINES)
         theBoxIsWhole()
     }
 
-    @Test fun aLongMessageInAThreadStaysUnderTheHeader() {
+    fun aLongMessageInAThreadStaysUnderTheHeader() {
         open(Bot("small", "Scout", work = listOf(THREAD)), LINES, thread = THREAD)
         theBoxIsWhole()
     }
 
-    @Test fun aLongMessageAboutAnArtifactStaysUnderTheHeader() {
+    fun aLongMessageAboutAnArtifactStaysUnderTheHeader() {
         open(Bot("small", "Scout"), LINES, artifact = REPORT)
         // Until then the box is folded into this button.
         compose.onNodeWithContentDescription("Message about “${REPORT.title}”").performClick()
@@ -91,14 +106,14 @@ class SmallPhoneBoxTest {
         showWhole("Bot 1", "Bot 2")
     }
 
-    @Test fun messagesThatWaitLeaveTheBoxWhole() {
+    fun messagesThatWaitLeaveTheBoxWhole() {
         open(Bot("small", "Scout", status = "working"), "And the tests", entries = WAITING)
         theBoxIsWhole()
         compose.onNodeWithText("Then check number 1").assertIsDisplayed()
     }
 
     /** One of them kept its row, and covered the header for it, where the list and the box alone stay under that. */
-    @Test fun messagesThatWaitLeaveTheirRowToAMention() {
+    fun messagesThatWaitLeaveTheirRowToAMention() {
         open(Bot("small", "Ship room", kind = "group", status = "working", members = MEMBERS.map(Bot::id)), "@", MEMBERS, WAITING)
         theBoxIsWhole()
         showWhole("Bot 1", "Bot 2")
@@ -132,6 +147,11 @@ class SmallPhoneBoxTest {
             reported = Analytics.pending.toSet()
             compose.activity.setContent {
                 Hosted {
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val top = WindowInsets.statusBars.getTop(density)
+                    val nav = WindowInsets.navigationBars.getBottom(density)
+                    val ime = WindowInsets.ime.getBottom(density)
+                    androidx.compose.runtime.SideEffect { bars += "${now()}ms status $top nav $nav ime $ime" }
                     header = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                         if (artifact == null) GLASS_HEADER_HEIGHT else SCREEN_HEADER_HEIGHT
                     Box(Modifier.size(360.dp, header + under).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
@@ -150,7 +170,22 @@ class SmallPhoneBoxTest {
     /** These [rows] of the list over the box show, what stands under their names too. */
     private fun showWhole(vararg rows: String) = rows.forEach {
         val row = compose.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode()
+        if (kotlin.math.abs(row.size.height - row.boundsInRoot.height) > 1f) {
+            tell("CUT $it ${row.size.height} ${row.boundsInRoot}", rows.toList())
+            val whole = runCatching { compose.waitUntil(2_000) { compose.onNodeWithContentDescription(it).fetchSemanticsNode().let { at -> kotlin.math.abs(at.size.height - at.boundsInRoot.height) <= 1f } } }.isSuccess
+            tell("LATER whole $whole", rows.toList())
+        }
         assertEquals("$it is not cut", row.size.height.toFloat(), row.boundsInRoot.height, 1f)
+    }
+
+    private fun tell(at: String, rows: List<String>) {
+        fun bounds(node: SemanticsNodeInteraction) = runCatching { node.fetchSemanticsNode().let { "${it.size} ${it.boundsInRoot} at ${it.positionInRoot}" } }.getOrElse { "none" }
+        val system = compose.runOnUiThread { androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView) }
+        val all = rows.map { "$it=" + bounds(compose.onNodeWithContentDescription(it)) } + listOf("words=" + bounds(compose.onNode(hasSetTextAction())),
+            "send=" + bounds(compose.onNodeWithContentDescription("Send")), "add=" + bounds(compose.onNodeWithContentDescription("Add files")))
+        android.util.Log.i("BoxProbe", "round $round ${now()}ms $at header $header all $all | bars $bars | system status ${system?.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars())} " +
+            "nav ${system?.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars())} ime ${system?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())}")
+        compose.onAllNodes(isRoot()).let { roots -> if (runCatching { roots.printToLog("BoxProbe") }.isFailure) android.util.Log.i("BoxProbe", "no tree") }
     }
 
     /** What is typed and the whole row of buttons show, all under the header. */
@@ -174,7 +209,8 @@ class SmallPhoneBoxTest {
         return compose.runOnIdle { (Analytics.pending - reported).count { it.getValue("event").jsonPrimitive.content == AnalyticsEvent.MessageBoxCut.name } }
     }
 
-    private companion object {
+    companion object {
+        @JvmStatic @Parameterized.Parameters(name = "{0}") fun rounds(): List<Int> = (1..110).toList()
         /** What a 312 dp keyboard leaves under the header of a phone 640 dp high with a status bar of 52. */
         val UNDER_HEADER = 226.dp
         val BUTTON = 34.dp

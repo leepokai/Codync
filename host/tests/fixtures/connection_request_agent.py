@@ -2,14 +2,15 @@
 apps/maestro/connector-request.yaml): a prompt whose last line is `REQUEST <registryName>` asks for that connector with
 the built-in connectors server's `request_connection`, so a connection request card shows in the chat; `LOGIN <site>`
 asks for a login with `request_login`, and `SECRET <connectorId>` for an installed connector's key with `request_secret`
-(both apps/desktop/e2e/waiting-cards.spec.ts); anything else is answered with "ok".
-The last line is read from the user's words, without the tags around them."""
+(both apps/desktop/e2e/waiting-cards.spec.ts); `APP <toolkit>` asks for an app such as gmail with `request_app`
+(apps/desktop/e2e/app-request.spec.ts); anything else is answered with "ok".
+The last line is read from the user's words, without the tags around them, nor the note that follows them in a thread."""
 
 import json
 import subprocess
 import sys
 
-from prompt_tags import check, unwrap
+from prompt_tags import check, find, unwrap
 
 servers = []
 
@@ -52,12 +53,16 @@ for line in sys.stdin:
         servers = message["params"]["mcpServers"]
         send({"id": message["id"], "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
-        last = unwrap(check(message["params"]["prompt"][0]["text"])).splitlines()[-1]
+        text = check(message["params"]["prompt"][0]["text"])
+        said = find(text, "user_message")
+        last = said[-1].lines()[-1] if said else unwrap(text).splitlines()[-1]
         command, _, name = last.partition(" ")
         if command == "REQUEST":
             say("Requested: " + request("request_connection", {"registryName": name, "reason": "to test the card"}))
         elif command == "LOGIN":
             say("Requested: " + request("request_login", {"site": name, "reason": "to test the card"}))
+        elif command == "APP":
+            say("Requested: " + request("request_app", {"toolkit": name, "reason": "to test the card"}))
         elif command == "SECRET":
             key = {"connectorId": name, "field": "API_KEY", "location": "env", "reason": "to test the card"}
             say("Requested: " + request("request_secret", key))

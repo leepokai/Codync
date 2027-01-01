@@ -16,14 +16,15 @@ struct CandidatesHeading: View {
     let computer: String
     let cloud: Bool
     /// What there is to say while the computer is `away`. Its room is kept all along, over the name, so that no row moves
-    /// when the computer goes or comes back.
+    /// when the computer goes or comes back; not in a large text, where it would leave a quarter of the screen empty.
     var note: String?
     var away = false
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
-            if let note, !away { Text(note).font(.caption).hidden() }
-            Text(verbatim: computer).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary).lineLimit(1)
+            if let note, !away, !textSize.isAccessibilitySize { Text(note).font(.caption).hidden() }
+            Text(verbatim: computer).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary)
             if cloud {
                 Text(L10n.tr("A cloud computer: its provider can read what is said in the group."))
                     .font(.caption)
@@ -37,7 +38,8 @@ struct CandidatesHeading: View {
     }
 }
 
-/// A member or candidate: avatar, name (what it says of itself under it), and a trailing control (Grok Bot's member list).
+/// A member or candidate: avatar, its whole name (two can begin alike) over what it says of itself, and a trailing control
+/// (Grok Bot's member list).
 struct MemberRow<Trailing: View>: View {
     let bot: Bot
     var line: String?
@@ -48,7 +50,7 @@ struct MemberRow<Trailing: View>: View {
         HStack(spacing: Space.s14) {
             CharacterAvatar(bot: bot, size: 32, animated: false)
             VStack(alignment: .leading, spacing: Space.s2) {
-                Text(bot.name).foregroundStyle(dimmed ? Palette.secondary : Palette.text).lineLimit(1)
+                Text(bot.name).foregroundStyle(dimmed ? Palette.secondary : Palette.text)
                 if let line { Text(line).font(.caption).foregroundStyle(Palette.secondary) }
             }
             Spacer(minLength: 0)

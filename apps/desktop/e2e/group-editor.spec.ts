@@ -20,7 +20,8 @@ async function openNewGroup(page: Page) {
 test('a new group has a row per bot, which a click picks or leaves out with no row moving, and Return makes it', async () => {
   const { browser, page } = await attach()
   const stamp = Date.now()
-  const names = [`Website helper ${stamp}`, `Release notes ${stamp}`]
+  // Only their ends tell them apart.
+  const names = ['both phones', 'the desktop'].map((what) => `Release notes and announcements for ${what} ${stamp}`)
   const made: string[] = []
   try {
     for (const name of names) made.push((await echoBot(page, name)).id)
@@ -183,7 +184,8 @@ test("a bot of another computer that a group's editor offers is read out with it
     const name = `Far editor group ${stamp}`
     made.push((await api<{ bot: Group }>(page, 'createBot', { name, description: '', kind: 'group', members: [...made] })).bot.id)
     const { tell } = await holdGroupBots(page)
-    await tell([{ id: 'far-1@laptop', name: 'Far 1', about: '', computer: 'laptop', online: true, cloud: false }])
+    const computer = `${'The laptop on the kitchen table, '.repeat(4)}at the window`
+    await tell([{ id: 'far-1@laptop', name: 'Far 1', about: '', computer, online: true, cloud: false }])
     await rosterRow(page, name).click()
     const members = page.locator('.details-members')
     if (!(await members.isVisible())) await page.locator('.title-pill').click()
@@ -191,8 +193,8 @@ test("a bot of another computer that a group's editor offers is read out with it
 
     const editor = editorOf(page)
     await editor.getByRole('button', { name: 'Add Member', exact: true }).click()
-    await expect(editor.getByText('laptop', { exact: true })).toBeVisible()
-    await expect(editor.getByRole('button', { name: 'Add Far 1', exact: true })).toHaveAccessibleDescription('On laptop')
+    expect(await isWhole(editor.getByText(computer, { exact: true })), "the computer's name").toBe(true)
+    await expect(editor.getByRole('button', { name: 'Add Far 1', exact: true })).toHaveAccessibleDescription(`On ${computer}`)
   } finally {
     await page.reload().catch(() => {}) // Asks its computer itself again.
     for (const botId of made.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})

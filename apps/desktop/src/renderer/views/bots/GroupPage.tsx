@@ -90,20 +90,21 @@ export function CandidatesHeading({ computer, cloud, note, away = false }: { com
   return (
     <VStack gap={2}>
       {note && !away ? <Text size="caption" aria-hidden className="unseen">{note}</Text> : null}
-      <Text size="footnote" weight="medium" tone="secondary" truncate>{computer}</Text>
+      <Text size="footnote" weight="medium" tone="secondary">{computer}</Text>
       {cloud ? <Text size="caption" tone="tertiary">{tr('A cloud computer: its provider can read what is said in the group.')}</Text> : null}
       {note && away ? <Text size="caption" tone="tertiary">{note}</Text> : null}
     </VStack>
   )
 }
 
-/** A member, or a bot that could be one: its face, its name over what there is to say of it, and a control at the end. */
+/** A member, or a bot that could be one: its face, its whole name (two can begin alike) over what there is to say of it,
+ * and a control at the end. */
 export function MemberRow({ bot, line, dimmed = false, children }: { bot: Bot; line?: string; dimmed?: boolean; children: ReactNode }) {
   return (
     <HStack as="span" gap={14} grow className="group-member fade-in">
       <BotAvatar bot={bot} size={32} animated={false} />
       <VStack as="span" gap={2} grow>
-        <Text tone={dimmed ? 'secondary' : 'text'} truncate>{bot.name}</Text>
+        <Text tone={dimmed ? 'secondary' : 'text'}>{bot.name}</Text>
         {line ? <Text size="compactSecondary" tone="secondary" truncate>{line}</Text> : null}
       </VStack>
       {children}

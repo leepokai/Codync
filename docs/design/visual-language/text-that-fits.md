@@ -11,6 +11,7 @@ window and the text size. Where it has no room it does one of two things, and wh
 | The app itself | It wraps, and what holds it grows. It is never cut | a button, a tab, a heading, a note, a state, an error, a setting's value |
 | Someone or something else, and what is read before it is allowed | It wraps too | a message, a question, the command or the files an approval is about |
 | Someone or something else, as a name or a preview | One line that ends in "…", and it can be read whole somewhere | a bot, a task, a file, a path, a computer, a model, a list's last message |
+| The same, where somebody tells one from the others by it | It wraps | the bots a group has or [can take in](../ui-conventions/new-bot-and-group.md#a-new-group), and their computers |
 
 Two exceptions: the hint in an empty field of one line may end in "…", since it goes with the first letter typed; and so
 may **Planning · read only** under a plan thread's title, on the iPhone, whose bar has one line for it, and on Android from

@@ -66,16 +66,15 @@ async fn replay_handoff_inputs_until_the_first_supported_action() {
     for sample in 0..21 {
         let actor = bot(&format!("atlas-{sample}"), "Atlas", &folder());
         let lane = Lane::main(&actor.id);
-        let insert = |user: bool, text: &str| {
-            let kind = if user { EntryKind::User } else { EntryKind::Agent };
-            hub.store.insert_entry(&lane, kind, 1, &json!({"text":text,"final":true})).unwrap()
-        };
-        let mut entries = vec![insert(true, LIMIT)];
+        let insert =
+            |kind, text: &str| hub.store.insert_entry(&lane, kind, 1, &json!({"text":text,"final":true})).unwrap();
+        let mut entries = vec![insert(EntryKind::User, LIMIT)];
+        let reply = "completed without errors. ".repeat(6 + sample);
         for i in 0..14 {
-            entries.push(insert(true, &format!("Check shard {i}.")));
-            entries.push(insert(false, &format!("Shard {i}: {}", "completed without errors. ".repeat(6 + sample))));
+            entries.push(insert(EntryKind::User, &format!("Check shard {i}.")));
+            entries.push(insert(EntryKind::Agent, &format!("Shard {i}: {reply}")));
         }
-        entries.push(insert(false, HEAD));
+        entries.push(insert(EntryKind::Agent, HEAD));
         transcripts.push((actor, entries));
     }
     for case in CASES {

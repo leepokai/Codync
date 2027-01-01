@@ -16,6 +16,36 @@ tags:
       FROM: "Bots.*"
       LINK: codync-dev://plugins
       EXPECT: "Credentials"
+- evalScript: ${output.n = 0}
+- takeScreenshot: install-0
+- repeat:
+    times: 8
+    commands:
+      - evalScript: ${output.n = output.n + 1}
+      - swipe:
+          start: "50%,50%"
+          end: "50%,10%"
+          duration: 601
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - takeScreenshot: install-${output.n}
+      - runFlow:
+          when:
+            visible: "Kilo"
+          commands:
+            - takeScreenshot: install-${output.n}-kilo
+      - runFlow:
+          when:
+            visible: "Kilo.*"
+          commands:
+            - takeScreenshot: install-${output.n}-kilo-and-more
+- repeat:
+    times: 12
+    commands:
+      - swipe:
+          start: "50%,30%"
+          end: "50%,90%"
+          duration: 300
 - scrollUntilVisible:
     element: "Kilo"
     centerElement: true

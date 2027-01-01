@@ -10,7 +10,7 @@ import { ComposioConnectSheet } from './ComposioViews'
 import { ConnectorDetailSheet } from './ConnectorDetail'
 import { FolderTrustCard } from './FolderTrustCard'
 import {
-  errorText, market, needsSignIn,
+  connectSignsIn, errorText, market,
   type ComposioApp, type ConnectionRequest, type MarketConnector,
 } from './market-models'
 import { AppLogo, Field, FormSheet, ServiceLogo } from './pieces'
@@ -65,7 +65,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
       } else if (request.connectorId) {
         const id = request.connectorId
         const connector = (await market.connectors(client)).find((c) => c.id === id)
-        const waits = connector !== undefined && needsSignIn(connector)
+        const waits = connector !== undefined && connectSignsIn(connector)
         setSigningIn(waits)
         // Cancelled, or started over: the card stays pending.
         if (!waits || (await pluginsFor(store).signIn(id))) {

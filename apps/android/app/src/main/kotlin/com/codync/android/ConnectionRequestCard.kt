@@ -75,7 +75,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
                     request.connectorId != null -> {
                         val id = requireNotNull(request.connectorId)
                         // The store finishes the request itself once a sign-in comes back.
-                        if (store.installedConnectors().firstOrNull { it.id == id }?.needsSignIn == true) {
+                        if (store.installedConnectors().firstOrNull { it.id == id }?.connectSignsIn == true) {
                             signingIn = true
                             if (!store.signInConnector(id, entry.id)) throw IOException("Sign-in wasn't confirmed. Connect again to retry.")
                         } else store.finishConnectionRequest(entry.id, connectorId = id)

@@ -45,7 +45,7 @@ mod workflows;
 pub use all_work::{AllWork, AllWorkRow};
 pub use analytics::AnalyticsSheet;
 pub use connector::{Connection, ConnectorPage};
-pub(in crate::tui) use connector::{connection, last_error, reconnect, setup_rows, tools_title};
+pub(in crate::tui) use connector::{Reconnect, connection, last_error, reconnect, setup_rows, tools_title};
 pub use dev_servers::{DevServer, DevServerSummary, DevServersSheet, LogsView, summary as dev_server_summary};
 pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};

@@ -46,6 +46,7 @@ Limits of removing a connector:
 Connect on a connector that signs in opens the server's page in the browser, then waits. No browser tells an app that its user left the page without signing in, so:
 
 - **Connect can be pressed again while the app waits** (iPhone, Android, desktop). That opens the page again, with a new code for GitHub, and the earlier wait ends without an error. The terminal UI always offers the sign-in.
+- **A sign-in the connector's server refused starts anew** (`connectSignsIn`, in every client). Such a connector still counts as signed in, so through 2.67.0 a card's Connect only checked it again, which failed each time: nobody could complete the card. **Reconnect** in Extensions always signed in again.
 - **On Android a new sign-in ends the one that still waits** (`endConnectorSignIn`), whichever page started it. Through 2.67.0 that one kept every other from starting for up to ten minutes, so Connect did nothing ([#1900](https://github.com/leepokai/Codync/issues/1900)).
 - **On Android the page opens in the browser itself** (`Browser.kt`), an agent's sign-in from its setup terminal too. As any link it could open in an app that takes the site's links, and GitHub's own app is [registered for all of github.com](https://github.com/.well-known/assetlinks.json). Whether that happened to #1900's reporter isn't known: it is tested with a stand-in for that app (`BrowserTest`), not with GitHub's.
 

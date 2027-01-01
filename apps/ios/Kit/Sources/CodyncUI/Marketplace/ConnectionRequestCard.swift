@@ -173,7 +173,7 @@ struct ConnectionRequestCard: View {
                     value = ""
                 } else if let id = request.connectorId {
                     let connectors = try await client.connectors()
-                    signingIn = connectors.first { $0.id == id }?.needsSignIn == true
+                    signingIn = connectors.first { $0.id == id }?.connectSignsIn == true
                     // Cancelled: the card stays pending.
                     if signingIn, try await !signInFlow.signIn(id) { return }
                     signingIn = false

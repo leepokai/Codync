@@ -9,7 +9,7 @@ import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 import type { ConnectFailure, ConnectorFrom } from '@shared/analytics'
 import { connectAction, connectBlocked, connectorStatus, firstRunnable, installedFor, statusEvent, tapStep, type ConnectorStatus } from './connector-detail'
-import { errorText, market, needsSignIn, type InstallOption, type InstalledConnector, type MarketConnector } from './market-models'
+import { connectSignsIn, errorText, market, type InstallOption, type InstalledConnector, type MarketConnector } from './market-models'
 import { ErrorText, Field, ServiceLogo, WebLink } from './pieces'
 import { usePlugins } from './plugins'
 
@@ -69,7 +69,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
 
   /** Signs `c` in when it waits for that, then hands it to the chat's request or checks it starts. */
   const settle = async (c: InstalledConnector) => {
-    if (needsSignIn(c)) {
+    if (connectSignsIn(c)) {
       setBusy('signIn')
       // Cancelled: the sheet stays as it is.
       if (!(await step('sign_in', () => plugins.signIn(c.id)))) return false

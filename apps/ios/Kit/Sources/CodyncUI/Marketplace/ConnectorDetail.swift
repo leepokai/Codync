@@ -220,7 +220,7 @@ struct ConnectorDetailSheet: View {
     /// Signs `c` in when it waits for that, then hands it to the chat's request or checks it starts.
     /// `false`: the sign-in was cancelled, and the sheet stays as it is.
     private func settle(_ c: InstalledConnector) async throws -> Bool {
-        if c.needsSignIn {
+        if c.connectSignsIn {
             busy = .signIn
             guard try await step(.signIn, { try await signInFlow.signIn(c.id) }) else { return false }
         }

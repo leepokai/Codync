@@ -101,7 +101,7 @@ private suspend fun AppStore.signInOrCancel(id: String, requestId: String?): Boo
     /** Signs [c] in when it waits for that, then hands it to the chat's request or checks it starts; false: the sign-in was cancelled. */
     suspend fun settle(c: InstalledConnector): Boolean {
         var signedIn = false
-        if (c.needsSignIn) {
+        if (c.connectSignsIn) {
             busy = Busy.SignIn
             val answer = store.signInOrCancel(c.id, requestId) ?: return false
             if (!answer) throw StepFailed(ConnectFailure.SignIn, IOException("Sign-in wasn't confirmed. Connect again to retry."))

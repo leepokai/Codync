@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,23 +37,27 @@ import com.kyant.shapes.RoundedRectangle
  * What the More tab's search finds on one computer (iOS `MoreResults`): its workflows, then the agents,
  * skills and connectors to add. The connectors stand last, since the registry only answers once typing pauses. A row opens what
  * its own list would.
- * [found] hears whether anything matches, [opened] what kind of thing a tap opened; [openWorkflow] opens a workflow's page.
+ * [closing] hears what to record if the search is closed now, nothing opened from it, [opened] what kind of thing a tap opened;
+ * [openWorkflow] opens a workflow's page.
  */
-@Composable internal fun MoreResults(query: String, state: AppState, store: AppStore, room: PaddingValues, found: (Boolean) -> Unit,
+@Composable internal fun MoreResults(query: String, state: AppState, store: AppStore, room: PaddingValues, closing: (AnalyticsEvent.MoreSearched) -> Unit,
     opened: (MoreSearch) -> Unit, openWorkflow: (WorkflowSummary) -> Unit) {
     val answers = remember(store) { MoreAnswers(store.connectorCatalog()) { store.marketSkills() } }
+    // Counts the taps on Try again.
+    var attempt by remember { mutableIntStateOf(0) }
     var agent by remember { mutableStateOf<AgentBackend?>(null) }
     var skill by remember { mutableStateOf<SkillRef?>(null) }
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
     val online = state.connection is LinkState.Ready
-    LaunchedEffect(online) { answers.loadSkills() }
-    LaunchedEffect(query, online) { answers.search(query, online) }
+    LaunchedEffect(online, attempt) { answers.loadSkills() }
+    LaunchedEffect(query, online, attempt) { answers.search(query) }
     val workflows = workflowMatches(state.workflows, query)
     val agents = remember(state.hello) { agentBackends(state) }.marketAgents(query)
     val skills = answers.skills.matching(query)
-    val connectors = answers.connectors.items.items
+    val connectors = answers.connectors(query)
     val anything = workflows.isNotEmpty() || agents.isNotEmpty() || skills.isNotEmpty() || connectors.isNotEmpty()
-    SideEffect { found(anything) }
+    val closed = answers.closing(query, anything, online)
+    SideEffect { closing(closed) }
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
     // A finger that moves the list puts the keyboard away.
@@ -73,20 +78,29 @@ import com.kyant.shapes.RoundedRectangle
         section("Connectors", connectors) {
             ResultRow(it.title, it.description ?: it.name, { opened(MoreSearch.Connector); connector = it }) { ServiceLogo(it.website, it.title, it.name, 32.dp) }
         }
-        item {
-            val problem = answers.error
-            val next = answers.connectors.cursor
-            when {
-                answers.waitsFor(query) -> Box(Modifier.fillMaxWidth().padding(vertical = Space.s16), contentAlignment = Alignment.Center) { Spinner() }
-                problem != null -> Text(tr(problem), style = Type.footnote, color = Palette.danger)
-                next != null -> LoadMoreRow(next, failed = false) { answers.connectors.loadMore() }
-                !anything -> EmptyState("magnifyingglass", "No results", Modifier.fillMaxWidth().padding(vertical = Space.s24))
-            }
-        }
+        item { ResultsEnd(answers, query, anything) { attempt++ } }
     }
     CodyncSheet(agent, { agent = null }) { AgentSheet(it, state, store) }
     CodyncSheet(skill, { skill = null }) { SkillSheet(it, state, store) }
     CodyncSheet(connector, { connector = null }) { ConnectorDetailSheet(it, state, store, ConnectorFrom.Search) }
+}
+
+/** Under the results: what is still asked, what couldn't be answered, the registry's next page, or that there is nothing. */
+@Composable private fun ResultsEnd(answers: MoreAnswers, query: String, anything: Boolean, again: () -> Unit) {
+    if (answers.waitsFor(query)) return Box(Modifier.fillMaxWidth().padding(vertical = Space.s16), contentAlignment = Alignment.Center) { Spinner() }
+    val error = answers.error
+    val next = answers.next
+    Column {
+        if (error != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
+            Text(tr(error), Modifier.weight(1f), style = Type.footnote, color = Palette.danger)
+            IconButton("Try again", "arrow.clockwise", action = again)
+        }
+        when {
+            // A page that fails says so above, with its Try again.
+            next != null -> LoadMoreRow(next, failed = false) { answers.loadMore() }
+            !anything && error == null -> EmptyState("magnifyingglass", "No results", Modifier.fillMaxWidth().padding(vertical = Space.s24))
+        }
+    }
 }
 
 /** What was [found] of one kind, under its [title]; nothing at all without any. */

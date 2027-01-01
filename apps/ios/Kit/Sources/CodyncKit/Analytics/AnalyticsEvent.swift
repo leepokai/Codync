@@ -206,8 +206,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case computerHeadingTapped(ComputerHeadingTarget)
     /// The drawer with the bot list closed again: what had opened it, and what closed it.
     case drawerUsed(DrawerOpening, DrawerEnd)
-    /// A search on the More tab: what a tap opened from it, or how it was closed when nothing was.
-    case moreSearched(MoreSearch)
+    /// A search on the More tab: what a tap opened from it, or how it was closed when nothing was; `error` only with `failed`.
+    case moreSearched(MoreSearch, error: MoreSearchError? = nil)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -377,8 +377,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// `row`: one was tapped; `closed`: the page was taken back without one; `left`: a link, an alert or a shortcut opened
     /// something else.
     public enum DrawerEnd: String, Sendable { case row, closed, left }
-    /// `left`: closed over results; `nothing`: closed without any.
-    public enum MoreSearch: String, Sendable { case workflow, agent, skill, connector, left, nothing }
+    /// `left`: closed over results; `nothing`: closed without any; `failed`: closed while something couldn't be answered.
+    public enum MoreSearch: String, Sendable { case workflow, agent, skill, connector, left, nothing, failed }
+    /// `unreachable`: the computer couldn't be reached; `catalog`: it could, but got no skills or connectors to list.
+    public enum MoreSearchError: String, Sendable { case unreachable, catalog }
     public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
@@ -704,7 +706,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .conversationUnfolded(what, count): return ["what": .string(what.rawValue), "count": .int(count)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .drawerUsed(by, ended): return ["by": .string(by.rawValue), "ended": .string(ended.rawValue)]
-        case let .moreSearched(outcome): return ["outcome": .string(outcome.rawValue)]
+        case let .moreSearched(outcome, error):
+            var p: [String: Analytics.Value] = ["outcome": .string(outcome.rawValue)]
+            p["error"] = error.map { .string($0.rawValue) }
+            return p
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]

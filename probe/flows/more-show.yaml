@@ -1,0 +1,7 @@
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil: { visible: { id: "tab-more" }, timeout: 60000 }
+- tapOn: { id: "tab-more" }
+- extendedWaitUntil: { visible: { id: "card-workflows" }, timeout: 15000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: m1-more

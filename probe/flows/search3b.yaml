@@ -1,0 +1,21 @@
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil: { visible: { id: "tab-more" }, timeout: 60000 }
+- tapOn: { id: "tab-more" }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: s01-cards
+- tapOn: "Search"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: s02-typing
+- inputText: "release"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: s03-results
+- tapOn: "Weekly release.*"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: s04-opened
+- tapOn: { point: "8%,9%" }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: s05-back
+- tapOn: { text: "Close search", optional: true }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: s06-closed

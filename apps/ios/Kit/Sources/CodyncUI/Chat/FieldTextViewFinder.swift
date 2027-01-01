@@ -3,10 +3,10 @@ import SwiftUI
 import UIKit
 
 extension View {
-    /// No tap or drag beside this `TextField(axis: .vertical)` puts its keyboard away (`KeyboardAway`), as in a chat, whose
-    /// messages are read and scrolled while one is typed.
-    func keepsKeyboard() -> some View {
-        background(KeptKeyboard().allowsHitTesting(false).accessibilityHidden(true))
+    /// Where it `keeps` the keyboard, no tap or drag beside this `TextField(axis: .vertical)` puts that away (`KeyboardAway`),
+    /// as in a chat, whose messages are read and scrolled while one is typed.
+    func keepsKeyboard(_ keeps: Bool) -> some View {
+        background { if keeps { KeptKeyboard().allowsHitTesting(false).accessibilityHidden(true) } }
     }
 }
 

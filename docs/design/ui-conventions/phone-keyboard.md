@@ -20,10 +20,10 @@ A window of its own would not be heard, so lint refuses one: `own_window` in `ap
 
 Left out, because they see to their keyboard themselves:
 
-- **A chat's and a thread's message box**: dragging the messages leaves the keyboard up on Android, and takes it along under the finger on iPhone.
+- **A chat's and a thread's message box**: dragging the messages leaves the keyboard up on Android, and takes it along under the finger on iPhone. The box over an artifact is not left out; only a tap there is [the artifact's own](../../features/artifacts/viewer.md#message-button-and-box).
 - **Typing on the remote screen or in the bot's browser**: a drag there is the computer's.
 - **A text longer than its box** (a routine's instructions past eight lines): a drag on it scrolls the text. Beside it, the drag puts the keyboard away.
 
-Such a view says so: on the iPhone `.keepsKeyboard()` on its `TextField(axis: .vertical)`, or the UIKit field itself in `KeyboardAway.leftOut`; on Android `Modifier.keepsKeyboard()`, or `KeepsKeyboard` where there is no field.
+Such a view says so: on the iPhone `.keepsKeyboard(true)` on its `TextField(axis: .vertical)`, or the UIKit field itself in `KeyboardAway.leftOut`; on Android `Modifier.keepsKeyboard()`, or `KeepsKeyboard` where there is no field.
 
 `keyboard_stayed` counts a keyboard that is still up a second after one of the two ([events](../../reference/analytics-events.md)).

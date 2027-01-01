@@ -49,7 +49,8 @@ impl Connected<IncomingStream<'_, TcpListener>> for Peer {
         let ip = stream.remote_addr().ip().to_canonical();
         // A second handle on the connection, closed once the answer is known.
         let end = ip.is_loopback().then(|| SockRef::from(stream.io()).try_clone());
-        Self::new(ip, end.and_then(Result::ok))
+        let untold = |e: &std::io::Error| tracing::warn!(error = format!("{e:#}"), "couldn't ask whose program calls");
+        Self::new(ip, end.and_then(|end| end.inspect_err(untold).ok()))
     }
 }
 

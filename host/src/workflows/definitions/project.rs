@@ -201,7 +201,9 @@ pub(crate) fn review(db: &Store, root: &str, file: &str, approval: Option<&str>)
     let digest = stamp(root, file, &data)?;
     let script = String::from_utf8(data)?;
     let graph = default_graph();
-    let applied = script::prepare(&script, &graph, "", &|id| store::bot_state(db, id))?;
+    let applied = script::prepare(crate::workflows::executor::known_harness, &script, &graph, "", &|id| {
+        store::bot_state(db, id)
+    })?;
     let title = store::title_of(applied.title.as_deref().unwrap_or(name));
     let Some(expected) = approval else { return Ok(json!({"script":script,"digest":digest,"title":title})) };
     ensure!(digest == expected, "This workflow was edited somewhere else");

@@ -1,7 +1,7 @@
 mod project_scripts;
 
 use crate::store::Store;
-use crate::workflows::{default_graph, script::tests::body, store};
+use crate::workflows::{default_graph, script::fixtures::body, store};
 use std::{fs, path::PathBuf};
 
 struct Home(PathBuf);
@@ -638,7 +638,7 @@ fn a_checkout_needs_its_own_review_even_when_both_sources_have_the_same_name() {
 fn an_unassigned_agent_can_be_saved_and_reopened_but_cannot_run() {
     use crate::workflows::script;
     let home = Home::new();
-    let mut graph = script::tests::canvas("t>a a>o");
+    let mut graph = script::fixtures::canvas("t>a a>o");
     graph.nodes[1].fields.insert("botId".into(), serde_json::json!(""));
     let db = home.open();
     let id = store::create(&db, "Draft", Some(graph.clone()), None, None).unwrap();
@@ -647,9 +647,14 @@ fn an_unassigned_agent_can_be_saved_and_reopened_but_cannot_run() {
     let (saved, restored) = store::load(&home.open(), &id).unwrap().unwrap();
     assert_eq!(restored, graph);
     let source = saved["script"].as_str().unwrap();
-    script::prepare(source, &graph, "", &|_| panic!("empty bot lookup")).unwrap();
-    assert!(script::agent_ids(source).is_err());
-    assert!(script::requests(source).unwrap()[0].check().is_err());
+    script::prepare(crate::workflows::executor::known_harness, source, &graph, "", &|_| panic!("empty bot lookup"))
+        .unwrap();
+    assert!(script::agent_ids(crate::workflows::executor::known_harness, source).is_err());
+    assert!(
+        script::requests(crate::workflows::executor::known_harness, source).unwrap()[0]
+            .check(crate::workflows::executor::known_harness)
+            .is_err()
+    );
 }
 
 #[test]
@@ -662,7 +667,7 @@ fn a_drawable_project_script_keeps_local_triggers_when_saved_and_restored() {
     fs::create_dir_all(&dir).unwrap();
     let file = dir.join("verify.js");
     let script = "export const meta = {name:'Verify'}\nawait approval('Continue?')\nreturn ''";
-    assert!(crate::workflows::script::draws(script).unwrap());
+    assert!(crate::workflows::script::draws(crate::workflows::executor::known_harness, script).unwrap());
     fs::write(&file, script).unwrap();
     let preview = super::project::review(&db, &root, "verify.js", None).unwrap();
     let approved = super::project::review(&db, &root, "verify.js", preview["digest"].as_str()).unwrap();

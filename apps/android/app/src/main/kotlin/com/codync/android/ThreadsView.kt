@@ -197,6 +197,7 @@ private data object ThreadsPage
     val sections = threadSections(roster, { it.bot }, { "${it.state.computer.id}/${it.bot.id}" }, { it.state.hostName }, grouping, byActivity, botStatus)
     val line: @Composable (ThreadRow<WorkingBot>, String, Dp, Boolean) -> Unit = { row, label, indent, planMark -> ThreadLine(row, label, indent, planMark, accounts, { question = it }, { naming = it }, openThread) }
     val scroll = rememberScrollState()
+    ReturnsToStart { scroll.animateScrollTo(0) }
     OlderThreadsPaging(roster, accounts, scroll, more)
     // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()

@@ -2,7 +2,7 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// One computer's usage (the Usage sheet, from the Settings tab's Usage card): its name, what its agents have used, and behind a button
+/// One computer's usage (`UsageSheet` shows it): its name, what its agents have used, and behind a button
 /// which agents show and in what order. A `List` for the system's reordering, in edit mode only while arranging,
 /// which is what limits a drag to the handle.
 struct UsageView: View {
@@ -128,7 +128,7 @@ private struct Mascot: View {
     }
 }
 
-/// The Settings tab's Usage card: each shown agent's tightest limit (the weekly one, most often) as a bar, so how much
+/// Settings' Usage card: each shown agent's tightest limit (the weekly one, most often) as a bar, so how much
 /// is left shows without opening anything; a tap opens the whole Usage sheet.
 struct UsageSummary: View {
     @Environment(BotStore.self) private var model

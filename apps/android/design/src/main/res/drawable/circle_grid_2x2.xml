@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SF Symbols' circle.grid.2x2, in the lines of the bot mark beside it on the row of tabs; Material Symbols has none. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FF000000" android:strokeWidth="2"
+        android:pathData="M3.8,7a3.2,3.2 0,1 0,6.4 0a3.2,3.2 0,1 0,-6.4 0z M13.8,7a3.2,3.2 0,1 0,6.4 0a3.2,3.2 0,1 0,-6.4 0z M3.8,17a3.2,3.2 0,1 0,6.4 0a3.2,3.2 0,1 0,-6.4 0z M13.8,17a3.2,3.2 0,1 0,6.4 0a3.2,3.2 0,1 0,-6.4 0z" />
+</vector>

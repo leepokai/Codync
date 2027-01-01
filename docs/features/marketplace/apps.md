@@ -18,11 +18,13 @@ endpoint as a custom connector with `x-consumer-api-key: ck_…`.
 | Composio's connector, working and on for the bot | No card: it is told to connect the app with that connector's tools |
 | The same, but the running session opened without its tools (Composio was connected since) | No card: the tools come with the chat's next turn, which starts by itself (`status: readyNextTurn`) |
 | The connector, but signed out, or off for the bot | A card for the connector. Connect signs in where needed and turns it on for the bot |
-| The connector, its key refused | A card with a field for a new key (a `secret` request for the header that holds it) |
+| The connector, its key refused | A card with a field for a new key (a `secret` request for `x-consumer-api-key`, else for the connector's only header) |
 | No Composio | A card to install the connector from the registry |
 | A saved [Platform key](#the-platform-key) | A card for the app itself, whose sign-in the host starts (`composioConnect`) |
 
-- The connector counts however it was added: from the registry, or by its URL (`composio::installed`).
+- The connector counts however it was added: from the registry, or by its URL (`composio::installed`). Working means that
+  no sign-in is missing and that its server didn't refuse it last (`health::needs_reconnect`): one saved with neither a
+  sign-in nor a key counts too, until the server refuses it.
 - The card for the connector is an ordinary connection or secret request, so every client can complete it. Its text is
   the bot's own reason, and the bot is told to connect the app once it is resumed.
 - Whether the session has the tools is what it opened with (`market::told::has_tools`). One without them restarts with
@@ -30,16 +32,18 @@ endpoint as a custom connector with `x-consumer-api-key: ck_…`.
   session: one that still has none gets the card, so a chat never goes round by itself.
 - A thread uses its bot's connectors, so the bot's list decides, and a completed card turns the connector on for the bot.
   Its task ends with the turn that asked, and a completed card takes it up again (`work::resume`, for every
-  [request card](../connector-credentials.md#conversation-requests)). Through 2.67.0 Connect failed there with "unknown
-  bot" (`connection_request_failed` with `actor_gone`). When the tools come with the next turn, the task isn't over before
-  that turn: the message that starts it counts as one that waits (`Store::queued_messages`).
+  [request card](../connector-credentials.md#conversation-requests)), at once and past
+  [`maxThreads`](../work.md#the-dispatcher) too. Where the task reports stays as it was, unlike after a message the user
+  writes there. Through 2.67.0 Connect failed with "unknown bot" (now `connection_request_failed` with `actor_gone`).
+  When the tools come with the next turn, the task isn't over before that turn: the message that starts it counts as one
+  that waits (`Store::queued_messages`).
 - **Through 2.67.0 every computer posted the last kind of card.** Without a key nothing could complete it, whatever the
   user did in Extensions, so it kept *Needs you* on until its 24 hours were over (#1907). A sign-in that can't start for
   that reason is `app_connect_failed` with `no_key` ([analytics events](../../reference/analytics-events.md)).
 
 ## The Platform key
 
-Before 2.22.1 the user pasted a Composio Platform API key in Extensions, and the host itself connected apps and ran
+Through 2.22.1 the user pasted a Composio Platform API key in Extensions, and the host itself connected apps and ran
 their tools for the bots. The Apps shelf and the field for the key are gone. A computer that saved one keeps its
 connected apps (connectors named `composio-<app>`, the built-in `composio` MCP server) and the cards for more of them.
 Platform keys (`ak_…`, sent as `x-api-key`) and consumer keys (`ck_…`) are not interchangeable.
@@ -47,3 +51,22 @@ Platform keys (`ak_…`, sent as `x-api-key`) and consumer keys (`ck_…`) are n
 An installed connector's id can start with `composio-` too: one named "Composio MCP" is `composio-mcp`. Ask
 `composio::toolkit_of` which of the two an id is, never the prefix alone. Through 2.67.0 the host took such a connector
 for a connected app, so its card could not be completed, its page didn't open and Remove failed.
+
+## Limits
+
+- **A Platform key Composio no longer accepts can't be replaced.** The app's card can't be completed and a connected app
+  can't be removed: both answer "Composio did not accept the API key. Reconnect in Extensions." (`composio/api.rs`), where
+  no app has a field for the key. Only *Reset saved credentials* clears it, with everything else in the
+  [vault](../connector-credentials.md#storage) (a Codync Cloud computer has no such reset). From then on a bot's request
+  asks for the connector.
+- **A card that installs Composio takes only the registry's.** Adding Composio by its URL while the card waits doesn't
+  complete it (`requests::finish`: "this connector does not match the request"), and its Connect would add the registry's
+  beside it. A bot that asks again is answered by what the computer has by then; the first card expires after its 24 hours.
+- **The prefix still decides in one place**, `tools_change::Change::of`: "Composio MCP" turned on in a bot's settings
+  reaches its session at once, as an app does, where another connector may
+  [wait](../context-and-memory/changes-in-a-session.md#a-tool-given).
+- **A connector with a connected app's id hides that app** ("Composio Slack", with Slack connected by the key): the app's
+  page and Remove reach the connector until that is removed.
+- **Unverified: what follows Composio's sign-in page**, for want of a test account; a local MCP server stood in for
+  Composio. By [its docs](https://docs.composio.dev/docs/composio-connect) (read 2027-01-01) the agent gives the user a
+  link to approve the first time it needs an app.

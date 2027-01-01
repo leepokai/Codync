@@ -644,7 +644,7 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
   idle* on, a TTL that can hold its condition, an agent that can reopen its session), or in a thread or group chat once
   its cache is gone (`Actor::tools_wait`); else it restarts now as well
   (`agent::bot::tools_change`,
-  `market::told`). A Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`) comes at once on every agent. An edit to a
+  `market::told`). A Composio app turned on restarts it at once on every agent: no warm patch lists apps. A connection the bot asked for (`request_connection`, `request_app`) comes at once on every agent. An edit to a
   connector the bot has on restarts that one too, once its turn ends, told the conversation so far ([connector
   credentials](connector-credentials.md)).
 - **Warm reopen.** An agent stopped while its session's cache still holds (its idle stop, a crash, a host restart)

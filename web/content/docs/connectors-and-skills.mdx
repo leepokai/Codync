@@ -61,7 +61,9 @@ Everything you enter is saved on that computer only. A command or URL can't reus
 
 Composio is in the featured connectors. Add it and sign in to your Composio account; no API key is needed. Your bots can then find and connect apps such as Gmail or Slack through Composio's own tools. If a bot needs an app before you've added Composio, it asks you to connect Composio with a card in the chat.
 
-If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`.
+If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`. A card that's already asking you to connect Composio only takes the one from the featured connectors: ask the bot again and it uses yours, and the old card expires after 24 hours.
+
+If you used Composio in an old version of Codync, this computer may still have a Composio API key saved. Bots then ask for each app with its own card ([below](/docs/connectors-and-skills#when-a-bot-asks-you)). If Composio no longer accepts that key, you can't complete those cards or remove the apps connected with it, and no app has a place to enter a new one. **Reset** next to **Saved credentials** clears the key, along with everything else saved there ([how](/docs/connectors-and-skills#where-credentials-are-kept)). After that, bots ask for Composio itself.
 
 ## When a bot asks you
 

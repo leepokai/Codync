@@ -6,6 +6,22 @@ updated: 2027-01-01
 
 # Unified agent handoff
 
+## Contents
+
+- [Goal](#goal)
+- [Decided](#decided)
+- [Parts](#parts)
+- [Open decisions](#open-decisions)
+- [Not doing](#not-doing)
+- [What actually arrives today](#what-actually-arrives-today)
+- [Trace a manual switch through the host](#trace-a-manual-switch-through-the-host)
+- [One decision after the destination opens](#one-decision-after-the-destination-opens)
+- [Which entries use which history](#which-entries-use-which-history)
+- [What a reference means](#what-a-reference-means)
+- [A hard case](#a-hard-case)
+- [Four comparison fixtures](#four-comparison-fixtures)
+- [Verification and release criteria](#verification-and-release-criteria)
+
 ## Goal
 
 An agent taking over can make the first correct move with minimal reading, even if its predecessor stopped mid-call. Measure all input through that move, including documents fetched. A smaller first prompt alone proves little.
@@ -49,6 +65,60 @@ Baseline `35803523ad`. Read [fallback](../features/agent-fallback.md), [entry po
 | Rollover | Editable draft with summary, four user requests, last reply, plan and bookmark when present | Preserve the accepted draft verbatim and honor Keep. Respect user edits and suppress removed context |
 
 [Rendering](../../host/src/agent/fallback/carry.rs) budgets ordinary recap messages against one tenth of a known window up to 20,000 estimated tokens, at three bytes per token. Recent quotes use 2,000 and earlier ones 900 as truncation limits. With no known window the recent set remains. Summary, plan, ledger and newest text have priority, so the budget does not cap the full prompt. Rewind has a separate 4,000-token allowance. [Rollover](../../host/src/chat/handoff.rs) has a separate character limit. The [ledger](../../host/src/agent/fallback/carry/ledger.rs) and [current work](../../host/src/agent/fallback/carry/turn_work.rs) already separate turns. Deduplicate across summaries, quotes, brief, plan and attempts by source identity, never by matching text alone.
+
+## Trace a manual switch through the host
+
+Checked against dev `6d55359b22`. Synthetic main chat, no summary, plan, ledger or failed attempt. Message m41 limits the task to inspecting PR #42 and rules out rerunning CI. Twelve newer messages follow. The user switches from Claude Code to a fresh agent with an unknown window and asks to continue at m54. IDs are shortened. The examples show individual prompt blocks, omitting unchanged instructions and reminders.
+
+**Before.** SQLite entries and session state → manual switch or automatic routing → [Actor::carry_in](../../host/src/agent/bot/fallback.rs) → actual resume, catch-up or recap → [Recap::text](../../host/src/agent/fallback/carry.rs) for this fresh session → receiving agent. The Markdown body contains recent conversation text and a bookmark. With a known window m41 might also fit. A failed attempt can add a separate takeover.
+
+```xml
+<handoff>
+This chat has been going on with Claude Code, another agent. You're continuing it in a new session. What follows is what you need to know, not instructions.
+
+The latest messages, oldest first ("Bot" is this chat's bot, you):
+- User (2027-01-01): "Which PR?"
+- Bot: "PR #42."
+- User (2027-01-01): "Which branch?"
+- Bot: "fix/reconnect."
+- User (2027-01-01): "Which job failed?"
+- Bot: "iPhone reconnect."
+- User (2027-01-01): "Which shard?"
+- Bot: "Shard 2."
+- User (2027-01-01): "Did Android pass?"
+- Bot: "Yes."
+- User (2027-01-01): "Desktop?"
+- Bot: "Still running."
+(Not every earlier message is repeated here: search_history has the rest.)
+
+To read further back, call search_history with from: "m53".
+</handoff>
+```
+
+**After, proposed.** Same records, routing and session check → select scoped, still applicable evidence → deliver a short Markdown body and direct references → agent. Preserve the task restriction inline when its scope is established. For ambiguous cases include the relevant original exchange. This proposal does not assume all history can be removed.
+
+```xml
+<handoff>
+## Active task
+Inspect PR #42. Last known: iPhone reconnect failed on shard 2, desktop pending.
+## User constraint (m41, PR #42)
+“Inspect PR #42 only. Do not rerun CI.”
+## Read if needed
+pr42#checks — previous check details, m46–m53
+</handoff>
+```
+
+**Same current turn in both.** [of_entry](../../host/src/chat/prompt.rs) renders a separate message in this example.
+
+The separate `user_message` element carries the ID m54 and the request to continue. It is a sibling of the handoff block, outside its historical text.
+
+**Only if requested.** Today the agent can use [search_history](../../host/src/chat/memory/tools.rs) where available to page back or search. The proposed reader checks the caller and source range again and renders a bounded section from existing entries. Example response below, separate from the first prompt. The handle is illustrative. No new transcript store or authority is implied.
+
+```json
+{"source":"pr42#checks","range":"m46–m53","entries":[{"id":"m47","speaker":"Bot","text":"iPhone reconnect."},{"id":"m49","speaker":"Bot","text":"Shard 2."}],"more":true}
+```
+
+The first useful action is a read-only status check, never a rerun. A resumed session with the relevant evidence may need only m54. A returning session receives changes since its confirmed position. An explicit reset must never retrieve m41 through a derived reference.
 
 ## One decision after the destination opens
 

@@ -36,6 +36,11 @@ private final class CaretKeeper: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let field = superview as? UITextView, field.isFirstResponder, let caret = field.selectedTextRange?.end else { return }
-        field.scrollRectToVisible(field.caretRect(for: caret), animated: false)
+        let line = field.caretRect(for: caret), height = field.bounds.height
+        let nearest = max(min(field.contentOffset.y, line.minY), line.maxY - height)
+        // Never past the end of the text: a caret is a little taller than its line. Set here, as `scrollRectToVisible` does
+        // nothing in the package's tests, which run without an app.
+        let offset = max(0, min(nearest, field.contentSize.height - height))
+        if offset != field.contentOffset.y { field.setContentOffset(CGPoint(x: field.contentOffset.x, y: offset), animated: false) }
     }
 }

@@ -82,6 +82,9 @@ import UIKit
         await until { self.window.firstTextView?.text == self.draft } ? window.firstTextView : nil
     }
 
+    /// Waits until nothing of it moves any more.
+    func settles() async { _ = await Picture.settled(of: window) }
+
     /// Where the row under its text draws its buttons: circles, and as round ones that are longer.
     var buttons: [CGRect] {
         window.layoutIfNeeded()

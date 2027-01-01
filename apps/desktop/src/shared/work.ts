@@ -282,6 +282,9 @@ export interface ThreadModel {
   options: Record<string, string>
 }
 
+export const sameModel = (a: ThreadModel, b: ThreadModel) =>
+  a.id === b.id && [...new Set([...Object.keys(a.options), ...Object.keys(b.options)])].every((o) => a.options[o] === b.options[o])
+
 /** What a thread's model panel changes in its footer (`setThreadOptions`): one of them, or `follow` to drop what it keeps
  *  of its own. */
 export type ThreadOptions = { mode: string } | { fastMode: boolean } | { compaction: CompactionThreshold } | { follow: true }

@@ -275,8 +275,12 @@ function ChatSplitView() {
   const [picked, setPicked] = useState<ThreadPick | null>(null)
   // The bot a new thread starts with, where the user chose one; the page it starts from shows with no thread picked.
   const [starting, setStarting] = useState<BotRef | null>(null)
+  const [opening, setOpening] = useState(0)
   const startThread = (ref: BotRef | null) => {
+    // Each + opens the page anew, but for one whose thread is on its way: that one waits for the answer and shows it.
+    if (!picked && stores.some((s) => s.startingThreads)) return
     setStarting(ref)
+    setOpening((n) => n + 1)
     setPicked(null)
   }
   const [windowSize, setWindowSize] = useState({ width: window.innerWidth, height: window.innerHeight })
@@ -711,7 +715,7 @@ function ChatSplitView() {
       {page === 'threads' ? (
         <main className="detail">
           <WindowBarSlots.Provider value={{ title: barTitle, end: barEnd }}>
-            <ThreadDetail roster={threadRoster} picked={picked} pick={setPicked} starting={starting} start={setStarting} openChat={(ref) => { app.select(ref); setPage('bots') }} />
+            <ThreadDetail key={opening} roster={threadRoster} picked={picked} pick={setPicked} starting={starting} start={setStarting} openChat={(ref) => { app.select(ref); setPage('bots') }} />
           </WindowBarSlots.Provider>
         </main>
       ) : page === 'browser' ? (

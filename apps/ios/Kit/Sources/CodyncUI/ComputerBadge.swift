@@ -41,7 +41,7 @@ public struct ComputerBadge: View {
         }
     }
 
-    private static func symbol(_ device: String?) -> String {
+    static func symbol(_ device: String?) -> String {
         switch device {
         case "laptop": "laptopcomputer"
         case "macmini": "macmini"

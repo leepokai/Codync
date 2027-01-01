@@ -278,6 +278,14 @@ import kotlinx.coroutines.launch
     steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
     placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, modifier: Modifier = Modifier, send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
+    // A new thread may go to another computer under its box, which then holds what was written for that one.
+    var filledFrom by remember { mutableStateOf(store) }
+    LaunchedEffect(store) {
+        if (filledFrom === store) return@LaunchedEffect
+        filledFrom = store
+        val draft = store.state.value.drafts[draftKey]?.text.orEmpty()
+        if (!text.text.contentEquals(draft)) text.setTextAndPlaceCursorAtEnd(draft)
+    }
     val capsuleCommands = bot?.let { SlashCommands.all(it, state, inThread = true) }.orEmpty()
     CommandEdits(text, draftKey, capsuleCommands) { store.editDraft(draftKey, it) }
     val slash = if (bot != null) text.slashTrigger() else null

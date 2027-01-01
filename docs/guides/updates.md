@@ -34,8 +34,8 @@ preference asks for it). A check the person starts that finds nothing new opens 
 
 While a release is available, an **Update** badge sits at the bottom of the chat window's
 rail, above **Settings** (`UpdateBadge` in `NavRail.tsx`). One click restarts into the release
-(`updates.install()`): straight away when it is staged, otherwise once its download
-finishes, without a second click. Codync stays usable while it downloads; the badge fills a
+(`updates.install()`): straight away when it is staged, otherwise as soon as it is,
+without a second click. Codync stays usable while it downloads; the badge fills a
 ring with the progress, then spins while the app restarts. The badge disappears once Codync
 runs the latest version. What happens from the finished download on, and what the app says and does
 when the release isn't in place after it: [installing the desktop app's update](updates/desktop-install.md).

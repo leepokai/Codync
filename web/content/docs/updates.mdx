@@ -17,13 +17,13 @@ Both offer the same controls:
 | --- | --- |
 | **Check for updates** | Checks now and downloads a newer release if there is one; the button shows the progress. When you already have the newest version, a dialog says so. |
 | **Update to** and the version | Takes its place when a release was found but isn't downloaded: automatic download is off, the download failed, or that version didn't install before. Downloads it. |
-| **Restart to update** | Appears once the release is ready to install. Restarts Codync into the new version. |
+| **Restart to update** | Appears once the release is ready to install; a Mac first checks the download, which takes some seconds. Restarts Codync into the new version. |
 | **Automatically check for updates** | The daily check. |
 | **Automatically download and install** | Downloads releases on its own and installs them when Codync is idle. |
 
 While a release is available, an **Update** button also appears in the bar of icons at the left of the window, above **Settings**. One click downloads it (a ring shows the progress, and Codync stays usable) and restarts into it.
 
-A finished download never quits the app by itself. Automatic installation waits until no Codync window is in front, you haven't used the keyboard or mouse for ten minutes, and the restart would interrupt no bot ([what an update waits for](#what-an-update-waits-for)). A downloaded update also installs when you quit Codync. On macOS and Windows, quitting the app also stops its bundled host ([Quitting Codync stops it](/docs/troubleshooting#quitting-codync-stops-it)).
+A finished download never quits the app by itself. Automatic installation waits until no Codync window is in front, you haven't used the keyboard or mouse for ten minutes, and the restart would interrupt no bot ([what an update waits for](#what-an-update-waits-for)). An update that's ready also installs when you quit Codync. On macOS and Windows, quitting the app also stops its bundled host ([Quitting Codync stops it](/docs/troubleshooting#quitting-codync-stops-it)).
 
 The exception is **Update now** chosen for this computer on another device (see [below](#when-the-phone-and-computer-versions-dont-match)): the app then downloads the release, even with automatic download off, and restarts into it in the background as soon as that interrupts no bot, without waiting for you to step away.
 
@@ -107,7 +107,7 @@ Codync says so when an update didn't install and it's still on the old version: 
 
 If it asks you to move Codync to the **Applications** folder, you opened it from the disk image or from Downloads, where a Mac app can't replace itself. Quit Codync, drag it to **Applications**, open it there and update again.
 
-When a download you started fails, for example because you're offline, only **Settings → Updates** shows the error. Choose **Retry** there.
+When a check or download you started fails, for example because you're offline, only **Settings → Updates** shows the error. Choose **Retry** there.
 
 If trying again doesn't help:
 

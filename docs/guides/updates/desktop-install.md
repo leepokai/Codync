@@ -8,6 +8,10 @@ How `apps/desktop/src/main/updates.ts` gets from a finished download to the new 
 `ship-it.ts` beside it). How it finds and downloads one, and when it may install by itself:
 [the desktop app](../updates.md#desktop-app).
 
+The version being replaced does it, and is the one that notices when the release isn't in place. So a change here takes
+effect from the update after the one that brings it: an update from 2.67.0 or older still goes as *Until 2.67.1* says
+below, and says nothing when the release isn't in place afterwards.
+
 ## Contents
 
 - [Ready to install](#ready-to-install)
@@ -26,8 +30,10 @@ own event counted on macOS too: a restart asked for in those seconds stopped the
 release macOS refused it waited for good, on **Restarting…**, with no phone reaching the computer.
 
 Once it is ready, macOS installs it whenever the app quits, however it quits: its installer (ShipIt) already waits for
-that. So a release that must not install on the way out is never downloaded. Quitting while macOS still unpacks
-installs nothing and counts as no failure: the next start says nothing, and the next check finds the release again.
+that. So a release that must not install on the way out is never downloaded. A signal (`kill`) then ends the app
+without its `before-quit`: macOS installs the release all the same, but the host keeps running and no install is
+recorded, so one that fails goes unsaid. Quitting while macOS still unpacks installs nothing and counts as no failure:
+the next start says nothing, and the next check finds the release again.
 
 ## Stopping the host
 
@@ -77,8 +83,9 @@ sooner; it doesn't install the release by itself meanwhile. Then:
   it is always `other`.
 - **It is said and offered again**: the Update badge is there at once, and its tooltip, **Settings → Updates** and the
   menu bar's Updates menu say that the update didn't install. Only someone who chose the update (**Restart to update**
-  or the badge) gets a dialog too, `UpdateNotInstalled`, with **Try again**. All of this stays while the app checks by
-  itself, also when that check fails, until one finds another release or none.
+  or the badge, kept over the restart in `updateRelaunchInFront`) gets a dialog too, `UpdateNotInstalled`, with
+  **Try again**. All of this stays while the app checks by itself, also when that check fails, until one finds another
+  release or none.
 - **It isn't installed by itself again**, also after another start (`updateFailed`), or the app would close every day
   for nothing. It isn't even downloaded, since macOS installs what it has on the next Quit. **Update**, **Check for
   updates** and another device's request try it again; after **Check for updates** it still waits for **Restart to
@@ -119,11 +126,13 @@ into `ElectronAsarIntegrity`, and sign it ad hoc with the published app's own re
 (`codesign --force --sign - --preserve-metadata=entitlements -r="designated => …"`, read with `codesign -d -r-`).
 macOS's installer holds the release against that requirement, so this takes no Apple key and only a really signed
 release installs. Then let it update from the public Dev feed: opened from a read-only disk image, macOS refuses the
-release; in a folder that can't be written once it is ready, the swap fails.
+release; in a folder that can't be written once it is ready, the swap fails. Quit it from its own menu: a signal skips
+[what the app does on the way out](#ready-to-install).
 
-Unverified in a packaged app (2027-01-01): Codync's own Quit with a release ready (the walk ended the app with a
-signal), the menu bar's Updates menu after a failure, and on Windows and Linux any update that doesn't install, which
-only unit tests stand in for.
+Walked that way on macOS (2027-01-01): a refused release, a failed swap and the retry that then installs it, **Update**
+pressed while the release downloads, Codync's own Quit while macOS unpacks and with a release ready, and the menu bar's
+Updates menu after both failures. Unverified: on Windows and Linux, any update that doesn't install; only unit tests
+stand in for it.
 
 The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed

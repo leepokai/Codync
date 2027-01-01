@@ -79,7 +79,8 @@ cargo add codync-agent --features usage
   its binary or npm package; **`node`** provides a Node.js for npm agents on a computer without one.
 - **`acp`** speaks the Agent Client Protocol (JSON-RPC on stdio) to a started agent: what it can do (`Capabilities`),
   a session's controls (`Session`: prompt, cancel, steer) and why a turn ended (`StopReason`), and it tells failures
-  apart (signed out, exited, timed out, a model or mode it lacks), with the sign-in methods it advertises (`acp::auth`),
+  apart (signed out, exited, timed out, a model or mode it lacks; `acp::failure_words` reads what failed from a provider's
+  own words where the adapter names no category), with the sign-in methods it advertises (`acp::auth`),
   the models it offers and their settings (`acp::models`), Claude's session `_meta` (`acp::claude`) and
   CodeBuddy's extensions (`acp::codebuddy`: the error a refused prompt hides, its sign-in page, who is signed in);
   start oh-my-pi through `acp::first_session` (`turn(backend)` before `Acp::spawn`, then `Acp::until_session`), or two

@@ -13,7 +13,6 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 |---|---|---|
 | [Android parity and acceptance](android-app.md) | 2027-01-01 | Read before you change the Android app's parity with the iPhone's, or check the app on a real phone. |
 | [Phone navigation: three tabs, a drawer and a card page](phone-navigation.md) | 2027-01-01 | Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved. |
-| [Standalone workflow core](workflow-crate.md) | 2027-01-01 | Read before migrating workflow graph execution or script conversion out of the host. |
 | [Cloud review and CI automation](review-and-ci-flow.md) | 2026-12-31 | Read before you add a review, a scanner or a deploy to CI, to see what is built, planned and decided against. |
 | [Unified conversations](unified-conversations.md) | 2026-12-31 | Read before you work on what is left of unified conversations, or ask what was decided when talks between bots, threads and groups became one kind. |
 | [Bot messaging limits](bot-messaging-limits.md) | 2026-12-29 | Read before you add or change a limit on bots messaging each other, or when you ask what a limit protects against. |
@@ -38,6 +37,7 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 | Plan | Updated | When to read it |
 |---|---|---|
+| [Unified agent handoff](unified-handoff.md) | 2027-01-01 | Read before changing what an agent receives after fallback, a manual switch, a return or a session rebuild. |
 | [Cloud agent infra](cloud-agent-infra.md) | 2026-12-29 | Read before you work on roadmap track 4, cloud agents: its goal, open design questions and acceptance. |
 | [Web client](web-client.md) | 2026-12-28 | Read before you build Codync in a browser, or change what the desktop renderer, the relay or the cloud would need for it. |
 | [Windows remote screen](windows-remote-screen.md) | 2026-12-28 | Read before you build viewing and controlling a Windows computer from the phone. Not built. |

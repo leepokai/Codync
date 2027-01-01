@@ -12,11 +12,11 @@ way open with a sentence or two, read aloud like any reply and part of the call 
 
 ## On-device voice
 
-- `apps/ios/Kit/Sources/CodyncUI/Call/` (iPhone) and `apps/desktop/src/renderer/views/call/` (desktop): `CallView` (the call bar) over a `VoiceEngine`; `OnDeviceEngine` is the default audio loop. Both hear with Apple's recognizers, on the Mac in a helper: [on-device speech](on-device-speech.md).
+- `CodyncUI/Call/` (iPhone): `Call`, which the account keeps, and its `CallBar`; `views/call/` (desktop): `CallView`, the chat's. Each is over a `VoiceEngine`; `OnDeviceEngine` is the default audio loop. Both hear with Apple's recognizers, on the Mac in a helper: [on-device speech](on-device-speech.md).
 - Android: `CallBar` (`apps/android/app/.../VoiceControls.kt`) over the same `VoiceEngine` set, ported into `apps/android/core` (`VoiceEngine.kt`, `CloudSpeechEngine.kt`, `GeminiLiveEngine.kt`, `OpenAIRealtimeEngine.kt`, `Calls.kt`) with the phone's audio in the app (`VoiceAudioPorts.kt`, `WebRtcPeer.kt`). On device is `VoiceSession` (`LocalVoiceAudio.kt`): the call's language (Voice chat settings → Language, the phone's by default) is heard by Android's on-device recognizer on Android 13+, fed the call's own microphone (`PlatformSpeech.kt`; Android asks before downloading a language), with the bundled Vosk model for English where Android has none; each reply is read by an installed offline voice for the language it's written in, and a reply with no installed voice stays in chat with a notice; `VoiceService` (a microphone foreground service) holds audio focus and the Bluetooth/wired route for the call. Settings keys match the iPhone's (`callEngine`, `callMode.<provider>`, …).
-- UI follows Grok Bot: a floating capsule over the top of the chat (`ChatView` overlay), and the
-  chat stays readable and usable underneath. Left to right: the bot's avatar (pulses while
-  speaking; tap it to interrupt), a dotted level line (your voice while listening, a ripple while
+- UI follows Grok Bot: a floating capsule over the top of the chat, which stays readable and usable
+  underneath; on the phones [over every other page too](../design/ui-conventions/phone-navigation.md#a-call).
+  Left to right: the bot's avatar (pulses while speaking; tap it to interrupt), a dotted level line (your voice while listening, a ripple while
   the bot speaks, a slow breath while it works, a still row otherwise, always in the text color so a dark bot's line
   doesn't vanish on the dark bar; while the engine connects, an indeterminate progress
   line instead: a short segment gliding back and forth along a faint track, easing at both ends

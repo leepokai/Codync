@@ -1,10 +1,22 @@
 ---
-description: Read when changing the phones' row of tabs, the drawer (its swipe, its bar, when a list may move), what the Bots or the Threads tab opens on, what stands at the top right of a thread, what the Account sheet holds, or when a page opens empty on iPhone. The bot list's rows and the More tab have pages of their own.
+description: Read when changing the phones' row of tabs, the drawer (its swipe, its bar, when a list may move), what the Bots or the Threads tab opens on, what stands at the top right of a thread, where a call's bar stands, what the Account sheet holds, or when a page opens empty on iPhone. The bot list's rows and the More tab have pages of their own.
 ---
 
 # Phone navigation
 
 How the iPhone and Android apps are moved around in, one section for each part as it is built. What comes next: [the plan](../../plans/phone-navigation.md).
+
+## Contents
+
+- [The row of tabs](#the-row-of-tabs)
+- [The drawer](#the-drawer)
+- [The bot list](#the-bot-list)
+- [Bots](#bots)
+- [Threads](#threads)
+- [A thread's page](#a-threads-page)
+- [A call](#a-call)
+- [The Account sheet](#the-account-sheet)
+- [More](#more)
 
 ## The row of tabs
 
@@ -50,7 +62,7 @@ What the drawer holds on **Bots** and **More**: what a row says and what it leav
 
 ## Bots
 
-The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each account), or the list's first when there is none or its bot is gone. Two bots' own conversation is only read, so it never counts as the last chat. A computer the list shows that still sends its bots is waited for, since any of them may lead the list; one that can't be reached is not, as in [the list](phone-bot-list.md). What a notification, a link, a widget or a shortcut opens takes its place there, and a page that stood over the chat closes. Where it is the chat that shows already, Android opens it anew at its newest message and closes its sheet, and the iPhone leaves it as it is: a new page would end a call. Before there is a bot it offers to make the first one, or shows the update a computer waits for.
+The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each account), or the list's first when there is none or its bot is gone. Two bots' own conversation is only read, so it never counts as the last chat. A computer the list shows that still sends its bots is waited for, since any of them may lead the list; one that can't be reached is not, as in [the list](phone-bot-list.md). What a notification, a link, a widget or a shortcut opens takes its place there, and a page that stood over the chat closes. Where it is the chat that shows already, Android opens it anew at its newest message and closes its sheet, and the iPhone leaves it where the user was reading. Before there is a bot it offers to make the first one, or shows the update a computer waits for.
 
 **What has to be known first** stands under the chat's title (`NoticesOverChat`), so nobody has to open the drawer for it, where it stands too: a newer version of this app, and every other shown computer that waits for an update. The chat's own computer says so in the message box's place, and that this app is the one too old is said once. They take 320 at most, more of them scroll, and they give way to a keyboard.
 
@@ -58,7 +70,7 @@ The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each 
 
 **A page over the chat** (one of its threads, or two bots' conversation) stays there while another tab is in front, and closes when something opens a bot's chat. On iPhone it closes then, never behind the other tab: iOS doesn't finish closing a page on a `NavigationStack` that isn't on the screen, and the next page opened on it is empty but for Back, however the two changes are ordered or animated (iOS 27.2; [what was tried](https://github.com/leepokai/Codync/pull/1954)). So another chat brings a stack of its own (`.id` in `BotsTab`), and `apps/maestro/thread-header.yaml` walks away from a covered chat and back to it. Expect the same of every other stack; Android has none: `NavStack` draws the pages from the app's state.
 
-**What was asked for once** ends with the chat it was asked in: a call from a shortcut that still waits for its computer is dropped once another chat or tab is in front. On iPhone a call ends with the page it is on, so the row of tabs gives way while one is on. Android hands the app its first link again long after, on the way back from Recents; a bot's chat isn't opened by it a second time (`happenedOnce`), a workflow or a thread is.
+**What was asked for once** ends with the chat it was asked in: a call from a shortcut that still waits for its computer is dropped once another chat or tab is in front. Android hands the app its first link again long after, on the way back from Recents; a bot's chat isn't opened by it a second time (`happenedOnce`), a workflow or a thread is.
 
 ## Threads
 
@@ -74,6 +86,16 @@ The tab shows a thread, not a list: the one opened last (`lastThread`, kept for 
 ## A thread's page
 
 What can be seen of a thread stays in sight at its top right, on every phone and wherever the page was opened: its pull request's state on a glass button of its own, then one glass capsule with its plan, **Try again**, its account's usage as a ring, and **⋯**, each only where the thread has it. None of them moves into ⋯ or over the message box: of what a thread has open, only its bot's browser stands there. The title takes the room they leave; an iPhone whose bar has none for it shows it on a line of its own under the bar ([the title on the phones](../../features/work/in-the-apps.md#a-threads-page)). There is no ＋ among them: [a new thread](new-thread.md) starts from the list, or from a second tap on the tab. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which of its rows a place leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
+
+## A call
+
+A [call](../../features/voice-call.md) is the account's, not the chat's it began in (`AccountStore.call` on iPhone, `LocalCall` on Android): another tab, chat or thread leaves it alone. It ends with its bot, its computer or its account.
+
+- **Its bar** is at the top of every page (`CallBarSlot`): floating over a chat, a thread and a new one, where the messages run under it, and in a place of its own under the title everywhere else, where it would cover the first row. A sheet has none, since the page under it does.
+- **The bot on it** leads back to its chat, and there nowhere. While it speaks a tap cuts it short on every page: whoever taps then wants quiet first.
+- **One call at a time.** Another bot's chat has its **Call** as ever, which ends the call under way and begins its own; only the chat of the bot on the call has none. A call that a shortcut asks for ends the iPhone's present one too; Android opens that chat and stays on the call it has.
+
+`voice_call_left_chat` counts the calls that were taken along ([events](../../reference/analytics-events.md)).
 
 ## The Account sheet
 

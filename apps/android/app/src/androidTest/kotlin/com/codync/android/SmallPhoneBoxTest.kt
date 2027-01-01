@@ -25,6 +25,8 @@ import com.codync.android.core.ThreadSetup
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.threadDraftKey
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -95,6 +97,9 @@ class SmallPhoneBoxTest {
         under: Dp = UNDER_HEADER) {
         val store = previewStore()
         val key = thread?.let { threadDraftKey(bot.id, it.id) } ?: bot.id
+        // A thread's box goes by the words the store has.
+        runBlocking { store.state.first { !it.loading } }
+        compose.runOnUiThread { store.editDraft(key, draft) }
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = others + bot, entries = entries,
             historyEnd = mapOf(bot.id to HistoryEnd.Complete), drafts = mapOf(key to ComposerDraft(key, draft)),
             hello = thread?.let { buildJsonObject { put("threadModel", true) } },

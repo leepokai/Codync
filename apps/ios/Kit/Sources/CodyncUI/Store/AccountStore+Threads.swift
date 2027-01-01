@@ -81,7 +81,7 @@ public extension AccountStore {
     func begin(_ text: String, as choice: NewThreadChoice, on store: BotStore, setup: ThreadSetup?, wait: Duration = .seconds(10)) async throws {
         let (botId, taskId) = try await store.startThread(botId: choice.botId, text: text, setup: setup)
         // Words typed since are for the next one.
-        if store.composerDraft(for: BotStore.newThreadDraft) == text { store.setComposerDraft("", for: BotStore.newThreadDraft) }
+        store.clearComposerDraft(BotStore.newThreadDraft, sent: text)
         (lastNewThread, newThread) = (choice, nil)
         let began = ThreadReference(computerId: store.computer.id, botId: botId, name: .task(taskId))
         // The place is its own from now on: left meanwhile, the tab comes back to it.

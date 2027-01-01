@@ -742,9 +742,9 @@ mod tests {
         assert_eq!(counted(Action::Skipped(Skip::NearLimit), "quiet"), held);
     }
 
-    /// Bot `b1` with a working task on `thread-1` (`source`: its kind, none for its own), whose turn has made the
-    /// same call six times.
-    fn looping(source: Option<Value>) -> Arc<Hub> {
+    /// Bot `b1` with a working task on `thread-1` (`source`: its kind, none for its own), whose turn has shown nothing
+    /// yet.
+    fn working(source: Option<Value>) -> Arc<Hub> {
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let mut task = json!({"id": "i1", "title": "Work", "brief": "x", "status": "working", "order": 1,
@@ -757,6 +757,12 @@ mod tests {
             rt.status = BotStatus::Working;
             rt.started_at = Some(0);
         });
+        hub
+    }
+
+    /// [`working`], on a turn that has made the same call six times.
+    fn looping(source: Option<Value>) -> Arc<Hub> {
+        let hub = working(source);
         for _ in 0..LOOP {
             let call = json!({"title": "Read build.log", "status": "completed"});
             hub.store.insert_entry(&Lane::main("thread-1"), EntryKind::Tool, 1, &call).expect("a step");
@@ -811,14 +817,35 @@ mod tests {
         assert_eq!((task().status, task().failure), (Status::Failed, Some(crate::chat::work::Failure::NoReport)));
     }
 
-    #[test]
-    fn a_message_neither_keeps_a_hung_report_going_nor_starts_its_hour_over() {
-        let hub = looping(None);
-        tasks::change(&hub, "b1", |tasks| {
+    /// The task of `thread-1` owes its report.
+    fn owes_its_report(hub: &Hub) {
+        tasks::change(hub, "b1", |tasks| {
             tasks[0].settling = Some(phase::Settling::now(phase::SettleWhy::NoText));
             Ok(())
         })
         .expect("saved");
+    }
+
+    /// The turn before it ended without a word or a step, and what the thread was written is neither.
+    #[tokio::test]
+    async fn a_report_turn_that_never_showed_a_step_is_stopped_after_an_hour_too() {
+        let hub = working(None);
+        owes_its_report(&hub);
+        hub.store.insert_entry(&Lane::main("thread-1"), EntryKind::User, 1, &json!({"text": "x"})).expect("saved");
+        let mut sent = hub.attach_bot_for_test("thread-1");
+        let task = tasks::load(&hub.store, "b1").remove(0);
+        let goes_on = |now| hold_to_phase(&hub, "b1", &task, "thread-1", Some(Phase::Settling), 0, now);
+        let seen = now_ms();
+        assert!(goes_on(seen) && goes_on(seen + HOUR - 1));
+        assert!(sent.try_recv().is_err(), "it may still be at work");
+        assert!(!goes_on(seen + HOUR));
+        assert!(matches!(sent.try_recv(), Ok(Cmd::StopHung { step: 0 })));
+    }
+
+    #[test]
+    fn a_message_neither_keeps_a_hung_report_going_nor_starts_its_hour_over() {
+        let hub = looping(None);
+        owes_its_report(&hub);
         look(&hub, 0);
         let timed = || hub.work.watch.locked().reporting.get("thread-1").copied();
         let hangs = timed().expect("its turn should give the report");
@@ -827,13 +854,16 @@ mod tests {
         hub.store.insert_entry(&Lane::main("thread-1"), EntryKind::User, 2, &asks).expect("saved");
         look(&hub, 0);
         assert_eq!(timed(), Some(hangs), "timed from the same look, at the same step");
-        assert!(super::super::hung_at(&hub, "thread-1", hangs.0), "and stopped, however many wait behind it");
         // The bot's own turn runs, so the dispatcher starts nothing here.
         hub.set_runtime("b1", |rt| rt.status = BotStatus::Working);
         let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
-        super::super::finished(&hub, &thread, super::super::Outcome::Stopped);
+        let stopped = || super::super::finished(&hub, &thread, super::super::Outcome::Stopped);
+        stopped();
+        assert!(super::super::hung_at(&hub, "thread-1", hangs.0), "and stopped, however many wait behind it");
+        stopped();
         let settled = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "thread_settled");
-        assert_eq!(settled.map(|e| e["properties"]["action"].clone()).collect::<Vec<_>>(), ["hung"]);
+        let settled: Vec<_> = settled.map(|e| e["properties"]["action"].clone()).collect();
+        assert_eq!(settled, ["hung"], "counted once: the first one's user stopped it");
     }
 
     #[test]

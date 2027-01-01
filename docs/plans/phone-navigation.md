@@ -24,7 +24,8 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: That tab is called More and has four circles. Why: Extensions, with its four squares, is one of its cards, and two things can't share a name and a mark. The code's own names for its page (`ExtensionsTab`, `ExtensionsPage`) follow in the last part, so that the parts between keep to one name.
 - 2026-12-31: Settings and Computers are the first two rows of the account's sheet, which the avatar opens. Why: a phone's settings are opened once a month, and the avatar is where people look for them.
 - 2026-12-31: What moves keeps its name and icon: Computers opens Computer management, with its gear, as before. Why: people find a page by them, so a new name or icon is a change of its own, asked for on its own.
-- 2026-12-31: A bot's row in the drawer has its name, and a second line only while it works or needs the user. No time, last message or "Online"; a computer says something only when it can't be reached. Why: the row is there to find a bot, and the chat behind it says the rest.
+- 2026-12-31: A bot's row in the drawer has its name, and a second line only while there is something to know of it. No time, last message or "Online". Why: the row is there to find a bot, and the chat behind it says the rest.
+- 2027-01-01: Nothing else the bot list says goes: the pin, the symbol of a computer's route, *Connecting…*, what a bot is before its first message, the last words of a turn that failed, the moving mark of one that needs the user, and a pinned workflow's project, id, last run and arrow. Why: people find a row and see how it stands by them.
 - 2026-12-31: The two phone apps change together in every part. Why: they are one design.
 - 2026-12-31: The system `TabView` stays under the iPhone's own row of icons. Why: it keeps each tab's place and tells a chat when it is no longer on the screen, which is how messages are marked read; its own bar can't be drawn without its glass capsule.
 - 2026-12-31: The drawer and its gesture are ours on both phones. Why: iOS has no drawer, and Android's is a Material part, which this app doesn't use.
@@ -42,7 +43,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | A page of cards takes the place of the Workflows and Browser tabs, with one choice of computer for them; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | built | #1969 |
 | A search box over that row on More, for what its cards hold | open | |
-| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | open | |
+| The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | built | #1924 |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | open | |
 | A thread's top right as it was before #1915 | built | #1945 |

@@ -39,6 +39,7 @@ mod setup;
 pub mod shell;
 pub mod shim;
 pub mod skill_files;
+mod stdin;
 pub mod trust;
 pub mod turbo;
 #[cfg(feature = "usage")]
@@ -46,6 +47,8 @@ pub mod usage;
 mod user_config;
 pub mod warming;
 
+#[cfg(unix)]
+mod process_table;
 #[cfg(unix)]
 mod process_unix;
 #[cfg(windows)]

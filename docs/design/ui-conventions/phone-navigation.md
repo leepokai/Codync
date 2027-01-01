@@ -51,7 +51,7 @@ The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each 
 
 **A page over the chat** (one of its threads, or two bots' conversation) stays there while another tab is in front, and closes when something opens a bot's chat. On iPhone it closes then, never behind the other tab: iOS doesn't finish closing a page on a `NavigationStack` that isn't on the screen, and the next page opened on it is empty but for Back, however the two changes are ordered or animated (iOS 27.2; [what was tried](https://github.com/leepokai/Codync/pull/1954)). So another chat brings a stack of its own (`.id` in `BotsTab`), and `apps/maestro/thread-header.yaml` walks away from a covered chat and back to it. Expect the same of every other stack; Android has none: `NavStack` draws the pages from the app's state.
 
-**What was asked for once** ends with the chat it was asked in: a call from a shortcut that still waits for its computer is dropped once another chat or tab is in front. On iPhone a call ends with the page it is on, so the row of tabs gives way while one is on. Android hands the app its first link again long after, on the way back from Recents; a bot's chat isn't opened by it a second time (`happenedOnce`), a workflow or a thread is.
+**What was asked for once** ends with the chat it was asked in: a call from a shortcut that still waits for its computer is dropped once another chat or tab is in front. On iPhone a call ends with the page it is on, so the row of tabs gives way while one is on.
 
 ## A thread's page
 

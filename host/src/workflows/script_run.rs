@@ -986,7 +986,7 @@ mod tests {
     use crate::workflows::model::NodeKind;
     use crate::workflows::script::generate;
     use crate::workflows::script::tests::{DRAWN, NOT_DRAWN, canvas, saved, saved_over};
-    use crate::workflows::walk::tests::calls;
+    use codync_workflow::walk::fixtures::calls;
 
     #[test]
     fn the_lead_gets_notifications_even_without_a_current_definition() {
@@ -997,7 +997,7 @@ mod tests {
         });
     }
 
-    /// The calls `script` makes when it runs as a script, as `walk::tests::calls` writes them.
+    /// The calls `script` makes when it runs as a script, as `walk::fixtures::calls` writes them.
     fn scripted(script: &str, said: &str) -> Vec<String> {
         let mut made = Vec::new();
         let mut engine = Engine::start(&rewrite(script).unwrap(), r#"{"input":"go"}"#, None).unwrap();

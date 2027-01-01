@@ -471,7 +471,9 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
         // The row under the words first: where there is no room for all of them, they scroll.
         Row(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier.weight(1f, fill = false)) {
             BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8)
-                .canDoWith(Type.body.line()).then(field).then(sendKey).keepsSwipesWhileTyping(),
+                .canDoWith(Type.body.line()).then(field).then(sendKey).keepsSwipesWhileTyping()
+                // An artifact's page is read once the message about it is written; a chat's messages all along.
+                .then(if (fold == null) Modifier.keepsKeyboard() else Modifier.keepsKeyboardWhileScrolled { capsuleLayer.scroll.maxValue > 0 }),
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),

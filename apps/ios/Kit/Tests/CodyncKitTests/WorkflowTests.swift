@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import CodyncKit
 
-// Graphs match host/src/workflows/outline.rs and the shapes described for
+// Graphs match host/crates/workflow/src/outline.rs and the shapes described for
 // host/tests/fixtures/workflow-graph.json. That fixture file is not in the tree;
 // these cases are the same graphs, inlined.
 

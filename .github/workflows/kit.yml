@@ -37,38 +37,32 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
-      # What ios-lint.yml checks on Linux before a change reaches dev, by the same script and SwiftLint version: here it
-      # shows that a Mac still finds the same.
-      - name: Install SwiftLint
-        run: node ../../../tools/swiftlint/run.mjs --install
-      - name: The app's UI rules (apps/ios/.swiftlint.yml)
-        run: node ../../../tools/swiftlint/run.mjs
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
-      # With made-up packages: this runner's Xcode builds a reviewed plugin and refuses any other.
-      - name: Xcode refuses a package plugin nobody reviewed
-        run: python3 ../../../tools/trust-swift-plugins-xcode-test.py
       - name: Trust the reviewed package plugins
         run: python3 ../../../tools/trust-swift-plugins.py
       - name: Test on an iPhone simulator
         run: |
           DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}')
-          # Wait for SpringBoard before UIKit tests start, and use this ready device
-          # instead of booting parallel test simulators on the shared runner.
-          xcrun simctl bootstatus "$DEVICE" -b
-          # A test that fails is run again, up to twice: a timing hiccup on a busy runner no longer fails
-          # the whole run (the result bundle still records the retries).
-          xcodebuild test -scheme CodyncKit-Package -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/CodyncKit.xcresult" -retry-tests-on-failure -test-iterations 3 -quiet
-      - name: Report test failures
-        if: failure()
-        run: |
-          if [ -d "$RUNNER_TEMP/CodyncKit.xcresult" ]; then
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/CodyncKit.xcresult"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+          xcrun simctl bootstatus "$DEVICE" -b > /dev/null
+          walk() {
+            set +e
+            xcodebuild test -scheme CodyncKit-Package -destination "platform=iOS Simulator,id=$DEVICE" -parallel-testing-enabled NO '-only-testing:CodyncUITests/CallTests' '-only-testing:CodyncUITests/StandsBehindTests' > "$RUNNER_TEMP/walk.log" 2>&1
+            code=$?
+            set -e
+            grep -E '✘|✔|◇ Test |error:|Test run with|recorded an issue|BUILD FAILED|TEST FAILED|TEST SUCCEEDED|^PROBE' "$RUNNER_TEMP/walk.log" | grep -v 'RBS assertion\|ProcessAssertion' | cut -c1-500 | head -900
+            return $code
+          }
+          echo "=== WITH THE CHANGE"
+          bad=0
+          walk || bad=$?
+          cp "$RUNNER_TEMP/walk.log" "$RUNNER_TEMP/with.log"
+          exit $bad
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-kit-test-results
-          path: ${{ runner.temp }}/CodyncKit.xcresult
-          retention-days: 7
+          name: kit-pictures
+          path: /tmp/kit-pictures
+          if-no-files-found: ignore

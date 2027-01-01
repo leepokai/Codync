@@ -1,6 +1,6 @@
 //! Custom connectors: a command line or a URL the user describes and names.
 
-use super::{Connector, add_connector, connectors, ensure_name_available, oauth, unique_id};
+use super::{Connector, add_connector, connectors, ensure_name_available, new_id, oauth};
 use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -22,7 +22,7 @@ pub(super) async fn custom(name: &str, b: &Value, all: &[Connector]) -> Result<C
         v.as_object().into_iter().flatten().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned()))).collect()
     };
     let mut c = Connector {
-        id: unique_id(name, &all.iter().map(|c| c.id.clone()).collect::<Vec<_>>()),
+        id: new_id(name, all),
         name: name.to_owned(),
         description: b["description"].as_str().unwrap_or_default().to_owned(),
         registry_name: None,

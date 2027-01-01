@@ -37,6 +37,8 @@ import Testing
 /// A computer as the search asks it, which answers nothing while it is away.
 @MainActor private final class AskedComputer {
     var away = false
+    /// What the registry finds for any words: the connectors on each of its pages, by name.
+    var pages = [["pdf"]]
     private(set) var asked: [String] = []
 
     func skills() throws -> [MarketSkill] {
@@ -46,39 +48,97 @@ import Testing
     }
 
     func connectors(search: String, cursor: String?) throws -> (items: [MarketConnector], next: String?) {
-        asked.append(search)
+        asked.append(search + (cursor ?? ""))
         if away { throw HostError.unreachable }
-        return ([MarketConnector(name: "io.example/\(search)", title: search, options: [])], nil)
+        let page = cursor.flatMap(Int.init) ?? 0
+        return (pages[page].map { MarketConnector(name: "io.example/\($0)", title: $0, options: []) }, page + 1 < pages.count ? "\(page + 1)" : nil)
     }
+}
+
+@MainActor private extension MoreAnswers {
+    /// Everything a computer is asked as `words` are typed.
+    func ask(_ words: String, _ computer: AskedComputer) async {
+        await loadSkills(fetch: computer.skills)
+        await search(words, fetch: computer.connectors)
+    }
+
+    func names(_ words: String) -> [String] { connectors(for: words).map(\.title) }
 }
 
 @MainActor @Test func whatAComputerCouldntAnswerWhileAwayIsAskedAgainOnceItIsBack() async {
     let computer = AskedComputer(), answers = MoreAnswers()
     computer.away = true
-    await answers.loadSkills(fetch: computer.skills)
-    await answers.search("pdf", online: false, fetch: computer.connectors)
+    await answers.ask("pdf", computer)
     #expect(!answers.waits(for: "pdf") && answers.error == HostError.unreachable.localizedDescription)
 
     computer.away = false
-    await answers.loadSkills(fetch: computer.skills)
-    await answers.search("pdf", online: true, fetch: computer.connectors)
-    #expect(answers.skills.map(\.id) == ["pdf"])
-    #expect(answers.connectors.items.items.map(\.id) == ["io.example/pdf"])
+    await answers.ask("pdf", computer)
+    #expect(answers.skills.map(\.id) == ["pdf"] && answers.names("pdf") == ["pdf"])
     #expect(!answers.waits(for: "pdf") && answers.error == nil)
 }
 
 @MainActor @Test func whatTheSearchFoundStaysWhenItsComputerGoesAwayAndComesBack() async {
     let computer = AskedComputer(), answers = MoreAnswers()
-    await answers.loadSkills(fetch: computer.skills)
-    await answers.search("pdf", online: true, fetch: computer.connectors)
+    await answers.ask("pdf", computer)
 
     for away in [true, false] {
         computer.away = away
-        await answers.loadSkills(fetch: computer.skills)
-        await answers.search("pdf", online: !away, fetch: computer.connectors)
-        #expect(answers.skills.map(\.id) == ["pdf"])
-        #expect(answers.connectors.items.items.map(\.id) == ["io.example/pdf"])
+        await answers.ask("pdf", computer)
+        #expect(answers.skills.map(\.id) == ["pdf"] && answers.names("pdf") == ["pdf"])
         #expect(!answers.waits(for: "pdf") && answers.error == nil)
     }
     #expect(computer.asked == ["skills", "pdf"], "nothing it answered is asked again")
+}
+
+@MainActor @Test func whatWasFoundForOtherWordsIsNoResultOfTheOnesTypedNow() async {
+    let computer = AskedComputer(), answers = MoreAnswers()
+    await answers.ask("pdf", computer)
+    #expect(answers.names("pdf") == ["pdf"])
+    // The registry answers for the new words later: until then, their search has found nothing.
+    #expect(answers.waits(for: "slack") && answers.names("slack").isEmpty)
+
+    computer.pages = [["slack"]]
+    await answers.ask("slack", computer)
+    #expect(!answers.waits(for: "slack") && answers.names("slack") == ["slack"])
+}
+
+@MainActor @Test func aSearchIsOnlyOverOnceTheSkillsAndEveryPageOfTheRegistryAreIn() async {
+    let computer = AskedComputer(), answers = MoreAnswers()
+    computer.pages = [[], ["pdf"]]
+    await answers.search("pdf", fetch: computer.connectors)
+    #expect(answers.waits(for: "pdf"), "the skills aren't in yet")
+    await answers.loadSkills(fetch: computer.skills)
+    // The first page has nothing to install, and the registry goes on.
+    #expect(!answers.waits(for: "pdf") && answers.names("pdf").isEmpty && answers.next == "1")
+    await answers.loadMore(fetch: computer.connectors)
+    #expect(answers.names("pdf") == ["pdf"] && answers.next == nil)
+}
+
+@MainActor @Test func aPageOfTheRegistryThatFailedIsAskedAgainAndKeepsTheOnesBeforeIt() async {
+    let computer = AskedComputer(), answers = MoreAnswers()
+    computer.pages = [["pdf"], ["pdf-tools"]]
+    await answers.ask("pdf", computer)
+    computer.away = true
+    await answers.loadMore(fetch: computer.connectors)
+    // It says so in place of the page it waits for, which Try again then asks for.
+    #expect(answers.error != nil && answers.next == nil && answers.names("pdf") == ["pdf"])
+
+    computer.away = false
+    await answers.ask("pdf", computer)
+    #expect(answers.error == nil && answers.names("pdf") == ["pdf", "pdf-tools"])
+    #expect(computer.asked == ["skills", "pdf", "pdf1", "pdf1"])
+}
+
+@MainActor @Test func aSearchClosedWithoutAnAnswerCountsAsFailedAndSaysWhy() async {
+    let computer = AskedComputer(), answers = MoreAnswers()
+    computer.away = true
+    await answers.ask("pdf", computer)
+    #expect(answers.closing("pdf", found: false, online: false) == .moreSearched(.failed, error: .unreachable))
+    // The computer is there and the registry isn't; what other lists found doesn't hide that.
+    #expect(answers.closing("pdf", found: true, online: true) == .moreSearched(.failed, error: .catalog))
+
+    computer.away = false
+    await answers.ask("pdf", computer)
+    #expect(answers.closing("pdf", found: true, online: true) == .moreSearched(.left))
+    #expect(answers.closing("pdf", found: false, online: true) == .moreSearched(.nothing))
 }

@@ -482,9 +482,9 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("by" to by.json, "ended" to ended.json)
     }
     /** A search on the More tab ended (iOS `moreSearched`): a result was opened from it, or it was closed with
-     *  words in it and nothing opened. Never the words. */
-    data class MoreSearched(val outcome: MoreSearch) : AnalyticsEvent("more_searched") {
-        override val properties get() = mapOf("outcome" to outcome.json)
+     *  words in it and nothing opened; [error] only with [MoreSearch.Failed]. Never the words. */
+    data class MoreSearched(val outcome: MoreSearch, val error: MoreSearchError? = null) : AnalyticsEvent("more_searched") {
+        override val properties get() = mapOf("outcome" to outcome.json) + listOfNotNull(error?.let { "error" to it.json })
     }
     /** The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not
      *  (iOS `memoryBothOnAnswered`). */
@@ -507,10 +507,14 @@ internal enum class DrawerOpening(override val wire: String) : CatalogValue { Sw
 internal enum class DrawerEnd(override val wire: String) : CatalogValue { Row("row"), Closed("closed"), Left("left") }
 
 /** How a search on the More tab ended (`more_searched`'s `outcome`): the kind of result opened, or closed over
- *  results or over none. */
+ *  results, over none, or while something couldn't be answered. */
 internal enum class MoreSearch(override val wire: String) : CatalogValue {
-    Workflow("workflow"), Agent("agent"), Skill("skill"), Connector("connector"), Left("left"), Nothing("nothing")
+    Workflow("workflow"), Agent("agent"), Skill("skill"), Connector("connector"), Left("left"), Nothing("nothing"), Failed("failed")
 }
+
+/** Why it failed (`more_searched`'s `error`): the computer couldn't be reached, or it could and got no skills or
+ *  connectors to list. */
+internal enum class MoreSearchError(override val wire: String) : CatalogValue { Unreachable("unreachable"), Catalog("catalog") }
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }

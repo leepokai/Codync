@@ -23,8 +23,8 @@ struct ExtensionsTab: View {
     @Environment(AccountStore.self) private var accounts
     @State private var query = ""
     @FocusState private var typing: Bool
-    /// Whether the search has results, and whether one was opened from it.
-    @State private var found = false
+    /// What closing the search now would record, and whether a result was opened from it.
+    @State private var closing = AnalyticsEvent.moreSearched(.nothing)
     @State private var opened = false
 
     var body: some View {
@@ -35,7 +35,7 @@ struct ExtensionsTab: View {
                     if words.isEmpty {
                         ExtensionCards { app.extensions = [$0] }
                     } else {
-                        MoreResults(query: words, found: $found, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
+                        MoreResults(query: words, closing: $closing, opened: opened(from:)) { app.extensions = [.workflow($0.id)] }
                     }
                 }
                 .returnsToStart(app.toStart[.more, default: 0])
@@ -51,6 +51,13 @@ struct ExtensionsTab: View {
                 // A link to the workflow already open is another page, which starts afresh.
                 destination(page).overTabRow().id(page)
             }
+            .onChange(of: app.extensions.first) {
+                // A link's page has the cards under it, not a search left open there: only a result's own leads back to its search.
+                switch $1 {
+                case nil, .workflow: break
+                default: closeSearch()
+                }
+            }
         }
     }
 
@@ -63,7 +70,7 @@ struct ExtensionsTab: View {
     }
 
     private func closeSearch() {
-        if !words.isEmpty, !opened { Analytics.shared.capture(.moreSearched(found ? .left : .nothing)) }
+        if !words.isEmpty, !opened { Analytics.shared.capture(closing) }
         query = ""
         opened = false
         typing = false

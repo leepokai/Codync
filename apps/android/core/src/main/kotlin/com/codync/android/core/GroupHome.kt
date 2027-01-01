@@ -104,15 +104,21 @@ class GroupHomes(private val computers: List<GroupComputer>) {
         }
     }
 
-    private class Listed(val network: NetworkInfo, val computer: NetworkComputer)
+    /** A computer's row in a network; [both]: there each of the two knows the other as the user's own. */
+    private class Listed(val network: NetworkInfo, val computer: NetworkComputer, val both: Boolean)
 
-    /** [other] as [computer] lists it, in the first network where it is the user's own if there is one. */
+    /** [other] as [computer] lists it. A group's calls go both ways over one network, so it is the first where each that can be
+     *  asked knows the other as the user's own; with none, the first where [computer] doesn't. */
     private fun listed(other: GroupComputer, computer: GroupComputer): Listed? {
+        fun row(network: NetworkInfo, name: String?) = network.computers.find { !it.me && it.name == name }
         val all = computer.networks.orEmpty().mapNotNull { network ->
-            val there = other.networks?.find { it.key != null && it.key == network.key }
-            network.computers.find { !it.me && it.name == there?.computer }?.let { Listed(network, it) }
+            val there = other.networks?.find { it.key != null && it.key == network.key } ?: return@mapNotNull null
+            val known = row(network, there.computer) ?: return@mapNotNull null
+            // One that can't be asked is taken to say the same.
+            val back = (if (other.live) row(there, network.computer) else known) ?: return@mapNotNull null
+            Listed(network, known, known.own && back.own)
         }
-        return all.find { it.computer.own } ?: all.firstOrNull()
+        return all.find { it.both } ?: all.find { !it.computer.own } ?: all.firstOrNull()
     }
 
     /** What its own computer calls [pick] in its networks; null for a bot it keeps out of them. */

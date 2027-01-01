@@ -125,17 +125,28 @@ public struct GroupHomes: Sendable {
         return known.computer.own == true ? nil : .account(computer: computer.name, other: other.name)
     }
 
-    /// `other` as `computer` lists it, in the first network where it is the user's own if there is one.
-    private func listed(_ other: Computer, by computer: Computer) -> (network: NetworkView.Network, computer: NetworkView.Computer)? {
-        var first: (network: NetworkView.Network, computer: NetworkView.Computer)?
-        for network in computer.networks ?? [] {
-            guard let key = network.key, let name = other.networks?.first(where: { $0.key == key })?.computer,
-                  let row = network.computers?.first(where: { !$0.me && $0.name == name })
-            else { continue }
-            if row.own == true { return (network, row) }
-            first = first ?? (network, row)
+    /// A computer's row in a network; `both`: there each of the two knows the other as the user's own.
+    private struct Listed {
+        let network: NetworkView.Network
+        let computer: NetworkView.Computer
+        let both: Bool
+    }
+
+    /// `other` as `computer` lists it. A group's calls go both ways over one network, so it is the first where each that can be
+    /// asked knows the other as the user's own; with none, the first where `computer` doesn't.
+    private func listed(_ other: Computer, by computer: Computer) -> Listed? {
+        func row(_ name: String?, in network: NetworkView.Network) -> NetworkView.Computer? {
+            network.computers?.first { !$0.me && $0.name == name }
         }
-        return first
+        let all = (computer.networks ?? []).compactMap { network -> Listed? in
+            guard let key = network.key, let there = other.networks?.first(where: { $0.key == key }),
+                  let known = row(there.computer, in: network),
+                  // One that can't be asked is taken to say the same.
+                  let back = other.live ? row(network.computer, in: there) : known
+            else { return nil }
+            return Listed(network: network, computer: known, both: known.own == true && back.own == true)
+        }
+        return all.first(where: \.both) ?? all.first { $0.computer.own != true } ?? all.first
     }
 
     /// What its own computer calls `pick` in its networks; nil for a bot it keeps out of them.

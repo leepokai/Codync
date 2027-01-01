@@ -43,14 +43,18 @@ export interface GroupHome {
   bar: GroupBar | null
 }
 
-/** `other` as `computer` lists it, in the first network where it is the user's own if there is one. */
+/** `other` as `computer` lists it. A group's calls go both ways over one network, so it is the first where each that can be
+ * asked knows the other as the user's own; with none, the first where `computer` doesn't. */
 function listed(computer: GroupComputer, other: GroupComputer) {
+  const row = (network: NonNullable<GroupComputer['networks']>[number], name: string) => network.computers.find((c) => !c.me && c.name === name)
   const all = (computer.networks ?? []).flatMap((network) => {
     const there = other.networks?.find((n) => n.key !== undefined && n.key === network.key)
-    const row = there && network.computers.find((c) => !c.me && c.name === there.computer)
-    return row ? [{ network, row }] : []
+    const known = there && row(network, there.computer)
+    // One that can't be asked is taken to say the same.
+    const back = there && other.live ? row(there, network.computer) : known
+    return known && back ? [{ network, row: known, both: known.own && back.own }] : []
   })
-  return all.find((one) => one.row.own) ?? all[0] ?? null
+  return all.find((one) => one.both) ?? all.find((one) => !one.row.own) ?? all[0] ?? null
 }
 
 /** What `computer` has against `other`; nothing while it can't be asked. */

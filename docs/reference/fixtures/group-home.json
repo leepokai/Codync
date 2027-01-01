@@ -34,6 +34,13 @@
       { "key": "k-home", "name": "home", "computer": "server", "computers": [
         { "name": "server", "me": true, "agents": [{ "id": "deploy", "bot": "s-deploy" }] },
         { "name": "studio", "me": false, "own": true, "online": true, "agents": [] } ] } ] },
+    "server, its account unknown at home": { "as": "server", "networks": [
+      { "key": "k-work", "name": "work", "computer": "server", "computers": [
+        { "name": "server", "me": true, "agents": [{ "id": "deploy", "bot": "s-deploy" }] },
+        { "name": "mini", "me": false, "own": true, "online": true, "agents": [] } ] },
+      { "key": "k-home", "name": "home", "computer": "server", "computers": [
+        { "name": "server", "me": true, "agents": [{ "id": "deploy", "bot": "s-deploy" }] },
+        { "name": "studio", "me": false, "own": false, "online": true, "agents": [] } ] } ] },
     "old": { "name": "Old laptop", "live": true, "takes": false, "networks": [
       { "key": "k-home", "name": "home", "computer": "old", "computers": [
         { "name": "old", "me": true, "agents": [{ "id": "lint" }] },
@@ -103,6 +110,12 @@
     { "says": "in two networks, the one where the other is the user's own counts",
       "of": ["mini in two networks", "server"], "picks": ["mini/m-scout", "server/s-deploy"], "on": "mini", "options": ["mini", "server"],
       "members": ["m-scout"], "others": ["deploy@server.home"] },
+    { "says": "it is the same one on the other computer, where this one is the user's own in both",
+      "of": ["mini in two networks", "server"], "picks": ["mini/m-scout", "server/s-deploy"], "chosen": "server", "on": "server", "options": ["mini", "server"],
+      "members": ["s-deploy"], "others": ["scout@studio.home"] },
+    { "says": "computers that know each other in different networks only can't share a group",
+      "of": ["mini in two networks", "server, its account unknown at home"], "picks": ["mini/m-scout"], "on": "mini", "options": ["mini"],
+      "barred": { "server/s-deploy": { "kind": "account", "computer": "Mac mini", "other": "Server" } } },
     { "says": "a bot of a computer only another one knows joins there, and has no group of its own",
       "of": ["mini beside desk", "elsewhere"], "picks": ["elsewhere/@review", "mini/m-scout"], "on": "mini", "options": ["elsewhere", "mini"],
       "members": ["m-scout"], "others": ["review@desk.home"] }

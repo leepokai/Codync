@@ -48,7 +48,7 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 Which computer a new group can be made on, and which bots it can have there, is a rule of the apps and not of a host, since only an app knows every computer it reaches. The three apps each have it (`GroupHome`) and run it on the same cases, [group-home.json](../reference/fixtures/group-home.json): the group goes on a computer one of its bots is on, which the app reaches and which can have all the others. No page asks it yet: New group chat makes a group on the computer picked for it.
 
-Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started.
+Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. In several networks, both have to list each other so in the same one: a group's calls go over one network from either side, the one in the bot's address. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started.
 
 A computer's own row in its network view also says which of its bots each address is (`agents[].bot`), so two bots of one name are never mixed up. The apps keep that row with their saved list of bots, for while the computer is away. To the computer that gets the group, an app can write another computer's bot as `reviewer@desk.home`, with the network; the host keeps the short form where that is enough.
 

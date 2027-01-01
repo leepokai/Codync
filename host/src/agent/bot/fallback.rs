@@ -369,6 +369,23 @@ impl Actor {
         }
     }
 
+    /// The message that joined the running turn last waits as its own again (`requeue_unheard`): whoever goes on with the
+    /// turn doesn't get it too.
+    pub(super) fn relay_left(&mut self, entry_id: &str, text: &str) {
+        let Some(attempt) = &mut self.relay.attempt else { return };
+        if attempt.entries.last().is_none_or(|last| last != entry_id) {
+            return;
+        }
+        attempt.entries.pop();
+        if let Some(before) = attempt.text.strip_suffix(text).and_then(|before| before.strip_suffix("\n\n")) {
+            attempt.text = before.to_owned();
+        }
+        // A turn that is over was let go already (`finish_turn`).
+        if self.kept_turn().is_some() {
+            self.keep_turn();
+        }
+    }
+
     /// The agent says or does something in this turn: it heard what the turn has, and what an app wrote there was read
     /// at the level that holds it. A turn that never gets so far may not have reached it.
     pub(super) fn agent_spoke(&mut self) {

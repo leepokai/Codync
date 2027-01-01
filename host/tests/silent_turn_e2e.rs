@@ -2,7 +2,7 @@
 //! offers the ways out, where such a turn held up its bot's chat for ever (#1793).
 
 use common::host::Host;
-use common::steer::{entries, entry, idle};
+use common::steer::{entries, entry, idle, status};
 use common::{eventually, fixture_command, python_missing};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -195,6 +195,31 @@ async fn an_agent_started_again_without_its_session_gets_the_message_with_what_i
         let said = entries(&host, &bot).await;
         assert!(said.iter().all(|e| e["data"]["style"] != "error"), "{name}: nothing failed: {said:?}");
     }
+}
+
+#[tokio::test]
+async fn a_message_that_joined_a_silent_turn_goes_out_once_when_the_agent_lost_its_session() {
+    if python_missing() {
+        return;
+    }
+    let host = start().await;
+    let bot = bot(&host, "only", None).await;
+    goes_silent(&host, &bot, "only", &["began", "refuses"]);
+    send(&host, &bot, "count the walnuts").await;
+    eventually("it began", SOON, async || {
+        entries(&host, &bot).await.iter().any(|e| e["data"]["text"] == "Looking into it")
+    })
+    .await;
+    let figs = host.call("send", json!({"botId": bot, "text": "and the figs"})).await["entry"]["id"].clone();
+    host.call("steer", json!({"botId": bot, "entryId": figs})).await;
+    let figs = figs.as_str().expect("an entry has an id");
+    eventually("it joined the turn", SOON, async || status(&host, &bot, figs).await == "sent").await;
+
+    press(&host, &card(&host, &bot).await, RESTART).await;
+    eventually("both messages were answered", SOON, async || replies(&host, &bot).await.len() == 3).await;
+    let prompts = host.log(&bot, "only.jsonl").into_iter().filter(|r| r["method"] == "session/prompt");
+    let asked = prompts.filter(|r| r.to_string().contains("and the figs")).count();
+    assert_eq!(asked, 1, "in one prompt of the new session");
 }
 
 #[tokio::test]

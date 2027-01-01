@@ -417,12 +417,15 @@ mod tests {
         assert_eq!(title("  \n"), "Request");
     }
 
+    fn model(id: &str) -> tasks::Model {
+        tasks::Model { id: Some(id.into()), options: std::collections::BTreeMap::new() }
+    }
+
     #[test]
     fn a_users_thread_starts_as_the_last_one_with_the_same_bot_folder_place_and_model() {
         use super::super::worktree::PlaceChoice;
         let ada = crate::chat::calls::context::tests::bot("ada", "Ada", "/ada");
-        let on = |id: &str| Some(tasks::Model { id: Some(id.into()), options: std::collections::BTreeMap::new() });
-        let last = Setup { cwd: Some("/site".into()), model: on("sonnet"), ..Setup::default() };
+        let last = Setup { cwd: Some("/site".into()), model: Some(model("sonnet")), ..Setup::default() };
         let same = |cfg: &BotConfig, setup: &Setup| start_of(cfg, setup) == start_of(&ada, &last);
         assert!(same(&ada, &last.clone()));
         let approval = Some(tasks::Approval { mode: Some("plan".into()) });
@@ -433,7 +436,7 @@ mod tests {
         for other in [
             Setup { cwd: None, ..last.clone() },
             Setup { place: Some(PlaceChoice::Worktree), ..last.clone() },
-            Setup { model: on("opus"), ..last.clone() },
+            Setup { model: Some(model("opus")), ..last.clone() },
             Setup { backend: Some("codex".into()), ..last.clone() },
         ] {
             assert!(!same(&ada, &other), "{other:?}");
@@ -457,6 +460,74 @@ mod tests {
         assert_eq!(start_of(&ada(&[]), &named("/ada")), start_of(&ada(&[]), &none), "its bot's own folder, named");
         let there = Setup { remote: crate::remote_work::folder::parse("vps:/srv/app"), ..Setup::default() };
         assert_eq!(start_of(&ada(&["/shop"]), &there), start_of(&ada(&["/site"]), &there), "one on another computer");
+    }
+
+    /// The bot `b1` and the box of threads without one, `box`, near their agent's usage limit with a thread at work: one
+    /// more waits for that one, so what a test starts there runs no agent.
+    fn at_work() -> Arc<Hub> {
+        use super::super::steer::tests::{near_the_limit, working};
+        let box_ = [working("w", 1, "bot")];
+        let (hub, cfg) = near_the_limit(1, &box_);
+        hub.store.save_bot(&BotConfig { id: "box".into(), plain: true, hidden: true, ..cfg }).expect("saved");
+        hub.store.kv_set(&tasks::key("box"), &serde_json::to_string(&box_).expect("json")).expect("saved");
+        hub
+    }
+
+    fn on(id: &str) -> Setup {
+        let cwd = Some(crate::chat::calls::context::tests::folder());
+        Setup { backend: Some("claude".into()), cwd, model: Some(model(id)), ..Setup::default() }
+    }
+
+    /// `work_added`'s `outcome` and `lastChoice` of every thread started on `hub`, in order.
+    fn said(hub: &Hub) -> serde_json::Value {
+        let added = hub.analytics.take_events().into_iter().filter(|event| event["event"] == "work_added");
+        added.map(|event| json!([event["properties"]["outcome"], event["properties"]["lastChoice"]])).collect()
+    }
+
+    #[test]
+    fn a_thread_with_a_bot_says_whether_it_starts_as_the_users_last_one_did() {
+        let hub = at_work();
+        let started = [
+            ("b1", "sonnet", false),
+            ("b1", "sonnet", true),
+            ("b1", "opus", false),
+            ("b1", "opus", true),
+            // One without a bot goes by the last one without a bot, and is what a bot's after it is compared with.
+            ("box", "opus", false),
+            ("b1", "opus", false),
+            ("box", "opus", true),
+        ];
+        for (bot, id, _) in started {
+            add_thread(&hub, bot, "Look at the build", &[], on(id)).expect("started");
+        }
+        assert_eq!(said(&hub), started.iter().map(|(.., last)| json!(["added", last])).collect::<serde_json::Value>());
+    }
+
+    #[test]
+    fn an_apps_thread_one_beside_a_workflow_and_a_refused_one_never_count_as_the_users_last() {
+        use super::super::external::{StartedBy, launch};
+        let hub = at_work();
+        let users = |setup: Setup| add_thread(&hub, "b1", "Look at the build", &[], setup);
+        users(on("sonnet")).expect("the user's first");
+
+        let level = crate::chat::team::control::Level::Ask;
+        let app = StartedBy { client: "a".into(), label: "App a".into(), level, from: "app:a".into(), limit: None };
+        launch(&hub, "b1", "Look at the build", on("opus"), &app).expect("an app's");
+        users(on("sonnet")).expect("as the user's first");
+
+        let made = hub.workflows.create(&hub, "News", None, None, None, None).expect("a workflow");
+        let workflow = made["workflow"]["id"].as_str().map(str::to_owned);
+        assert!(workflow.is_some(), "{made}");
+        users(Setup { workflow, ..on("opus") }).expect("one beside it");
+        users(on("sonnet")).expect("as the user's first");
+
+        users(Setup { cwd: Some("site".into()), ..on("opus") }).expect_err("its folder is no full path");
+        users(on("sonnet")).expect("as the user's first");
+
+        let (first, silent, same) = (json!(["added", false]), json!(["added", null]), json!(["added", true]));
+        let refused = json!(["invalid", false]);
+        let expected = json!([first, silent, same, silent, same, refused, same]);
+        assert_eq!(said(&hub), expected, "each of the user's after the first starts as it did");
     }
 
     #[test]

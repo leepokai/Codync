@@ -62,9 +62,6 @@ public struct NewThreadView: View {
             .overlay { intro }
             .coordinateSpace(.named(Self.middle))
             .background(Palette.background)
-            // As a tap on a chat: the keyboard goes, which had the tabs' place.
-            .contentShape(Rectangle())
-            .onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             .threadBar {
                 // Unseen: VoiceOver finds the intro's words here while that has no room. Without a bot no pill says the agent's name.

@@ -39,7 +39,7 @@ onFlowComplete:
       - assertVisible:
           id: "tab-more"
       - takeScreenshot: root-tab-bar-new-thread
-      # The keyboard has the row's place until a tap on the page puts it away, as one on a chat does.
+      # The keyboard has the row's place until a tap beside the box puts it away, or a drag down.
       - tapOn: "What should it work on\\?"
       - extendedWaitUntil:
           notVisible:
@@ -51,6 +51,14 @@ onFlowComplete:
           visible:
             id: "tab-more"
           timeout: 20000
+      - tapOn: "What should it work on\\?"
+      - runFlow: subflows/keyboard-up.yaml
+      - swipe:
+          start: "50%,20%"
+          end: "50%,45%"
+      - runFlow: subflows/keyboard-gone.yaml
+      - assertVisible:
+          id: "tab-more"
 # Left without a word, the new thread gives way: Bots shows the chat again, as it was.
 - tapOn: "Bots(, .*)?"
 - extendedWaitUntil:

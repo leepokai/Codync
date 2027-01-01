@@ -1,0 +1,28 @@
+appId: com.pokai.Codync.ios.dev
+---
+# An iPad: another tab while the keyboard is up, whose row of tabs is at the top and stays in reach.
+- extendedWaitUntil: { visible: "Bots(, .*)?", timeout: 60000 }
+- runFlow:
+    when: { visible: { id: open-drawer } }
+    commands:
+      - tapOn: { id: open-drawer }
+      - waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Relay.*"
+- extendedWaitUntil: { visible: "(Ask|Queue a message for) .*", timeout: 70000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "(Ask|Queue a message for) .*"
+- extendedWaitUntil: { visible: { id: delete }, timeout: 15000 }
+- inputText: "Half a sen"
+- takeScreenshot: k1-typing
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k2-threads
+- tapOn: "More(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k3-more
+- tapOn: "Threads(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k4-threads-again
+- tapOn: "Bots(, .*)?"
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: k5-bots-again

@@ -54,7 +54,7 @@ public final class BotStore {
     /// Bots were kept from an earlier launch: they show before the computer says which it has now.
     var keepsBots = false
     /// What it has to say is waited for; not of a computer that can't be reached, turned this phone away or needs an update.
-    var answers: Bool { mismatch == nil && (connection == .online || connection == .connecting && !unanswered) }
+    private var answers: Bool { mismatch == nil && (connection == .online || connection == .connecting && !unanswered) }
     /// Its bots are on their way for the first time.
     public var awaitsBots: Bool { !caughtUp && !keepsBots && answers }
     /// This events stream has delivered its whole catch-up; false again as soon as the stream stops or is replaced.

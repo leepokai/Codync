@@ -1,6 +1,9 @@
 import CodyncKit
 import SwiftUI
 
+/// The size of the mark at the start of a drawer's row: the same in each, so that their names line up.
+let drawerMark: CGFloat = 34
+
 /// A row of the bot list, as the drawer it moves into has it: a mark, a name with what belongs `beside` it, what there is to
 /// know `now` under them, and a dot, which makes the name heavier.
 struct DrawerRow<Mark: View, Beside: View, Now: View>: View {
@@ -56,8 +59,8 @@ public struct PinnedWorkflowRow: View {
                 .resizable()
                 .frame(width: 19, height: 19)
                 .foregroundStyle(Palette.text)
-                .frame(width: 34, height: 34)
-                .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.tile(34), style: .continuous))
+                .frame(width: drawerMark, height: drawerMark)
+                .background(Palette.field, in: RoundedRectangle(cornerRadius: Radius.tile(drawerMark), style: .continuous))
         } beside: {} now: {
             // Cut in the middle: the id tells two of the same name apart.
             place.truncationMode(.middle)

@@ -161,7 +161,7 @@ room is short, this gives way, in this order (`BoxRoom.kt`):
 1. the words, down to the line being typed;
 2. the queued messages over the box, down to one row, and that one too where a list needs its room (in one frame, so the
    chat shows there until the list has grown);
-3. the `/` or the `@` list, down to two rows, or to three in a `/` list with titles, which count as rows;
+3. the `/` or the `@` list, down to two rows, or to three in a `/` list with headings, which count as rows;
 4. only then the header, which the box goes on over. A screen too small for that too shows less of the list.
 
 The box doesn't stop at the find bar or a call's bar, just under a chat's header: a long message or a list covers them

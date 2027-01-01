@@ -45,7 +45,7 @@ Declare bot, agent type and permission options directly. The host verifies dispa
 ## Project scripts
 
 Desktop and terminal offer **Files** on the local computer. Phones cannot review files.
-The host returns unregistered project files and registered workflow locations once each in `reviewFiles`. An older host without this field prompts an update before review. A preview identifies the source path.
+The host returns unregistered project files and registered workflow locations once each in `reviewFiles`. Both clients hide Files before host 2.67.1 and require this field before review. A preview identifies the source path.
 The host reports whether an existing file changed. The clients open unchanged versions without writing a new revision.
 The preview shows the script and, when available, the graph. Approving the digest does not start a run.
 

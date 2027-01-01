@@ -2,6 +2,9 @@ package com.codync.android
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -14,10 +17,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
-/** A new thread's box while it goes from a bot on one computer, Scout, to one on another, Pacer (iOS `NewThreadDraftTests`). */
+/**
+ * A new thread's page over two computers, one with the bot Scout and the other with Pacer: what its box holds as it goes from one to
+ * the other (iOS `NewThreadDraftTests`), and when its choices can change.
+ */
 class NewThreadDraftTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val other = Computer("fixture-computer-00002", "Other computer", "fixture-2")
+    /** The computers a thread can start on without a bot, by id. */
+    private var plains by mutableStateOf(emptySet<String>())
+    /** What its computers have under way (`AppState.busy`). */
+    private var busy by mutableStateOf(emptySet<String>())
     private val box get() = compose.onNodeWithContentDescription("What should it work on?")
 
     @Test fun aNewThreadsWordsGoAlongToAnotherComputerAndItsOwnWait() = withScoutAndPacer { scouts, pacers ->
@@ -39,25 +49,53 @@ class NewThreadDraftTest {
         waits(scouts, null)
     }
 
+    @Test fun itsChoicesAreOffWhileTheThreadIsOnItsWay() = withScoutAndPacer { _, _ ->
+        val choices = listOf(hasTestTag("thread-who"), hasTestTag("thread-folder"), hasContentDescription("Model")).map { compose.onNode(it) }
+        choices.forEach { it.assertIsEnabled() }
+        compose.runOnUiThread { busy = setOf(startThreadKey("Scout")) }
+        choices.forEach { it.assertIsNotEnabled() }
+        compose.runOnUiThread { busy = emptySet() }
+        choices.forEach { it.assertIsEnabled() }
+    }
+
+    @Test fun withoutABotItCanLeaveAComputerThatWentAway() {
+        plains = setOf(previewComputer.id, other.id)
+        withScoutAndPacer { mine, others ->
+            pick("Other computer", from = "thread-folder")
+            box.performTextInput("Fix the tests")
+            waits(others, "Fix the tests")
+            compose.runOnUiThread { plains = setOf(previewComputer.id) }
+            pick("Fixture computer", from = "thread-folder")
+            holds("Fix the tests")
+            waits(mine, "Fix the tests")
+        }
+    }
+
     private fun write(on: AppStore, words: String) = compose.runOnUiThread { on.editDraft(NEW_THREAD_DRAFT, words) }
 
     private fun waits(on: AppStore, words: String?) = compose.runOnIdle { assertEquals(words, on.state.value.drafts[NEW_THREAD_DRAFT]?.text) }
 
     private fun holds(words: String) = box.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(words)))
 
-    private fun pick(bot: String) {
-        compose.onNodeWithTag("thread-who").performClick()
-        compose.onNodeWithText(bot).performClick()
+    private fun pick(row: String, from: String = "thread-who") {
+        compose.onNodeWithTag(from).performClick()
+        compose.onNodeWithText(row).performClick()
     }
 
-    /** The page with Scout picked, as it opens with no last thread; the stores are its computer's and Pacer's. */
+    /**
+     * The page as it opens with no last thread: with Scout, or without a bot on the first of [plains]. The stores are Scout's computer's
+     * and Pacer's.
+     */
     private fun withScoutAndPacer(test: (AppStore, AppStore) -> Unit) = compose.withPreviewAccounts(previewComputer, other) { accounts ->
         val (scouts, pacers) = listOf(previewComputer, other).map { requireNotNull(accounts.store(it.id)) }
         compose.setContent {
             val states = listOf(scouts to "Scout", pacers to "Pacer").map { (store, bot) ->
-                store.state.collectAsState().value.copy(actualConnection = LinkState.Ready(HostRoute.Direct), bots = listOf(Bot(bot, bot)))
+                store.state.collectAsState().value.copy(actualConnection = LinkState.Ready(HostRoute.Direct), bots = listOf(Bot(bot, bot)), busy = busy)
             }
-            Hosted { NewThreadPage(states.map { WorkingBot(it, it.bots.single()) }, plains = emptyList(), states, last = null, accounts, back = {}, opened = {}) }
+            Hosted {
+                NewThreadPage(states.map { WorkingBot(it, it.bots.single()) }, states.filter { it.computer.id in plains }, states, last = null, accounts,
+                    back = {}, opened = {})
+            }
         }
         test(scouts, pacers)
     }

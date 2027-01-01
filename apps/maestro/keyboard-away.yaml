@@ -27,6 +27,14 @@ onFlowComplete:
 - runFlow: subflows/keyboard-gone.yaml
 - assertVisible: "Sprint 12"
 - takeScreenshot: keyboard-away-drag
+# The same long drag twice, so fast that the finger's first move begins it: the keyboard's, then the sheet's.
+- tapOn: "Sprint 12"
+- runFlow: subflows/keyboard-up.yaml
+- swipe:
+    start: "50%,20%"
+    end: "50%,85%"
+- runFlow: subflows/keyboard-gone.yaml
+- assertVisible: "Sprint 12"
 - swipe:
     start: "50%,20%"
     end: "50%,85%"

@@ -114,6 +114,8 @@ pub(super) struct Relay {
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
+    /// The same, but on the agent the turn has (`resend_attempt`), also when one before it can answer again by now.
+    stays: bool,
     /// The turn's prompt went out to one of them ([`Actor::prompt_goes_out`]).
     sent: bool,
     /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
@@ -297,7 +299,8 @@ impl Actor {
         self.relay.attempt = Some(Attempt::new(lane.clone(), entries.to_vec(), text.to_owned()));
         self.keep_turn();
         let now = now_ms();
-        let target = self.pick_step(now);
+        let stays = std::mem::take(&mut self.relay.stays);
+        let target = self.step().filter(|_| stays).unwrap_or_else(|| self.pick_step(now));
         self.left_signed_out_before(target, now);
         let from = self.cfg.clone();
         let was = self.step();
@@ -930,6 +933,7 @@ impl Actor {
         let Some(attempt) = self.relay.attempt.clone() else { return false };
         self.close_attempt(true);
         self.relay.retrying = true;
+        self.relay.stays = true;
         match self.start_turn(attempt.lane, &attempt.entries, &attempt.text, false, done_tx).await {
             Ok(()) if attempt.entries.is_empty() => self.turn_text = self.room_words(),
             Ok(()) => {}

@@ -8,9 +8,10 @@ before the turn does: its time is up (its limit reset, a minute passed since an 
 agent, gives it a key or presses **Switch back** (which ends the head's rest), or another bot's turn on it ends well.
 When the agent working on the turn then fails too, the turn goes back to the one that came back.
 
-- **Only when the working agent fails.** It is never taken off a turn it can answer. The next agent is, as always, the
-  first step from the top that isn't resting (`Actor::next_step`), so one that came back goes before one further down
-  that the turn hasn't tried yet.
+- **Only when the working agent fails.** It is never taken off a turn it can answer, nor off one whose messages go out
+  to it again (`Relay::stays`): the user had it [started again](../chat-messages/silent-turns.md#the-ways-out), say, or
+  picked another mode. The next agent is, as always, the first step from the top that isn't resting
+  (`Actor::next_step`), so one that came back goes before one further down that the turn hasn't tried yet.
 - **Once more, never a third time.** `Relay::tried` holds an agent (its login, or one model on it) once for each time
   the turn failed on it (`Actor::passed`), across a host restart too. So a turn ends, however often its agents come back.
 - **One that never rested doesn't come back.** An agent that can't run its step as set up (no such model, option or

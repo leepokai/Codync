@@ -11,4 +11,4 @@ Use an existing, recognizable symbol first. Keep the information a person came t
 - Keep words for ambiguous or consequential choices when icons would leave the outcome unclear. Keep the question next to any decision. Activating a disclosure must never also act on a request.
 - Adapt to the terminal's available glyphs and keyboard hints. Keep labels for states without a distinct, legible symbol.
 
-For example, the [workflow](../features/workflows.md) canvas uses a check for each completed call and a chevron for the activity log. A retry or an approval has its own button outside that disclosure.
+For example, the [workflow](../features/workflows.md) canvas uses a check for each completed call and a chevron for the activity log. A retry or an approval has its own button outside that disclosure. In the run panel, place × (Reject) and ✓ (Approve) directly below the full question. Give both controls those accessible names. Keep words for decisions whose options cannot be expressed as yes or no.

@@ -23,7 +23,7 @@ Find the current step, a failure or a pending decision at a glance while keeping
 
 | Part | State | Pull request |
 |---|---|---|
-| Compact run list, activity disclosure and equivalent step states on supported clients | built | not recorded |
+| Compact run list, activity disclosure and equivalent step states on supported clients | built | #1977 |
 
 ## Open decisions
 

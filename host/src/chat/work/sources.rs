@@ -438,6 +438,15 @@ mod tests {
     }
 
     #[test]
+    fn how_the_users_last_thread_starts_is_still_known_after_the_host_restarts() {
+        let hub = crate::chat::calls::context::tests::hub();
+        hub.store.kv_set(LAST_START, "as it was").expect("kept");
+        super::super::restore(&hub);
+        assert_eq!(hub.store.kv_get(LAST_START).as_deref(), Some("as it was"));
+        assert!(tasks::bots(&hub.store).is_empty(), "nor is it a bot's box, which the daily look writes anew");
+    }
+
+    #[test]
     fn a_runs_time_limit_ends_the_run_and_never_the_task_that_followed_it() {
         let task = |id: &str, status: &str, source: serde_json::Value| -> Task {
             serde_json::from_value(json!({"id": id, "title": id, "brief": "x", "status": status, "order": 1,

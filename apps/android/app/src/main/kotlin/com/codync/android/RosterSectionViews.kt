@@ -87,13 +87,13 @@ import com.codync.android.design.*
 /** A heading's place over the list's rows: its words start where their marks do. */
 private fun Modifier.overRows() = padding(start = Space.s12, end = Space.s12, top = Space.s12, bottom = Space.s6)
 
-/** A Group by status heading over the bots in no section (desktop `StatusLabel`): the group's name and how many bots it has. */
-@Composable internal fun StatusLabel(line: RosterLine.Status, modifier: Modifier = Modifier) {
-    val title = tr(line.group.title(bots = true))
-    Row(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$title, ${line.count}"; heading() }.overRows(),
+/** A Group by status heading in a list of the drawer (desktop `StatusLabel`): [phrase], the group's name, and how many bots or threads it has. */
+@Composable internal fun StatusLabel(phrase: String, count: Int, modifier: Modifier = Modifier) {
+    val title = tr(phrase)
+    Row(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$title, $count"; heading() }.overRows(),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
         Text(title, Modifier.weight(1f, fill = false), style = Type.footnote.semibold, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("${line.count}", style = Type.footnote, color = Palette.tertiary)
+        Text("$count", style = Type.footnote, color = Palette.tertiary)
     }
 }
 

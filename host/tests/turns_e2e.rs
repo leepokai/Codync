@@ -67,7 +67,9 @@ impl Host {
         self.wait_for(bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
         self.wait_idle().await;
         self.call("send", json!({"botId": bot, "text": "LOSE"})).await;
-        self.wait_for(bot, Duration::from_secs(30), |e| e["kind"] == "user" && e["data"]["text"] == "LOSE").await;
+        // A stop before the agent has the message ends the turn's start, and leaves the agent nothing to count.
+        let taken = self.home.join("bots").join(bot).join("workspace/taken");
+        common::eventually("the agent has the message", Duration::from_secs(30), async || taken.exists()).await;
         self.call("stop", json!({"botId": bot})).await;
         self.wait_for(bot, Duration::from_secs(30), |e| e["data"]["stopReason"] == "cancelled").await;
         self.wait_idle().await;

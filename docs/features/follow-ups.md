@@ -116,7 +116,8 @@ The routine scheduler's one-second tick (`routines/runner.rs`) hands each due fo
   After a crash, or when it can't be carried on, it is resumed, since the follow-up is already gone, and as the follow-up it is: the running
   turn's row (`Inflight`, `Durable` kind `turn`, `agent/bot/inflight.rs`) says so and keeps its place in the chain, the resume
   prompt allows `(pass)` again, a pass still alerts no one, `turn_finished` still reports `follow_up`, and a
-  follow-up set after the restart continues the chain, so a restart never resets the limit on a watch.
+  follow-up set after the restart continues the chain, so a restart never resets the limit on a watch. One no agent
+  had heard yet [goes out again](chat-messages/turn-start.md#across-a-host-restart) with the same words, still as the follow-up.
 - **The state can't be saved** (the disk is full, SQLite is busy) when its turn begins or Stop drops it: the
   follow-up stays in the list and is handed to the bot again on the next tick.
 - **The computer was off or asleep:** it goes out on the first tick after. A waiting follow-up keeps the computer

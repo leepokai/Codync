@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import type { AgentSetup } from '../src/shared/agent-setups.ts'
+import type { UpdateState } from '../src/shared/ipc.ts'
 import type { Backend, Hello } from '../src/shared/models.ts'
 import { api, d1, hostAuth, sandbox } from './sandbox.ts'
 
@@ -119,15 +120,37 @@ export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
   }, keys)
 }
 
-/** Until the window loads again, shows what a sandbox has none of at the rail: a release to update to at its foot (`update`,
- * with the error its last try ended in, `updateError`), the notice that this computer is in another account (`notice`), and
- * an install that failed (`failedInstall`). */
-export async function showOnRail(page: Page, { update = false, updateError = null, notice = false, failedInstall = false }: { update?: boolean; updateError?: string | null; notice?: boolean; failedInstall?: boolean }) {
+/** Until the window loads again, tells it `update` about Codync's own updates, which a sandbox (a development build) has
+ * none of. A page can't change what the main process says, so whatever shows it (`useUpdates`) is given this instead. */
+export async function showUpdate(page: Page, update: Partial<UpdateState>) {
   await exposeConnectedApp(page)
-  // Until the badge has read its state from the main process, which can take a moment longer than the rail.
-  await expect(() => page.evaluate(({ update, updateError, notice, failedInstall }) => {
+  // Until the two that are always in the window, the rail's badge and the dialogs (`MainPrompts`), have read what the main
+  // process says: that can take a moment longer than the rail, and would replace this.
+  await expect(() => page.evaluate((update) => {
     type Hook = { memoizedState: unknown; queue: { dispatch(state: object): void } | null; next: Hook | null }
     type Fiber = { memoizedState: Hook | null; child: Fiber | null; sibling: Fiber | null }
+    const root = document.querySelector('#root') as unknown as Record<string, { stateNode: { current: Fiber } }>
+    const fibers: (Fiber | null | undefined)[] = [Object.entries(root).find(([key]) => key.startsWith('__reactContainer'))?.[1].stateNode.current]
+    const readers: (() => void)[] = []
+    while (fibers.length) {
+      const fiber = fibers.pop()
+      if (!fiber) continue
+      for (let hook = fiber.memoizedState; hook; hook = hook.next) {
+        const { memoizedState: state, queue } = hook
+        if (state && typeof state === 'object' && 'availableVersion' in state) readers.push(() => queue?.dispatch({ ...state, ...update }))
+      }
+      fibers.push(fiber.child, fiber.sibling)
+    }
+    if (readers.length < 2) throw new Error("The rail's badge and the window's dialogs have not both read the update state.")
+    for (const tell of readers) tell()
+  }, update)).toPass({ timeout: 10_000 })
+}
+
+/** Until the window loads again, shows what a sandbox has none of at the rail: a release to update to at its foot (`update`),
+ * the notice that this computer is in another account (`notice`), and an install that failed (`failedInstall`). */
+export async function showOnRail(page: Page, { update = false, notice = false, failedInstall = false }: { update?: boolean; notice?: boolean; failedInstall?: boolean }) {
+  await exposeConnectedApp(page)
+  await page.evaluate(({ notice, failedInstall }) => {
     const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
     const local = app?.local as unknown as { setupNotices: AgentSetup[]; changed(): void } | null | undefined
     if (!app || !local) throw new Error('No app model with a local computer.')
@@ -136,20 +159,8 @@ export async function showOnRail(page: Page, { update = false, updateError = nul
     app.cloud.changed()
     local.setupNotices = failedInstall ? [{ backend: 'devin', step: 'install', term: 'e2e-failed', command: 'install', state: 'failed', code: 1, elapsed: 0 }] : []
     local.changed()
-    // A page can't change what the main process says: the badge's state hook is given the release instead.
-    const rail = document.querySelector('.nav-rail') as unknown as Record<string, Fiber>
-    const queue: (Fiber | null)[] = [Object.entries(rail).find(([key]) => key.startsWith('__reactFiber'))?.[1]?.child ?? null]
-    while (queue.length) {
-      const fiber = queue.shift()
-      if (!fiber) continue
-      for (let hook = fiber.memoizedState; hook; hook = hook.next) {
-        const state = hook.memoizedState
-        if (state && typeof state === 'object' && 'availableVersion' in state) return hook.queue?.dispatch({ ...state, supported: update, availableVersion: update ? '99.0.0' : null, error: updateError })
-      }
-      queue.push(fiber.child, fiber.sibling)
-    }
-    throw new Error('The rail has no update badge that has read its state.')
-  }, { update, updateError, notice, failedInstall })).toPass({ timeout: 10_000 })
+  }, { notice, failedInstall })
+  await showUpdate(page, { supported: update, availableVersion: update ? '99.0.0' : null })
 }
 
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */

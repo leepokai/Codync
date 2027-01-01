@@ -11,10 +11,10 @@ struct OnComputer: View {
 }
 
 /// The row over the bots of a computer that a group can take in: its name, who else reads the group then, and a `note`.
-struct CandidatesHeading<Note: View>: View {
+struct CandidatesHeading: View {
     let computer: String
     let bots: [GroupCandidate]
-    @ViewBuilder let note: Note
+    var note: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
@@ -25,7 +25,7 @@ struct CandidatesHeading<Note: View>: View {
                     .foregroundStyle(Palette.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            note
+            if let note { Text(note).font(.caption).foregroundStyle(Palette.tertiary) }
         }
         .listRowSeparator(.hidden, edges: .bottom)
         .listRowInsets(.bottom, 0)

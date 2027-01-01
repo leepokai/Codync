@@ -97,7 +97,7 @@ public struct GroupEditorView: View {
                     candidate(bot) { toggle(bot.id) }
                 }
                 ForEach(GroupCandidate.byComputer(elsewhere), id: \.computer) { computer, bots in
-                    CandidatesHeading(computer: computer, bots: bots) {}
+                    CandidatesHeading(computer: computer, bots: bots)
                     ForEach(bots) { one in
                         candidate(one.bot.face, line: one.online ? nil : RemoteMember.State.asking.line(on: computer)) {
                             toggle(one.bot)

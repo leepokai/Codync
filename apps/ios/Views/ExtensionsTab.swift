@@ -122,7 +122,7 @@ private struct ExtensionCards: View {
 
     var body: some View {
         let online = store.connection == .online
-        let columns = isWide ? 4 : textSize.isAccessibilitySize ? 1 : 2
+        let columns = textSize.isAccessibilitySize ? 1 : isWide ? 4 : 2
         ScrollView {
             VStack(spacing: 0) {
                 ListStart()

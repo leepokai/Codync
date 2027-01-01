@@ -99,6 +99,15 @@ both Windows architectures is read back with electron-updater's own parser
 (`windows-update-feed.test.ts`), so an upgrade of electron-updater or of its js-yaml that
 can't read it fails there.
 
+A sandbox has no updater, so a change to this page's subject is walked in the packaged Dev app, on a disposable
+cloud Mac from a temporary branch's workflow, never where Codync Dev is installed: the walked app has its identity.
+Take the previous published build, put the branch's own build into its `app.asar` and that archive's new header hash
+into `ElectronAsarIntegrity`, and sign it ad hoc with the published app's own requirement
+(`codesign --force --sign - --preserve-metadata=entitlements -r="designated => …"`, read with `codesign -d -r-`).
+macOS's installer holds the release against that requirement, so this takes no Apple key and only a really signed
+release installs. Then let it update from the public Dev feed: opened from a read-only disk image, macOS refuses the
+release; in a folder that can't be written once it is ready, the swap fails.
+
 The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed
 release upgrade on each OS. They cover the state the UI renders (checking, download

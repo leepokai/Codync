@@ -9,6 +9,9 @@ mod model;
 mod park;
 mod resend;
 mod tried;
+mod view;
+
+use view::Destination;
 
 pub(super) use handoff::carries_session;
 pub(crate) use handoff::{owe_move, owe_switch};
@@ -417,14 +420,13 @@ impl Actor {
             if let Some((agent, session)) = recap {
                 // Another login of the agent reopened the session it left (the main session is still that one, not one
                 // opened for this message or since): it knows the conversation already.
-                let reopened = |o: &handoff::Owed| o.session.is_some() && o.session == self.session_id;
-                resumed = !self.session_fresh && kept.as_ref().is_some_and(|o| o.resume && reopened(o));
-                if !resumed {
-                    let change = kept.as_ref().map_or(Change::Agent, |o| o.change(&fallback::login::of(&self.cfg)));
-                    if let Some((text, told)) = self.recap(&agent, session.as_deref(), change) {
-                        history = told;
-                        carried.push(text);
-                    }
+                let resume = kept.as_ref().filter(|o| o.resume).and_then(|o| o.session.as_deref());
+                let destination = self.destination(resume);
+                resumed = destination == Destination::Continuing;
+                let change = kept.as_ref().map_or(Change::Agent, |o| o.change(&fallback::login::of(&self.cfg)));
+                if let Some((text, told)) = self.recap(&agent, session.as_deref(), change, destination) {
+                    history = told;
+                    carried.push(text);
                 }
                 owed = kept;
             }
@@ -526,28 +528,36 @@ impl Actor {
     /// session, a recap of the conversation when it started a new one. Only the user's messages and the bot's
     /// replies count, never from before the user last started a new session. `change`: what the user changed.
     /// Also returns whether it tells earlier messages.
-    fn recap(&self, from: &str, from_session: Option<&str>, change: Change) -> Option<(String, History)> {
-        // A session the agent never left is new, also one an agent's `/command` opened before this message.
-        let left = self.left().filter(|_| !self.session_fresh);
-        let (kind, room, text, history) = if let Some(left) = left {
-            // A catch-up isn't sized to the agent's window.
-            (Carried::CatchUp, None, self.catch_up_text(left)?, History::Carried)
-        } else {
-            let room = match change {
-                Change::Rewind => Some(carry::rewind_room(self.agent_window())),
-                _ => self.agent_window().map(carry::room),
-            };
-            let kind = match change {
-                Change::Agent => Carried::Recap,
-                Change::Folder => Carried::Move,
-                Change::Model => Carried::Model,
-                Change::Mode => Carried::Mode,
-                Change::Rewind => Carried::Rewind,
-                Change::Rebase => Carried::Rebase,
-                Change::Chat => Carried::Chat,
-            };
-            let (text, history) = self.recap_text(&self.base.id, from, from_session, room, change, None)?;
-            (kind, room, text, history)
+    fn recap(
+        &self,
+        from: &str,
+        from_session: Option<&str>,
+        change: Change,
+        destination: Destination,
+    ) -> Option<(String, History)> {
+        let (kind, room, text, history) = match destination {
+            Destination::Continuing => return None,
+            Destination::Returning(left) => {
+                // A catch-up isn't sized to the agent's window.
+                (Carried::CatchUp, None, self.catch_up_text(left)?, History::Carried)
+            }
+            Destination::Fresh => {
+                let room = match change {
+                    Change::Rewind => Some(carry::rewind_room(self.agent_window())),
+                    _ => self.agent_window().map(carry::room),
+                };
+                let kind = match change {
+                    Change::Agent => Carried::Recap,
+                    Change::Folder => Carried::Move,
+                    Change::Model => Carried::Model,
+                    Change::Mode => Carried::Mode,
+                    Change::Rewind => Carried::Rewind,
+                    Change::Rebase => Carried::Rebase,
+                    Change::Chat => Carried::Chat,
+                };
+                let (text, history) = self.recap_text(&self.base.id, from, from_session, room, change, None)?;
+                (kind, room, text, history)
+            }
         };
         let on_profile = Login::of(&self.hub.store, &self.cfg).profile.is_some();
         crate::analytics::handoff_carried(&self.hub, &self.cfg.backend, on_profile, kind, text.len(), room.is_some());
@@ -560,15 +570,6 @@ impl Actor {
         self.hub.store.kv_get(&park::fresh_key(chat)).and_then(|v| v.parse().ok()).unwrap_or(0)
     }
 
-    /// `chat`'s messages after `after` that an agent has heard: not the running turn's own, nor those still waiting for
-    /// a turn of theirs or that never got one.
-    fn main_messages(&self, chat: &str, after: i64) -> Option<Vec<Entry>> {
-        let current = self.relay.attempt.as_ref().map(|a| a.entries.as_slice()).unwrap_or_default();
-        let mut entries = self.hub.store.messages_after(&Lane::main(chat), after, READ).ok()?;
-        entries.retain(|e| !current.contains(&e.id) && !unheard(e));
-        Some(entries)
-    }
-
     /// The main chat's last entry when the main session last left the agent the bot is on.
     fn left(&self) -> Option<i64> {
         let key = park::left_key(&self.base.id, &fallback::login::of(&self.cfg));
@@ -578,9 +579,9 @@ impl Actor {
     /// For an agent back in the session it had: what was said, and what the other agents did, since it `left`.
     fn catch_up_text(&self, left: i64) -> Option<String> {
         let bot = &self.base.id;
-        let since = left.max(self.fresh(bot));
-        let ledger = self.ledger(bot, since);
-        carry::catch_up(&carry::said(&self.main_messages(bot, since)?), ledger.as_ref())
+        let view = self.history_view(bot, left)?;
+        let ledger = self.ledger(bot, view.after);
+        carry::catch_up(&carry::said(&view.entries), ledger.as_ref())
     }
 
     /// For an agent in a new session: the conversation so far in `chat` with agent `from` (in its session
@@ -596,8 +597,7 @@ impl Actor {
         change: Change,
         doing: Option<&str>,
     ) -> Option<(String, History)> {
-        let fresh = self.fresh(chat);
-        let entries = self.main_messages(chat, fresh)?;
+        let view::View { after: fresh, entries } = self.history_view(chat, 0)?;
         let said = carry::said(&entries);
         // The open plan and the ledger, as far back as the messages read (or since fresh on the first turn).
         let oldest = entries.first().map_or(fresh, |e| e.seq).max(fresh);

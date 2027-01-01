@@ -3,6 +3,7 @@ package com.codync.android
 import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -73,15 +74,22 @@ class BoxRoomTest {
         assertEquals(listOf(ONE_ROW, 290.dp - ONE_ROW - GAP * 2 - LINE - BUTTONS, LINE, BUTTONS), heights("waiting", "list", "words", "buttons"))
     }
 
-    @Test fun `only what can give no more goes on over the header`() {
+    @Test fun `waiting messages with no room for a row under the header leave it to the list in use`() {
         show(SMALL_PHONE, words = LINE * 8, waiting = true, list = true)
-        assertEquals(listOf(ONE_ROW, TWO_ROWS, LINE, BUTTONS), heights("waiting", "list", "words", "buttons"))
-        assertEquals(SMALL_PHONE - ONE_ROW - TWO_ROWS - GAP * 2 - LINE - BUTTONS, top("waiting"))
+        assertEquals(listOf(0.dp, SMALL_PHONE - GAP * 2 - LINE - BUTTONS, LINE, BUTTONS), heights("waiting", "list", "words", "buttons"))
+        assertEquals(0.dp, top("waiting"))
     }
 
-    @Test fun `waiting messages with no room for a row leave it to the list in use`() {
-        show(under = 130.dp, words = LINE, waiting = true, list = true)
+    @Test fun `waiting messages alone keep a row, over the header if they must`() {
+        show(under = 130.dp, words = LINE * 8, waiting = true)
+        assertEquals(listOf(ONE_ROW, LINE, BUTTONS), heights("waiting", "words", "buttons"))
+        assertEquals(130.dp - ONE_ROW - GAP - LINE - BUTTONS, top("waiting"))
+    }
+
+    @Test fun `only what can give no more goes on over the header`() {
+        show(under = 130.dp, words = LINE * 8, waiting = true, list = true)
         assertEquals(listOf(0.dp, TWO_ROWS, LINE, BUTTONS), heights("waiting", "list", "words", "buttons"))
+        assertEquals(130.dp - TWO_ROWS - GAP - LINE - BUTTONS, top("list"))
     }
 
     @Test fun `a screen too small for both keeps the box whole`() {
@@ -97,6 +105,8 @@ class BoxRoomTest {
                 BoxUnderLists {
                     if (waiting) Rows("waiting", WAITING, least = 1)
                     if (list) Rows("list", LIST, least = 2)
+                    // The chat's other list, which isn't open: it must not pass for the one in use.
+                    AnimatedVisibility(visible = false) { Rows("closed", LIST, least = 2) }
                     Column {
                         Box(Modifier.testTag("words").fillMaxWidth().weight(1f, fill = false).canDoWith(LINE).height(words))
                         Box(Modifier.testTag("buttons").fillMaxWidth().height(BUTTONS))

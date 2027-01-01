@@ -266,10 +266,7 @@ impl Routines {
         for (bot, wait) in waiting {
             let runs_it = hub.store.bot(&bot).ok().flatten().is_some_and(|b| runs_login(&hub.store, &b.config, &wait));
             if !runs_it {
-                self.stop_waiting(&hub.store, Via::AgentChanged, |r| {
-                    r.bot_id == bot
-                        && r.setup_wait.as_ref().is_some_and(|w| w.agent == wait.agent && w.profile == wait.profile)
-                });
+                self.stop_waiting_for(&hub.store, &bot, Via::AgentChanged, |login| *login == wait.login());
             } else if wait.setup == Setup::Install && !missing.contains(&wait.agent) {
                 missing.push(wait.agent);
             }

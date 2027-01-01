@@ -25,7 +25,7 @@ How the iPhone and Android apps are moved around in, one section for each part a
 A chat or a thread moved more than 26 back, over 90 from its end, sends the row away and the message box down by its 52, for a taller page to read on: the box then ends 28 above the end of an iPhone's screen, 16 where the phone keeps nothing free there. Moved 26 down again, at its newest message, with a keyboard or with another tab, the row is back (`ReadingBack` on both phones).
 
 - **The conversation stays**: only the box moves, over the same end of the list, so nothing shifts under the finger. *Jump to latest* comes down with the box.
-- **Only the reader's own way counts.** A row that gets its height moves the list too, and a reply that grows its end; counted, they had the row come and go under a resting finger. Nor does a scroll by VoiceOver or TalkBack count, for which the tabs stay where they were heard.
+- **Only the reader's own way counts.** A row that gets its height moves the list too, and a reply that grows its end; counted, they had the row come and go under a resting finger. Nor does an iPhone's list count that springs back from a pull past its first message, nor a scroll by VoiceOver or TalkBack, for which the tabs stay where they were heard.
 
 ## The drawer
 

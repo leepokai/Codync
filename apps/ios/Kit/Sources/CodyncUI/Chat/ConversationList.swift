@@ -302,7 +302,7 @@ private struct ConversationCollection: UIViewRepresentable {
             setFollowing(view.followingAfterScroll(from: lastOffset))
             if !view.following, parent?.readsBack != nil {
                 let was = reading.isOn
-                reading.move(to: y, end: view.endOffset)
+                reading.move(to: y, start: -view.adjustedContentInset.top, end: view.endOffset)
                 if reading.isOn != was { sayReading() }
             }
             if !view.following, y + scrollView.adjustedContentInset.top < scrollView.bounds.height / 2 {

@@ -15,8 +15,10 @@ struct ReadingBack {
 
     init(isOn: Bool = false) { self.isOn = isOn }
 
-    /// The reader moved the list to `offset`; `end` is where its newest message rests.
-    mutating func move(to offset: CGFloat, end: CGFloat) {
+    /// The reader moved the list to `offset`. `start` is where its first message rests, `end` its newest.
+    mutating func move(to offset: CGFloat, start: CGFloat, end: CGFloat) {
+        // Pulled past its start, the list springs back by itself, which is no way on.
+        let offset = max(offset, start)
         let left = end - offset
         defer { last = (offset, left) }
         guard let last else { return }

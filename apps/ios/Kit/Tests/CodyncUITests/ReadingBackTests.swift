@@ -10,13 +10,13 @@ private struct Reader {
     var offset: CGFloat = 5000
     var end: CGFloat = 5000
 
-    init() { reading.move(to: offset, end: end) }
+    init() { reading.move(to: offset, start: 0, end: end) }
 
     /// The finger moves the conversation `by`, up when less than nothing, in steps as a scroll has them.
     mutating func move(_ by: CGFloat) {
         for _ in 0..<10 {
             offset += by / 10
-            reading.move(to: offset, end: end)
+            reading.move(to: offset, start: 0, end: end)
         }
     }
 }
@@ -53,6 +53,16 @@ private struct Reader {
     reader.end += 300
     reader.move(-1)
     #expect(!reader.reading.isOn, "a reply grew")
+}
+
+/// Back at its first message, the list sprang back from the pull past it, and the tabs came in with that.
+@Test func aListThatSpringsBackIsNotTheWayDown() {
+    var reader = Reader()
+    reader.move(-5060)
+    reader.move(60)
+    #expect(reader.reading.isOn)
+    reader.move(30)
+    #expect(!reader.reading.isOn)
 }
 
 @MainActor @Observable private final class Page {

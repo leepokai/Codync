@@ -86,7 +86,7 @@ class BotEditorTest {
     @Test fun aNewGroupIsNamedAfterThePickedBotsUntilNamed() {
         val reviewer = "Reviewer of the apps and the site"
         val bots = listOf(Bot("a", "Scout", avatarShape = "blob"), Bot("b", reviewer, avatarShape = "hex"))
-        compose.setContent { Hosted { NewGroupView(fixture().copy(bots = bots), store) } }
+        compose.setContent { Hosted { NewGroupView(listOf(fixture().copy(bots = bots) to store)) } }
         compose.onNodeWithText("New group chat").assertIsDisplayed()
         compose.onNodeWithContentDescription("Create").assertIsNotEnabled()
         // The bots come first: the keyboard stays down until the name is tapped.
@@ -103,7 +103,7 @@ class BotEditorTest {
 
     @Test fun whyANewGroupWasNotCreatedStaysUnderTheTitle() {
         val why = "a group needs at least one bot"
-        compose.setContent { Hosted { NewGroupView(fixture().copy(bots = List(30) { Bot("$it", "Bot $it") }, error = why), store) } }
+        compose.setContent { Hosted { NewGroupView(listOf(fixture().copy(bots = List(30) { Bot("$it", "Bot $it") }, error = why) to store)) } }
         val name = compose.onNode(hasSetTextAction()).assertIsDisplayed()
         val line = compose.onNodeWithText(why).assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue("under the title", compose.onNodeWithText("New group chat").getUnclippedBoundsInRoot().bottom <= line.top)
@@ -114,7 +114,7 @@ class BotEditorTest {
     }
 
     @Test fun aNewGroupWithoutBotsSaysToCreateOneFirst() {
-        compose.setContent { Hosted { NewGroupView(fixture(), store) } }
+        compose.setContent { Hosted { NewGroupView(listOf(fixture() to store)) } }
         compose.onNodeWithText("No bots yet. Create a bot first.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Create").assertIsNotEnabled()
     }

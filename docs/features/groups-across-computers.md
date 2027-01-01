@@ -46,11 +46,17 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 ### Making one
 
-Which computer a new group can be made on, and which bots it can have there, is a rule of the apps and not of a host, since only an app knows every computer it reaches. The three apps each have it (`GroupHome`) and run it on the same cases, [group-home.json](../reference/fixtures/group-home.json): the group goes on a computer one of its bots is on, which the app reaches and which can have all the others. No page asks it yet: New group chat makes a group on the computer picked for it.
+A new group is made on a computer one of its bots is on. The form lists the bots of every computer from the start, each under its computer's name, and a **Computer** row (on the desktop the picker beside Create) says where the group goes:
 
-Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. In several networks, both have to list each other so in the same one: a group's calls go over one network from either side, the one in the bot's address. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started.
+- **Which ones it offers:** the computers of the picked bots that can have all of them.
+- **Which one it starts on:** the first picked bot's, and stays there as more are picked. Where that one is offline or can't have them all, the next that can. The user's own choice holds until the last bot of that computer is unpicked.
+- **Who can be picked:** a bot that fits on one of those computers together with the ones picked already. The others are dimmed, and the reason stands under the rows. With nothing picked, everyone fits.
+- **Offline is no misfit.** An offline computer's bots can be picked, but no group is made there, so the menu marks it "(offline)". The same holds for a computer the app doesn't reach itself and knows only from another one's network.
+- **What comes to light late unpicks nothing.** When a computer comes back and turns out not to know the other one, Create goes off, and the reason stands under the Computer row.
 
-A computer's own row in its network view also says which of its bots each address is (`agents[].bot`), so two bots of one name are never mixed up. The apps keep that row with their saved list of bots, for while the computer is away. To the computer that gets the group, an app can write another computer's bot as `reviewer@desk.home`, with the network; the host keeps the short form where that is enough.
+Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. In several networks, both have to list each other so in the same one: a group's calls go over one network from either side, the one in the bot's address. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started. The rule is the apps' and not a host's, since only an app knows every computer it reaches. The three apps each have it (`GroupHome`) and run it on the same cases: [group-home.json](../reference/fixtures/group-home.json).
+
+A computer's own row in its network view also says which of its bots each address is (`agents[].bot`), so two bots of one name are never mixed up. The apps keep that row with their saved list of bots, for while the computer is away. To the computer that gets the group, the app writes another computer's bot as `reviewer@desk.home`, with the network; the host keeps the short form where that is enough.
 
 ### Joining
 
@@ -125,7 +131,7 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 - **A group can be left with nobody**: it may have bots of other computers alone, and the last one can be declined or its computer leave.
 - **A Stop in the moment a turn is on its way out** may not reach the other computer. The bot there works on, and its answer isn't written.
 - **An export of the bots leaves them out**: the group's file names only the bots here, and a group with none here isn't in it.
-- **A computer that quits counts as online for up to a minute**: its open connection has to time out, then two tries to reach it fail (44 or 54 seconds in all, measured 2026-12-31). The group editor and a new group's form ask for the bots once, as they open, so one opened before that doesn't say "Asked once desk is back", and doesn't correct itself.
+- **A computer that quits counts as online for up to a minute**: its open connection has to time out, then two tries to reach it fail (44 or 54 seconds in all, measured 2026-12-31). The group editor asks for the bots once, as it opens, and so does a new group's form for a computer the app doesn't reach itself: one opened before that doesn't say "Asked once desk is back", and doesn't correct itself.
 - **A message waits after 5 seconds without an answer.** Where the owner refused to be read, it can wait 5 minutes more once that is over. One with files always waits a moment, as the owner fetches them.
 - **A reaction and a Stop are never kept for later**: while the owner is away they fail, which can take 30 seconds to show. The owner takes them from a computer that has a bot in the group, whatever its access rules say.
 - **A group or bot deleted while the owner is away isn't told again.** The owner learns it when that computer refuses the bot's next turn.
@@ -147,6 +153,8 @@ The same on the desktop, iPhone, Android and in the terminal UI:
 
 On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `removed`, `unknown`) and `group_remote_turn` (`answered`, `passed`, `failed`, `away`, `limited`, `refused`, `stopped`, `late`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`, each time that changes). Never names or words.
 
+In the app, where there are several computers to choose from: `group_placed`, when a new group was made or couldn't be, and once per form for each thing that stood in the way (`update`, `apart`, `account`, `kept`, `offline`).
+
 ## Where the code is
 
 | What | Where |
@@ -154,7 +162,7 @@ On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `
 | Which computers are the user's own | `host/src/remote/own_computers.rs`, `cloud/src/routes/network-keys.ts` |
 | A member's computer: joining, turns, its prompt, the row | `host/src/chat/group/across/{joining,turns,prompt,reading,writing}.rs` |
 | The owner: members, what it tells and takes, files | `host/src/chat/group/across/{members,telling,posting,files}.rs`, `host/src/chat/rounds/away.rs` |
-| Which computer a new group can be made on | `GroupHome.swift` (CodyncKit), `GroupHome.kt` (core), `group-home.ts` |
+| Which computer a new group is made on | `GroupHome.swift`, `GroupHome.kt`, `group-home.ts`; the form: `NewGroupPlan`, `NewGroupOffer` and the Computer row (`GroupComputerSection`, on the desktop `GroupHomeChoice.tsx`) |
 | Desktop | `apps/desktop/src/shared/groups-across.ts` |
 | Terminal UI | `host/src/tui/app/groups_across.rs` |
 | iPhone | `GroupsAcross.swift` (CodyncKit), `GroupsAcrossViews.swift`, `BotStore+GroupsAcross.swift` |

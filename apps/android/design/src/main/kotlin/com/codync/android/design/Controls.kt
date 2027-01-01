@@ -266,12 +266,13 @@ import kotlin.math.roundToInt
     }
 }
 
-/** Shows the current choice in a pill with a chevron and opens the menu: `ChoicePicker`. */
+/** Shows the current choice in a pill with a chevron and opens the menu: `ChoicePicker`. The pill says [shown] where that isn't the
+ *  whole label of its choice; an option [offered] leaves out is listed, dimmed. */
 @Composable fun <T> ChoicePicker(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier,
-    label: String? = null, enabled: Boolean = true) {
+    label: String? = null, enabled: Boolean = true, shown: String? = null, offered: (T) -> Boolean = { true }) {
     val rows = options.map { (id, text) -> id to tr(text) }
-    val current = rows.firstOrNull { it.first == selection }?.second ?: tr("Choose")
-    DropdownMenu({ rows.map { (id, text) -> MenuItem(text, selected = id == selection) { select(id) } } }, modifier,
+    val current = shown ?: rows.firstOrNull { it.first == selection }?.second ?: tr("Choose")
+    DropdownMenu({ rows.map { (id, text) -> MenuItem(text, selected = id == selection, enabled = offered(id)) { select(id) } } }, modifier,
         enabled = enabled, label = label?.let { "${tr(it)}: $current" }) { ChoicePill(current) }
 }
 
@@ -324,7 +325,7 @@ class CardRows internal constructor() {
  * A titled group of rows: the replacement for `Section`. A small bold heading over a filled,
  * rounded group whose rows are split by inset hairlines (ChatGPT's desktop settings).
  */
-@Composable fun CardSection(title: String? = null, footer: String? = null, modifier: Modifier = Modifier,
+@Composable fun CardSection(title: String? = null, footer: String? = null, modifier: Modifier = Modifier, footerModifier: Modifier = Modifier,
     fold: String? = null, style: CardStyle = LocalCardStyle.current, accessory: @Composable RowScope.() -> Unit = {}, rows: CardRows.() -> Unit) {
     val list = CardRows().apply(rows).rows
     // A section that folds (`fold`, its key): its title is the toggle, kept folded on this device.
@@ -353,7 +354,7 @@ class CardRows internal constructor() {
                 if (index < list.lastIndex && !row.heads) Hairline(Modifier.padding(horizontal = Space.s16))
             }
         }
-        if (footer != null) Text(tr(footer), Modifier.padding(horizontal = Space.s2), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f),
+        if (footer != null) Text(tr(footer), footerModifier.padding(horizontal = Space.s2), style = Type.caption.copy(lineHeight = Type.caption.lineHeight * 1.12f),
             color = Palette.secondary)
         }
         }

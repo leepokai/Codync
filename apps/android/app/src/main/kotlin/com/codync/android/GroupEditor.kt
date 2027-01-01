@@ -71,7 +71,7 @@ import com.codync.android.design.*
                 store.saveGroup(draft) { dismiss() }
             }
         }
-        GroupPage({ GroupAvatar(faces.map { AvatarFace(it.avatarShape, it.avatarColor, it.status) }, 84.dp) }) {
+        GroupPage(faces) {
             CardSection {
                 row { GroupNameField(draft.name, defaultName) { draft = draft.copy(name = it) } }
                 row {
@@ -91,7 +91,7 @@ import com.codync.android.design.*
                     }
                     for (bot in candidates) candidateRow(bot, state.bots) { toggle(bot.id) }
                     for ((computer, bots) in others) {
-                        heading { Column { CandidatesHeading(computer, bots) } }
+                        heading { CandidatesHeading(computer, bots.any { it.cloud }) }
                         for (bot in bots) candidateRow(bot.face, state.bots, { if (bot.online) null else bot.line(translator()) }) { toggle(bot) }
                     }
                 } else if (candidates.isNotEmpty() || others.isNotEmpty()) row({ adding = true }) { AddRow("plus") { Text(tr("Add Member")) } }

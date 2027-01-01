@@ -22,6 +22,7 @@
     "maxThreadsLimit": 99,
     "botExport": true,
     "planThreads": true,
+    "groupsAcross": true,
     "sandbox": {
      "support": "full"
     },
@@ -263,8 +264,8 @@
         "id": "home",
         "key": "demo-network-home",
         "name": "home",
-        "computer": "mac-mini",
-        "role": "admin",
+        "computer": "macbook-pro",
+        "role": "owner",
         "canInvite": true,
         "canRecover": false,
         "connector": "public",
@@ -272,44 +273,74 @@
          {
           "name": "macbook-pro",
           "role": "owner",
-          "me": false,
+          "me": true,
           "online": true,
+          "own": false,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "pacer",
-            "name": "Pacer"
+            "name": "Pacer",
+            "kind": "codync",
+            "bot": "pacer"
            },
            {
             "id": "scout",
-            "name": "Scout"
+            "name": "Scout",
+            "kind": "codync",
+            "bot": "scout"
            },
            {
             "id": "reviewer",
-            "name": "Reviewer"
+            "name": "Reviewer",
+            "kind": "codync",
+            "bot": "reviewer"
            },
            {
             "id": "relay",
-            "name": "Relay"
+            "name": "Relay",
+            "kind": "codync",
+            "bot": "relay"
+           },
+           {
+            "id": "atlas",
+            "name": "Atlas",
+            "kind": "codync",
+            "bot": "atlas"
+           },
+           {
+            "id": "quill",
+            "name": "Quill",
+            "kind": "codync",
+            "bot": "quill"
+           },
+           {
+            "id": "pilot",
+            "name": "Pilot",
+            "kind": "codync",
+            "bot": "pilot"
            }
           ]
          },
          {
           "name": "mac-mini",
           "role": "admin",
-          "me": true,
+          "me": false,
           "online": true,
-          "canRemove": false,
+          "own": true,
+          "canRemove": true,
           "canPromote": false,
           "agents": [
            {
             "id": "tester",
-            "name": "Tester"
+            "name": "Tester",
+            "kind": "codync"
            },
            {
             "id": "harbor",
-            "name": "Harbor"
+            "name": "Harbor",
+            "kind": "codync"
            }
           ]
          },
@@ -318,26 +349,35 @@
           "role": "member",
           "me": false,
           "online": false,
+          "own": true,
           "canRemove": true,
           "canPromote": true,
           "agents": [
            {
             "id": "builder",
-            "name": "Builder"
+            "name": "Builder",
+            "kind": "codync"
            },
            {
             "id": "bench",
-            "name": "Bench"
+            "name": "Bench",
+            "kind": "codync"
            }
           ]
          }
         ],
         "rules": [
          {
-          "fromComputer": "macbook-pro",
+          "fromComputer": "mac-mini",
           "fromAgent": "*",
           "toAgent": "*",
           "access": "allow"
+         },
+         {
+          "fromComputer": "build-box",
+          "fromAgent": "builder",
+          "toAgent": "reviewer",
+          "access": "ask"
          }
         ],
         "defaultAccess": "auto"
@@ -349,7 +389,39 @@
        "on": true,
        "at": 12
       },
-      "sessions": [],
+      "sessions": [
+       {
+        "address": "claude-pace",
+        "title": "Fix the isoWeek year",
+        "kind": "claude-code",
+        "registry": "claude-acp",
+        "tier": "pull",
+        "state": "working",
+        "runs": true,
+        "seen": 1781689200000
+       },
+       {
+        "address": "codex-charts",
+        "title": "Weekly pace chart",
+        "kind": "codex",
+        "registry": "codex-acp",
+        "tier": "pull",
+        "state": "idle",
+        "runs": true,
+        "seen": 1781688540000
+       },
+       {
+        "address": "claude-sync",
+        "title": "Offline sync spike",
+        "kind": "claude-code",
+        "registry": "claude-acp",
+        "tier": "pull",
+        "state": "offline",
+        "runs": false,
+        "older": true,
+        "seen": 1781430060000
+       }
+      ],
       "accessRules": [
        {
         "kind": "computer",
@@ -363,6 +435,76 @@
         "defaultAccess": "auto",
         "defaultLevel": "auto",
         "rows": []
+       },
+       {
+        "kind": "session",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "rows": [
+         {
+          "from": "session:claude-pace",
+          "to": "reviewer",
+          "access": "allow",
+          "label": "Fix the isoWeek year",
+          "toLabel": "Reviewer"
+         },
+         {
+          "from": "session:*",
+          "to": "*",
+          "access": "ask",
+          "defaultLevel": "auto"
+         }
+        ]
+       },
+       {
+        "kind": "app",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "targets": [
+         {
+          "id": "app:raycast",
+          "label": "Raycast"
+         }
+        ],
+        "rows": [
+         {
+          "from": "app:raycast",
+          "to": "*",
+          "access": "read",
+          "label": "Raycast"
+         },
+         {
+          "from": "app:*",
+          "to": "*",
+          "access": "auto",
+          "default": true,
+          "defaultLevel": "auto"
+         }
+        ]
+       },
+       {
+        "kind": "local",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "rows": [],
+        "access": "allow",
+        "defaultLevel": "allow",
+        "detail": "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it."
        }
       ]
      },
@@ -5435,6 +5577,34 @@
      }
     },
     {
+     "method": "groupBots",
+     "body": {},
+     "result": {
+      "bots": [
+       {
+        "id": "builder@build-box",
+        "name": "Builder",
+        "about": "Builds every branch",
+        "avatarColor": "orange",
+        "avatarShape": "hex",
+        "computer": "build-box",
+        "online": false,
+        "cloud": false
+       },
+       {
+        "id": "bench@build-box",
+        "name": "Bench",
+        "about": "Times what got slower",
+        "avatarColor": "green",
+        "avatarShape": "wedge",
+        "computer": "build-box",
+        "online": false,
+        "cloud": false
+       }
+      ]
+     }
+    },
+    {
      "method": "lastPlainThread",
      "body": {},
      "result": {
@@ -5626,8 +5796,8 @@
         "id": "home",
         "key": "demo-network-home",
         "name": "home",
-        "computer": "mac-mini",
-        "role": "admin",
+        "computer": "macbook-pro",
+        "role": "owner",
         "canInvite": true,
         "canRecover": false,
         "connector": "public",
@@ -5635,44 +5805,74 @@
          {
           "name": "macbook-pro",
           "role": "owner",
-          "me": false,
+          "me": true,
           "online": true,
+          "own": false,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "pacer",
-            "name": "Pacer"
+            "name": "Pacer",
+            "kind": "codync",
+            "bot": "pacer"
            },
            {
             "id": "scout",
-            "name": "Scout"
+            "name": "Scout",
+            "kind": "codync",
+            "bot": "scout"
            },
            {
             "id": "reviewer",
-            "name": "Reviewer"
+            "name": "Reviewer",
+            "kind": "codync",
+            "bot": "reviewer"
            },
            {
             "id": "relay",
-            "name": "Relay"
+            "name": "Relay",
+            "kind": "codync",
+            "bot": "relay"
+           },
+           {
+            "id": "atlas",
+            "name": "Atlas",
+            "kind": "codync",
+            "bot": "atlas"
+           },
+           {
+            "id": "quill",
+            "name": "Quill",
+            "kind": "codync",
+            "bot": "quill"
+           },
+           {
+            "id": "pilot",
+            "name": "Pilot",
+            "kind": "codync",
+            "bot": "pilot"
            }
           ]
          },
          {
           "name": "mac-mini",
           "role": "admin",
-          "me": true,
+          "me": false,
           "online": true,
-          "canRemove": false,
+          "own": true,
+          "canRemove": true,
           "canPromote": false,
           "agents": [
            {
             "id": "tester",
-            "name": "Tester"
+            "name": "Tester",
+            "kind": "codync"
            },
            {
             "id": "harbor",
-            "name": "Harbor"
+            "name": "Harbor",
+            "kind": "codync"
            }
           ]
          },
@@ -5681,26 +5881,35 @@
           "role": "member",
           "me": false,
           "online": false,
+          "own": true,
           "canRemove": true,
           "canPromote": true,
           "agents": [
            {
             "id": "builder",
-            "name": "Builder"
+            "name": "Builder",
+            "kind": "codync"
            },
            {
             "id": "bench",
-            "name": "Bench"
+            "name": "Bench",
+            "kind": "codync"
            }
           ]
          }
         ],
         "rules": [
          {
-          "fromComputer": "macbook-pro",
+          "fromComputer": "mac-mini",
           "fromAgent": "*",
           "toAgent": "*",
           "access": "allow"
+         },
+         {
+          "fromComputer": "build-box",
+          "fromAgent": "builder",
+          "toAgent": "reviewer",
+          "access": "ask"
          }
         ],
         "defaultAccess": "auto"
@@ -5712,7 +5921,39 @@
        "on": true,
        "at": 12
       },
-      "sessions": [],
+      "sessions": [
+       {
+        "address": "claude-pace",
+        "title": "Fix the isoWeek year",
+        "kind": "claude-code",
+        "registry": "claude-acp",
+        "tier": "pull",
+        "state": "working",
+        "runs": true,
+        "seen": 1781689200000
+       },
+       {
+        "address": "codex-charts",
+        "title": "Weekly pace chart",
+        "kind": "codex",
+        "registry": "codex-acp",
+        "tier": "pull",
+        "state": "idle",
+        "runs": true,
+        "seen": 1781688540000
+       },
+       {
+        "address": "claude-sync",
+        "title": "Offline sync spike",
+        "kind": "claude-code",
+        "registry": "claude-acp",
+        "tier": "pull",
+        "state": "offline",
+        "runs": false,
+        "older": true,
+        "seen": 1781430060000
+       }
+      ],
       "accessRules": [
        {
         "kind": "computer",
@@ -5726,6 +5967,76 @@
         "defaultAccess": "auto",
         "defaultLevel": "auto",
         "rows": []
+       },
+       {
+        "kind": "session",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "rows": [
+         {
+          "from": "session:claude-pace",
+          "to": "reviewer",
+          "access": "allow",
+          "label": "Fix the isoWeek year",
+          "toLabel": "Reviewer"
+         },
+         {
+          "from": "session:*",
+          "to": "*",
+          "access": "ask",
+          "defaultLevel": "auto"
+         }
+        ]
+       },
+       {
+        "kind": "app",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "targets": [
+         {
+          "id": "app:raycast",
+          "label": "Raycast"
+         }
+        ],
+        "rows": [
+         {
+          "from": "app:raycast",
+          "to": "*",
+          "access": "read",
+          "label": "Raycast"
+         },
+         {
+          "from": "app:*",
+          "to": "*",
+          "access": "auto",
+          "default": true,
+          "defaultLevel": "auto"
+         }
+        ]
+       },
+       {
+        "kind": "local",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "rows": [],
+        "access": "allow",
+        "defaultLevel": "allow",
+        "detail": "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it."
        }
       ]
      }
@@ -10461,6 +10772,7 @@
     "maxThreadsLimit": 99,
     "botExport": true,
     "planThreads": true,
+    "groupsAcross": true,
     "sandbox": {
      "support": "full"
     },
@@ -10713,24 +11025,29 @@
           "role": "owner",
           "me": false,
           "online": true,
+          "own": true,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "pacer",
-            "name": "Pacer"
+            "name": "Pacer",
+            "kind": "codync"
            },
            {
             "id": "scout",
-            "name": "Scout"
+            "name": "Scout",
+            "kind": "codync"
            },
            {
             "id": "reviewer",
-            "name": "Reviewer"
+            "name": "Reviewer",
+            "kind": "codync"
            },
            {
             "id": "relay",
-            "name": "Relay"
+            "name": "Relay",
+            "kind": "codync"
            }
           ]
          },
@@ -10739,16 +11056,21 @@
           "role": "admin",
           "me": true,
           "online": true,
+          "own": false,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "tester",
-            "name": "Tester"
+            "name": "Tester",
+            "kind": "codync",
+            "bot": "tester"
            },
            {
             "id": "harbor",
-            "name": "Harbor"
+            "name": "Harbor",
+            "kind": "codync",
+            "bot": "harbor"
            }
           ]
          },
@@ -10757,16 +11079,19 @@
           "role": "member",
           "me": false,
           "online": false,
+          "own": true,
           "canRemove": true,
           "canPromote": true,
           "agents": [
            {
             "id": "builder",
-            "name": "Builder"
+            "name": "Builder",
+            "kind": "codync"
            },
            {
             "id": "bench",
-            "name": "Bench"
+            "name": "Bench",
+            "kind": "codync"
            }
           ]
          }
@@ -11850,6 +12175,34 @@
      }
     },
     {
+     "method": "groupBots",
+     "body": {},
+     "result": {
+      "bots": [
+       {
+        "id": "builder@build-box",
+        "name": "Builder",
+        "about": "Builds every branch",
+        "avatarColor": "orange",
+        "avatarShape": "hex",
+        "computer": "build-box",
+        "online": false,
+        "cloud": false
+       },
+       {
+        "id": "bench@build-box",
+        "name": "Bench",
+        "about": "Times what got slower",
+        "avatarColor": "green",
+        "avatarShape": "wedge",
+        "computer": "build-box",
+        "online": false,
+        "cloud": false
+       }
+      ]
+     }
+    },
+    {
      "method": "lastPlainThread",
      "body": {},
      "result": {
@@ -12052,24 +12405,29 @@
           "role": "owner",
           "me": false,
           "online": true,
+          "own": true,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "pacer",
-            "name": "Pacer"
+            "name": "Pacer",
+            "kind": "codync"
            },
            {
             "id": "scout",
-            "name": "Scout"
+            "name": "Scout",
+            "kind": "codync"
            },
            {
             "id": "reviewer",
-            "name": "Reviewer"
+            "name": "Reviewer",
+            "kind": "codync"
            },
            {
             "id": "relay",
-            "name": "Relay"
+            "name": "Relay",
+            "kind": "codync"
            }
           ]
          },
@@ -12078,16 +12436,21 @@
           "role": "admin",
           "me": true,
           "online": true,
+          "own": false,
           "canRemove": false,
           "canPromote": false,
           "agents": [
            {
             "id": "tester",
-            "name": "Tester"
+            "name": "Tester",
+            "kind": "codync",
+            "bot": "tester"
            },
            {
             "id": "harbor",
-            "name": "Harbor"
+            "name": "Harbor",
+            "kind": "codync",
+            "bot": "harbor"
            }
           ]
          },
@@ -12096,16 +12459,19 @@
           "role": "member",
           "me": false,
           "online": false,
+          "own": true,
           "canRemove": true,
           "canPromote": true,
           "agents": [
            {
             "id": "builder",
-            "name": "Builder"
+            "name": "Builder",
+            "kind": "codync"
            },
            {
             "id": "bench",
-            "name": "Bench"
+            "name": "Bench",
+            "kind": "codync"
            }
           ]
          }

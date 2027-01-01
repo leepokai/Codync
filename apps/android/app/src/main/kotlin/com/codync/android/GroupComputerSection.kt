@@ -36,7 +36,7 @@ import com.codync.android.design.*
                             on == null -> Text(tr(if (picked) "None" else "Pick a bot first"), style = Type.body, color = Palette.tertiary)
                             // Only the menu says which computers are offline: of the one in the pill the line under the row does.
                             home.options.size > 1 -> ChoicePicker(on.id, home.options.map { it.id to choiceName(it, tr) }, choose,
-                                label = "Computer", shown = on.name, offered = { id -> home.options.any { it.id == id && it.live } })
+                                label = "Computer", shown = on.name, verbatim = true, offered = { id -> home.options.any { it.id == id && it.live } })
                             else -> Text(on.name, style = Type.body, color = Palette.secondary, maxLines = 2)
                         }
                     }

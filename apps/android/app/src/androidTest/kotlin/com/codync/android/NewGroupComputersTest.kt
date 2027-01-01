@@ -11,6 +11,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import com.codync.android.core.*
+import com.codync.android.design.AppLanguage
+import com.codync.android.design.LocalAppLanguage
+import com.codync.android.design.LocalPhrases
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -124,10 +127,26 @@ class NewGroupComputersTest {
         }
     }
 
-    private fun show(textScale: Float = 1f) {
+    @Test fun aNameThatIsAWordOfTheAppsIsNotTranslated() {
+        computers = listOf(computer("Mini", "home", listOf("Builder"), other("Work")), computer("Work", "home", listOf("Tests"), other("Mini")))
+        show(german = mapOf("Name your group" to "Gruppe benennen", "Builder" to "Entwickler", "Work" to "Arbeit"))
+        compose.onNode(hasSetTextAction()).assertTextContains("Gruppe benennen")
+        for (bot in rows) row(bot).performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).assertTextContains("Builder, Tests")
+        row("Tests, Work").performClick()
+        compose.onNode(hasSetTextAction()).assertTextContains("Builder")
+        row("Tests, Work").performClick()
+        openMenu("Mini")
+        compose.onNode(choice("Work")).performClick()
+        worksOn("Work")
+        compose.onNodeWithContentDescription("Computer: Work").assertExists()
+    }
+
+    private fun show(textScale: Float = 1f, german: Map<String, String> = emptyMap()) {
         val stores = computers.associate { it.computer.id to previewStore(it.computer) }
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale)) {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale),
+                LocalAppLanguage provides if (german.isEmpty()) AppLanguage.En else AppLanguage.De, LocalPhrases provides german) {
                 Hosted { NewGroupView(computers.map { it to stores.getValue(it.computer.id) }) }
             }
         }

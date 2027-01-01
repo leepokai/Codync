@@ -15,7 +15,7 @@ export function GroupHomeChoice({ home, picked, onChange }: { home: GroupHome; p
   if (!home.computer) return picked ? null : <Text tone="tertiary">{tr('Pick a bot first')}</Text>
   if (home.options.length < 2) return <OnComputer><Text lines={2}>{home.computer.name}</Text></OnComputer>
   const options = home.options.map(({ id, name, live }) => ({ id, label: live ? name : fill(tr('{name} (offline)'), { name }), disabled: !live }))
-  return <OnComputer><ChoicePicker selection={home.computer.id} options={options} onChange={onChange} /></OnComputer>
+  return <OnComputer><ChoicePicker selection={home.computer.id} options={options} onChange={onChange} verbatim /></OnComputer>
 }
 
 /** What being made there means for the group, or why it can't be made. Its height never changes, so that no row moves. */

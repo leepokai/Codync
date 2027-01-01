@@ -67,7 +67,7 @@ import kotlinx.coroutines.launch
                 color = Palette.danger, textAlign = TextAlign.Center)
         }
         GroupPage(plan.choices.map { it.face }) {
-            CardSection { row { GroupNameField(name, plan.defaultName.ifEmpty { "Name your group" }) { name = it } } }
+            CardSection { row { GroupNameField(name, plan.defaultName.ifEmpty { tr("Name your group") }) { name = it } } }
             if (plan.offer.several) GroupComputerSection(plan) { chosen = it }
             NewGroupMembers(plan) { key ->
                 picked = if (key in picked) picked - key else picked + key

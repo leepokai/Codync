@@ -267,12 +267,12 @@ import kotlin.math.roundToInt
 }
 
 /** Shows the current choice in a pill with a chevron and opens the menu: `ChoicePicker`. The pill says [shown] where that isn't the
- *  whole label of its choice; an option [offered] leaves out is listed, dimmed. */
+ *  whole label of its choice; an option [offered] leaves out is listed, dimmed. [verbatim] options are names: never translated. */
 @Composable fun <T> ChoicePicker(selection: T, options: List<Pair<T, String>>, select: (T) -> Unit, modifier: Modifier = Modifier,
-    label: String? = null, enabled: Boolean = true, shown: String? = null, offered: (T) -> Boolean = { true }) {
-    val rows = options.map { (id, text) -> id to tr(text) }
+    label: String? = null, enabled: Boolean = true, shown: String? = null, verbatim: Boolean = false, offered: (T) -> Boolean = { true }) {
+    val rows = options.map { (id, text) -> id to if (verbatim) text else tr(text) }
     val current = shown ?: rows.firstOrNull { it.first == selection }?.second ?: tr("Choose")
-    DropdownMenu({ rows.map { (id, text) -> MenuItem(text, selected = id == selection, enabled = offered(id)) { select(id) } } }, modifier,
+    DropdownMenu({ rows.map { (id, text) -> MenuItem(text, selected = id == selection, enabled = offered(id), verbatim = true) { select(id) } } }, modifier,
         enabled = enabled, label = label?.let { "${tr(it)}: $current" }) { ChoicePill(current) }
 }
 
@@ -439,17 +439,19 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     }
 }
 
-/** `TextField(...).textFieldStyle(.plain)`: no chrome, its text in the [style]'s ink if it has one, a placeholder in the secondary ink. */
+/** `TextField(...).textFieldStyle(.plain)`: no chrome, its text in the [style]'s ink if it has one, a placeholder in the secondary ink:
+ *  the [prompt], which is never translated where it is a name ([verbatim]). */
 @Composable fun PlainTextField(text: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, minLines: Int = 1, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     imeAction: ImeAction = ImeAction.Default, enabled: Boolean = true, keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction),
-    actions: KeyboardActions = KeyboardActions.Default, visualTransformation: VisualTransformation = VisualTransformation.None) {
+    actions: KeyboardActions = KeyboardActions.Default, visualTransformation: VisualTransformation = VisualTransformation.None,
+    verbatim: Boolean = false) {
     AsTyped(keyboard) {
         var lines by remember { mutableIntStateOf(0) }
         BasicTextField(text, onChange, modifier.keepsSwipesWhileTyping().keepsKeyboardWhileScrolled { lines > maxLines }, enabled = enabled, singleLine = singleLine,
             minLines = minLines, maxLines = maxLines, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }), cursorBrush = SolidColor(Palette.accent),
             keyboardOptions = keyboard, keyboardActions = actions, visualTransformation = visualTransformation, onTextLayout = { lines = it.lineCount },
-            decorationBox = plainDecoration(text.isEmpty(), prompt, style, maxLines))
+            decorationBox = plainDecoration(text.isEmpty(), if (verbatim) prompt else tr(prompt), style, maxLines))
     }
 }
 
@@ -460,7 +462,7 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     AsTyped(keyboard) {
         BasicTextField(value, onChange, modifier.keepsSwipesWhileTyping(), singleLine = singleLine, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }),
             cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
-            decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, if (singleLine) 1 else Int.MAX_VALUE))
+            decorationBox = plainDecoration(value.text.isEmpty(), tr(prompt), style, if (singleLine) 1 else Int.MAX_VALUE))
     }
 }
 
@@ -468,7 +470,7 @@ private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, ma
     val centered = style.textAlign == TextAlign.Center
     // A centered field spans its width, so its placeholder and empty cursor sit in the middle too.
     Box(contentAlignment = Alignment.CenterStart, propagateMinConstraints = centered) {
-        if (empty) Text(tr(prompt), style = style, color = Palette.tertiary, maxLines = maxLines)
+        if (empty) Text(prompt, style = style, color = Palette.tertiary, maxLines = maxLines)
         field()
     }
 }

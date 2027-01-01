@@ -55,7 +55,7 @@ import com.codync.android.design.*
     val remote = draft.remote.orEmpty()
     val others = offered.filter { bot -> remote.none { it.id == bot.id } && bot.name.contains(query.trim(), ignoreCase = true) }.groupBy(RemoteBot::computer)
     val faces = picked + remote.map(RemoteBot::face)
-    val defaultName = faces.joinToString(", ") { it.name }.ifEmpty { "Name" }
+    val defaultName = faces.joinToString(", ") { it.name }.ifEmpty { tr("Name") }
     fun toggle(id: String) {
         draft = draft.copy(members = if (id in draft.members) draft.members - id else draft.members + id)
         query = ""
@@ -113,7 +113,8 @@ import com.codync.android.design.*
 @Composable internal fun GroupNameField(name: String, prompt: String, change: (String) -> Unit) {
     val focus = LocalFocusManager.current
     PlainTextField(name, { typed -> OneLine.edited(name, typed)?.let(change) ?: focus.clearFocus() }, Modifier.fillMaxWidth(), prompt,
-        maxLines = if (name.isEmpty()) 1 else Int.MAX_VALUE, imeAction = ImeAction.Done, actions = KeyboardActions(onDone = { focus.clearFocus() }))
+        maxLines = if (name.isEmpty()) 1 else Int.MAX_VALUE, imeAction = ImeAction.Done, actions = KeyboardActions(onDone = { focus.clearFocus() }),
+        verbatim = true)
 }
 
 /** Takes the member called [name] out, its glyph at the rows' edge, and no taller than the face. */

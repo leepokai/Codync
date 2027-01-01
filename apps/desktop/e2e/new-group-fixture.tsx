@@ -47,14 +47,15 @@ const row = (name: string, fields: Partial<NetworkComputer> = {}): NetworkComput
 let made: Made[] = []
 let computers: MadeUp[] = []
 
-/** The form over the window: Mini and Book in one network, each the user's own to the other, and Work in another one. Mini
- * and Book have a Scout each. */
-export function mount() {
+/** The form over the window: Mini and Book in one network, each the user's own to the other, and Work in another one, or with
+ * them where all are `together`. Mini and Book have a Scout each. */
+export function mount({ together = false } = {}) {
   made = []
+  const office = together ? [row('work')] : []
   computers = [
-    new MadeUp('Mini', 'home', { 'mini-scout': 'Scout', 'mini-writer': 'Writer' }, [row('book')]),
-    new MadeUp('Book', 'home', { 'book-scout': 'Scout', 'book-tests': 'Tests' }, [row('mini')]),
-    new MadeUp('Work', 'work', { 'work-deploy': 'Deploy' }),
+    new MadeUp('Mini', 'home', { 'mini-scout': 'Scout', 'mini-writer': 'Writer' }, [row('book'), ...office]),
+    new MadeUp('Book', 'home', { 'book-scout': 'Scout', 'book-tests': 'Tests' }, [row('mini'), ...office]),
+    new MadeUp('Work', together ? 'home' : 'work', { 'work-deploy': 'Deploy' }, together ? [row('mini'), row('book')] : []),
   ]
   return mountOverlay(
     'e2e-new-group',

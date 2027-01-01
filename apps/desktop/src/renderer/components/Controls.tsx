@@ -118,7 +118,7 @@ export function DropdownMenu({ items, children, className, style, title, disable
 }
 
 /** Picks one value: the current choice in a pill with a chevron, opening a Codync menu. */
-export function ChoicePicker<T extends string | number>({ selection, options, onChange, fill, fits = false }: {
+export function ChoicePicker<T extends string | number>({ selection, options, onChange, fill, fits = false, verbatim = false }: {
   selection: T
   /** `leading`: a picture before the label, in the menu and on the picker (an agent's logo). `disabled`: not to be
    * picked now, the `detail` saying why. */
@@ -126,16 +126,19 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
   onChange: (id: T) => void
   fill?: string
   fits?: boolean
+  /** The labels are names: shown as they are, never translated. */
+  verbatim?: boolean
 }) {
   const tr = useTr()
+  const shown = (label: string) => (verbatim ? label : tr(label))
   const chosen = options.find((o) => o.id === selection)
-  const label = tr(chosen?.label ?? 'Choose')
+  const label = chosen ? shown(chosen.label) : tr('Choose')
   return (
     <DropdownMenu
       title={label}
       className={`choice-picker${fill ? '' : ' outlined'}${fits ? ' fits' : ''}`}
       style={{ background: fill }}
-      items={() => options.map((o) => ({ title: tr(o.label), detail: o.detail, leading: o.leading, disabled: o.disabled, selected: o.id === selection, action: () => onChange(o.id) }))}
+      items={() => options.map((o) => ({ title: shown(o.label), verbatim: true, detail: o.detail, leading: o.leading, disabled: o.disabled, selected: o.id === selection, action: () => onChange(o.id) }))}
     >
       {chosen?.leading}
       <Text lines={2} grow className="choice-label">{label}</Text>

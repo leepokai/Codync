@@ -1,24 +1,26 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { animationsDone, attach, e2eModule } from './sandbox.ts'
+import { animationsDone, attach, e2eModule, withPrefs } from './sandbox.ts'
 
 // Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers.md#making-one),
 // in the app's own form. The rule itself is tested on the cases all apps share (src/shared/group-home.test.ts).
 const fixture = e2eModule('new-group-fixture.tsx')
 type Fixture = typeof import('./new-group-fixture.tsx')
 
-/** The form for Mini, Book (one network) and Work (another), which `run` gets; gone once it is over. */
-async function newGroup(run: (form: Locator, page: Page) => Promise<void>) {
+/** The form for Mini, Book (one network) and Work (another, unless they are `together`), which `run` gets; gone once it is over. */
+async function newGroup(run: (form: Locator, page: Page) => Promise<void>, { together = false, language = 'en' } = {}) {
   const { browser, page } = await attach()
+  const restore = await withPrefs(page, { appLanguage: language })
   try {
-    await page.evaluate(async (path) => {
+    await page.evaluate(async ([path, together]) => {
       const { mount } = await import(path) as Fixture
-      ;(window as unknown as { unmountNewGroup: () => void }).unmountNewGroup = mount()
-    }, fixture)
+      ;(window as unknown as { unmountNewGroup: () => void }).unmountNewGroup = mount({ together })
+    }, [fixture, together] as const)
     const form = page.locator('.create-sheet')
     await animationsDone(form)
     await run(form, page)
   } finally {
     await page.evaluate(() => (window as unknown as { unmountNewGroup?: () => void }).unmountNewGroup?.())
+    await restore()
     await browser.close()
   }
 }
@@ -66,6 +68,17 @@ test('a new group goes to a computer that one of its bots is on, and its menu ha
     await create(form).click()
     await expect.poll(() => asked(page)).toEqual([{ on: 'book', name: 'Scout', members: ['book-scout'] }])
   })
+})
+
+test("a computer's name that is a word of the app's is not translated", async () => {
+  await newGroup(async (form, page) => {
+    await expect(footer(form), 'the form is in German').toContainText('Zuerst einen Bot wählen')
+    for (const name of ['Writer', 'Deploy']) await form.locator('.group-choice', { hasText: name }).click()
+    await footer(form).getByRole('button', { name: 'Mini' }).click()
+    await expect(page.getByRole('menuitemradio')).toHaveText(['Mini', 'Work'])
+    await page.getByRole('menuitemradio', { name: 'Work' }).click()
+    await expect(footer(form).getByRole('button', { name: 'Work' })).toBeVisible()
+  }, { together: true, language: 'de' })
 })
 
 test('two bots of the same name join as the ones of their own computers', async () => {

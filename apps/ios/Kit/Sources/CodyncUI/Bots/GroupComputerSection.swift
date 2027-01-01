@@ -39,7 +39,7 @@ struct GroupComputerSection: View {
     private func picker(_ computer: GroupHomes.Computer) -> some View {
         ChoicePicker(selection: Binding(get: { computer.id }, set: { chosen = $0 }),
                      options: home.options.map { ($0.id, $0.live ? $0.name : L10n.fill(L10n.tr("{name} (offline)"), ["name": $0.name])) },
-                     shown: computer.name, isEnabled: { id in home.options.contains { $0.id == id && $0.live } })
+                     verbatim: true, shown: computer.name, isEnabled: { id in home.options.contains { $0.id == id && $0.live } })
             .accessibilityLabel(L10n.tr("Computer"))
             .accessibilityValue(computer.name)
     }

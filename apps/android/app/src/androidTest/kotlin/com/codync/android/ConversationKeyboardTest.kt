@@ -66,6 +66,34 @@ class ConversationKeyboardTest {
         assertFalse(folded)
     }
 
+    @Test fun again01() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again02() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again03() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again04() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again05() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again06() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again07() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again08() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again09() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again10() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again11() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again12() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again13() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
+    @Test fun again14() = aDragDownOverAnArtifactPutsTheKeyboardAway()
+
     /** Past its eight lines the message scrolls in its box, and a drag on it is that. */
     @Test fun aDragOnALongMessageAboutAnArtifactLeavesTheKeyboardUp() {
         val message = typeAMessage(ArtifactBox("Weekly report", ArtifactBoxToggle.Draft, { 1f }) {})

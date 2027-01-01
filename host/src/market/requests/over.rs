@@ -4,7 +4,7 @@
 use super::{MUTATION, RequestKind, RequestStatus, close, finish_with, is_for, text};
 use crate::chat::work;
 use crate::hub::Hub;
-use crate::market::{Connector, connectors, health, verify};
+use crate::market::{Connector, composio::is_entry, connectors, health, verify};
 use crate::store::{Entry, Store};
 use anyhow::{Result, bail};
 use serde::Serialize;
@@ -94,7 +94,7 @@ pub(super) fn missed(store: &Store, card: &Entry) -> Result<bool> {
 fn answers(store: &Store, c: &Connector, card: &Entry) -> Result<bool> {
     let request = &card.data["connectionRequest"];
     if request["kind"] != json!(RequestKind::Connection)
-        || !is_for(request, &c.id, c.registry_name.as_deref())
+        || !is_for(request, &c.id, |entry| is_entry(c, entry))
         || health::needs_reconnect(c, health::of(store, c).as_ref())
     {
         return Ok(false);
@@ -162,7 +162,7 @@ mod tests {
     use super::*;
     use crate::market::requests::tests::{fixture, unstarted};
     use crate::market::requests::{MAX_AGE, call, expire_old};
-    use crate::market::{oauth::OAuth, update_connectors};
+    use crate::market::{oauth::OAuth, save_connectors, update_connectors};
     use crate::store::{EntryKind, Lane, now_ms};
 
     #[test]
@@ -199,6 +199,27 @@ mod tests {
         })
         .expect("saved");
         assert_eq!(answered("fixture"), [] as [String; 0], "it waits for a sign-in");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The card names the registry's entry, which one added by hand was never installed from.
+    #[tokio::test]
+    async fn composio_added_by_its_url_answers_the_card_to_install_it() {
+        let (hub, dir) = fixture();
+        let args = json!({"toolkit": "gmail", "reason": "to test"});
+        let asked = call(&hub, "bot", "request_app", &args).await.expect("asked");
+        let at = |id: &str, url: &str| -> Connector {
+            serde_json::from_value(json!({"id": id, "name": id, "url": url})).expect("connector")
+        };
+        let added = [at("mine", "https://connect.composio.dev/mcp"), at("other", "https://example.com/mcp")];
+        save_connectors(&hub.store, &added).expect("added");
+        let card = hub.store.entry(asked["requestId"].as_str().expect("card")).expect("card");
+        let answers = |c: &Connector| answers(&hub.store, c, &card).expect("read");
+        assert!(!answers(&added[0]), "off for the bot");
+        hub.update_bot(&json!({"id": "bot", "connectors": ["mine", "other"]})).expect("on");
+        assert!(answers(&added[0]));
+        assert!(!answers(&added[1]));
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

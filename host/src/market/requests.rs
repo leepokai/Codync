@@ -6,7 +6,7 @@ mod over;
 
 pub use over::{Check, connected};
 
-use super::connectors;
+use super::{composio::is_entry, connectors};
 use crate::analytics::{self, Event};
 use crate::chat::{prompt::TOLD, work};
 use crate::prompt::NoteKind;
@@ -177,12 +177,12 @@ async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
     Ok(())
 }
 
-/// Whether `request` is for connector `id` (the registry's `registry`). One to install it names no connector until it
-/// is done, only the registry's.
-fn is_for(request: &Value, id: &str, registry: Option<&str>) -> bool {
+/// Whether `request` is for connector `id`, which is what the registry entries that `are_it` install. One to install it
+/// names no connector until it is done, only the registry's entry.
+fn is_for(request: &Value, id: &str, are_it: impl Fn(&str) -> bool) -> bool {
     match request["connectorId"].as_str() {
         Some(connector) => connector == id,
-        None => registry.is_some_and(|name| request["registryName"] == name),
+        None => request["registryName"].as_str().is_some_and(are_it),
     }
 }
 
@@ -191,7 +191,7 @@ fn is_for(request: &Value, id: &str, registry: Option<&str>) -> bool {
 /// the user just took it away, so they don't keep the bot waiting on them. A bot that still needs it asks again.
 pub fn connector_removed(hub: &Hub, id: &str, registry: Option<&str>) -> Result<()> {
     for card in hub.store.requests_waiting_since_before(i64::MAX)? {
-        if is_for(&card.data["connectionRequest"], id, registry) {
+        if is_for(&card.data["connectionRequest"], id, |entry| registry == Some(entry)) {
             close(hub, &card, Why::ConnectorRemoved)?;
         }
     }
@@ -312,9 +312,7 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     } else {
         super::update_connectors(&hub.store, |all| {
             let c = all.iter_mut().find(|c| c.id == connector_id).ok_or_else(|| anyhow!("unknown connector"))?;
-            if request["connectorId"].is_null() && request["registryName"].as_str() != c.registry_name.as_deref() {
-                bail!("this connector does not match the request");
-            }
+            ensure!(is_for(request, &c.id, |entry| is_entry(c, entry)), "this connector does not match the request");
             if kind == RequestKind::Secret {
                 let value = text(args, "value")?;
                 if value.len() > super::MAX_CREDENTIAL_BYTES {

@@ -12,7 +12,7 @@ No app has a button that dismisses a card ([#1114](https://github.com/leepokai/C
 
 ## Completed without its card
 
-A request to connect a connector completes once that connector works, wherever the user set it up: in Extensions, on another device, in the bot's settings, or in a browser whose app was closed meanwhile (`over::connected`, after each of these). Every bot that asked for it goes on.
+A request to connect a connector completes once that connector works, wherever the user set it up: in Extensions, on another device, in the bot's settings, or in a browser whose app was closed meanwhile (`over::connected`, after each of these). One to install a registry entry completes with what was installed from that entry, and one for Composio also with Composio [added by its URL](apps.md). Every bot that asked for it goes on.
 
 It answers nothing the user didn't:
 

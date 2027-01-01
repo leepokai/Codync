@@ -152,8 +152,9 @@ pub(super) fn wait(s: &mut State, failed: usize, need: &Need, now: i64) -> bool 
 /// `wait` waits for: that agent, on that profile.
 fn runs_login(store: &crate::store::Store, cfg: &crate::store::BotConfig, wait: &Wait) -> bool {
     use crate::agent::fallback;
-    let logins = [cfg, &fallback::threads(cfg)].map(|chain| fallback::sign_ins(store, chain));
-    logins.iter().flatten().any(|login| *login == wait.login())
+    let login = wait.login();
+    let runs = |chain: &crate::store::BotConfig| fallback::sign_ins(store, chain).any(|on| on == login);
+    runs(cfg) || runs(&fallback::threads(cfg))
 }
 
 /// A scheduled fire of `routine` came: whether it runs. A waiting routine skips it, except once a day.
@@ -407,13 +408,11 @@ mod tests {
                 .expect("bot")
         };
         // Agents Codync doesn't know, so an answer changes no sign-in state, which is the process's.
+        let signed_out = Login { backend: "signed-out".into(), profile: None };
         let waits_after = |change: &dyn Fn()| {
-            let need = Need { agent: "signed-out".into(), ..need() };
-            let mut s = State { routines: vec![routine()], ..failed_with_queued_fire() };
-            wait(&mut s, 0, &need, 0);
-            *hub.routines.state.locked() = s;
+            wait_for_test(&hub, "bot", &signed_out);
             change();
-            hub.routines.state.locked().routines[0].setup_wait.is_some()
+            hub.routines.wait_for("bot", &signed_out)
         };
         let moved = |before: &crate::store::BotConfig, after: &crate::store::BotConfig| {
             hub.store.save_bot(after).expect("saved");

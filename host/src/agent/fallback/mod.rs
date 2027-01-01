@@ -213,8 +213,8 @@ pub fn login(cfg: &BotConfig, step: usize) -> String {
 }
 
 /// What the user signs in to for each step of `cfg`'s chain, in order (`login` tells commands apart too).
-pub fn sign_ins(store: &Store, cfg: &BotConfig) -> Vec<Login> {
-    (0..steps(cfg)).map(|step| Login::of(store, &effective(cfg, step))).collect()
+pub fn sign_ins(store: &Store, cfg: &BotConfig) -> impl Iterator<Item = Login> {
+    (0..steps(cfg)).map(move |step| Login::of(store, &effective(cfg, step)))
 }
 
 /// For each agent of a list that came in order without what it can't show (a bot's own tools), the saved step it stands for: the n-th step of an agent is the n-th saved one of it.

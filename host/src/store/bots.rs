@@ -389,10 +389,12 @@ mod tests {
         let ids = |found: Result<Vec<Entry>>| found.unwrap().into_iter().map(|e| e.id).collect::<Vec<_>>();
         let work = || {
             assert_eq!(ids(s.pending_sign_ins("claude")), [sign_in.as_str()]);
+            assert_eq!(ids(s.every_pending_sign_in()), [sign_in.as_str()]);
             assert_eq!(ids(s.requests_waiting_since_before(i64::MAX)), [secret.as_str()]);
             assert_eq!(ids(s.open_cards("b1", "t")), [open.as_str()]);
             [
                 steps(&s, |s| drop(s.pending_sign_ins("claude").unwrap())),
+                steps(&s, |s| drop(s.every_pending_sign_in().unwrap())),
                 steps(&s, |s| drop(s.requests_waiting_since_before(i64::MAX).unwrap())),
                 steps(&s, |s| drop(s.open_cards("b1", "t").unwrap())),
             ]
@@ -402,7 +404,7 @@ mod tests {
             add(EntryKind::Agent, serde_json::json!({"text": "read", "final": true}));
             add(EntryKind::Notice, serde_json::json!({"text": "done"}));
         }
-        assert_eq!(work(), before, "sign-ins, requests, a thread's cards");
+        assert_eq!(work(), before, "an agent's sign-ins, every sign-in, requests, a thread's cards");
     }
 
     #[test]

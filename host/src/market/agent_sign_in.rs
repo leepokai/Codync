@@ -564,9 +564,10 @@ mod tests {
     pub(super) fn thread_card(hub: &Hub, bot: &str, thread: &str, backend: &str) {
         let cfg =
             json!({"id": thread, "name": "bot", "backend": backend, "cwd": std::env::temp_dir(), "threadOf": bot});
-        hub.store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
+        let cfg: BotConfig = serde_json::from_value(cfg).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
         crate::chat::work::put_working_for_test(&hub.store, bot, thread);
-        let task = crate::chat::work::mark(&hub.store, &hub.store.bot(thread).unwrap().unwrap().config);
+        let task = crate::chat::work::mark(&hub.store, &cfg);
         invite(hub, bot, &Lane::main(bot), &own(backend), &[], task.as_ref()).unwrap();
     }
 
@@ -599,9 +600,8 @@ mod tests {
         let lane = Lane::main("bot");
         hub.update_bot(&json!({"id": "bot", "fallbacks": [{"backend": "cline"}, {"backend": "devin"}]})).unwrap();
         let config = hub.store.bot("bot").unwrap().unwrap().config;
-        let on = |backend: &str| BotConfig { backend: backend.into(), command: None, ..config.clone() };
         invite(&hub, "bot", &lane, &own("cline"), &[], None).unwrap();
-        answered(&hub, &on("devin"));
+        answered(&hub, &crate::agent::fallback::effective(&config, 2));
         assert_eq!(cards(&hub, "cline", "bot").len(), 1, "the agent below it took the turn, which cline would have");
         answered(&hub, &config);
         assert!(cards(&hub, "cline", "bot").is_empty(), "the bot's own agent answers again");

@@ -15,12 +15,14 @@ use crate::routines::setup::Via;
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use crate::workflows::worker;
 use anyhow::Result;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Why a card went (`stale_sign_in_card`'s `stage`).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
 enum Stage {
     /// Its bot's agents changed.
     Switched,
@@ -33,18 +35,6 @@ enum Stage {
     Over,
     /// Nobody needed it any more as the host started: an older version never let it go (#1861).
     Left,
-}
-
-impl Stage {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Switched => "switched",
-            Self::Recovered => "recovered",
-            Self::Answered => "answered",
-            Self::Over => "over",
-            Self::Left => "left",
-        }
-    }
 }
 
 /// A card that waits for a sign-in, and who may still need it.
@@ -72,7 +62,7 @@ impl Card {
             Some(bot) => {
                 let thread = of_thread(&entry).map(|id| needing(store, id)).transpose()?.flatten();
                 // The box of threads without a bot runs nothing itself.
-                (Some(chain(&entry, &bot)).filter(|bot| !bot.plain), thread)
+                ((!bot.plain).then(|| chain(&entry, &bot)), thread)
             }
             None => (None, None),
         };
@@ -128,21 +118,17 @@ fn chain(card: &Entry, bot: &BotConfig) -> BotConfig {
     if of_thread(card).is_some() { fallback::threads(bot) } else { bot.clone() }
 }
 
-/// Where `chain` first runs `login`.
-fn step(store: &Store, chain: &BotConfig, login: &Login) -> Option<usize> {
-    fallback::sign_ins(store, chain).iter().position(|on| on == login)
-}
-
 /// Whether `chain` needs `login`: it runs it, and not only below step `taking`, which takes its turns (none: unknown).
 fn needs(store: &Store, chain: &BotConfig, login: &Login, taking: Option<usize>) -> bool {
-    step(store, chain, login).is_some_and(|step| taking.is_none_or(|taking| step <= taking))
+    let first = fallback::sign_ins(store, chain).position(|on| on == *login);
+    first.is_some_and(|step| taking.is_none_or(|taking| step <= taking))
 }
 
 /// Whether chain `before`, now `after`, still needs `login`. One moved to another agent or login needs only that: what
 /// its fallbacks need, they ask for again (#1118).
 fn still_needs(store: &Store, before: &BotConfig, after: &BotConfig, login: &Login) -> bool {
     let moved = Login::of(store, before) != Login::of(store, after);
-    step(store, after, login).is_some_and(|step| step == 0 || !moved)
+    needs(store, after, login, moved.then_some(0))
 }
 
 /// Bot `before` became `after`: the sign-in cards it no longer needs go, and its routines stop waiting for those logins.
@@ -155,9 +141,10 @@ pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<St
     hub.routines.stop_waiting_for(store, &after.id, Via::AgentChanged, |login| !still_needs(store, &was, &now, login));
     let_go(hub, |card| {
         let login = &card.login;
-        let by_bot = card.bot.as_ref().is_some_and(|now| still_needs(store, &chain(&card.entry, before), now, login));
-        let by_thread = card.thread.as_ref().is_some_and(|thread| step(store, thread, login).is_some());
-        (card.is_of(&after.id) && !by_bot && !by_thread).then_some(Stage::Switched)
+        let kept = !card.is_of(&after.id)
+            || card.bot.as_ref().is_some_and(|now| still_needs(store, &chain(&card.entry, before), now, login))
+            || card.thread.as_ref().is_some_and(|thread| needs(store, thread, login, None));
+        (!kept).then_some(Stage::Switched)
     })
 }
 
@@ -167,9 +154,8 @@ pub(super) fn answered(hub: &Hub, cfg: &BotConfig) {
     let (store, bot, key) = (&hub.store, cfg.owner(), fallback::key_of(cfg));
     let took = |chain: &BotConfig| fallback::step_of(chain, &key);
     hub.routines.stop_waiting_for(store, bot, Via::Answered, |login| {
-        let row = store.bot(bot).ok().flatten();
-        row.map(|row| fallback::threads(&row.config))
-            .is_some_and(|chain| took(&chain).is_some() && !needs(store, &chain, login, took(&chain)))
+        let threads = store.bot(bot).ok().flatten().map(|row| fallback::threads(&row.config));
+        threads.is_some_and(|chain| took(&chain).is_some_and(|step| !needs(store, &chain, login, Some(step))))
     });
     let_go(hub, |card| {
         let kept = !card.is_of(bot)
@@ -222,8 +208,8 @@ fn let_go(hub: &Hub, unneeded: impl Fn(&Card) -> Option<Stage>) -> Vec<String> {
         if !end(hub, &card.entry.id, RequestStatus::Cancelled)? {
             return Ok(Vec::new());
         }
-        let props = [("agent", json!(card.login.backend)), ("stage", json!(stage.name()))];
-        analytics::capture(hub, Event::StaleSignInCard, Map::from_iter(props.map(|(key, v)| (key.to_owned(), v))));
+        let props = Map::from_iter([("agent".into(), json!(card.login.backend)), ("stage".into(), json!(stage))]);
+        analytics::capture(hub, Event::StaleSignInCard, props);
         Ok(card.held().map(str::to_owned).collect())
     };
     let waiting = hub.store.every_pending_sign_in().unwrap_or_else(|error| {

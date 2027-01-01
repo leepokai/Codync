@@ -724,3 +724,12 @@ fn a_codync_child_blocks_local_fallback_until_the_checkout_is_reviewed() {
         "export const meta={name:'Parent'}\nreturn await workflow({scriptPath:'.codync/workflows/check.js'},args)";
     assert_eq!(serde_json::to_value(resolve(explicit).unwrap()).unwrap()[file]["id"], approved["id"]);
 }
+
+#[test]
+fn a_project_unavailable_to_both_workflow_sources_appears_only_once() {
+    let home = Home::new();
+    let db = home.open();
+    // Neither directory can be scanned inside the host data folder.
+    let root = register_project(&db, &home);
+    assert_eq!(super::project::list(&db).unwrap()["unavailable"], serde_json::json!([root]));
+}

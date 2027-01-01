@@ -122,7 +122,7 @@ impl Project {
 
 pub(crate) fn list(db: &Store) -> Result<Value> {
     let mut rows = Vec::new();
-    let mut unavailable = Vec::new();
+    let mut unavailable = std::collections::BTreeSet::new();
     let choices = location::choices(db)?;
     for root in choices["projects"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         let ids = db.with_immediate(|tx| {
@@ -145,7 +145,7 @@ pub(crate) fn list(db: &Store) -> Result<Value> {
                     continue;
                 }
                 Err(_) => {
-                    unavailable.push(root);
+                    unavailable.insert(root);
                     continue;
                 }
             };

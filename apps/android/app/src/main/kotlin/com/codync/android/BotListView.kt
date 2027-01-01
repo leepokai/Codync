@@ -85,7 +85,8 @@ private class RosterBlock(private val context: Context, val key: String, private
 
     /** Points the drags at [bots] (in their saved order; [rowKey] tells them apart; [byStatus]: within their status group) and their
      *  sections as [list] shows them under [prefix]. */
-    fun sync(bots: List<Bot>, prefix: String, list: LazyListState, byStatus: Boolean, rowKey: (Bot) -> String = Bot::id, save: (List<String>) -> Unit) {
+    fun sync(bots: List<Bot>, prefix: String, list: LazyListState, byStatus: Boolean, rowKey: (Bot) -> String = Bot::id,
+        save: (List<String>, refused: () -> Unit) -> Unit) {
         reorder.roster = bots
         reorder.key = rowKey
         reorder.group = if (byStatus) ::rosterStatus else { _ -> null }
@@ -174,7 +175,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     val movingComputer = computerReorder.dragged != null
     val ordered = computerReorder.shown.mapNotNull { id -> shown.firstOrNull { it.computer.id == id } }
     for (state in shown) rosters.getOrPut(state.computer.id) { RosterBlock(context, SectionOrders.key(app.contextId, state.computer.id), sectionOrders) }
-        .sync(roster(state.bots), state.computer.id, listState, byStatus) { accounts.store(state.computer.id)?.reorder(it) }
+        .sync(roster(state.bots), state.computer.id, listState, byStatus) { ids, refused -> accounts.store(state.computer.id)?.reorder(ids, refused) }
     val owners = ordered.mapNotNull { state -> accounts.store(state.computer.id)?.let { store ->
         state.computer.id to Owner(state, store, logos = agentLogos && state.hello != null && roster(state.bots).mixesAgents(), several, portraitStyle)
     } }.toMap()
@@ -183,14 +184,14 @@ private class RosterBlock(private val context: Context, val key: String, private
     val mergedBlock = mergedList?.let { list ->
         rosters.getOrPut(MERGED) { RosterBlock(context, SectionOrders.key(app.contextId, MERGED), sectionOrders) }.also { block ->
             // A drop keeps the interleaving here and tells each computer whose own order changed.
-            block.sync(list.bots, MERGED, listState, byStatus, { bot -> list.owner(bot)?.key ?: bot.id }) { keys ->
+            block.sync(list.bots, MERGED, listState, byStatus, { bot -> list.owner(bot)?.key ?: bot.id }) { keys, refused ->
                 val byKey = list.items.associateBy(MergedBot::key)
                 val items = keys.mapNotNull(byKey::get)
                 // The merged-list bug: a drop that springs back (stays at 0 since its fix).
                 if (!holds(items)) Analytics.capture(AnalyticsEvent.BotDragRefused(grouped = false))
                 setMergedOrder(savedOrder(mergedOrder, items.map(MergedBot::key)))
                 val current = { id: String -> shown.firstOrNull { it.computer.id == id }?.let { roster(it.bots).map(Bot::id) }.orEmpty() }
-                for ((id, ids) in computerOrders(items, current)) accounts.store(id)?.reorder(ids)
+                for ((id, ids) in computerOrders(items, current)) accounts.store(id)?.reorder(ids, refused)
             }
         }
     }
@@ -433,7 +434,7 @@ private fun sharedItems(bot: Bot, id: String, store: AppStore, actions: RosterAc
 
 /**
  * Drag-to-reorder for the roster (iOS `List.onMove`): long-press a row, then move it, or TalkBack's steps. A move starts from the
- * order the list shows, and what it makes of it shows until the host's synced order catches up.
+ * order the list shows, and what it makes of it shows until the host's synced order catches up, or the host doesn't take it.
  */
 internal class RosterReorder {
     var roster: List<Bot> = emptyList()
@@ -443,9 +444,10 @@ internal class RosterReorder {
     var group: (Bot) -> StatusGroup? = { null }
     /** [roster]'s bots as the list shows them: while it is open its rows keep their places ([HeldRows]). */
     var held: List<String> = emptyList()
-    var save: (List<String>) -> Unit = {}
+    /** Saves an order the user made; the second runs when that failed. */
+    var save: (List<String>, refused: () -> Unit) -> Unit = { _, _ -> }
     var order by mutableStateOf<List<String>?>(null)
-    /** Counts the places the user moved a bot, each of which shows at once in a list that keeps its rows. */
+    /** Counts the places the user moved a bot, and those it went back from: each shows at once in a list that keeps its rows. */
     var moves by mutableIntStateOf(0)
         private set
     var dragged by mutableStateOf<String?>(null)
@@ -469,9 +471,12 @@ internal class RosterReorder {
         val stepped = moved(roster.inOrder(standing), id, offset, key, group) ?: return false
         order = stepped
         moves++
-        save(stepped)
+        keep(stepped)
         return true
     }
+
+    /** A later move keeps its own order on screen until its own answer. */
+    private fun keep(moved: List<String>) = save(moved) { if (dragged == null && order == moved) { order = null; moves++ } }
 
     fun handle(id: String): ContextDrag = handles.getOrPut(id) {
         var before: List<String>? = null
@@ -479,7 +484,7 @@ internal class RosterReorder {
         ContextDrag(start = { before = order; lifted = standing; order = lifted; dragged = id; offset = 0f }, move = { step -> offset += step; swap(id) }, end = {
             val dropped = order
             dragged = null; offset = 0f
-            if (dropped != null && dropped != lifted) save(dropped) else order = before
+            if (dropped != null && dropped != lifted) keep(dropped) else order = before
         })
     }
 

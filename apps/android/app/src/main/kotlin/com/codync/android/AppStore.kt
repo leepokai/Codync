@@ -70,6 +70,8 @@ class AppStore internal constructor(
     internal val actions = mutableMapOf<String, Job>()
     /** The agents' order waiting to go to the host (`setUsageOrder`). */
     internal val usageOrders = Channel<List<String>>(Channel.CONFLATED)
+    /** The bots' order waiting to go to the host, with what a refusal does ([reorder]). */
+    internal val rosterOrders = Channel<Pair<List<String>, () -> Unit>>(Channel.CONFLATED)
     /** The bots as the mirror last had them; the state shows them with [pendingSectionMoves] laid over (`withMoves`). */
     internal var mirrorBots: List<Bot> = emptyList()
     /** A page of older threads was asked since launch (`thread_list_moved_on_open`). */

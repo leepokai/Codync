@@ -129,9 +129,8 @@ nothing), while a rename made on another device arrives unfolded.
   VoiceOver: Move up / Move down, past the row that shows next to it (`MergedRoster.moving`). SwiftUI's own drag and drop can't do this:
   with a context menu on the row, a drag never starts on iPhone.
 - **Android:** touch and hold a row, then drag it, or TalkBack's Move up / Move down (`RosterReorder` in `BotListView.kt`), among the
-  same bots as on iPhone. The new order shows at once, and until the computer has that very order. Known gap, read in the code and not
-  seen in the app: one order is on its way at a time (`AppStore.action`), so a move made before the computer answered the last one is
-  not sent. It goes on showing on that phone, and so does an order the computer refused, until the next move or the app's next start.
+  same bots as on iPhone. The new order shows at once, until the computer has it or didn't take it. One order is on its way at a
+  time; of the moves made meanwhile the last goes out next (`AppStore.reorder`).
 - **Desktop:** drag a row, or Alt+Up/Down on the selected bot (macOS, Linux, Windows); with Group by computer off, among every shown computer's bots ([one list across computers](#one-list-across-computers)). Drag section headings or the Bots label to move whole groups; Alt+Up/Down on a focused heading does the same.
 - **Terminal UI:** `J` / `K` move the selected bot down / up. `w` moves it to a section (empty takes
   it out), `W` renames its section (empty removes it), `z` or a click on a section's label folds or

@@ -13,7 +13,7 @@ Now the task outlives its actor (`live` in `host/src/agent/bot/revive.rs`). When
 | It broke | What happens |
 | --- | --- |
 | At rest | Nothing to tell: the next actor takes the next message. |
-| In a turn a host restart would resume | The next actor goes on with it in the same session, [as after a restart](../../features/context-and-memory.md#turns) (`Actor::resume_interrupted`). Where the agent can't open that session again, the chat says that the turn stopped. |
+| In a turn a host restart would resume | The next actor goes on with it in the same session, [as after a restart](../../features/context-and-memory.md#turns) (`Actor::resume_interrupted`). Where the agent can't open that session again, the chat says that the turn stopped, and a task the bot gave the thread itself begins again in another one, once. |
 | In the same turn once more | The turn failed. The chat says **Something went wrong in Codync, so this turn stopped. Send a message to go on.**, the user gets a failed turn's alert, and a thread's task fails for that reason, which its bot reads. |
 | In a turn no restart resumes: a page's, a workflow step's, a call's opening | It failed at once, and its round or run goes on from there. |
 | In a turn that was being stopped | It stays stopped. |

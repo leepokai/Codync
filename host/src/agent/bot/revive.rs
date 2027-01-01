@@ -122,8 +122,11 @@ impl Actor {
 
     /// Its agent, or the one the last host left that it was only taking over.
     async fn stop_agent(&mut self) {
-        let left = self.hub.store.get::<Kept>(&self.cfg.id).ok().flatten().filter(|_| self.conn.is_none());
-        match left {
+        let left = self.hub.store.get::<Kept>(&self.cfg.id).unwrap_or_else(|failed| {
+            analytics::handoff_restore_failed(&self.hub, &failed);
+            None
+        });
+        match left.filter(|_| self.conn.is_none()) {
             Some(kept) => self.drop_kept(&kept, Unkept::NotResumed).await,
             None => self.kill_agent().await,
         }

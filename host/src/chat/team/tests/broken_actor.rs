@@ -11,6 +11,9 @@ use std::task::{Context, Wake, Waker};
 /// What the agent is told of a turn that goes on.
 const RESUMED: &str = "You've been resumed with your full conversation intact";
 
+/// What the chat says of a turn that doesn't.
+const STOPPED: &str = "Something went wrong in Codync, so this turn stopped. Send a message to go on.";
+
 impl Fixture {
     /// Breaks `bot`'s actor: whom it answers panics as the answer comes.
     async fn breaks(&self, bot: &str) {
@@ -32,6 +35,11 @@ impl Fixture {
     /// The turn that `bot`'s agent goes on with after a break runs until the test ends it.
     fn holds_on(&self, bot: &str) {
         self.script(bot, &json!([{"when": RESUMED, "hold": true}]));
+    }
+
+    /// `bot`'s agent, started again, can take up none of its sessions.
+    fn loses_sessions(&self, bot: &str) {
+        std::fs::write(self.dir.join(bot).join("no-load"), "").unwrap();
     }
 
     /// `bot` gives a thread of its own a task, whose turn runs until the test ends it: the thread.
@@ -63,6 +71,22 @@ impl Fixture {
         let method = |line: &str| serde_json::from_str::<Value>(line).unwrap()["method"].as_str().unwrap().to_owned();
         opened.lines().map(method).collect()
     }
+
+    /// Ends the test: what the host reported of each broken actor (its chat, and what became of its turn) and of each
+    /// turn that failed (why), in order.
+    async fn reported(self) -> Vec<String> {
+        let hub = self.hub.clone();
+        self.shutdown().await;
+        let words = |event: &Value| {
+            let word = |name: &str| event["properties"][name].as_str().unwrap_or_default().to_owned();
+            match event["event"].as_str()? {
+                "bot_actor_died" => Some(format!("{}: {}", word("chat"), word("turn"))),
+                "turn_finished" if word("outcome") == "failed" => Some(format!("failed: {}", word("error"))),
+                _ => None,
+            }
+        };
+        hub.analytics.take_events().iter().filter_map(words).collect()
+    }
 }
 
 #[tokio::test]
@@ -72,7 +96,7 @@ async fn a_bot_whose_actor_broke_at_rest_answers_the_next_message() {
     f.send_user("thanks").await;
     f.until(|| f.finals("b") == ["reply: thanks"] && f.idle("b")).await;
     assert!(f.notices("b").is_empty(), "nothing of the user's was lost");
-    f.shutdown().await;
+    assert_eq!(f.reported().await, ["chat: none"]);
 }
 
 #[tokio::test]
@@ -89,7 +113,7 @@ async fn a_turn_goes_on_in_its_session_after_its_actor_broke() {
     assert!(prompts[2].contains("and the docs"), "{}", prompts[2]);
     assert_eq!(f.sessions("b"), ["session/new", "session/load"]);
     assert!(f.notices("b").is_empty(), "it goes on, so there is nothing to say");
-    f.shutdown().await;
+    assert_eq!(f.reported().await, ["chat: goes_on"]);
 }
 
 #[tokio::test]
@@ -102,11 +126,11 @@ async fn a_turn_that_breaks_twice_fails_and_the_next_message_is_answered() {
         f.breaks("b").await;
     }
     f.until(|| f.status("b") == BotStatus::Failed).await;
-    assert_eq!(f.notices("b"), ["Something went wrong in Codync, so this turn stopped. Send a message to go on."]);
+    assert_eq!(f.notices("b"), [STOPPED]);
     f.send_user("thanks").await;
     f.until(|| f.finals("b") == ["reply: thanks"] && f.idle("b")).await;
     assert_eq!(f.prompts().len(), 3, "the turn that broke twice isn't tried again");
-    f.shutdown().await;
+    assert_eq!(f.reported().await, ["chat: goes_on", "failed: actor_died", "chat: failed"]);
 }
 
 /// A turn on a page isn't one a new host goes on with either.
@@ -117,7 +141,7 @@ async fn who_asked_a_bot_hears_that_its_actor_broke() {
     f.until(|| f.prompts().len() == 1).await;
     f.breaks(&chats::id(&f.conversation(&receipt), "b")).await;
     f.until(|| f.ended(&receipt, "failed") && f.heard("a", 1)).await;
-    f.shutdown().await;
+    assert_eq!(f.reported().await, ["failed: actor_died", "group: failed"]);
 }
 
 #[tokio::test]
@@ -130,8 +154,37 @@ async fn a_task_whose_thread_breaks_twice_fails_and_its_bot_hears_why() {
     assert_eq!(f.task("b")["status"], "working");
     f.breaks(&thread).await;
     f.until(|| f.task("b")["status"] == "failed").await;
-    let why = "something went wrong in Codync while it worked";
-    f.until(|| f.all_prompts_of("b").iter().any(|prompt| prompt.contains(why))).await;
+    f.until(|| f.all_prompts_of("b").iter().any(|prompt| prompt.contains(work::BROKE))).await;
+    assert_eq!(f.reported().await, ["thread: goes_on", "failed: actor_died", "thread: failed"]);
+}
+
+/// A new session knows nothing of the turn, so it isn't begun again there: the chat says so.
+#[tokio::test]
+async fn a_turn_whose_session_is_gone_after_a_break_ends_in_words() {
+    let f = Fixture::new();
+    f.send_user("BLOCK the build").await;
+    f.until(|| f.prompts().len() == 1).await;
+    f.loses_sessions("b");
+    f.breaks("b").await;
+    f.until(|| f.notices("b") == [STOPPED] && f.idle("b")).await;
+    f.send_user("thanks").await;
+    f.until(|| f.finals("b") == ["reply: thanks"] && f.idle("b")).await;
+    assert_eq!(f.prompts().len(), 2, "what it was asked went out once: {:?}", f.prompts());
+    f.shutdown().await;
+}
+
+/// What the bot gave away begins again in another thread instead, once, as after a host restart.
+#[tokio::test]
+async fn a_task_whose_session_is_gone_after_a_break_begins_again_in_another_thread() {
+    let f = Fixture::new();
+    f.holds_on("b");
+    let thread = f.gives_a_task("b").await;
+    f.loses_sessions("b");
+    f.breaks(&thread).await;
+    f.until(|| f.prompts().len() == 2).await;
+    assert!(f.prompts()[1].contains("begun before in another thread"), "{}", f.prompts()[1]);
+    let task = f.task("b");
+    assert!(task["status"] == "working" && task["thread"] != json!(thread), "{task}");
     f.shutdown().await;
 }
 

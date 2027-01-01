@@ -86,7 +86,7 @@ A thread's title is in the middle when it fits there, else between the buttons, 
 
 ## More
 
-Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [phone navigation](../../design/ui-conventions/phone-more.md). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
+Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [the More tab](../../design/ui-conventions/phone-more.md). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
 
 ## Links and what opens them
 
@@ -110,7 +110,7 @@ Each puts the drawer and the pages in the way aside. Android restores the tab af
 
 ## iPad
 
-The tabs stay in the system's bar along the top, with their names. Wide enough for both: the list stands at the side, always open, and there is no menu button.
+The tabs stay in the system's bar along the top, with their names. Wide enough for both: the list stands beside the page, always open, and there is no menu button. An Android tablet has the same.
 
 ## Accessibility
 

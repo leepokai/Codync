@@ -48,7 +48,7 @@ struct ExtensionsTab: View {
                     SearchBox(text: $query, typing: $typing, close: closeSearch).padding(.horizontal, Space.s16).padding(.bottom, Space.s8)
                 }
             }
-            .toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
+            .opens(app.drawer, "Bot list", dot: others)
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.
                 destination(page).overTabRow().id(page)
@@ -115,14 +115,14 @@ private struct ExtensionCards: View {
     @Environment(AppStore.self) private var app
     @Environment(BotStore.self) private var store
     @Environment(AccountStore.self) private var accounts
-    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.isWidePage) private var isWide
     @Environment(\.dynamicTypeSize) private var textSize
     /// Asked the computer once: until then a count of none may only mean it isn't known.
     @State private var loaded = false
 
     var body: some View {
         let online = store.connection == .online
-        let columns = width == .regular ? 4 : textSize.isAccessibilitySize ? 1 : 2
+        let columns = isWide ? 4 : textSize.isAccessibilitySize ? 1 : 2
         ScrollView {
             VStack(spacing: 0) {
                 ListStart()

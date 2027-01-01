@@ -10,6 +10,7 @@ class BotScreensTest : Screens() {
     @Test fun bots() = screen { openList() }
     @Test fun `bots-by-status`() = screen(1500) { openList(); tap(FILTER); tap("Group by status"); back() }
     @Test fun `bots-filter-menu`() = screen { openList(); tap(FILTER) }
+    @Test fun `bots-wide`() = screen(800, TABLET)
     @Test fun `bots-offline`() = screen { openList(); unplug() }
     @Test fun `bots-sections`() = screen(1300, twist = {
         tell("""{"sections": true, "leadChoice": true}""")

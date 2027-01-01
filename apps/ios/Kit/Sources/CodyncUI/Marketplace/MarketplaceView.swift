@@ -22,7 +22,7 @@ public struct MarketplaceView: View {
     @State var section = MarketplaceSection.agents
     @State var showInstalled = false
     @State var showCredentials = false
-    @Environment(\.horizontalSizeClass) var sizeClass
+    @Environment(\.isWidePage) var isWide
 
     /// Each computer has its own marketplace (the `BotStore` in the environment).
     public init() {}
@@ -67,7 +67,7 @@ public struct MarketplaceView: View {
             VStack(alignment: .leading, spacing: Space.s24) {
                 here
                 searchField
-                if sizeClass == .compact {
+                if !isWide {
                     VStack(alignment: .leading, spacing: Space.s8) {
                         TabChoice(selection: $section, options: MarketplaceSection.allCases.map { (id: $0, label: $0.title) })
                         sourceLine
@@ -86,7 +86,7 @@ public struct MarketplaceView: View {
                     Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger)
                 }
             }
-            .padding(.horizontal, sizeClass == .compact ? Space.s20 : Space.s32)
+            .padding(.horizontal, isWide ? Space.s32 : Space.s20)
             .padding(.vertical, Space.s20)
             .frame(maxWidth: 980)
             .frame(maxWidth: .infinity)

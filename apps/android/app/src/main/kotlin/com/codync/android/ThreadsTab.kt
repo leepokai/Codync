@@ -88,7 +88,7 @@ private sealed interface StackPage {
 }
 
 /** The tab while it [waits] for what a computer is still to send, or none can start a thread. */
-@Composable private fun NoThreadPage(shown: List<AppState>, waits: Boolean, leading: @Composable () -> Unit, bottomInset: Dp) {
+@Composable private fun NoThreadPage(shown: List<AppState>, waits: Boolean, leading: (@Composable () -> Unit)?, bottomInset: Dp) {
     val summary = connectionSummary(shown)
     Box(Modifier.fillMaxSize()) {
         HeaderStage(bottomInset, { ListHeader(leading, tr("Threads"), TitleLine.Words(summary.filled(tr(summary.template)))) }) { room ->

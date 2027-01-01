@@ -1,8 +1,7 @@
 import { Action } from '../components/Primitives'
 import { useEffect, useState } from 'react'
 import type { UpdateState } from '@shared/ipc'
-import { updateAction } from '@shared/update-action'
-import { MOVE_TO_APPLICATIONS, NOT_INSTALLED } from '@shared/update-failure'
+import { updateAction, updateTip } from '@shared/update-action'
 import { Button, ProgressRing, Spinner } from '../components/Controls'
 import { Icon } from '../components/Icon'
 import { useTr } from '../lib/use-language'
@@ -35,15 +34,12 @@ export function UpdateBadge({ size }: { size: number }) {
   const tr = useTr()
   const updates = useUpdates()
   if (!updates?.supported || !updates.availableVersion) return null
-  const action = updateAction(updates)
-  // A failed check's or download's error is in the system's words: only Settings shows those.
-  const says = [MOVE_TO_APPLICATIONS, NOT_INSTALLED].find((text) => text === updates.error)
   return (
     <Action
       className="update-badge"
       style={{ width: size, height: size }}
-      title={tr(says ?? action.label)}
-      aria-label={tr(action.label)}
+      title={tr(updateTip(updates))}
+      aria-label={tr(updateAction(updates).label)}
       aria-busy={updates.installing || updates.downloadPercent !== null}
       disabled={updates.installing}
       onClick={() => window.codync.updates.install()}

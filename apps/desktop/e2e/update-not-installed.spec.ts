@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test'
+import { MOVE_TO_APPLICATIONS, NOT_INSTALLED } from '../src/shared/update-failure.ts'
+import { showOnRail } from './app-model.ts'
 import { animationsDone, attach, e2eModule, shoot, withPrefs } from './sandbox.ts'
 
 // The window loads it from the dev server, which serves files under apps/ by path.
@@ -32,6 +34,29 @@ test('an update that did not install says what to do, and offers a retry where o
   } finally {
     await close()
     await restore()
+    await browser.close()
+  }
+})
+
+test('the Update badge says on hover that an update did not install, and leaves what the system said to Settings', async () => {
+  const { browser, page } = await attach()
+  const restore = await withPrefs(page, { appLanguage: 'en' })
+  const badge = page.locator('.nav-rail .update-badge')
+  try {
+    for (const [updateError, tooltip] of [
+      [null, 'Update to 99.0.0'],
+      [NOT_INSTALLED, NOT_INSTALLED],
+      [MOVE_TO_APPLICATIONS, MOVE_TO_APPLICATIONS],
+      ['net::ERR_INTERNET_DISCONNECTED', 'Update to 99.0.0'],
+    ] as const) {
+      await showOnRail(page, { update: true, updateError })
+      await expect(badge).toHaveAttribute('title', tooltip)
+      await expect(badge, 'what a press does').toHaveAccessibleName('Update to 99.0.0')
+    }
+  } finally {
+    await restore()
+    // Takes the badge off the rail.
+    await page.reload().catch(() => {})
     await browser.close()
   }
 })

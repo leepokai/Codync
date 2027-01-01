@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { EventEmitter } from 'node:events'
 import { QuitLifecycle } from '../main/quit-lifecycle.ts'
-import { updateAction } from './update-action.ts'
+import { updateAction, updateTip } from './update-action.ts'
 import { MOVE_TO_APPLICATIONS, NOT_INSTALLED } from './update-failure.ts'
 import { deferred, settle } from './test-support/main-module.ts'
 import { updaterFixture } from './test-support/updater.ts'
@@ -172,11 +172,13 @@ test('an app that opens again without the release it closed for says so, reports
   assert.equal(f.updates.state.error, NOT_INSTALLED)
   assert.equal(f.updates.state.notInstalled, true, 'the person who chose it is told at once')
   assert.deepEqual(updateAction(f.updates.state), { label: `Update to ${release.version}`, enabled: true })
+  assert.equal(updateTip(f.updates.state), NOT_INSTALLED, 'the Update badge says so on hover')
   assert.equal(f.preferences.get('updateInstalling'), undefined, 'said once')
   f.updates.installNow()
   assert.equal(f.updates.state.notInstalled, false)
   await f.emit('update-available', release)
   assert.equal(f.updates.state.error, null)
+  assert.equal(updateTip(f.updates.state), 'Downloading… 0%')
   await f.ready(release)
   assert.equal(f.calls.install, 1)
 
@@ -395,6 +397,7 @@ test('an update macOS refuses to unpack leaves the host running, says what to do
   await refuse()
   assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'unpack', error: 'read_only', manual: false }])
   assert.equal(f.updates.state.error, MOVE_TO_APPLICATIONS)
+  assert.equal(updateTip(f.updates.state), MOVE_TO_APPLICATIONS, 'the Update badge says so on hover')
   assert.equal(f.updates.state.notInstalled, false, 'nobody chose it, so nothing pops up')
   assert.deepEqual(updateAction(f.updates.state), { label: `Update to ${release.version}`, enabled: true })
   f.updates.installNow()
@@ -417,6 +420,7 @@ test('download errors are visible for manual checks without restarting a running
   await f.emit('error', new Error('network disconnected'))
   assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'download', error: 'network', manual: true }], 'a category, never the message')
   assert.equal(f.updates.state.error, 'network disconnected')
+  assert.equal(updateTip(f.updates.state), `Update to ${release.version}`, "the system's words are only in Settings")
   assert.equal(f.updates.state.checking, false)
   assert.equal(f.calls.prepare + f.calls.resume + f.calls.install, 0)
   f.updates.check()

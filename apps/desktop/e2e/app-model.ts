@@ -119,12 +119,13 @@ export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
   }, keys)
 }
 
-/** Until the window loads again, shows what a sandbox has none of at the rail: a release to update to at its foot (`update`),
- * the notice that this computer is in another account (`notice`), and an install that failed (`failedInstall`). */
-export async function showOnRail(page: Page, { update = false, notice = false, failedInstall = false }: { update?: boolean; notice?: boolean; failedInstall?: boolean }) {
+/** Until the window loads again, shows what a sandbox has none of at the rail: a release to update to at its foot (`update`,
+ * with the error its last try ended in, `updateError`), the notice that this computer is in another account (`notice`), and
+ * an install that failed (`failedInstall`). */
+export async function showOnRail(page: Page, { update = false, updateError = null, notice = false, failedInstall = false }: { update?: boolean; updateError?: string | null; notice?: boolean; failedInstall?: boolean }) {
   await exposeConnectedApp(page)
   // Until the badge has read its state from the main process, which can take a moment longer than the rail.
-  await expect(() => page.evaluate(({ update, notice, failedInstall }) => {
+  await expect(() => page.evaluate(({ update, updateError, notice, failedInstall }) => {
     type Hook = { memoizedState: unknown; queue: { dispatch(state: object): void } | null; next: Hook | null }
     type Fiber = { memoizedState: Hook | null; child: Fiber | null; sibling: Fiber | null }
     const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
@@ -143,12 +144,12 @@ export async function showOnRail(page: Page, { update = false, notice = false, f
       if (!fiber) continue
       for (let hook = fiber.memoizedState; hook; hook = hook.next) {
         const state = hook.memoizedState
-        if (state && typeof state === 'object' && 'availableVersion' in state) return hook.queue?.dispatch({ ...state, supported: update, availableVersion: update ? '99.0.0' : null })
+        if (state && typeof state === 'object' && 'availableVersion' in state) return hook.queue?.dispatch({ ...state, supported: update, availableVersion: update ? '99.0.0' : null, error: updateError })
       }
       queue.push(fiber.child, fiber.sibling)
     }
     throw new Error('The rail has no update badge that has read its state.')
-  }, { update, notice, failedInstall })).toPass({ timeout: 10_000 })
+  }, { update, updateError, notice, failedInstall })).toPass({ timeout: 10_000 })
 }
 
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */

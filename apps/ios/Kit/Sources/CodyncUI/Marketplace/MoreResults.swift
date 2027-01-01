@@ -10,12 +10,8 @@ public struct MoreResults: View {
     private let openWorkflow: (WorkflowSummary) -> Void
     @Binding private var found: Bool
     @Environment(BotStore.self) private var model
-    @State private var connectors = ConnectorCatalog<MarketConnector>()
-    /// The words the registry answered for: before that, nothing found may only mean it wasn't asked yet.
-    @State private var answered: String?
-    @State private var skills: [MarketSkill] = []
-    @State private var error: String?
-    @State private var agent: AgentTarget?
+    @State private var answers = MoreAnswers()
+    @State private var agent: Backend?
     @State private var skill: SkillRef?
     @State private var connector: MarketConnector?
 
@@ -31,8 +27,10 @@ public struct MoreResults: View {
     public var body: some View {
         let workflows = WorkflowSummary.matching(model.workflows, query)
         let agents = model.marketAgents(matching: query)
-        let foundSkills = skills.matching(query)
-        let anything = !(workflows.isEmpty && agents.isEmpty && foundSkills.isEmpty && connectors.items.isEmpty)
+        let skills = answers.skills.matching(query)
+        let connectors = answers.connectors
+        let anything = !(workflows.isEmpty && agents.isEmpty && skills.isEmpty && connectors.items.isEmpty)
+        let online = model.connection == .online
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ListStart()
@@ -42,24 +40,24 @@ public struct MoreResults: View {
                 section("Agents", agents) { backend in
                     row(backend.name, L10n.tr(backend.marketStatus(model.agentSetups.latest(.install, for: backend.id)))) {
                         AgentIcon(registry: backend.registry ?? backend.id, size: 18)
-                    } open: { opened(.agent); agent = AgentTarget(backend: backend) }
+                    } open: { opened(.agent); agent = backend }
                 }
-                section("Skills", foundSkills) { found in
-                    row(found.name, found.description) { Image(systemName: "book.pages").font(.system(size: 16)) } open: { opened(.skill); skill = SkillRef(found) }
+                section("Skills", skills) { item in
+                    row(item.name, item.description) { Image(systemName: "book.pages").font(.system(size: 16)) } open: { opened(.skill); skill = SkillRef(item) }
                 }
-                section("Connectors", connectors.items.items) { found in
-                    row(found.title, found.description ?? found.name) {
-                        ServiceLogo(website: found.website, name: found.title, registryName: found.name, size: 32)
-                    } open: { opened(.connector); connector = found }
+                section("Connectors", connectors.items.items) { item in
+                    row(item.title, item.description ?? item.name) {
+                        ServiceLogo(website: item.website, name: item.title, registryName: item.name, size: 32)
+                    } open: { opened(.connector); connector = item }
                 }
-                if answered != query {
+                if answers.waits(for: query) {
                     Spinner().frame(maxWidth: .infinity).padding(.vertical, Space.s16)
-                } else if let error = error ?? connectors.error {
+                } else if let error = answers.error {
                     Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger).padding(.vertical, Space.s16)
                 } else if !anything {
                     EmptyState(title: "No results", systemImage: "magnifyingglass")
                 } else if let cursor = connectors.cursor {
-                    LoadMoreRow(cursor: cursor, failed: false) { await connectors.loadMore(fetch: fetch) }
+                    LoadMoreRow(cursor: cursor, failed: false) { await connectors.loadMore(fetch: model.marketConnectors) }
                 }
             }
             .padding(.horizontal, Space.s20)
@@ -68,21 +66,11 @@ public struct MoreResults: View {
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .onChange(of: anything, initial: true) { found = anything }
-        .task {
-            do { skills = try await model.marketSkills() } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-        }
-        .task(id: query) {
-            guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-            await connectors.load(search: query, fetch: fetch)
-            if !Task.isCancelled { answered = query }
-        }
-        .codyncSheet(item: $agent) { AgentSheet(initial: $0.backend, opensInstall: $0.opensInstall) }
+        .task(id: online) { await answers.loadSkills(fetch: model.marketSkills) }
+        .task(id: [query, online ? "online" : "waiting"]) { await answers.search(query, online: online, fetch: model.marketConnectors) }
+        .codyncSheet(item: $agent) { AgentSheet(initial: $0) }
         .codyncSheet(item: $skill) { SkillSheet(skill: $0) }
         .codyncSheet(item: $connector) { ConnectorDetailSheet(item: $0, from: .search) {} }
-    }
-
-    private func fetch(search: String, cursor: String?) async throws -> (items: [MarketConnector], next: String?) {
-        try await model.marketConnectors(search: search, cursor: cursor)
     }
 
     @ViewBuilder private func section<Item: Identifiable>(_ title: String, _ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {

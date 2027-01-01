@@ -21,8 +21,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AgentBackend
+import com.codync.android.core.LinkState
 import com.codync.android.core.MarketConnector
-import com.codync.android.core.MarketSkill
 import com.codync.android.core.WorkflowSummary
 import com.codync.android.core.latest
 import com.codync.android.core.marketAgents
@@ -31,8 +31,6 @@ import com.codync.android.core.matching
 import com.codync.android.core.workflowMatches
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 
 /**
  * What the More tab's search finds on one computer (iOS `MoreResults`): its workflows, then the agents,
@@ -42,29 +40,18 @@ import kotlinx.coroutines.delay
  */
 @Composable internal fun MoreResults(query: String, state: AppState, store: AppStore, room: PaddingValues, found: (Boolean) -> Unit,
     opened: (MoreSearch) -> Unit, openWorkflow: (WorkflowSummary) -> Unit) {
-    val catalog = remember(store) { store.connectorCatalog() }
-    // The words the registry answered for.
-    var answered by remember { mutableStateOf<String?>(null) }
-    var skills by remember { mutableStateOf(emptyList<MarketSkill>()) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val answers = remember(store) { MoreAnswers(store.connectorCatalog()) { store.marketSkills() } }
     var agent by remember { mutableStateOf<AgentBackend?>(null) }
     var skill by remember { mutableStateOf<SkillRef?>(null) }
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
-    LaunchedEffect(Unit) {
-        try { skills = store.marketSkills() }
-        catch (cancelled: CancellationException) { throw cancelled }
-        catch (failure: Exception) { error = failure.message ?: "Couldn't load skills." }
-    }
-    LaunchedEffect(query) {
-        delay(300)
-        catalog.load(query)
-        answered = query
-    }
+    val online = state.connection is LinkState.Ready
+    LaunchedEffect(online) { answers.loadSkills() }
+    LaunchedEffect(query, online) { answers.search(query, online) }
     val workflows = workflowMatches(state.workflows, query)
     val agents = remember(state.hello) { agentBackends(state) }.marketAgents(query)
-    val foundSkills = skills.matching(query)
-    val connectors = catalog.items.items
-    val anything = workflows.isNotEmpty() || agents.isNotEmpty() || foundSkills.isNotEmpty() || connectors.isNotEmpty()
+    val skills = answers.skills.matching(query)
+    val connectors = answers.connectors.items.items
+    val anything = workflows.isNotEmpty() || agents.isNotEmpty() || skills.isNotEmpty() || connectors.isNotEmpty()
     SideEffect { found(anything) }
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
@@ -80,19 +67,19 @@ import kotlinx.coroutines.delay
                 AgentIcon(it.registry ?: it.id, 18.dp)
             }
         }
-        section("Skills", foundSkills) {
+        section("Skills", skills) {
             ResultRow(it.name, it.description, { opened(MoreSearch.Skill); skill = SkillRef(it) }) { Symbol("book.pages", size = 16.dp, tint = Palette.text) }
         }
         section("Connectors", connectors) {
             ResultRow(it.title, it.description ?: it.name, { opened(MoreSearch.Connector); connector = it }) { ServiceLogo(it.website, it.title, it.name, 32.dp) }
         }
         item {
-            val problem = error ?: catalog.error
-            val next = catalog.cursor
+            val problem = answers.error
+            val next = answers.connectors.cursor
             when {
-                answered != query -> Box(Modifier.fillMaxWidth().padding(vertical = Space.s16), contentAlignment = Alignment.Center) { Spinner() }
+                answers.waitsFor(query) -> Box(Modifier.fillMaxWidth().padding(vertical = Space.s16), contentAlignment = Alignment.Center) { Spinner() }
                 problem != null -> Text(tr(problem), style = Type.footnote, color = Palette.danger)
-                next != null -> LoadMoreRow(next, failed = false) { catalog.loadMore() }
+                next != null -> LoadMoreRow(next, failed = false) { answers.connectors.loadMore() }
                 !anything -> EmptyState("magnifyingglass", "No results", Modifier.fillMaxWidth().padding(vertical = Space.s24))
             }
         }

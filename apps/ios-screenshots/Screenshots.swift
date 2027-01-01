@@ -150,10 +150,10 @@ final class Screenshots: XCTestCase {
         var way: [Step] = []
         var lost = 0
         for screen in Self.screens {
-            let above = switch screen.steps.first {
+            let above: [Step] = switch screen.steps.first {
             case .then: way
-            case let first?: Self.atHand.contains(first) ? [] : ["Bot list"]
-            case nil: ["Bot list"] as [Step]
+            case let first? where Self.atHand.contains(first): []
+            default: ["Bot list"]
             }
             way = above + screen.steps.filter { $0 != .then }
             do {

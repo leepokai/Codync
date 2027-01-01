@@ -1031,7 +1031,7 @@ Each app's New thread page asks for it when No bot is picked on a computer and f
 already ([on the phones](../design/ui-conventions/new-thread.md)); with none, the app's own default (Claude Code where it's ready, else the first agent that is, on its first
 login, asking in Auto mode). Where no agent has a login the phones offer no thread without a bot, and the desktop starts
 it on the first agent it can run (`plainLogin`), whose thread says what is missing. A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on its
-setup, with what was picked for [the last one on that device](../design/ui-conventions/new-thread.md#what-it-opens-with). `work_added` says `lastChoice` for the user's thread without a bot.
+setup, with what was picked for [the last one on that device](../design/ui-conventions/new-thread.md#what-it-opens-with). `work_added`'s `lastChoice` says whether the user's thread starts as their last one did.
 
 Its thread is told nothing of Codync's (`plain` on the thread bot, copied from the box): no system prompt or
 `<bot_profile>`, no MCP servers (its own tools only), no memory folders, no message ids, no `<user_message>` or `<codync_note>` tags on
@@ -1247,7 +1247,8 @@ only recalled, never listed.
   millisecond (it takes them all), so the next one, before that `endedAt`, misses none. Each is a `work` row with `botId`; the newest overlap the bots' `work`, so an
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
-  `hello.threadKeepDays`. A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
+  `hello.threadKeepDays` ([a gap on the phones](work/in-the-apps.md#every-bots-work)).
+  A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
   the bot's `work` here, page by page with `botId`, before it opens; a thread that is gone says *That thread is no
   longer here*. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
   last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`

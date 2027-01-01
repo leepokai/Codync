@@ -97,6 +97,16 @@ island and tray, the iPhone's Live Activity and the widgets, Android's ongoing n
 chat is idle shows working while its tasks work. An update that comes by push carries the status only: the line needs
 the app.
 
+**Known gaps of the phones' Threads list:**
+
+- **It can stop early at [older threads](../work.md#older-threads).** It asks for the next page as its end comes into
+  view, and again each time the number of its threads changes. A page whose threads are all listed already, as after a
+  day on which many ended, changes nothing, so the list stays there until its end has left the view and come back. Tried
+  on Android (`ThreadsView.kt`), read in the code on iPhone (`ThreadList.swift`). The desktop asks again after every page
+  (`ListEnd`).
+- **The count beside a heading of Group by status** is in the heading's `secondary` ink on iPhone. On Android, on the
+  desktop and in the iPhone's own bot list it is in `tertiary`.
+
 ## A thread's page
 
 How each client opens one and what its header holds: [conversation details](../../design/ui-conventions.md#desktop-conversation-details),

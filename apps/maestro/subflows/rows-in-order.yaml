@@ -1,0 +1,11 @@
+# Waits until the open bot list shows the rows of TOP, MIDDLE and LOW, three names, in this order.
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil:
+    visible:
+      text: "${TOP}.*"
+      above:
+        text: "${MIDDLE}.*"
+        above:
+          text: "${LOW}.*"
+    timeout: 10000

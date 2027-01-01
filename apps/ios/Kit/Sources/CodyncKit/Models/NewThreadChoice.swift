@@ -11,8 +11,7 @@ public struct NewThreadChoice: Codable, Hashable, Sendable {
     /// With a bot, a folder on another computer in place of one here.
     public var remote: RemoteFolder?
     public var place: ThreadPlace?
-    /// With a bot, the model picked, on the agent and login its threads started on then. Without one the computer keeps what the last
-    /// thread ran on (`lastPlainThread`).
+    /// With a bot, the model picked, on the agent and login its threads started on then. Without one the computer keeps it (`lastPlainThread`).
     public var model: ThreadPick?
 
     public init(computerId: ComputerID, botId: String? = nil, cwd: String? = nil, remote: RemoteFolder? = nil, place: ThreadPlace? = nil,

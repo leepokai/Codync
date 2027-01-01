@@ -452,7 +452,8 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
     // Only the dictation bar until there are words to show above it. The field stays, unseen: what a keyboard types goes in,
     // and it keeps the focus.
     val barAlone = dictating && text.text.isEmpty()
-    Column(Modifier.padding(Space.s8), verticalArrangement = Arrangement.spacedBy(if (barAlone) 0.dp else Space.s4)) {
+    Column(Modifier.tellsWhenCut { Analytics.capture(AnalyticsEvent.MessageBoxCut) }.padding(Space.s8),
+        verticalArrangement = Arrangement.spacedBy(if (barAlone) 0.dp else Space.s4)) {
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
             val ctrlEnter = e.type == KeyEventType.KeyDown && e.key == Key.Enter && (e.isCtrlPressed || e.isMetaPressed)

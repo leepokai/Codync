@@ -33,15 +33,15 @@ pub(super) fn fingerprint(children: &Children) -> Result<String> {
 }
 
 pub(super) fn requests(src: &str, children: &Children) -> Result<Vec<Request>> {
-    let mut all = script::requests(src)?;
+    let mut all = script::requests(crate::workflows::executor::known_harness, src)?;
     for child in children.values() {
-        all.extend(script::requests(&child.script)?);
+        all.extend(script::requests(crate::workflows::executor::known_harness, &child.script)?);
     }
     Ok(all)
 }
 
 pub(super) fn resolve(db: &Store, id: &str, cfg: &BotConfig, file: &str, src: &str) -> Result<Children> {
-    let nested = script::children(src)?;
+    let nested = script::children(crate::workflows::executor::known_harness, src)?;
     let mut result = Children::new();
     if nested.is_empty() {
         return Ok(result);
@@ -110,7 +110,10 @@ pub(super) fn resolve(db: &Store, id: &str, cfg: &BotConfig, file: &str, src: &s
         let (summary, _) = store::load(db, key)?.context("the nested workflow is missing")?;
         ensure!(summary["enabled"] == true, "the nested workflow is paused");
         let body = summary["script"].as_str().context("missing nested workflow script")?;
-        ensure!(script::children(body)?.is_empty(), "only one level of nested workflows is supported");
+        ensure!(
+            script::children(crate::workflows::executor::known_harness, body)?.is_empty(),
+            "only one level of nested workflows is supported"
+        );
         size += body.len();
         ensure!(size <= super::limits::MAX_SCRIPT_CHARS, "nested workflows are too large");
         result.insert(

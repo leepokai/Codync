@@ -6,6 +6,8 @@ description: Read when converting workflow scripts to canvas nodes or changing p
 
 ## Script and canvas
 
+`codync_workflow::script` parses source, validates literal requests against a caller-supplied harness lookup and builds previews without opening the host database. The host supplies its own catalog for every parse and checks the request against the actual starter and fallback chain before execution. A parsed request carries no credentials or permissions.
+
 The canvas and the script are two faces of one workflow. A person draws on the desktop. A bot reads and rewrites the script. The host stores one `revision`. Triggers (manual, schedule, webhook), pause, secrets and keep-awake follow the trigger nodes. They are not written into the script. The script is the body after a trigger fires.
 
 `workflows.source` is `graph` or `script`. A run's `source` is a different field: `manual`, `schedule` or `webhook`. `workflow_runs.exec` is `graph` or `script`, copied when the run starts. Do not fold these into one enum.
@@ -15,7 +17,7 @@ The canvas and the script are two faces of one workflow. A person draws on the d
 - Saving a script from a bot or the script panel parses it first. Identical text and unchanged triggers do not bump `revision`. A script in the static subset compiles back to body nodes and `source` becomes `graph`. Anything else that passes the checks stays `source = script` and runs by replay.
 - The two executors do not run the same run.
 
-The static subset is the shape the canvas can already draw (`script_draw.rs`): prompts, `agent`, `approval` and `output` one after another, and conditions with any number of steps on each side, further conditions included. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
+The static subset is the shape the canvas can already draw (`host/crates/workflow/src/script_draw.rs`): prompts, `agent`, `approval` and `output` one after another, and conditions with any number of steps on each side, further conditions included. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
 
 Every trigger has a text line to each step that reads `args.input`. When the first step doesn't read it, every trigger has an order line to that step, so a schedule or a webhook starts it too. Only reading a script draws that line: a step left unconnected on the canvas runs with the whole workflow, not from a trigger.
 
@@ -35,9 +37,11 @@ See [workflow script format](../workflow-script-format.md) for the syntax, conve
 
 ### How a dynamic script runs
 
+The host starts a memory-capped child for each live script. Only the child calls `codync_workflow::runtime::answer` in production. The library runs one Boa realm per thread, emits pending calls and advances promises from recorded replies. A second engine on that thread is refused while the first holds its promises. The host checks the declared actions, applies permissions, stores outcomes and delivers results. The library cannot enforce an operating-system deadline or memory cap. Use `cargo test -p codync-workflow --test runtime` from `host/` to run the trusted in-memory examples.
+
 Each run keeps one child process. See [replay and step results](../workflow-script-format.md#replay-and-step-results) for its lifetime, deadlines and restart behavior. On Unix the child sets `RLIMIT_AS` to the address space it already uses plus 128 MiB (`SCRIPT_MEMORY`). On Windows the job object's `JOB_OBJECT_LIMIT_PROCESS_MEMORY` is the memory already committed plus that same allowance. An absolute 128 MiB cap is smaller than the host binary, so the child would die before it could reply. The host's plain `main` dispatches `workflow-script` (`workflows::script_child`) before `host_main` starts the tokio runtime, so the child sets its cap with one thread: under `#[tokio::main]` the runtime's worker threads were still starting and could abort the child, which showed only as `This workflow's script didn't finish` (#784). A child that gives no reply sends `workflow_script_failed` ([analytics events](../../reference/analytics-events.md)). Tests call the interpreter in-process, because the test binary is not the host command.
 
-The child allows `RegExp`, `Set`, `Map` and console logging. The parent enforces the slice deadline even during native calls and regular expressions. Boa limits recursion to 512 and the operand stack to 10,240. The host's own `match()` uses the linear `regex` crate.
+The child allows `RegExp`, `Set`, `Map` and console logging. The parent enforces the slice deadline even during native calls and regular expressions. Boa limits recursion to 512 and the operand stack to 10,240. The runtime's `match()` uses the linear `regex` crate.
 
 The child does not run while the workflow gate is held. `run::start` holds the gate for the check and the insert, drops it, then replays. Settle, decide, recover and retry do the same: the database change is under the gate, the replay is after it. A graph walk stays under the gate. The mutex is not reentrant, so a caller that already holds the gate must not call `start`.
 

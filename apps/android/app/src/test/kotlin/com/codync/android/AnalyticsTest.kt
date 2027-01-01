@@ -275,4 +275,9 @@ class AnalyticsTest {
         val gestures = KeyboardGesture.entries.map { JsonObject(AnalyticsEvent.KeyboardStayed(it).properties).toString() }
         assertEquals(listOf("""{"by":"tap"}""", """{"by":"drag"}"""), gestures)
     }
+
+    @Test fun `a cut message box says only that`() {
+        assertEquals("message_box_cut", AnalyticsEvent.MessageBoxCut.name)
+        assertEquals("{}", JsonObject(AnalyticsEvent.MessageBoxCut.properties).toString())
+    }
 }

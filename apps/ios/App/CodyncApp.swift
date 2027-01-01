@@ -436,7 +436,6 @@ final class AppStore {
         let accounts = accountStore(storage, cloud)
         accounts.onConnected = { store in
             PushRegistrar.shared.syncDevice(with: store)
-            store.onUsageChanged = { _, _ in WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage") }
         }
         accounts.onBotUpdated = { ref, bot in LiveActivities.shared.update(ref, bot: bot) }
         accounts.onRosterChanged = { [weak accounts] roster in
@@ -615,34 +614,25 @@ private final class BackgroundTime {
 }
 
 /// Asks WidgetKit to redraw the Bots widget (from the snapshot in `SharedStore`) only when
-/// something the widget shows changes (who is working / needs you / unread).
+/// something the widget shows changes (including tasks outside the chat).
 @MainActor
 enum BotsWidgetFeed {
-    private struct Snapshot: Equatable {
-        let computerId: ComputerID
-        let id: String
-        let name: String
-        let shape: String
-        let color: String
-        let status: String
-        let activity: String
-        let message: String?
-        let lastAt: Int64
-
-        init(_ bot: Bot, computerId: ComputerID) {
-            self.computerId = computerId
-            id = bot.id; name = bot.name; shape = bot.avatarShape; color = bot.avatarColor
-            status = bot.status; activity = bot.activity; message = bot.lastMessage; lastAt = bot.lastAt
-        }
-    }
-    private static var shown: [Snapshot]?
+    private static var shown: [WidgetBotState]?
     private static var scope: String?
 
     static func reset() { shown = nil; scope = nil }
 
     static func update(_ roster: [RosterItem], scope currentScope: String) {
-        let signature = roster.filter { !$0.bot.hidden }.map { Snapshot($0.bot, computerId: $0.ref.computerId) }
+        let visible = roster.filter { $0.bot.showsInWidgets }
+        let signature = visible.map { WidgetBotState($0.bot, computerId: $0.ref.computerId) }
         guard signature != shown || scope != currentScope else { return }
+        // Count the handled case once per transition, without recording the bot or its activity.
+        if let shown, scope == currentScope, shown.count == signature.count,
+           zip(shown, visible).contains(where: { old, item in
+               old.recoversOutsideChange(item.bot, computerId: item.ref.computerId)
+           }) {
+            Analytics.shared.capture(.widgetOutsideStatusRecovered)
+        }
         shown = signature
         scope = currentScope
         WidgetCenter.shared.reloadTimelines(ofKind: "CodyncBots")

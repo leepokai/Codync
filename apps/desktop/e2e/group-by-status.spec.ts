@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { standIn } from './app-model.ts'
@@ -74,24 +74,33 @@ test('Group by status puts the bots under counted headings, drags them only with
   }
 })
 
+/** The size, weight and ink of a heading's words. */
+const look = (words: Locator) => words.evaluate((element) => {
+  const { fontSize, fontWeight, color } = getComputedStyle(element)
+  return { fontSize, fontWeight, color }
+})
+
 test('Threads grouped by status: Needs you on top, then each status group counted, every thread once and no Recent', async () => {
   const { browser, page } = await attach()
   const title = `Grouped thread ${Date.now()}`
-  const restore = await withPrefs(page, { threadsGroup: 'status' })
+  const restore = await withPrefs(page, { threadsGroup: 'status', botsByStatus: true })
   let botId: string | undefined
   try {
     botId = (await workBot(page, `Status threads ${Date.now()}`)).id
     await holdTask(page, botId, title)
+    await openPage(page, 'Bots')
+    const ofBots = await look(page.locator('.roster-label[role=heading] span').first())
     await openPage(page, 'Threads')
     // A thread its bot started, with that status not shown (the default), stands as done.
     const done = page.getByRole('region', { name: 'Done', exact: true })
     await expect(done.locator(`[data-thread-row="${title}"]`)).toBeVisible()
     await expect(page.locator(`[data-thread-row="${title}"]`)).toHaveCount(1)
     await expect(page.getByRole('region', { name: 'Recent', exact: true })).toHaveCount(0)
-    // Each status heading counts its rows.
+    // Each status heading counts its rows, and looks as the Bots list's do.
     for (const section of await page.locator('section[aria-label]').filter({ has: page.locator('.thread-label') }).all()) {
       const count = await section.locator('.thread-label > :nth-child(2)').textContent()
       expect(Number(count), await section.getAttribute('aria-label') ?? '').toBe(await section.locator('[data-thread-row]').count())
+      expect(await look(section.locator('.thread-label > :first-child'))).toEqual(ofBots)
     }
   } finally {
     await restore()

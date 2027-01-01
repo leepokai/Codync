@@ -33,7 +33,7 @@ class DrawerRowTest {
     }
 
     @Test fun aPinnedWorkflowSaysWhereItRunsItsIdAndHowItsLastRunWent() {
-        val workflow = WorkflowSummary("a1b2c3d4e5f6", "Nightly release", lastRun = WorkflowLastRun("failed"), location = WorkflowLocation("nightly.ts", "site"))
+        val workflow = WorkflowSummary("a1b2c3d4e5f6", "Nightly release", lastRun = WorkflowLastRun(status = "failed"), location = WorkflowLocation("nightly.ts", "site"))
         compose.setContent { Hosted { PinnedWorkflowRow(workflow, reached) } }
         for (said in listOf("Nightly release", "site · a1b2c3d4", "Failed")) compose.onNodeWithText(said).assertIsDisplayed()
     }

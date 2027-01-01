@@ -66,6 +66,7 @@ public struct NewThreadView: View {
             .contentShape(Rectangle())
             .onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
             .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+            .overlay(alignment: .top) { CallBarSlot() }
             .threadBar { EmptyView() }
             // Words in the box are for whom it showed as they were typed.
             .onChange(of: box?.composerDraft(for: BotStore.newThreadDraft).isEmpty == false, initial: true) { _, typed in

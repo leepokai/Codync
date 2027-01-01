@@ -73,6 +73,8 @@ public final class AccountStore {
     var newThread: NewThreadChoice? {
         didSet { if !retired { storage.newThread = newThread } }
     }
+    /// The voice call this phone is on, whatever page is in front.
+    var call: Call?
 
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
     public var onConnected: (@MainActor (BotStore) -> Void)?
@@ -507,6 +509,7 @@ public final class AccountStore {
 
     /// Account switched or signed out: nothing from here writes into storage or calls back anymore.
     public func retire() {
+        endCall()
         retired = true
         computerOrder.retire()
         cloudMachine?.retire()
@@ -550,6 +553,7 @@ public final class AccountStore {
     }
 
     private func close(_ id: ComputerID) {
+        if call?.bot.computerId == id { endCall() }
         stores.removeValue(forKey: id)?.retire()
     }
 
@@ -591,6 +595,7 @@ public final class AccountStore {
     private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
         guard !retired else { return }
         closeThread { $0.computerId == computerId && $0.botId == botId }
+        if let call, call.bot.computerId == computerId, call.bot.botId == botId { endCall() }
         guard let open = selection, open.computerId == computerId, open.botId == botId else { return }
         selection = nil
         if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }

@@ -119,8 +119,14 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
     val connect = remember { ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item }) }
     val startCall = rememberStartVoice(bot.id, state, store) { micDenied = true }
-    // "Talk to Codync" asked for a call here: taken even during a call, so it can't start one after it, and never behind another tab.
-    LaunchedEffect(state.callRequest, onScreen) { if (onScreen && store.takeCallRequest(bot.id) && state.voice == null) startCall() }
+    // Whether this phone is on a call with this bot, and hears it: no more of it, as how loud it is would draw the chat again each time.
+    val call = LocalCall.current
+    val here = ShownChat(state.computer.id, bot.id)
+    val calling by remember(call, here) { derivedStateOf { call.value?.isWith(here) == true } }
+    val hearing by remember(call, here) { derivedStateOf { call.value?.let { it.isSpeaking && it.isWith(here) } == true } }
+    // "Talk to Codync" asked for a call here: taken even during a call, which goes on, so it can't start one after it, and never behind
+    // another tab.
+    LaunchedEffect(state.callRequest, onScreen) { if (onScreen && store.takeCallRequest(bot.id) && call.value == null) startCall() }
     ReadsInstalledSkills(state, store)
     // The view of all bots' work asked for this bot's details (a heading), or for one of its threads there (a row).
     LaunchedEffect(state.detailsRequest) { store.takeDetailsRequest(bot.id)?.let { if (bot.kind != "group") details = it } }
@@ -190,10 +196,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
         Box(Modifier.padding(top = header).onSizeChanged { noticesHeight = it.height }) { tabs?.notices?.invoke() }
         Column(Modifier.padding(top = top + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-            AnimatedVisibility(state.voice != null,
-                enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
-                state.voice?.let { CallBar(it, state, store) }
-            }
+            CallBarSlot(chat = here)
             AnimatedVisibility(find != null,
                 enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
                 find?.let { current ->
@@ -214,8 +217,8 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
             val mismatch = state.mismatch
             if (mismatch != null) UpdateNeededCard(state, mismatch, store::requestHostUpdate, Modifier.padding(start = Space.s16, end = Space.s16, bottom = Space.s16))
             // An artifact's viewer has its own box for the same draft; two would overwrite each other.
-            else if (viewing == null) MessageComposer(bot, state, store, onCall = if (state.voice == null && bot.ownedBy == null && state.actualConnection is LinkState.Ready) startCall else null,
-                onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
+            else if (viewing == null) MessageComposer(bot, state, store, onCall = if (!calling && bot.ownedBy == null && state.actualConnection is LinkState.Ready) startCall else null,
+                onInterrupt = if (hearing) store::interruptVoice else null,
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(), bot.isWorking),
                 restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } })

@@ -188,6 +188,7 @@ private sealed class WorkflowPage {
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().background(Palette.background).statusBarsPadding()) {
         PageHeader(title, pop = back, trailing = trailing)
+        CallBarSlot(Modifier.padding(vertical = Space.s4))
         content()
     }
 }
@@ -203,6 +204,7 @@ private sealed class WorkflowPage {
                 if (short.isNotBlank()) Text(short, style = Type.caption.monospaced, color = Palette.tertiary, maxLines = 1)
             }
         }, trailing)
+        CallBarSlot(Modifier.padding(vertical = Space.s4))
         content()
     }
 }

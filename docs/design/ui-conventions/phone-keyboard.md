@@ -13,7 +13,10 @@ What was typed stays, a word still being composed (Zhuyin, Pinyin) too.
 
 | | Code | How |
 | --- | --- | --- |
+| iPhone | `putsKeyboardAway` (`CodyncKit`'s `Design/KeyboardAway.swift`) at the root of the app and of the share sheet | Two gesture recognizers on the window, which has every sheet and dialog in it. Only what moves a sheet waits for the drag: the pan of the view round the sheet, and of its page while that is at its top |
 | Android | `putsKeyboardAway` (`design/KeyboardAway.kt`) at the `OverlayRoot` | Hears each finger before the page does and takes nothing from it. `SheetFrame` asks the same `KeyboardKeeper` whether a drag is the keyboard's |
+
+A window of its own would not be heard, so lint refuses one: `own_window` in `apps/ios/.swiftlint.yml`, `androidx.compose.ui.window.*` in `apps/android/config/detekt.yml`.
 
 Left out, because they see to their keyboard themselves:
 
@@ -21,6 +24,6 @@ Left out, because they see to their keyboard themselves:
 - **Typing on the remote screen or in the bot's browser**: a drag there is the computer's.
 - **A text longer than its box** (a routine's instructions past eight lines): a drag on it scrolls the text. Beside it, the drag puts the keyboard away.
 
-On Android such a view says so with `Modifier.keepsKeyboard()` or `KeepsKeyboard`.
+Such a view says so: on the iPhone `.keepsKeyboard()` on its `TextField(axis: .vertical)`, or the UIKit field itself in `KeyboardAway.leftOut`; on Android `Modifier.keepsKeyboard()`, or `KeepsKeyboard` where there is no field.
 
 `keyboard_stayed` counts a keyboard that is still up a second after one of the two ([events](../../reference/analytics-events.md)).

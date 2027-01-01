@@ -11,6 +11,7 @@ import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
 import com.codync.android.core.VersionRefusal
 import com.codync.android.core.VoiceProvider
+import com.codync.android.design.KeyboardGesture
 import com.codync.android.design.LightGlassReason
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
@@ -36,6 +37,8 @@ internal sealed class AnalyticsEvent(val name: String) {
             fun of(context: Context) = AppOpened(NotificationAccess.of(context), runCatching { CodyncWidgets.installed(context) }.getOrNull())
         }
     }
+    data object WidgetUpdatesCoalesced : AnalyticsEvent("widget_updates_coalesced")
+
     data class OnboardingStepViewed(val step: OnboardingStep) : AnalyticsEvent("onboarding_step_viewed") {
         override val properties get() = mapOf("step" to step.json)
     }
@@ -394,6 +397,13 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** Frames kept taking too long to draw with light glass too (#347): what is left to lighten isn't the glass. */
     data object DrawingStillSlow : AnalyticsEvent("drawing_still_slow")
+    /** The keyboard was still up a second after a drag down or a tap on empty ground ([by]) should have put it away (iOS
+     *  `keyboardStayed`). */
+    data class KeyboardStayed(val by: KeyboardGesture) : AnalyticsEvent("keyboard_stayed") {
+        override val properties get() = mapOf("by" to JsonPrimitive(by.wire))
+    }
+    /** For a second a message box had less room than its line and its buttons take, so some of them were cut ([tellsWhenCut]). */
+    data object MessageBoxCut : AnalyticsEvent("message_box_cut")
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -837,5 +847,5 @@ internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"), OwnBrowser("own_browser"), BrowserSessions("browser_sessions"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),
-    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), Extensions("extensions"),
+    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), More("more"),
 }

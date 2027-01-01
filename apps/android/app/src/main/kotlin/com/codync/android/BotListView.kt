@@ -128,6 +128,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     var query by rememberSaveable { mutableStateOf("") }
     var collapsed by remember { mutableStateOf(RosterComputers.folded(context)) }
     val listState = rememberLazyListState()
+    ReturnsToStart { listState.animateScrollToItem(0) }
     val agentLogos by AppearancePreferences.agentLogos.collectAsStateWithLifecycle()
     val portraitStyle by AppearancePreferences.agentPortrait.collectAsStateWithLifecycle()
     val rosters = remember(app.contextId) { mutableMapOf<String, RosterBlock>() }
@@ -355,7 +356,7 @@ private fun hiddenItems(states: List<AppState>): List<MergedBot> = hiddenRoster(
             drag = sections.handle(line.name),
             move = { sections.move(line.name, it) })
         RosterLine.Label -> RosterLabel("Bots", reorderable(sections, ""), sections.handle("")) { sections.move("", it) }
-        is RosterLine.Status -> StatusLabel(line, Modifier.animateItem())
+        is RosterLine.Status -> StatusLabel(line.group.title(bots = true), line.count, Modifier.animateItem())
         // A bot has a line of its own (`ListLine.Row`).
         is RosterLine.Row -> Unit
     }
@@ -560,11 +561,11 @@ internal fun messagePreview(text: String): String {
     }
 }
 
-/** The account capsule: who's signed in, opening the account sheet. */
+/** The account capsule: who's signed in, opening the Account sheet. */
 @Composable internal fun AccountSwitcherButton(state: AccountContext, open: () -> Unit) {
     val (source, pressed) = rememberPress()
     val account = state.account.current?.title ?: tr("Local pairing")
-    val label = tr("Switch account")
+    val label = tr("Account")
     Row(Modifier.height(44.dp).glass(Capsule(), pressed = pressed)
         .clickable(source, null, role = Role.Button, onClick = open)
         .semantics { contentDescription = label; stateDescription = account }

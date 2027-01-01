@@ -18,10 +18,6 @@ struct ThreadsTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var searching = false
     @State private var query = ""
-    /// The new-thread page pushed over the list, which becomes the thread's chat once sent.
-    @State private var newThread = false
-    /// The thread pushed over the list.
-    @State private var thread: ThreadTarget?
 
     var body: some View {
         let key = { (item: RosterItem) in "\(item.ref.computerId)/\(item.ref.botId)" }
@@ -42,16 +38,17 @@ struct ThreadsTab: View {
                     ThreadList(sections: sections, found: found, store: { accounts.store(for: $0.ref.computerId) },
                                openDetails: { openDetails($0, on: $1) },
                                openChat: openChat,
-                               thread: $thread,
+                               thread: Bindable(app).thread,
                                loadMore: { shownStores.forEach { $0.loadOlderThreads() } })
                 }
             }
             .background(Palette.background)
-            .threadChat($thread, store: { accounts.store(for: $0.ref.computerId) }, openChat: openChat)
-            .navigationDestination(isPresented: $newThread) {
-                NewThreadView(bots: threadBots, plain: plainStore, store: { accounts.store(for: $0) },
-                              item: { accounts.item($0, botId: $1) }, openDetails: { openDetails($0) }, openChat: openChat)
-                    .toolbar(.hidden, for: .tabBar)
+            .returnsToStart(app.toStart[.threads, default: 0])
+            .overTabRow()
+            .threadChat(Bindable(app).thread, store: { accounts.store(for: $0.ref.computerId) }, openChat: openChat)
+            // It becomes the thread's chat once sent.
+            .navigationDestination(isPresented: Bindable(app).newThread) {
+                NewThreadView(bots: threadBots, plains: plainStores, openDetails: { openDetails($0) }, openChat: openChat)
             }
             .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
             .toolbar {
@@ -71,8 +68,8 @@ struct ThreadsTab: View {
                         }
                     }
                     Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
-                    if !threadBots.isEmpty || plainStore != nil {
-                        Button(L10n.tr("New thread"), systemImage: "plus") { newThread = true }
+                    if !threadBots.isEmpty || !plainStores.isEmpty {
+                        Button(L10n.tr("New thread"), systemImage: "plus") { app.newThread = true }
                     }
                 }
             }
@@ -82,8 +79,8 @@ struct ThreadsTab: View {
         .onChange(of: pendingThreadTarget?.task.id, initial: true) { _, _ in
             guard let target = pendingThreadTarget else { return }
             app.pendingThread = nil
-            newThread = false
-            thread = target
+            app.newThread = false
+            app.thread = target
         }
         // Older threads, first page of each computer that lists them, again whenever a computer starts them over.
         .task(id: shownStores.map { "\($0.computer.id)/\($0.olderThreadsGeneration)/\($0.listsOlderThreads)" }) {
@@ -110,12 +107,10 @@ struct ThreadsTab: View {
         }
     }
 
-    /// The first computer the tab shows where a thread may start without a bot, online and with an agent ready (the
+    /// The computers the tab shows where a thread may start without a bot, online and with an agent ready (the
     /// desktop's `plainStores`).
-    private var plainStore: BotStore? {
-        ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.lazy
-            .compactMap { accounts.store(for: $0) }
-            .first { $0.startsThreadsWithoutBot && $0.connection == .online && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
+    private var plainStores: [BotStore] {
+        shownStores.filter { $0.startsThreadsWithoutBot && $0.connection == .online && !$0.readySeats(on: AgentLogin(backend: "")).isEmpty }
     }
 
     /// The shown computers that keep *Show bot threads' status* (hosts before it don't): the computer keeps it, so it

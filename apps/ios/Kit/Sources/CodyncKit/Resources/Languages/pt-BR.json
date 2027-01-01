@@ -354,7 +354,6 @@
   "Start over?": "Recomeçar?",
   "State": "Estado",
   "Step": "Etapa",
-  "Switch account": "Trocar de conta",
   "System": "Sistema",
   "System language is Chinese. \"Follow system\" matches the iPhone. You can switch this app to English.": "O idioma do sistema é chinês. \"Seguir o sistema\" usa o idioma do iPhone. Você pode mudar este app para inglês.",
   "System language is Chinese. \"Follow system\" matches the phone. You can switch this app to English.": "O idioma do sistema é chinês. \"Seguir o sistema\" usa o idioma do celular. Você pode mudar este app para inglês.",
@@ -3789,6 +3788,7 @@
   "Always": "Sempre",
   "Threads work in the project itself": "Os threads trabalham no próprio projeto",
   "A thread gets its own worktree when another thread works in the same repository": "Um thread ganha seu próprio worktree quando outro thread trabalha no mesmo repositório",
+  "Its own worktree when another thread works here": "Seu próprio worktree se outro thread trabalha aqui",
   "Every thread works in a worktree of its own; your checkout is never touched": "Cada thread trabalha em um worktree próprio; seu checkout nunca é tocado",
   "Its chat, routines and files live here.": "O chat, as rotinas e os arquivos dele ficam aqui.",
   "Add folder": "Adicionar pasta",
@@ -4546,5 +4546,8 @@
   "Next field": "Próximo campo",
   "{count} open": "Abertos: {count}",
   "{online} of {count} online": "{online} de {count} online",
-  "No network yet": "Ainda não há nenhuma rede"
+  "No network yet": "Ainda não há nenhuma rede",
+  "Codync is still on version {version}": "O Codync ainda está na versão {version}",
+  "The update didn't install. Try again, or download Codync again from codync.dev. Your bots and chats stay.": "A atualização não foi instalada. Tente de novo ou baixe o Codync novamente em codync.dev. Seus bots e conversas continuam lá.",
+  "Codync can't update itself where it is now. Move it to the Applications folder, open it there and update again.": "O Codync não consegue se atualizar de onde está agora. Mova-o para a pasta Aplicativos, abra-o por lá e atualize de novo."
 }

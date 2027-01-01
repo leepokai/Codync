@@ -20,6 +20,19 @@ extension BotStore {
         persistComposerDrafts()
     }
 
+    /// Draft `key`'s words go to `other`'s box, and what was typed there waits here; with no words each keeps its own.
+    func moveComposerDraft(_ key: String, to other: BotStore) {
+        let words = composerDraft(for: key)
+        guard !words.isEmpty else { return }
+        setComposerDraft(other.composerDraft(for: key), for: key)
+        other.setComposerDraft(words, for: key)
+    }
+
+    /// Empties draft `key` once `sent` went; other words in it by now stay.
+    func clearComposerDraft(_ key: String, sent: String) {
+        if composerDraft(for: key) == sent { setComposerDraft("", for: key) }
+    }
+
     /// Drafts saved before 2.20.1 were keyed `["<bot>",null]`; a thread's (`["<bot>","<root>"]`) is dropped.
     static func chatDrafts(_ saved: [String: String]) -> [String: String] {
         saved.reduce(into: [:]) { drafts, row in
@@ -103,7 +116,7 @@ extension BotStore {
             turn: 0, data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0
         )
         upsert(local)
-        storage.lastComputerId = computer.id
+        UsageWidgets.select(computer.id, in: storage)
         if let bot = bots[botId] { onSent?(bot, .sending) }
         // The relay mailbox holds text only: files, and the call a message was said in, wait for the computer.
         if canQueue, files.isEmpty, call == nil, let remote = transport as? any RemoteTransport {

@@ -94,10 +94,12 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
             val complete = withContext(Dispatchers.IO) { local.setupComplete() }
             val last = withContext(Dispatchers.IO) { local.lastComputer() }
             val lead = withContext(Dispatchers.IO) { local.shortcutLead() }
-            // Only a convenience: a damaged list starts over rather than keep the account from opening.
+            // Only conveniences: a damaged one starts over rather than keep the account from opening.
             val shared = withContext(Dispatchers.IO) { runCatching { local.shareRecipients() }.getOrDefault(emptyList()) }
+            val lastNewThread = withContext(Dispatchers.IO) { runCatching { local.lastNewThread() }.getOrNull() }
             mutableState.update { AccountContext(contextId = local.referenceId, generation = it.generation + 1, account = it.account,
-                computers = computers, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, tasks = PushPreferences.tasks(getApplication()),
+                computers = computers, lastComputerId = last, shortcutLeadComputer = lead, shareRecipients = shared, lastNewThread = lastNewThread,
+                tasks = PushPreferences.tasks(getApplication()),
                 setupComplete = complete || computers.isNotEmpty() || Analytics.onboarded,
                 withoutAccount = userId == null && withoutAccountChosen,
                 error = if (rescan) SCAN_AGAIN else null) }
@@ -253,6 +255,13 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
         contextScope.launch(Dispatchers.IO) { local.saveLastComputer(id) }
     }
 
+    /** A thread was started as [choice] has it: the next one starts from there. */
+    internal fun noteNewThread(choice: NewThreadChoice) {
+        if (state.value.lastNewThread == choice) return
+        mutableState.update { it.copy(lastNewThread = choice) }
+        contextScope.launch(Dispatchers.IO) { local.saveLastNewThread(choice) }
+    }
+
     /** Opens a chat on its computer, closing the one open on another; null closes it. */
     fun openBot(ref: BotDestination?) {
         mutableState.update { it.copy(removedChat = false) }
@@ -316,7 +325,6 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
     private data class WidgetSource(val paired: Boolean, val computers: List<WidgetComputer>, val usageComputer: Computer?, val usage: JsonObject?)
 
     /** The Bots widgets show every computer's bots; Usage the last active computer's (iOS `BotsEntry`, `UsageTimeline`). */
-    @OptIn(FlowPreview::class)
     private fun observeWidgets(owner: WidgetOwner) {
         contextScope.launch {
             combine(state, computerStates) { context, states -> context to states }
@@ -326,7 +334,7 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
                     WidgetSource(context.computers.isNotEmpty(), context.computers.mapNotNull { states[it.id] }
                         .map { WidgetComputer(it.computer, it.bots, it.widgetBotsCurrent) }, usage?.computer, usage?.usage)
                 }
-                .distinctUntilChanged().debounce(350).collect { source ->
+                .widgetUpdates { Analytics.capture(AnalyticsEvent.WidgetUpdatesCoalesced) }.collect { source ->
                     try {
                         val accepted = withContext(Dispatchers.IO) {
                             WidgetStore.publish(getApplication(), owner, source.computers, source.usageComputer,
@@ -367,3 +375,18 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
 private const val SCAN_AGAIN = "This account already has its own key on this phone. Scan the code of each computer you paired without an account again; your messages are kept."
 private const val ACCOUNT_PREFS = "codync-account"
 private const val WITHOUT_ACCOUNT = "without_account"
+
+/** Publish the first state immediately, then the newest pending state even during continuous activity. */
+internal fun <T> Flow<T>.widgetUpdates(onCoalesced: () -> Unit): Flow<T> = flow {
+    var next = 0
+    var reported = false
+    this@widgetUpdates.distinctUntilChanged().withIndex().conflate().collect { (index, value) ->
+        if (!reported && index != next) {
+            reported = true
+            onCoalesced()
+        }
+        next = index + 1
+        emit(value)
+        delay(350)
+    }
+}

@@ -1,11 +1,18 @@
 package com.codync.android
 
 import android.app.Application
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.Bot
 import com.codync.android.core.Computer
@@ -20,7 +27,20 @@ import kotlinx.coroutines.withContext
 internal fun SemanticsNodeInteractionsProvider.onControl(label: String) = onNode(hasText(label) or hasContentDescription(label))
 
 /** A screen as the app hosts it: the theme, and the overlay its sheets, menus and dialogs draw in. */
-@Composable internal fun Hosted(content: @Composable () -> Unit) = CodyncTheme { OverlayRoot(content) }
+@Composable internal fun Hosted(content: @Composable () -> Unit) = CodyncTheme { OverlayRoot(content = content) }
+
+/** Whether the phone's keyboard is up over this view's window. */
+internal fun View.showsKeyboard() = ViewCompat.getRootWindowInsets(this)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+
+/**
+ * Tells [told] whether the page knows the keyboard to be up. Its window knows first ([showsKeyboard]): the page hears of it with the
+ * keyboard's first frame, and a drag before that has none to put away.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun HearsKeyboard(told: (Boolean) -> Unit) {
+    val up = WindowInsets.isImeVisible
+    SideEffect { told(up) }
+}
 
 /** The computer screens rendered on their own show. */
 internal val previewComputer = Computer("fixture-computer-00001", "Fixture computer", "fixture")
@@ -73,9 +93,12 @@ internal fun ComposeTestRule.onRowButton(label: String, text: String): Semantics
     return buttons[index]
 }
 
-/** The paired computer's agents, connectors and skills, from their card on the Extensions tab (both are called Extensions). */
+/** The tab called [title] in the row under the page: an icon, whose name is only read out. By its id too: a page's ⋯ is called More as well. */
+internal fun tab(title: String) = hasTestTag("tab-${title.lowercase()}") and hasContentDescription(title)
+
+/** The paired computer's agents, connectors and skills, from their card on the More tab. */
 internal fun ComposeTestRule.openMarketplace() {
-    onNode(hasText("Extensions") and isSelectable()).performClick()
+    onNode(tab("More")).performClick()
     onNodeWithTag("card-extensions").performClick()
     waitUntil(10_000) { onAllNodesWithText("Credentials").fetchSemanticsNodes().size == 1 }
 }

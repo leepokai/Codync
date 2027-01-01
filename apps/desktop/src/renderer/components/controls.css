@@ -582,13 +582,17 @@
   background: var(--field);
   color: var(--secondary);
 }
-/* A row that opens a link: the whole row is the button, its label and an out-arrow, nothing filled. */
-.link-row {
+/* What fills its row of a card to the edges, over the row's own padding, so all of it takes the press: a button, or the
+   label of the field in it. */
+.whole-row {
   display: flex;
   align-items: center;
-  gap: var(--space-8);
+  gap: var(--space-14);
   margin: calc(-1 * var(--space-12)) calc(-1 * var(--space-16));
   padding: var(--space-12) var(--space-16);
   min-height: 52px;
   text-align: left;
+}
+label.whole-row {
+  cursor: text;
 }

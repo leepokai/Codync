@@ -299,7 +299,7 @@ function GeneralSettings() {
           ['Report an issue', 'https://github.com/leepokai/codync/issues', 'issues'],
           ['Get Codync for mobile', 'https://apps.apple.com/app/id6760984418', 'app_store'],
         ] as const).map(([label, url, kind]) => (
-          <Action key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
+          <Action key={kind} className="whole-row press" onClick={() => openLink(url, kind)}>
             <Text grow>{tr(label)}</Text>
             <Icon name="arrow.up.right.square" size={12} color="var(--tertiary)" />
           </Action>

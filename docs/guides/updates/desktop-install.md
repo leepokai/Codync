@@ -9,7 +9,7 @@ How `apps/desktop/src/main/updates.ts` gets from a finished download to the new 
 [the desktop app](../updates.md#desktop-app).
 
 The version being replaced does it, and is the one that notices when the release isn't in place. So a change here takes
-effect from the update after the one that brings it: an update from 2.67.0 or older still goes as *Until 2.67.1* says
+effect from the update after the one that brings it: an update from 2.67.0 or older still goes as *Until 2.68.0* says
 below, and says nothing when the release isn't in place afterwards.
 
 ## Contents
@@ -25,7 +25,7 @@ below, and says nothing when the release isn't in place afterwards.
 On Windows and Linux a finished download is ready. On macOS it isn't yet: electron-updater hands the archive to
 Electron's own updater (Squirrel.Mac, `macInstaller` in the code), which unpacks it and checks its signature, for 5 to
 20 seconds in the runs measured, and can refuse it. Only that updater's `update-downloaded` makes the release ready
-(`staged`, **Restart to update**); until then the button reads **Downloading… 100%**. Until 2.67.1 electron-updater's
+(`staged`, **Restart to update**); until then the button reads **Downloading… 100%**. Until 2.68.0 electron-updater's
 own event counted on macOS too: a restart asked for in those seconds stopped the host and then waited, and for a
 release macOS refused it waited for good, on **Restarting…**, with no phone reaching the computer.
 
@@ -71,7 +71,7 @@ normally after a failed attempt instead of staying shut.
 
 The app can open again on its old version. ShipIt gives up after three tries, and a restart then opens the app that is
 there. A shutdown or a logout can stop ShipIt halfway: launchd gives its job 5 seconds to end, and an install took 5 to
-13 in the runs measured. So the record of an install (`updateInstalling`) holds the release, the version that asked for
+15 in the runs measured. So the record of an install (`updateInstalling`) holds the release, the version that asked for
 it, when, and whether the app was quitting anyway (`onQuit`). The next start that finds that same version running knows
 that the release isn't in place (`Updates.afterInstall`); a newer version someone installed by hand is no failure. On
 Windows and Linux nothing tells whether the installer still runs, so there an old copy opened within two minutes waits

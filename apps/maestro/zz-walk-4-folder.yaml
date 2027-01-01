@@ -1,0 +1,74 @@
+# A probe, not for the repository: Browse other folders on the new thread page. The folder picked lands on the choice and is ticked in
+# the menu, the words in the box stay, and the thread works there.
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" -e PROJECT_DIR="$PROJECT_DIR" -e ADD_DIR="$ADD_DIR"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - probe
+onFlowComplete:
+  - runScript:
+      file: thread-folder-model.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: thread-folder-model.js
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- waitForAnimationToEnd
+- tapOn: "Choose a bot"
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- runFlow: subflows/new-thread-empty.yaml
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.message}
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn:
+    id: "thread-folder"
+- tapOn: "Browse other folders"
+- waitForAnimationToEnd
+- takeScreenshot: folder-1-picker
+# The picker opens on the recent folders; the folders themselves are behind its last row.
+- scrollUntilVisible:
+    element: "Browse other folders"
+    visibilityPercentage: 100
+- tapOn: "Browse other folders"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: ${ADD_DIR.split('/').pop()}
+- tapOn: ${ADD_DIR.split('/').pop()}
+- waitForAnimationToEnd
+- tapOn: "Use this folder"
+- waitForAnimationToEnd
+- assertVisible: "New thread with ${output.bot.name}"
+- assertVisible: ${output.bot.message}
+- takeScreenshot: folder-2-picked
+- tapOn:
+    id: "thread-folder"
+- waitForAnimationToEnd
+- takeScreenshot: folder-3-ticked
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - back
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "50%,12%"
+- waitForAnimationToEnd
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript: zz-walk-folder.js
+- takeScreenshot: folder-4-thread
+- runFlow: subflows/thread-back.yaml

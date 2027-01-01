@@ -1,0 +1,70 @@
+# A probe, not for the repository: words put in the new thread's box while one is on its way wait there; only what went is emptied.
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - probe
+onFlowComplete:
+  - runScript:
+      file: zz-walk.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: zz-walk.js
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: busy
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- waitForAnimationToEnd
+- tapOn: "Choose a bot"
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- runFlow: subflows/new-thread-empty.yaml
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.fourth}
+# The field keeps the keyboard, so what is typed next goes into the box while the thread is on its way.
+- tapOn:
+    text: "Send"
+    waitToSettleTimeoutMs: 100
+- inputText: ${output.bot.other}
+- takeScreenshot: stay-1-typed-meanwhile
+- extendedWaitUntil:
+    notVisible:
+      id: "thread-who"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: stay-2-waits-in-the-bot
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- assertVisible: ".*${output.bot.other}.*"
+- takeScreenshot: stay-3-words-stay
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: free
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 40000
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: waited
+- runFlow: subflows/thread-back.yaml
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- assertVisible: "What should it work on\\?"
+- takeScreenshot: stay-4-empty-again
+- runFlow: subflows/thread-back.yaml

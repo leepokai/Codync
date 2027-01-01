@@ -1,0 +1,73 @@
+# A probe, not for the repository: while a new thread is on its way (here behind the usage guard, for ten seconds) who, where and
+# what are off and faint, all three alike, and on again after.
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - probe
+onFlowComplete:
+  - runScript:
+      file: zz-walk.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: zz-walk.js
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: busy
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- waitForAnimationToEnd
+- tapOn: "Choose a bot"
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- runFlow: subflows/new-thread-empty.yaml
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.third}
+- waitForAnimationToEnd
+- assertVisible:
+    id: "thread-who"
+    enabled: true
+- takeScreenshot: faint-1-before
+- tapOn:
+    text: "Send"
+    waitToSettleTimeoutMs: 300
+- takeScreenshot: faint-2-on-its-way
+- assertVisible:
+    id: "thread-who"
+    enabled: false
+- assertVisible:
+    id: "thread-folder"
+    enabled: false
+- assertVisible:
+    text: "Model"
+    enabled: false
+- extendedWaitUntil:
+    notVisible:
+      id: "thread-who"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: faint-3-waits-in-the-bot
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- waitForAnimationToEnd
+- assertVisible:
+    id: "thread-who"
+    enabled: true
+- assertVisible:
+    id: "thread-folder"
+    enabled: true
+- assertVisible:
+    text: "Model"
+    enabled: true
+- takeScreenshot: faint-4-on-again
+- runFlow: subflows/thread-back.yaml

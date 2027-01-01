@@ -1,0 +1,117 @@
+# A probe, not for the repository: the phones' new thread page over two computers. The words in the box go along to a bot on the other
+# one; without a bot, a draft on a computer that goes away can still leave it, and the words go along.
+# maestro-run: setup zz-two-computers-setup.mjs
+appId: com.pokai.Codync.ios.dev
+tags:
+  - probe
+---
+- runScript:
+    file: zz-two-computers.js
+    env:
+      DO: "/pair"
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      FROM: ".*Filter conversations.*"
+      LINK: ${output.pairingUrl}
+      EXPECT: "Pair with .*"
+- takeScreenshot: two-0-pair
+- tapOn: "Pair"
+- repeat:
+    while:
+      true: ${!output.approved}
+    times: 30
+    commands:
+      - extendedWaitUntil:
+          notVisible: "Pair with .*"
+          timeout: 10000
+      - runScript:
+          file: zz-two-computers.js
+          env:
+            DO: "/approve"
+- assertTrue: ${output.approved}
+- waitForAnimationToEnd
+- takeScreenshot: two-1-paired
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: ".*${BEA}.*"
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- waitForAnimationToEnd
+- takeScreenshot: two-2-opens
+- tapOn: "Choose a bot"
+- waitForAnimationToEnd
+- takeScreenshot: two-3-who
+- tapOn: ${ADA}
+- extendedWaitUntil:
+    visible: "New thread with ${ADA}"
+    timeout: 10000
+- runFlow: subflows/new-thread-empty.yaml
+- tapOn: "What should it work on?"
+- inputText: "Thread place along"
+- tapOn: "Choose a bot"
+- tapOn: ${BEA}
+- extendedWaitUntil:
+    visible: "New thread with ${BEA}"
+    timeout: 10000
+- assertVisible: "Thread place along"
+- takeScreenshot: two-4-words-along
+# Without a bot it stays on Laptop, and Workspace lists both.
+- tapOn: "Choose a bot"
+- tapOn: "No bot"
+- extendedWaitUntil:
+    notVisible: "New thread with ${BEA}"
+    timeout: 10000
+- assertVisible: "Thread place along"
+# Else Android's Back below closes the keyboard and leaves the menu open.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn:
+    id: "thread-folder"
+- waitForAnimationToEnd
+- assertVisible: "Desk"
+- assertVisible: "Laptop"
+- takeScreenshot: two-5-both-computers
+- runFlow: subflows/close-menu.yaml
+- waitForAnimationToEnd
+# Laptop goes away: the draft stays there until the user moves it, and Workspace still offers Desk.
+- runScript:
+    file: zz-two-computers.js
+    env:
+      DO: "/quit"
+- repeat:
+    while:
+      visible: "Laptop"
+    times: 1
+    commands:
+      - waitForAnimationToEnd
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: two-6-laptop-gone
+- tapOn:
+    id: "thread-folder"
+- waitForAnimationToEnd
+- takeScreenshot: two-7-desk-offered
+- assertVisible: "Desk"
+- assertNotVisible: "Laptop"
+- tapOn: "Desk"
+- waitForAnimationToEnd
+- assertVisible: "Thread place along"
+- takeScreenshot: two-8-words-on-desk
+- tapOn:
+    id: "thread-folder"
+- waitForAnimationToEnd
+- takeScreenshot: two-9-desk-only
+- runFlow: subflows/close-menu.yaml
+- waitForAnimationToEnd
+- tapOn: "Thread place along"
+- eraseText
+- assertVisible: "What should it work on\\?"
+- runFlow: subflows/thread-back.yaml

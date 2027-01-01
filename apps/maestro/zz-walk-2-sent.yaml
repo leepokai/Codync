@@ -1,0 +1,132 @@
+# A probe, not for the repository: what the reviews changed on the phones' new thread page, walked in the app.
+# 1. The bot's own model, picked again after another, is none: the next thread follows the bot when its model changes.
+# 2. While a thread is on its way (here behind another, for ten seconds) who, where and what are off, and on again after.
+# The words written meanwhile: zz-walk-5-stay.yaml.
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - probe
+onFlowComplete:
+  - runScript:
+      file: zz-walk.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: zz-walk.js
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- waitForAnimationToEnd
+- tapOn: "Choose a bot"
+- tapOn: ${output.bot.name}
+- waitForAnimationToEnd
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Search"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Search models"
+- inputText: "e2e-other"
+- tapOn: "(?-i).*Model ID"
+- runFlow: subflows/model-panel-close.yaml
+- waitForAnimationToEnd
+- takeScreenshot: sent-1-other-model
+- tapOn: "Model"
+- runFlow: subflows/model-panel-shown.yaml
+- scrollUntilVisible:
+    element: "Default(?! login profile).*"
+- tapOn: "Default(?! login profile).*"
+- runFlow: subflows/model-panel-close.yaml
+- waitForAnimationToEnd
+- takeScreenshot: sent-2-own-model-again
+- runFlow: subflows/new-thread-empty.yaml
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.first}
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: first
+- runFlow: subflows/thread-back.yaml
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: move
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- waitForAnimationToEnd
+- takeScreenshot: sent-3-follows-its-bot
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.second}
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: second
+- runFlow: subflows/thread-back.yaml
+# The next one waits behind one that works: on its way for ten seconds.
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: busy
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- assertVisible:
+    id: "thread-who"
+    enabled: true
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.third}
+- takeScreenshot: sent-4-before
+- tapOn:
+    text: "Send"
+    waitToSettleTimeoutMs: 300
+- assertVisible:
+    id: "thread-who"
+    enabled: false
+- assertVisible:
+    id: "thread-folder"
+    enabled: false
+- assertVisible:
+    text: "Model"
+    enabled: false
+    optional: true
+- takeScreenshot: sent-5-on-its-way
+- extendedWaitUntil:
+    notVisible:
+      id: "thread-who"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: sent-6-waits-in-the-bot
+# Then the choices are on again.
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- assertVisible: "What should it work on\\?"
+- assertVisible:
+    id: "thread-who"
+    enabled: true
+- assertVisible:
+    id: "thread-folder"
+    enabled: true
+- runFlow: subflows/thread-back.yaml

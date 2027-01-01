@@ -1,0 +1,73 @@
+# A probe, not for the repository: a new thread opens as the last one started on this phone was, also once the app was started again,
+# and goes by typing and Send alone.
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - probe
+onFlowComplete:
+  - runScript:
+      file: zz-walk.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: zz-walk.js
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- waitForAnimationToEnd
+- takeScreenshot: last-1-opens
+- tapOn: "Choose a bot"
+- waitForAnimationToEnd
+- takeScreenshot: last-2-who
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- runFlow: subflows/new-thread-empty.yaml
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.first}
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: first
+- runFlow: subflows/thread-back.yaml
+# The app starts again: with the same bot, and an empty box.
+- runFlow: subflows/start-app.yaml
+- runFlow: subflows/show-threads.yaml
+- waitForAnimationToEnd
+- tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with ${output.bot.name}"
+    timeout: 10000
+- assertVisible: "What should it work on\\?"
+- waitForAnimationToEnd
+- takeScreenshot: last-3-as-the-last-was
+- tapOn: "What should it work on?"
+- inputText: ${output.bot.second}
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message this thread"
+    timeout: 30000
+- runScript:
+    file: zz-walk.js
+    env:
+      STEP: kept
+- takeScreenshot: last-4-sent
+- runFlow: subflows/thread-back.yaml
+- extendedWaitUntil:
+    visible: "New thread"
+    timeout: 10000
+- takeScreenshot: last-5-list
+# The bot list dev brought in, with that bot in it.
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: ".*${output.bot.name}.*"
+- waitForAnimationToEnd
+- takeScreenshot: last-6-bots

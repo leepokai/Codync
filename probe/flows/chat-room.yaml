@@ -1,0 +1,48 @@
+appId: com.pokai.Codync.ios.dev
+---
+# What a message box does over the keyboard of a small iPhone. The story's third computer never finishes connecting, so a bot is picked.
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- scrollUntilVisible: { element: "Relay.*", direction: DOWN, timeout: 40000, visibilityPercentage: 30 }
+- tapOn: "Relay.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- inputText: "/"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: j1-slash
+- eraseText: 2
+- inputText: "Line 1 of what it should do\nLine 2 of what it should do\nLine 3 of what it should do\nLine 4 of what it should do"
+- inputText: "\nLine 5 of what it should do\nLine 6 of what it should do\nLine 7 of what it should do\nLine 8 of what it should do"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: j2-eight
+- inputText: " /"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: j3-eight-slash
+- eraseText: 2
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- scrollUntilVisible: { element: "Release room.*", direction: DOWN, timeout: 40000, visibilityPercentage: 30 }
+- tapOn: "Release room.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Message .*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- inputText: "@"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: j4-at
+- eraseText: 2
+- inputText: "Line 1 of what it should do\nLine 2 of what it should do\nLine 3 of what it should do\nLine 4 of what it should do"
+- inputText: "\nLine 5 of what it should do\nLine 6 of what it should do\nLine 7 of what it should do\nLine 8 of what it should do @"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: j5-eight-at
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- scrollUntilVisible: { element: "Pilot.*", direction: DOWN, timeout: 40000, visibilityPercentage: 30 }
+- tapOn: "Pilot.*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- inputText: "Line 1 of what it should do\nLine 2 of what it should do\nLine 3 of what it should do\nLine 4 of what it should do"
+- inputText: "\nLine 5 of what it should do\nLine 6 of what it should do\nLine 7 of what it should do\nLine 8 of what it should do"
+- waitForAnimationToEnd: { timeout: 2000 }
+- takeScreenshot: j6-waiting-eight

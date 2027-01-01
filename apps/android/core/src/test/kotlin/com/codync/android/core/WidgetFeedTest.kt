@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WidgetFeedTest {
+    @Test fun widgetsFollowThreadStatusWhileTheChatStaysIdle() {
+        for (status in listOf("working", "needsYou", "failed", "idle")) {
+            val bot = Bot("a", status = "idle", outside = Outside(status))
+            assertEquals(status, widgetBots(mapOf("mac" to listOf(bot))).single().status)
+        }
+    }
+
     @Test fun attentionSortingExcludesDeletedAndHiddenBots() {
         val bots = listOf(Bot("idle", "Idle"), Bot("hidden", "Hidden", hidden = true),
             Bot("deleted", "Deleted", deleted = true), Bot("working", "Working", status = "working"),

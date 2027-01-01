@@ -177,7 +177,6 @@ public final class BotStore {
     /// Each time the channel becomes ready.
     public var onConnected: (@MainActor (BotStore) -> Void)?
     public var onBotUpdated: (@MainActor (Bot) -> Void)?
-    public var onUsageChanged: (@MainActor (ComputerID, Usage) -> Void)?
     /// A message to the bot from this phone moved along (the Live Activity follows it).
     public var onSent: (@MainActor (Bot, SendProgress) -> Void)?
     /// A prompt reached the computer or its mailbox.

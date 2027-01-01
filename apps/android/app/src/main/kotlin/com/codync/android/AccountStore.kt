@@ -316,7 +316,6 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
     private data class WidgetSource(val paired: Boolean, val computers: List<WidgetComputer>, val usageComputer: Computer?, val usage: JsonObject?)
 
     /** The Bots widgets show every computer's bots; Usage the last active computer's (iOS `BotsEntry`, `UsageTimeline`). */
-    @OptIn(FlowPreview::class)
     private fun observeWidgets(owner: WidgetOwner) {
         contextScope.launch {
             combine(state, computerStates) { context, states -> context to states }
@@ -326,7 +325,7 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
                     WidgetSource(context.computers.isNotEmpty(), context.computers.mapNotNull { states[it.id] }
                         .map { WidgetComputer(it.computer, it.bots, it.widgetBotsCurrent) }, usage?.computer, usage?.usage)
                 }
-                .distinctUntilChanged().debounce(350).collect { source ->
+                .widgetUpdates().collect { source ->
                     try {
                         val accepted = withContext(Dispatchers.IO) {
                             WidgetStore.publish(getApplication(), owner, source.computers, source.usageComputer,
@@ -367,3 +366,9 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
 private const val SCAN_AGAIN = "This account already has its own key on this phone. Scan the code of each computer you paired without an account again; your messages are kept."
 private const val ACCOUNT_PREFS = "codync-account"
 private const val WITHOUT_ACCOUNT = "without_account"
+
+/** Publish the first state immediately, then the newest pending state even during continuous activity. */
+internal fun <T> Flow<T>.widgetUpdates(): Flow<T> = distinctUntilChanged().conflate().transform { value ->
+    emit(value)
+    delay(350)
+}

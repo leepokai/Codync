@@ -365,6 +365,6 @@ extension BotStore {
         guard u != usage, !retired else { return }
         usage = u
         storage.usage[computer.id] = u
-        onUsageChanged?(computer.id, u)
+        if storage.id == SharedStore.activeContext.id, storage.lastComputerId == computer.id { UsageWidgets.reload() }
     }
 }

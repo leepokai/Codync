@@ -5,6 +5,7 @@ import Foundation
 /// message events come from the computer's host instead. Every value is a count, a boolean or a
 /// name from these enums: nothing typed by the user can get in.
 public enum AnalyticsEvent: Equatable, Sendable {
+    case widgetOutsideStatusRecovered
     /// nil = couldn't be read; left out.
     case appOpened(notifications: Notifications? = nil, widgets: Int? = nil)
     case onboardingStepViewed(OnboardingStep)
@@ -561,6 +562,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
 
     var name: String {
         switch self {
+        case .widgetOutsideStatusRecovered: "widget_outside_status_recovered"
         case .appOpened: "app_opened"
         case .onboardingStepViewed: "onboarding_step_viewed"
         case .onboardingCompleted: "onboarding_completed"
@@ -668,6 +670,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
 
     var properties: [String: Analytics.Value] {
         switch self {
+        case .widgetOutsideStatusRecovered: return [:]
         case let .appOpened(notifications, widgets):
             var p: [String: Analytics.Value] = [:]
             p["notifications"] = notifications.map { .string($0.rawValue) }

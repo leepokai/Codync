@@ -57,20 +57,29 @@ private data class FirstRows(val least: Int) : MeasurePolicy {
 /**
  * A message box, the last of [content], under the lists that show over it (the messages that wait, what a `/` or an `@` offers). Short of
  * room the box's words scroll first, down to the line being typed, then the lists: of several the one at the box keeps its rows longest,
- * since that one is in use, and another with no room for a row goes.
+ * since that one is in use, and another with no room for a row goes. Only what is left then goes on over the page's header ([staysUnder]).
  */
-@Composable internal fun BoxUnderLists(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Layout(content, modifier) { parts, room ->
-    val gap = Space.s6.roundToPx()
-    val least = parts.map { it.minIntrinsicHeight(room.maxWidth) }
-    fun Measurable.within(height: Int) =
-        measure(if (room.hasBoundedHeight) room.copy(minHeight = 0, maxHeight = height.coerceAtLeast(0)) else room)
-    // What the box leaves the lists together.
-    var left = room.maxHeight - gap * (parts.size - 1) - least.last()
-    val lists = (parts.size - 2 downTo 0).map { at ->
-        val most = maxOf(left - least.take(at).sum(), minOf(left, least[at]))
-        parts[at].within(if (at < parts.size - 2 && most < least[at]) 0 else most).also { left -= it.height }
+@Composable internal fun BoxUnderLists(modifier: Modifier = Modifier, content: @Composable () -> Unit) = Layout(content, modifier, ListsOverBox)
+
+private object ListsOverBox : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val gap = Space.s6.roundToPx()
+        val least = measurables.map { it.minIntrinsicHeight(constraints.maxWidth) }
+        fun Measurable.within(height: Int) =
+            measure(if (constraints.hasBoundedHeight) constraints.copy(minHeight = 0, maxHeight = height.coerceAtLeast(0)) else constraints)
+        // What the box leaves the lists together.
+        var left = constraints.maxHeight - gap * (measurables.size - 1) - least.last()
+        val lists = (measurables.size - 2 downTo 0).map { at ->
+            // It leaves the others what they can do with, unless that would cut its own first rows.
+            val most = (left - least.take(at).sum()).takeIf { it >= least[at] } ?: left
+            measurables[at].within(if (at < measurables.size - 2 && most < least[at]) 0 else most).also { left -= it.height }
+        }
+        return stacked(lists.reversed() + measurables.last().within(left + least.last()), constraints.maxWidth, gap)
     }
-    stacked(lists.reversed() + parts.last().within(left + least.last()), room.maxWidth, gap)
+
+    /** All that may go on over the header: the box and the list at it. Another goes before that. */
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
+        measurables.takeLast(2).sumOf { it.minIntrinsicHeight(width) } + Space.s6.roundToPx() * (measurables.size - 1)
 }
 
 /** [parts] under each other, [gap] apart, on the whole [width]. */

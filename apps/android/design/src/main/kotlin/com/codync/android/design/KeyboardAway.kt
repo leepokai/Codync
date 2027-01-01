@@ -21,6 +21,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Job
@@ -41,6 +42,8 @@ internal class KeyboardKeeper {
     var scrollsText = false
     /** This gesture is about the keyboard: the sheet under the finger stays where it is. */
     var holdsSheet = false
+    /** The finger that is down dragged the keyboard away, so it taps nothing where it lifts ([ModalDim]). */
+    var dragged = false
 }
 
 internal val LocalKeyboardKeeper = staticCompositionLocalOf { KeyboardKeeper() }
@@ -53,6 +56,7 @@ internal val LocalKeyboardKeeper = staticCompositionLocalOf { KeyboardKeeper() }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun Modifier.putsKeyboardAway(keeper: KeyboardKeeper, onStayed: (KeyboardGesture) -> Unit): Modifier {
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val up by rememberUpdatedState(WindowInsets.isImeVisible)
     val stayed by rememberUpdatedState(onStayed)
@@ -68,10 +72,16 @@ internal val LocalKeyboardKeeper = staticCompositionLocalOf { KeyboardKeeper() }
             val gesture = keyboardGesture(down) ?: return@awaitEachGesture
             if (gesture == KeyboardGesture.Drag && keeper.scrollsText) return@awaitEachGesture
             focus.clearFocus()
+            // A web view (a sign-in's terminal) keeps the keyboard without the focus.
+            keyboard?.hide()
             check = scope.launch {
                 delay(1.seconds)
                 if (up) stayed(gesture)
             }
+            if (gesture == KeyboardGesture.Tap) return@awaitEachGesture
+            keeper.dragged = true
+            while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) continue
+            keeper.dragged = false
         }
     }
 }

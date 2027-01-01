@@ -250,6 +250,24 @@ class LayoutTest {
         thread.assertIsDisplayed()
     }
 
+    @Test fun aNewThreadSaysWhoItIsWithInTheMiddleOnlyWhereThatHasRoomWhole() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to starting), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        val intro = compose.onNodeWithText("New thread with Bot 1")
+        // What TalkBack finds in the page's bar instead.
+        val spoken = compose.onNodeWithContentDescription("New thread with Bot 1")
+        intro.assertIsDisplayed()
+        spoken.assertIsNotDisplayed()
+        // All but the box and the choices over it, as on a small phone.
+        keyboard(compose.activity.window.decorView.height * 7 / 10)
+        intro.assertIsNotDisplayed()
+        spoken.assertIsDisplayed()
+        compose.onNodeWithContentDescription("What should it work on?").assertIsDisplayed()
+        keyboard(0)
+        intro.assertIsDisplayed()
+        spoken.assertIsNotDisplayed()
+    }
+
     @Test fun aNewThreadsBoxIsEmptyOnceItsWordsWentWithTheThreadTheyStarted() = compose.withPreviewAccounts(computer) { accounts ->
         val store = requireNotNull(accounts.store(computer.id))
         val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)

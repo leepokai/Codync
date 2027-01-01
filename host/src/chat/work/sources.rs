@@ -70,8 +70,9 @@ pub fn add_routine(hub: &Arc<Hub>, bot: &str, routine: &str, run: &str, name: &s
     Ok(())
 }
 
-/// Where how the last thread the user started on this computer starts is kept ([`start_of`]), for analytics alone.
-const LAST_START: &str = "work.lastStart";
+/// Where how the last thread the user started on this computer starts is kept ([`start_of`]), for analytics alone. Never
+/// under `work.`, where every key is a bot's box (`tasks::bots`) and goes at the next start when no such bot lives.
+const LAST_START: &str = "user.lastStart";
 
 /// How a thread of the user's with `cfg` starts on `setup`, of what the apps open the next one with: with whom, its folder, its
 /// place, and the agent, login and model it runs on. Its approvals are its own.

@@ -44,6 +44,14 @@ All of it goes over calls ([why](../archive/remote-computers-and-groups/tools-an
 
 A host tells the cloud the public keys it has in its networks (`POST /v1/host/network-keys`), and its state (`GET /v1/host/state`) lists the keys of the account's other computers. A computer is the user's own when the key its connection proved is on that list. Both sides check it at every call. The list is kept, so it holds with the cloud unreachable, and goes with the account.
 
+### Making one
+
+Which computer a new group can be made on, and which bots it can have there, is a rule of the apps and not of a host, since only an app knows every computer it reaches. The three apps each have it (`GroupHome`) and run it on the same cases, [group-home.json](../reference/fixtures/group-home.json): the group goes on a computer one of its bots is on, which the app reaches and which can have all the others. No page asks it yet: New group chat makes a group on the computer picked for it.
+
+Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started.
+
+A computer's own row in its network view also says which of its bots each address is (`agents[].bot`), so two bots of one name are never mixed up. The apps keep that row with their saved list of bots, for while the computer is away. To the computer that gets the group, an app can write another computer's bot as `reviewer@desk.home`, with the network; the host keeps the short form where that is enough.
+
 ### Joining
 
 The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. The question it asks again goes without `ask`, so it puts up no second card. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
@@ -141,6 +149,7 @@ On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `
 | Which computers are the user's own | `host/src/remote/own_computers.rs`, `cloud/src/routes/network-keys.ts` |
 | A member's computer: joining, turns, its prompt, the row | `host/src/chat/group/across/{joining,turns,prompt,reading,writing}.rs` |
 | The owner: members, what it tells and takes, files | `host/src/chat/group/across/{members,telling,posting,files}.rs`, `host/src/chat/rounds/away.rs` |
+| Which computer a new group can be made on | `GroupHome.swift` (CodyncKit), `GroupHome.kt` (core), `group-home.ts` |
 | Desktop | `apps/desktop/src/shared/groups-across.ts` |
 | Terminal UI | `host/src/tui/app/groups_across.rs` |
 | iPhone | `GroupsAcross.swift` (CodyncKit), `GroupsAcrossViews.swift`, `BotStore+GroupsAcross.swift` |

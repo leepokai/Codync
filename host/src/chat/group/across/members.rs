@@ -26,18 +26,18 @@ const LATER: Duration = Duration::from_mins(1);
 const SOON_FOR: Duration = Duration::from_mins(10);
 
 /// Makes what a client sent as `cfg`'s remote members ready to save over `before`: one that was there stays as it was,
-/// and a new one is looked up by its address.
+/// and a new one is looked up by its address, with its network or without.
 pub fn settle(hub: &Hub, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result<()> {
+    let known = |id: &str| before.iter().find(|member| member.id == id).cloned();
     let mut settled: Vec<RemoteMember> = Vec::new();
     for sent in std::mem::take(&mut cfg.remote_members) {
-        if settled.iter().any(|member| member.id == sent.id) {
-            continue;
-        }
-        let member = match before.iter().find(|member| member.id == sent.id) {
-            Some(member) => member.clone(),
-            None => found(hub, &sent.id)?,
+        let member = match known(&sent.id) {
+            Some(member) => member,
+            None => found(hub, &sent.id).map(|new| known(&new.id).unwrap_or(new))?,
         };
-        settled.push(member);
+        if settled.iter().all(|other| other.id != member.id) {
+            settled.push(member);
+        }
     }
     ensure!(settled.len() <= MAX, "A group holds at most {MAX} bots of other computers.");
     cfg.remote_members = settled;
@@ -72,15 +72,17 @@ fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
     let bot = peer.agents.iter().find(|agent| agent.id == target.address.agent && agent.kind == AgentKind::Codync);
     let bot = bot.ok_or_else(|| anyhow!("{address} is no Codync bot"))?;
     ensure!(own_computers::is_own(hub, &peer.id.to_string()), NOT_OWN);
+    // As `candidates` writes it, however the client did.
+    let id = hub.network.address_text(&target);
     Ok(RemoteMember {
-        id: address.to_owned(),
+        face: Face::of(&id),
+        id,
         network: target.network,
         key: peer.id.to_string(),
         computer: peer.name.clone(),
         bot: bot.id.clone(),
         name: shown(&bot.name),
         about: shown(&bot.about),
-        face: Face::of(address),
         state: Invited::Asking,
     })
 }

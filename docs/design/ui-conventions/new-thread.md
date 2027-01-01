@@ -57,7 +57,8 @@ The desktop's page (`ThreadStart.tsx`) has its choices in the box's row, and the
 the last thread started on that desktop was, else with **No bot**, else with the lead bot. Kept on the device as `lastNewThread`
 (`lib/prefs.ts`), by `keptSetup` and `openedSetup` (`views/chat/thread-folders.ts`).
 
-- A bot picked in its menu, or by a group's `+`, starts as it is set up, as on the phones.
+- A bot picked in its menu, or by a group's `+`, starts as it is set up, as on the phones. Each `+` opens the page anew, also over
+  one that is open with that very bot (what is in the box stays); in the menu, the bot it is with already changes nothing.
 - With a bot it starts on what the bot's threads start on (`threadsAgent`, as on the phones): with Thread settings on, its
   threads' agent, login, model and permissions.
 - Permissions picked for a bot's thread, and another agent than that one, were that thread's alone and aren't kept.

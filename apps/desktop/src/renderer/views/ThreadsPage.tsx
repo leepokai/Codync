@@ -269,8 +269,8 @@ const plainStores = (roster: RosterItem[]) =>
 /**
  * Beside the list: the thread picked there, in the chat's form (`ThreadChat`); one that still waits for a place says
  * so. With none picked,
- * or one whose task left its bot's box, the page a new thread starts from (`ThreadStart`, with the bot `starting`
- * names, else as the last one started here, else no bot where the computer allows it, else the lead bot), or the page's mark where no bot can start one.
+ * or one whose task left its bot's box, the page a new thread starts from (`ThreadStart`, with the bot `starting` names, else as the last one
+ * started here, else no bot where the computer allows it, else the lead bot; each `+` opens it anew: the `key`), or the page's mark where no bot can start one.
  */
 export function ThreadDetail({ roster, picked, pick, starting, start, openChat }: {
   roster: RosterItem[]

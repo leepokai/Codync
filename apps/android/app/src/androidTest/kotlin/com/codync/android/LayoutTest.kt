@@ -185,6 +185,30 @@ class LayoutTest {
         invitation.assertIsDisplayed()
     }
 
+    /** No drawer closes there and no tab changes over the list, which is all that closes its menus elsewhere. */
+    @Test fun aLinkClosesWhatTheListBesideThePageHasOpen() = compose.withPreviewAccounts(computer) { accounts ->
+        val context = mutableStateOf(app)
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 1000.dp))) {
+                Hosted { CodyncApp(context.value, mapOf(computer.id to starting), accounts) }
+            }
+        }
+        val ofTheBar = compose.onNodeWithText("New group chat")
+        val ofARow = compose.onNodeWithText("Edit profile")
+        fun openBars() = compose.onNodeWithContentDescription("New").performClick()
+        openBars()
+        ofTheBar.assertIsDisplayed()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Bots) }
+        ofTheBar.assertDoesNotExist()
+        compose.onNodeWithText("Bot 5").performTouchInput { longClick() }
+        ofARow.assertIsDisplayed()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 2, navigationPage = LinkPage.Bots) }
+        ofARow.assertDoesNotExist()
+        // What is opened after that stays.
+        openBars()
+        ofTheBar.assertIsDisplayed()
+    }
+
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
         // A cold start: the link is counted while the account loads, before the tabs first show.
         val context = mutableStateOf(app.copy(loading = true))

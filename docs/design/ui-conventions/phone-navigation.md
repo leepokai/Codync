@@ -65,7 +65,7 @@ What the drawer holds on **Bots** and **More**: what a row says and what it leav
 
 Where a page as wide as a phone's (390) fits beside the list, the two stand side by side: the list's 354, a line, then the page, with the tabs and a call's bar on it. So it is on an iPad or a tablet, held upright too. The window must be 480 high as well (`Drawer.stands`): a phone on its side, as it lies under the screen viewer, has the width and none of the room.
 
-- **Nothing opens or closes**: no button at the page's top left, no swipe and no veil. On an iPad a link that leads to another page still closes what the list has open over the screen (`Drawer.isLeft`). The list is the tab's, the bots on Bots and More, the threads on Threads, and a search in it keeps to its width.
+- **Nothing opens or closes**: no button at the page's top left, no swipe and no veil. A link that leads to another page still closes what the list has open over the screen (`Drawer.isLeft`). The list is the tab's, the bots on Bots and More, the threads on Threads, and a search in it keeps to its width.
 - **Both lists catch up** 10 seconds after the last touch, as [the thread list](#threads) does in a drawer: nobody closes this one.
 - **Nothing is there twice.** A request for access that waits is on the page alone; [what has to be known first](#bots), and how to make the first bot, in the list alone. A pin made on Workflows shows in the list at once.
 - **A page's columns** go by its own width, never the window's, of which the list has a part: on iPhone `isWidePage`, from 640 on, in place of `horizontalSizeClass`.

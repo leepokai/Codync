@@ -52,7 +52,7 @@ The app remembers the last bot and the last thread for each account.
 - `min(354, width - 44)` wide: today's bar needs 354, and the 44 left beside it close the drawer.
 - It lies under the page, which moves to the right as a whole, corners 50, over a veil (text at 13%, dark 7.5%). The drawer's content follows from 34 to the left.
 - While searching it takes the whole screen, and bots can be grouped by status, those that need the user first.
-- What its rows say, and when they have a second line: [the bot list](../../design/ui-conventions/phone-navigation.md#the-bot-list).
+- What its rows say, and when they have a second line: [the bot list](../../design/ui-conventions/phone-bot-list.md).
 - A computer that can't be reached is dimmed, with Reconnect beside it.
 - A tap on a row closes the drawer, shows that bot or thread and takes the pages over the tab's first page away. A pinned workflow goes to More, Workflows, that workflow.
 - A question asked in a bot's chat has no thread of its own: its row opens that chat, as today.
@@ -86,7 +86,7 @@ A thread's title is in the middle when it fits there, else between the buttons, 
 
 ## More
 
-Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [phone navigation](../../design/ui-conventions/phone-navigation.md#more). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
+Two columns of cards, no color: symbol, name and one line on what would make somebody tap: how many runs need the user, browsers open, computers online, what is installed. With more than one computer the button at the top right chooses whose Workflows, Network and Extensions are shown; Browser lists every computer's. How it is built: [phone navigation](../../design/ui-conventions/phone-more.md). A box at the bottom, where the message box stands on the other tabs, searches the computer's workflows and what it can add (connectors, skills, agents); it comes with the row of three icons, which gives it that place.
 
 ## Links and what opens them
 

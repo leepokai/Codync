@@ -13,7 +13,7 @@ this state only when they reach the same Codync account.
 
 Desktop and iOS show one section per selected computer, or no computer headings when
 only one is selected. On the phones what is pinned on any of them stands over those sections in one of its own
-([the bot list](../design/ui-conventions/phone-navigation.md#the-bot-list)); a pinned bot still moves only among its own
+([the bot list](../design/ui-conventions/phone-bot-list.md)); a pinned bot still moves only among its own
 computer's. Drag a section heading to reorder it. Desktop also supports
 Alt+Up/Down on the heading; iOS exposes Move up/down accessibility actions.
 Filtering, folding and ordering are device-local preferences. The iPhone and each

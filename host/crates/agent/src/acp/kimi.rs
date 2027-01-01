@@ -253,8 +253,7 @@ mod tests {
         fn asks(&mut self, method: &str, params: &Value) -> Waits {
             let (answer, waits) = oneshot::channel();
             self.asked += 1;
-            let compaction = Asked::by(method, params);
-            self.pending.locked().insert(self.asked, Waiter { answer, compaction });
+            self.pending.locked().insert(self.asked, Waiter::of(method, params, answer));
             waits
         }
 

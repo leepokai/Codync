@@ -88,3 +88,22 @@ export const saveWorkflowDefaults = async (client: HostClient, modelNames: Workf
   await client.call('setWorkflowModelNames', { modelNames })
   await client.call('setWorkflowStepsAtOnce', { stepsAtOnce })
 }
+
+export type WorkflowFile = { path?: string; root: string; file: string; workflowId?: string | null }
+export type FilePreview = { script: string; digest: string; revision?: number; graph?: Graph; changed?: boolean }
+export const projectFiles = async (client: HostClient) => {
+  const { reviewFiles, unavailable } = await client.call<{ reviewFiles?: WorkflowFile[]; unavailable: string[] }>('workflowProjectFiles', {})
+  if (!reviewFiles) throw new Error('Update Codync on that computer.')
+  return { reviewFiles, unavailable }
+}
+export const previewFile = (client: HostClient, source: WorkflowFile) =>
+  source.workflowId
+    ? client.call<FilePreview>('previewWorkflowFile', { id: source.workflowId })
+    : client.call<FilePreview>('previewProjectWorkflow', { root: source.root, file: source.file })
+export const approveFile = async (client: HostClient, source: WorkflowFile, preview: FilePreview) => {
+  if (source.workflowId) {
+    await client.call('approveWorkflowFile', { id: source.workflowId, digest: preview.digest, baseRevision: preview.revision })
+    return source.workflowId
+  }
+  return (await client.call<{ id: string }>('approveProjectWorkflow', { root: source.root, file: source.file, digest: preview.digest })).id
+}

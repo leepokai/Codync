@@ -1343,6 +1343,8 @@ async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_check
     host.call("updateBot", json!({"id":starter,"projects":[root]})).await;
     let list = host.call("workflowProjectFiles", json!({})).await;
     assert_eq!(list["files"][0]["file"], "sample.js", "{list}");
+    assert_eq!(list["files"][0]["path"], json!(dunce::canonicalize(&path).unwrap()));
+    assert_eq!(list["reviewFiles"], list["files"]);
     let mut file = json!({"root":root,"file":"sample.js"});
     let preview = host.call("previewProjectWorkflow", file.clone()).await;
     file["digest"] = preview["digest"].clone();
@@ -1351,6 +1353,9 @@ async fn approving_a_project_file_runs_in_place_and_removing_it_leaves_the_check
     host.restart(|_| {}).await;
     let info = host.call("workflow", json!({"id":id})).await;
     assert_eq!(info["workflow"]["location"]["readOnly"], true, "{info}");
+    assert_eq!(info["workflow"]["location"]["file"], list["files"][0]["path"]);
+    let registered = host.call("workflowProjectFiles", json!({})).await;
+    assert_eq!(registered["reviewFiles"], json!([{"workflowId":id,"file":info["workflow"]["location"]["file"]}]));
     let run = host.call("startWorkflowRun", json!({"id":id,"requestId":"first","args":{"value":"expected"}})).await;
     let done = wait_done(&host, run["run"]["id"].as_str().unwrap()).await;
     assert_eq!(done["run"]["output"], "expected", "{done}");
@@ -1382,9 +1387,11 @@ async fn a_nested_call_uses_approved_bytes_and_a_private_argument_scope() {
     assert_eq!(done["run"]["output"], "9", "{done}");
     let file = host.home.join("workflows").join(format!("{}.js", child_id.as_str().unwrap()));
     let old = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(host.call("previewWorkflowFile", json!({"id":child_id})).await["changed"], false);
     std::fs::write(&file, old.replace("value + 1", "value + 2")).unwrap();
     host.refused("startWorkflowRun", json!({"id":id,"requestId":"two"})).await;
     let preview = host.call("previewWorkflowFile", json!({"id":child_id})).await;
+    assert_eq!(preview["changed"], true);
     host.call(
         "approveWorkflowFile",
         json!({"id":child_id,"baseRevision":preview["revision"],"digest":preview["digest"]}),

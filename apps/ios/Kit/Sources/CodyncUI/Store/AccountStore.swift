@@ -127,7 +127,10 @@ public final class AccountStore {
     }
 
     /// A computer is sending its bots for the first time.
-    public var awaitsBots: Bool { stores.values.contains(where: \.awaitsBots) }
+    public var awaitsBots: Bool { awaitsBots(of: Set(stores.keys)) }
+
+    /// One of the computers in `shown` is: a list without a computer doesn't wait for it.
+    public func awaitsBots(of shown: Set<ComputerID>) -> Bool { stores.contains { shown.contains($0.key) && $0.value.awaitsBots } }
 
     /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
     public var computersBehind: Set<ComputerID> { Set(stores.filter { !$0.value.rosterIsCurrent }.keys) }

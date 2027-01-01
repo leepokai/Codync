@@ -20,7 +20,8 @@ status. `acp::opencode_failure` turns the name into the category the other agent
 | `provider.no-route`, `provider.invalid-request` with status 404 or for an address that isn't one | `modelMissing` |
 | none: a refused key or model is ACP's `-32000`; words about a sign-in | `providerAuth`, or `signedOut` on OpenCode's own models |
 
-Any other name (a request too long, a filtered answer) doesn't move the bot on: the next agent would fail the same way.
+Any other name tells nothing, so [the provider's words](error-words.md) are read instead. A request too long or a filtered
+answer isn't among them and doesn't move the bot on: the next agent would fail the same way.
 
 - **What rests.** A limit, an empty account or an outage of another provider rests the model it was on, on that login
   (`provider_auth::on_a_providers_account`): the login's other models go on, and so do the bots on them. Zen and Go
@@ -69,9 +70,9 @@ Any other name (a request too long, a filtered answer) doesn't move the bot on: 
   the user's `~/.config`, so a separate login has it too once the Claude Agent is connected there. No other provider of
   OpenCode's rotates; a plugin that does, written for 2.x, works on every login, as such plugins keep their accounts in
   the user's home.
-- **Not read:** OpenCode 1.x and its fork Kilo call every error `APIError`, so a bot on them stops with the provider's
-  words, unless those say "usage limit"; 1.x retries a used-up quota without end. A computer with OpenCode 1.x runs its
-  bots on the registry's 2.x, and on 1.x only when that doesn't start ([opencode](../../upstream-agents/opencode.md)).
+- **OpenCode 1.x and its fork Kilo** call every error `APIError`, so theirs are read from
+  [the provider's words](error-words.md) alone; 1.x retries a used-up quota without end. A computer with OpenCode 1.x runs
+  its bots on the registry's 2.x, and on 1.x only when that doesn't start ([opencode](../../upstream-agents/opencode.md)).
 
 Checked on stand-ins by `host/tests/opencode_limits_e2e.rs`, by `fallback-provider-limit` (limits), `provider-variable`
 (a variable the login lacks) and `fallback-provider-refused` (a refused key, on the desktop a signed-out Claude Code too)

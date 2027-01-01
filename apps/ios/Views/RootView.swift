@@ -223,7 +223,7 @@ struct RootView: View {
     /// A tap on the tab in front goes back to its first page; there already, to the page's start.
     private func choose(_ tab: AppTab) {
         guard tab == app.tab else { return app.tab = tab }
-        if tab == .more, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart += 1 }
+        if tab == .more, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart[tab, default: 0] += 1 }
     }
 
     /// Signed out, a build with accounts offers signing in or going on without one. While Clerk restores, the last

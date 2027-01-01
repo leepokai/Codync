@@ -59,6 +59,9 @@ struct CodyncApp: App {
                 }
                 // No scroll indicators anywhere in the app.
                 .scrollIndicators(.never)
+                // An iPhone keeps its narrow layout: a large one counts as wide while the screen viewer, the one page that turns
+                // with it (`OrientationLock`), is held sideways, and an iPad's bar of tabs would show as the viewer fades out.
+                .transformEnvironment(\.horizontalSizeClass) { if UIDevice.current.userInterfaceIdiom == .phone { $0 = .compact } }
                 .onChange(of: app.account.userID, initial: true) { _, userID in
                     app.switchAccount(to: userID)
                 }
@@ -149,8 +152,8 @@ final class AppStore {
     var extensions: [ExtensionsPage] = []
     /// The computer the More tab shows. Nil follows the last active one.
     var extensionsComputer: ComputerID?
-    /// Counts the taps that bring the list in front back to its start.
-    var toStart = 0
+    /// Counts, for each tab, the taps on it that bring its list back to its start.
+    var toStart: [AppTab: Int] = [:]
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
     /// Cold launch with a computer to reach: the splash covers its connect and catch-up. Not over the sign-in
@@ -218,7 +221,8 @@ final class AppStore {
     /// The sheet on its way up, over the tabs or over another one.
     private static var risingSheet: UIViewController? {
         let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        return sequence(first: window?.rootViewController) { $0?.presentedViewController }.compactMap(\.self).first(where: \.isBeingPresented)
+        guard let root = window?.rootViewController else { return nil }
+        return sequence(first: root, next: \.presentedViewController).first(where: \.isBeingPresented)
     }
 
     /// Opens a bot's chat on the Bots tab.

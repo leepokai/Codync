@@ -210,6 +210,12 @@ internal val AppState.answers: Boolean get() = mismatch == null && (connection i
 /** Its bots are on their way for the first time (iOS `BotStore.awaitsBots`). */
 internal val AppState.awaitsBots: Boolean get() = answers && !rosterLoaded && showsNoBots(bots)
 
+/** The Bots list says *No bots yet* of this computer. One that doesn't answer isn't noted: nobody can know there (iOS `BotStore.listedEmpty`). */
+internal fun AppStore.listedEmpty() { if (state.value.answers) listedEmptyAt = System.currentTimeMillis() }
+
+/** Whether one of [bots] was there when the list [said] that there is none. A minute is for the computer's clock. */
+internal fun listedEmptyEarly(said: Long?, bots: List<Bot>): Boolean = said != null && roster(bots).any { it.createdAt < said - 60_000 }
+
 /** The computer's whole roster, read without moving the event cursor (bot writes keep the newer rev), under [versions]. */
 private suspend fun AppStore.readRoster(active: EncryptedChannel, versions: String) {
     val roster = readReportedRoster(active)

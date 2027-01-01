@@ -55,3 +55,37 @@ tags:
     visible: "Workflows(, .*)?"
     timeout: 10000
 - assertNotVisible: "Credentials"
+# A tap on More, already in front, brings back the first card. The cards only scroll where a large text puts them under one
+# another, and only the iPhone takes its text size at a start.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+            "-UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"
+      - extendedWaitUntil:
+          visible:
+            id: "tab-more"
+          timeout: 60000
+      - runFlow: subflows/past-splash.yaml
+      - tapOn:
+          id: "tab-more"
+      - scrollUntilVisible:
+          element:
+            id: "card-extensions"
+          centerElement: true
+      # Half of the first card is still on the screen, behind the bar, so its place says where the cards are.
+      - assertNotVisible:
+          id: "card-workflows"
+          below: "Account"
+      - tapOn:
+          id: "tab-more"
+      - extendedWaitUntil:
+          visible:
+            id: "card-workflows"
+            below: "Account"
+          timeout: 10000
+      - takeScreenshot: iOS-extensions-large-text

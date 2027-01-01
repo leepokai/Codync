@@ -4,7 +4,7 @@
 //! where no card comes: docs/features/chat-messages/silent-turns.md.
 
 use super::go_on::StoppedTo;
-use super::{Actor, Handover};
+use super::{Actor, Done, Handover};
 use crate::agent::fallback::Reason;
 use crate::agent::fallback::carry::Cut;
 use crate::analytics::{Retired, SilenceEnd, turn_went_silent};
@@ -22,7 +22,10 @@ const IN_A_CALL: u32 = 4;
 
 /// [`QUIET`], or `CODYNC_SILENT_TURN_SECS` for the end-to-end test.
 fn quiet() -> Duration {
-    std::env::var("CODYNC_SILENT_TURN_SECS").ok().and_then(|s| s.parse().ok()).map_or(QUIET, Duration::from_secs)
+    static SET: std::sync::LazyLock<Duration> = std::sync::LazyLock::new(|| {
+        std::env::var("CODYNC_SILENT_TURN_SECS").ok().and_then(|s| s.parse().ok()).map_or(QUIET, Duration::from_secs)
+    });
+    *SET
 }
 
 /// The user gave up on an agent that said nothing: what moves its turn to the bot's next one.
@@ -39,8 +42,6 @@ impl std::error::Error for WentSilent {}
 
 /// The running turn's wait for a word of its agent.
 pub(super) struct Silence {
-    /// [`quiet`].
-    quiet: Duration,
     /// When the agent last said or did something, or the turn began to wait for it alone.
     since: Instant,
     /// How long it may last before it is looked at.
@@ -69,14 +70,19 @@ enum Way {
 impl Silence {
     /// A turn begins.
     pub(super) fn new() -> Self {
-        let quiet = quiet();
-        Self { quiet, since: Instant::now(), allowed: quiet, worth: Duration::ZERO, card: None }
+        Self { since: Instant::now(), allowed: quiet(), worth: Duration::ZERO, card: None }
     }
 
     /// Counts from now on.
     pub(super) fn starts_over(&mut self) {
         self.since = Instant::now();
-        self.allowed = self.quiet.max(self.worth);
+        self.allowed = quiet().max(self.worth);
+    }
+
+    /// It was worth the wait so far: the next card comes after twice as long.
+    fn was_worth_it(&mut self) {
+        self.worth = self.since.elapsed() * 2;
+        self.allowed = self.worth;
     }
 
     /// Whether entry `id` is the card that waits.
@@ -95,7 +101,7 @@ impl Actor {
         if self.silence.card.is_some() || silent < self.silence.allowed {
             return;
         }
-        let quiet = if self.calls_run() { self.silence.quiet * IN_A_CALL } else { self.silence.quiet };
+        let quiet = if self.calls_run() { quiet() * IN_A_CALL } else { quiet() };
         self.silence.allowed = quiet.max(self.silence.worth);
         if silent >= self.silence.allowed {
             self.tell_silence(silent);
@@ -124,7 +130,7 @@ impl Actor {
     /// The agent says or does something: its card goes, and it may be silent for twice as long before the next.
     pub(super) fn agent_moved(&mut self) {
         if self.silence.card.is_some() {
-            self.silence.worth = self.silence.since.elapsed() * 2;
+            self.silence.was_worth_it();
             self.silence_over(SilenceEnd::Spoke);
         }
         self.silence.starts_over();
@@ -138,11 +144,11 @@ impl Actor {
             entry.data["removed"] = true.into();
             self.hub.set_entry(&card.id, &entry.data);
         }
-        self.report_silence(&card, how);
+        self.report_silence(card.after, how);
     }
 
-    fn report_silence(&self, card: &Card, how: SilenceEnd) {
-        turn_went_silent(&self.hub, &self.cfg.backend, self.cfg.chat_kind(), card.after, how);
+    fn report_silence(&self, after: Duration, how: SilenceEnd) {
+        turn_went_silent(&self.hub, &self.cfg.backend, self.cfg.chat_kind(), after, how);
     }
 
     /// Puts up the card of a turn whose agent has been `silent` for that long.
@@ -192,28 +198,21 @@ impl Actor {
         let (choice, way) = picked.ok_or_else(|| anyhow!("no such option on that card"))?;
         decision::mark_answered(&mut entry.data, &choice);
         ensure!(self.hub.set_entry(&entry.id, &entry.data).is_some(), "couldn't save the choice");
-        if let Some(card) = self.silence.card.take() {
-            let how = match way {
-                Way::Wait => SilenceEnd::KeptWaiting,
-                Way::StartAgain => SilenceEnd::StartedAgain,
-                Way::MoveOn => SilenceEnd::MovedOn,
-            };
-            self.report_silence(&card, how);
-        }
+        let how = match way {
+            Way::Wait => SilenceEnd::KeptWaiting,
+            Way::StartAgain => SilenceEnd::StartedAgain,
+            Way::MoveOn => SilenceEnd::MovedOn,
+        };
+        self.report_silence(card.after, how);
+        self.silence.card = None;
         if way == Way::Wait {
-            self.silence.worth = self.silence.since.elapsed() * 2;
-            self.silence.allowed = self.silence.worth;
+            self.silence.was_worth_it();
         }
         Ok((choice, way))
     }
 
     /// The turn stopped to start its silent agent again, having said `text` last, goes on with a new process of it.
-    pub(super) async fn start_again(
-        &mut self,
-        reopens: bool,
-        text: &str,
-        done_tx: &mpsc::UnboundedSender<super::Done>,
-    ) {
+    pub(super) async fn start_again(&mut self, reopens: bool, text: &str, done_tx: &mpsc::UnboundedSender<Done>) {
         let untouched = self.untouched(text);
         self.requeue_unheard();
         self.retire(Retired::WentSilent).await;

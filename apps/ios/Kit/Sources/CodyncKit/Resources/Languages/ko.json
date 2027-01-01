@@ -4533,6 +4533,7 @@
   "Starting the agent again…": "에이전트를 다시 시작하는 중…",
   "Moving on to the next agent…": "다음 에이전트로 넘어가는 중…",
   "The agent couldn't pick its session up again after it was started again. Send a message to go on.": "에이전트를 다시 시작했지만 기존 세션을 이어받지 못했습니다. 계속하려면 메시지를 보내세요.",
+  "nothing came from it for a long time": "오랫동안 아무것도 오지 않았습니다",
   "Something went wrong in Codync, so this turn stopped. Send a message to go on.": "Codync에 문제가 발생해 작업이 여기서 멈췄습니다. 계속하려면 메시지를 보내세요.",
   "{mode} applies from the next turn": "{mode} 모드는 다음 턴부터 적용됩니다",
   "Stop and apply now": "중지하고 지금 적용",

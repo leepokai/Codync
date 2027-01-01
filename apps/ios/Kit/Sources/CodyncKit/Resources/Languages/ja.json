@@ -4533,6 +4533,7 @@
   "Starting the agent again…": "エージェントを再起動しています…",
   "Moving on to the next agent…": "次のエージェントに切り替えています…",
   "The agent couldn't pick its session up again after it was started again. Send a message to go on.": "エージェントを再起動しましたが、元のセッションを再開できませんでした。続けるにはメッセージを送ってください。",
+  "nothing came from it for a long time": "長い間何も届きませんでした",
   "Something went wrong in Codync, so this turn stopped. Send a message to go on.": "Codync で問題が発生したため、作業がここで止まりました。続けるにはメッセージを送ってください。",
   "{mode} applies from the next turn": "{mode} は次のターンから適用されます",
   "Stop and apply now": "停止して今すぐ適用",

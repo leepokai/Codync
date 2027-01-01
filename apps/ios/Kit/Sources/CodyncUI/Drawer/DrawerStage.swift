@@ -45,6 +45,7 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
         let shown = drawer.shows(kind)
         return list
             .environment(\.standsStill, !shown)
+            .environment(\.standsBehind, !(shown && drawer.isOpen))
             .frame(width: drawer.width)
             .offset(x: (open - 1) * 34)
             // Out of the way too, not only clear: a UI test finds its rows by where they are.

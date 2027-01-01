@@ -12,6 +12,7 @@ import com.codync.android.core.CallSearchResult
 import com.codync.android.core.VoicePhase
 import com.codync.android.core.VoiceProvider
 import com.codync.android.core.VoiceState
+import com.codync.android.removeComputer
 import kotlinx.coroutines.flow.update
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
@@ -38,6 +39,7 @@ class ChatScreensTest : Screens() {
     @Test fun `chat-new`() = screen(twist = { forget("relay") }) { chat("relay") }
     @Test fun `chat-offline`() = screen { unplug(); chat("relay"); type("And tag the release."); tap("Send") }
     @Test fun `chat-failed`() = screen(twist = { refuse("send", "Relay's folder is gone.") }) { chat("relay"); type("And tag the release."); tap("Send") }
+    @Test fun `chat-removed`() = screen { chat("relay"); accounts.removeComputer(computers[0].id); settle() }
     @Test fun `chat-computer`() = screen(twist = { tell(SCREEN) }) { chat("relay") }
     @Test fun `chat-update`() = screen(twist = { tell("""{"version": "1.0.0"}""") }) { chat("relay") }
     @Test fun `chat-fallback`() = screen(twist = { tell("quill", ON_FALLBACK); tell("quill", """{"compaction": "off"}""") }) { chat("quill"); tap("Model") }

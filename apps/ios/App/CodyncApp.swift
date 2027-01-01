@@ -216,7 +216,8 @@ final class AppStore {
     /// The sheet on its way up, over the tabs or over another one.
     private static var risingSheet: UIViewController? {
         let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-        return sequence(first: window?.rootViewController) { $0?.presentedViewController }.compactMap(\.self).first(where: \.isBeingPresented)
+        guard let root = window?.rootViewController else { return nil }
+        return sequence(first: root, next: \.presentedViewController).first(where: \.isBeingPresented)
     }
 
     /// Opens a bot's chat on the Bots tab, in place of the page that may stand over it.
@@ -306,6 +307,7 @@ final class AppStore {
     private func leavePlaces() {
         tab = .bots
         drawer.close(.left)
+        drawer.fillsScreen = false
         chatCovered = false
         threadCovered = false
         typesThread = false

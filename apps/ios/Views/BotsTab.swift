@@ -17,8 +17,8 @@ struct BotsTab: View {
         NavigationStack {
             page.toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
         }
-        // Another chat starts without the pages opened from the one before.
-        .id(accounts.selection)
+        // Another chat starts without the pages opened from the one before, and so does what stands in for a removed one.
+        .id(accounts.selectionIsRemoved ? nil : accounts.selection)
     }
 
     @ViewBuilder private var page: some View {

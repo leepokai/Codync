@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -91,7 +92,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
     if (onScreen) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Chat))
     // Nor is it read while the drawer covers it.
     val read = onScreen && !LocalStandsAside.current
-    DisposableEffect(read) {
+    DisposableEffect(store, read) {
         if (read) store.showChat(bot.id)
         onDispose { if (read) store.hideChat(bot.id) }
     }
@@ -101,6 +102,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
     val openRoutine = { id: String -> details = DetailsRequest(routineId = id) }
     // The artifact open full size, over the chat and its details.
     var viewing by remember(bot.id) { mutableStateOf<OpenArtifact?>(null) }
+    LaunchedEffect(onScreen) { if (!onScreen) viewing = null }
     /** The voice call whose conversation is open (its line's entry id). */
     var callLine by remember(bot.id) { mutableStateOf<String?>(null) }
     // The approval card a needs-you task's row in the details led to, or the message a tapped quote quotes (an entry id),
@@ -292,6 +294,7 @@ internal data class ChatOnTabs(val leading: @Composable () -> Unit, val room: Dp
 /** Find in the open conversation (iOS `FindBar`): the text, where the shown match stands, previous / next and close. */
 @Composable private fun FindBar(find: ConversationFind, matches: List<ConversationFind.Match>, type: (String) -> Unit,
     step: (Boolean) -> Unit, close: () -> Unit) {
+    BackHandler(LocalTabShown.current, close)
     Row(Modifier.padding(horizontal = Space.s12).fillMaxWidth().glass(Capsule()).padding(start = Space.s6, end = Space.s4, top = Space.s4, bottom = Space.s4),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         SearchField(find.query, type, Modifier.weight(1f), "Find in conversation", autoFocus = true) { step(true) }

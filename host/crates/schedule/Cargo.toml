@@ -1,0 +1,20 @@
+[package]
+name = "codync-schedule"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+description = "Shared trigger values, validation and calendar arithmetic"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+anyhow = "1.0.104"
+chrono = "0.4.45"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["preserve_order", "float_roundtrip"] }
+chrono-tz = "0.10.4"
+croner = "5"
+iana-time-zone = "0.1.65"
+
+[lints]
+workspace = true

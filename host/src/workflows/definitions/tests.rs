@@ -1,3 +1,5 @@
+mod project_scripts;
+
 use crate::store::Store;
 use crate::workflows::{default_graph, script::tests::body, store};
 use std::{fs, path::PathBuf};

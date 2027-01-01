@@ -167,8 +167,9 @@ room is short, this gives way, in this order (`BoxRoom.kt`):
 The box doesn't stop at the find bar or a call's bar, just under a chat's header: a long message or a list covers them
 (read in the code, not tried on a phone).
 
-The line being typed and the whole row of buttons always show. On a phone of 360 by 640 dp a keyboard of 312 dp leaves
-226 dp under the header: a box of one line takes 106 dp of them and leaves a list 114, two bots, or one command and a
+The line being typed and the whole row of buttons always show, but on a screen shorter than the box
+([counted](../reference/analytics-events.md) as `message_box_cut`). On a phone of 360 by 640 dp a keyboard of 312 dp
+leaves 226 dp under the header: a box of one line takes 106 dp of them and leaves a list 114, two bots, or one command and a
 half with what they do under their names, so that list goes on over the header. A new list over the box puts its rows in
 `RowsToScroll`, which says how many it can do with; any other part keeps its whole height. Before it is laid out, every
 part is asked how high it must be, and one in a row how wide it would be with no end to its height: a `Layout` of our own

@@ -29,7 +29,9 @@ import com.codync.android.core.WorkTask
 import com.codync.android.core.artifactDraftKey
 import com.codync.android.core.threadDraftKey
 import com.codync.android.design.SCREEN_HEADER_HEIGHT
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,6 +45,8 @@ import org.junit.Test
 class SmallPhoneBoxTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private var header = 0.dp
+    /** What the app had to report before the page opened. */
+    private var reported = emptySet<JsonObject>()
 
     /** The list took all the room there was: the box under it showed neither what was typed nor its buttons. */
     @Test fun aLongListOfCommandsLeavesTheBoxWhole() {
@@ -55,6 +59,13 @@ class SmallPhoneBoxTest {
         open(Bot("small", "Scout", agentCommands = COMMANDS), "/", under = 100.dp)
         compose.onNodeWithContentDescription("Side question").assertIsDisplayed()
         compose.onNodeWithContentDescription("Send").assertIsDisplayed()
+        assertEquals(0, cutsReported())
+    }
+
+    /** What nothing that gives way can help: the box is cut, and PostHog hears of it. */
+    @Test fun aScreenShorterThanTheBoxIsReported() {
+        open(Bot("small", "Scout"), "And the tests", under = (-20).dp)
+        assertEquals(1, cutsReported())
     }
 
     @Test fun aLongMessageStaysUnderTheHeader() {
@@ -118,6 +129,7 @@ class SmallPhoneBoxTest {
             artifacts = artifact?.let { ArtifactCache().store(it, "<p>${it.title}</p>") } ?: ArtifactCache(),
             connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct))
         compose.runOnUiThread {
+            reported = Analytics.pending.toSet()
             compose.activity.setContent {
                 Hosted {
                     header = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
@@ -152,6 +164,14 @@ class SmallPhoneBoxTest {
             assertTrue("$button lies under the words", bounds.top >= words.bottom)
             assertTrue("$button ends on the page", bounds.bottom <= header + UNDER_HEADER)
         }
+        assertEquals("a whole box is not reported", 0, cutsReported())
+    }
+
+    /** How many cut boxes the page reported, a second from now. */
+    private fun cutsReported(): Int {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_100)
+        return compose.runOnIdle { (Analytics.pending - reported).count { it.getValue("event").jsonPrimitive.content == AnalyticsEvent.MessageBoxCut.name } }
     }
 
     private companion object {

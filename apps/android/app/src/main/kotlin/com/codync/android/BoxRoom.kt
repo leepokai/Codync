@@ -1,7 +1,6 @@
 package com.codync.android
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -11,7 +10,7 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import com.codync.android.design.Space
@@ -22,10 +21,15 @@ import com.codync.android.design.Space
  * The end of a page, with its message box: it stops at [header], the lower end of the page's header. Only what can't do with the room
  * under that ([canDoWith], [RowsToScroll]) goes on over it.
  */
-internal fun Modifier.staysUnder(header: Dp): Modifier = layout { end, room ->
-    val most = maxOf(room.maxHeight - header.roundToPx(), end.minIntrinsicHeight(room.maxWidth))
-    val placed = end.measure(room.copy(minHeight = 0, maxHeight = most.coerceIn(0, room.maxHeight)))
-    layout(placed.width, placed.height) { placed.place(0, 0) }
+internal fun Modifier.staysUnder(header: Dp): Modifier = this then StaysUnder(header)
+
+/** Equal for the same [header]: a `layout {}` never is, and would lay the whole box out again with every letter typed. */
+private data class StaysUnder(val header: Dp) : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val most = maxOf(constraints.maxHeight - header.roundToPx(), measurable.minIntrinsicHeight(constraints.maxWidth))
+        val placed = measurable.measure(constraints.copy(minHeight = 0, maxHeight = most.coerceIn(0, constraints.maxHeight)))
+        return layout(placed.width, placed.height) { placed.place(0, 0) }
+    }
 }
 
 /** This scrolls, so where room is short it can do with [least]. */
@@ -39,16 +43,12 @@ private data class CanDoWith(val least: Dp) : LayoutModifier {
 }
 
 /** The [rows] of a list that scrolls, under each other: where room is short it can do with the first [least] of them. */
-@Composable internal fun RowsToScroll(least: Int, rows: @Composable () -> Unit) = Layout(rows, measurePolicy = remember(least) { FirstRows(least) })
+@Composable internal fun RowsToScroll(least: Int, modifier: Modifier = Modifier, rows: @Composable () -> Unit) =
+    Layout(rows, modifier, FirstRows(least))
 
-private class FirstRows(private val least: Int) : MeasurePolicy {
-    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
-        val rows = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
-        return layout(constraints.maxWidth, rows.sumOf { it.height }) {
-            var top = 0
-            for (row in rows) { row.placeRelative(0, top); top += row.height }
-        }
-    }
+private data class FirstRows(val least: Int) : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult =
+        stacked(measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }, constraints.maxWidth)
 
     override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int =
         measurables.take(least).sumOf { it.minIntrinsicHeight(width) }
@@ -70,9 +70,12 @@ private class FirstRows(private val least: Int) : MeasurePolicy {
         val most = maxOf(left - least.take(at).sum(), minOf(left, least[at]))
         parts[at].within(if (at < parts.size - 2 && most < least[at]) 0 else most).also { left -= it.height }
     }
-    val stack = lists.reversed() + parts.last().within(left + least.last())
-    layout(room.maxWidth, stack.sumOf { it.height } + gap * lists.size) {
-        var top = 0
-        for (part in stack) { part.placeRelative(0, top); top += part.height + gap }
-    }
+    stacked(lists.reversed() + parts.last().within(left + least.last()), room.maxWidth, gap)
 }
+
+/** [parts] under each other, [gap] apart, on the whole [width]. */
+private fun MeasureScope.stacked(parts: List<Placeable>, width: Int, gap: Int = 0): MeasureResult =
+    layout(width, parts.sumOf { it.height } + gap * (parts.size - 1)) {
+        var top = 0
+        for (part in parts) { part.placeRelative(0, top); top += part.height + gap }
+    }

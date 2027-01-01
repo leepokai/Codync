@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.codync.android.core.AgentCommand
@@ -100,7 +99,7 @@ class SmallPhoneBoxTest {
 
     private companion object {
         /** What a 312 dp keyboard leaves under the header of a phone 640 dp high with a status bar of 52. */
-        val UNDER_HEADER: Dp = 226.dp
+        val UNDER_HEADER = 226.dp
         val BUTTON = 34.dp
         val LINES = (1..14).joinToString("\n") { "Line $it of what to check" }
     }

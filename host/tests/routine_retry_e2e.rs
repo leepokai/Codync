@@ -263,8 +263,7 @@ async fn a_routines_sign_in_card_and_its_wait_go_once_its_bot_moves_to_another_a
     let behind = json!([{"backend": "codex", "command": command}]);
     host.call("updateBot", json!({"id": bot, "backend": "fixture", "fallbacks": behind})).await;
     assert_eq!(waiting().await, 0, "nobody waits for that sign-in");
-    let history = host.call("history", json!({"botId": bot})).await;
-    let entries = history["entries"].as_array().expect("entries is a list");
+    let entries = common::steer::entries(&host, &bot).await;
     let card = entries.iter().find(|e| e["data"]["connectionRequest"]["kind"] == "agent").expect("the card");
     assert_eq!(card["data"]["connectionRequest"]["status"], "cancelled", "{card}");
     assert!(listed(&host, &bot, &id).await["needsSetup"].is_null(), "the routine runs on the new agent");

@@ -53,6 +53,9 @@ pub enum Event {
     HandoffRestoreFailed,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// A bot waited over 5 s for one step around its agent's work, taking no message meanwhile (`by`, `seconds`)
+    /// (`agent::bot::held_up`).
+    BotHeldUp,
     /// A client's bot form save put a bot's agent back on the one it left less than ten seconds before (`agent`: the
     /// one it is on again): the client saved an old copy of the bot over the change (`hub::agent_flip`).
     BotAgentReverted,
@@ -397,6 +400,8 @@ pub enum Event {
     WorkflowStepRan,
     /// Whether the host accepted a request to retry a workflow step.
     WorkflowStepRetried,
+    /// Opening a workflow step transcript, excluding pagination and refresh.
+    WorkflowActivityOpened,
     /// Computer-wide workflow agent limit: saved, invalid or failed.
     WorkflowLimitChanged,
     /// Local model name changes and workflow preflight outcomes.
@@ -1028,6 +1033,7 @@ impl Event {
             Self::OrphanAgentsStopped => "orphan_agents_stopped",
             Self::HandoffRestoreFailed => "handoff_restore_failed",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::BotHeldUp => "bot_held_up",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
             Self::ComputerAccessFinished => "computer_access_finished",
@@ -1206,6 +1212,7 @@ impl Event {
             Self::WorkflowReplayed => "workflow_replayed",
             Self::WorkflowStepRan => "workflow_step_ran",
             Self::WorkflowStepRetried => "workflow_step_retried",
+            Self::WorkflowActivityOpened => "workflow_activity_opened",
             Self::WorkflowModelsChecked => "workflow_models_checked",
             Self::WorkflowLimitChanged => "workflow_limit_changed",
             Self::WorkflowScriptFailed => "workflow_script_failed",

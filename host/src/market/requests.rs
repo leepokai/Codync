@@ -227,6 +227,27 @@ pub(super) fn end(hub: &Hub, id: &str, status: RequestStatus) -> Result<bool> {
     Ok(ended)
 }
 
+/// The messages request `card` holds: they couldn't be answered, and go out again.
+pub fn held(card: &Entry) -> impl Iterator<Item = &str> {
+    card.data["connectionRequest"]["entryIds"].as_array().into_iter().flatten().filter_map(Value::as_str)
+}
+
+/// Adds `messages` to those the request card of `data` holds, each once: whether one was new.
+pub(super) fn hold(data: &mut Value, messages: &[String]) -> bool {
+    let mut ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
+    let before = ids.len();
+    for id in messages {
+        if !ids.iter().any(|v| v == id.as_str()) {
+            ids.push(json!(id));
+        }
+    }
+    let joined = ids.len() > before;
+    if joined {
+        data["connectionRequest"]["entryIds"] = Value::Array(ids);
+    }
+    joined
+}
+
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v[key].as_str().filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("{key} is required"))
 }

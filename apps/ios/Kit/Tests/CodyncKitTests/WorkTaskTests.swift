@@ -517,8 +517,9 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
         #expect(try bot(work).rosterLine == .work)
         #expect(try bot(#","status":"failed""# + work).rosterLine == .work)
         #expect(try bot(#","work":[{"id":"c","status":"waiting"},{"id":"e","status":"waiting"},{"id":"d","status":"done"}]"#).rosterLine == .work)
-        #expect(try bot(#","work":[{"id":"d","status":"done"}]"#).rosterLine == .lastMessage)
-        #expect(try bot("").rosterLine == .lastMessage)
+        #expect(try bot(#","status":"failed","work":[{"id":"d","status":"done"}]"#).rosterLine == .failed)
+        #expect(try bot(#","lastMessage":"Done","work":[{"id":"d","status":"done"}]"#).rosterLine == nil)
+        #expect(try bot("").rosterLine == .fresh)
         // The chat's own request says what it asks; a task's only that it needs the user, as on every client.
         #expect(try bot(#","status":"needsYou","activity":"Run the tests""# + asking).needsYouLine == "Run the tests")
         #expect(try bot(#","status":"needsYou""#).needsYouLine == "Needs approval")

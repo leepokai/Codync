@@ -369,7 +369,8 @@ session recovery, hung-agent timeout, recurring work after failure, single-host
 ownership, silent completion (a reply that ends with `(pass)`), and the advertised routine MCP server (including key
 rotation). `host/tests/routine_retry_e2e.rs` checks a webhook run that failed before
 acting waiting 1 minute with its event (and running at once on a test run), and one
-that acted waiting for `retryRoutineRun`, which reuses the event once. It also checks that an outcome owed to a deleted
+that acted waiting for `retryRoutineRun`, which reuses the event once. It also checks that a routine
+stops waiting for a sign-in, and its card goes, once its bot moves to another agent, that an outcome owed to a deleted
 chat is settled (by the delete, or at the next start) and that a notice the database refuses is posted later, while
 other chats get theirs.
 `host/tests/routine_unread_e2e.rs` checks that a routine result counts one unread in the

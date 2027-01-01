@@ -7,9 +7,10 @@
 //! whose sign-in was replaced, whose keys were changed or whose connector was edited ([`Actor::restart_stale`]).
 
 use super::background_work::{background_work, what_holds};
+use super::held_up::watched;
 use super::{Actor, Conn};
 use crate::agent::login_profiles::Login;
-use crate::analytics::{IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
+use crate::analytics::{HeldUpBy, IdleHold, IdleStop, IdleTimer, RebaseCause, Retired};
 use crate::chat::work::SettleWhy;
 use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
@@ -276,7 +277,8 @@ impl Actor {
             return;
         }
         let alone = conn.loaded.keys().all(|s| s == sid) && self.queue.is_empty();
-        if alone && !background_work(&conn.acp).await {
+        let over = alone && !watched(&self.hub, &self.cfg.id, HeldUpBy::Programs, background_work(&conn.acp)).await;
+        if over {
             self.retire(Retired::RoutineFinished).await;
             return;
         }

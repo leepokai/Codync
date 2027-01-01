@@ -10,17 +10,19 @@ use crate::agent::{fallback, login_profiles::Login};
 use crate::analytics::{self, Event};
 use crate::chat::{group::chats, work};
 use crate::hub::Hub;
-use crate::market::requests::{RequestStatus, end};
+use crate::market::requests::{self, RequestStatus, end};
 use crate::routines::setup::Via;
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use crate::workflows::worker;
 use anyhow::Result;
-use serde_json::{Map, Value, json};
+use serde::Serialize;
+use serde_json::{Map, json};
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Why a card went (`stale_sign_in_card`'s `stage`).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
 enum Stage {
     /// Its bot's agents changed.
     Switched,
@@ -33,18 +35,6 @@ enum Stage {
     Over,
     /// Nobody needed it any more as the host started: an older version never let it go (#1861).
     Left,
-}
-
-impl Stage {
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Switched => "switched",
-            Self::Recovered => "recovered",
-            Self::Answered => "answered",
-            Self::Over => "over",
-            Self::Left => "left",
-        }
-    }
 }
 
 /// A card that waits for a sign-in, and who may still need it.
@@ -72,7 +62,7 @@ impl Card {
             Some(bot) => {
                 let thread = of_thread(&entry).map(|id| needing(store, id)).transpose()?.flatten();
                 // The box of threads without a bot runs nothing itself.
-                (Some(chain(&entry, &bot)).filter(|bot| !bot.plain), thread)
+                ((!bot.plain).then(|| chain(&entry, &bot)), thread)
             }
             None => (None, None),
         };
@@ -99,14 +89,14 @@ impl Card {
         if self.needed(store, |_| None) { Stage::Recovered } else { found }
     }
 
-    /// The messages it holds.
-    fn held(&self) -> impl Iterator<Item = &str> {
-        self.entry.data["connectionRequest"]["entryIds"].as_array().into_iter().flatten().filter_map(Value::as_str)
-    }
-
-    /// Whether one of them still goes out once the user has signed in.
-    fn holds(&self, store: &Store) -> bool {
-        self.held().any(|id| !matches!(goes_out(store, id), Ok(None)))
+    /// Whether a message it holds still goes out once the user has signed in.
+    fn holds(&self, store: &Store) -> Result<bool> {
+        for id in requests::held(&self.entry) {
+            if goes_out(store, id)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 
@@ -128,21 +118,17 @@ fn chain(card: &Entry, bot: &BotConfig) -> BotConfig {
     if of_thread(card).is_some() { fallback::threads(bot) } else { bot.clone() }
 }
 
-/// Where `chain` first runs `login`.
-fn step(store: &Store, chain: &BotConfig, login: &Login) -> Option<usize> {
-    fallback::sign_ins(store, chain).iter().position(|on| on == login)
-}
-
 /// Whether `chain` needs `login`: it runs it, and not only below step `taking`, which takes its turns (none: unknown).
 fn needs(store: &Store, chain: &BotConfig, login: &Login, taking: Option<usize>) -> bool {
-    step(store, chain, login).is_some_and(|step| taking.is_none_or(|taking| step <= taking))
+    let first = fallback::sign_ins(store, chain).position(|on| on == *login);
+    first.is_some_and(|step| taking.is_none_or(|taking| step <= taking))
 }
 
 /// Whether chain `before`, now `after`, still needs `login`. One moved to another agent or login needs only that: what
 /// its fallbacks need, they ask for again (#1118).
 fn still_needs(store: &Store, before: &BotConfig, after: &BotConfig, login: &Login) -> bool {
     let moved = Login::of(store, before) != Login::of(store, after);
-    step(store, after, login).is_some_and(|step| step == 0 || !moved)
+    needs(store, after, login, moved.then_some(0))
 }
 
 /// Bot `before` became `after`: the sign-in cards it no longer needs go, and its routines stop waiting for those logins.
@@ -155,9 +141,10 @@ pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<St
     hub.routines.stop_waiting_for(store, &after.id, Via::AgentChanged, |login| !still_needs(store, &was, &now, login));
     let_go(hub, |card| {
         let login = &card.login;
-        let by_bot = card.bot.as_ref().is_some_and(|now| still_needs(store, &chain(&card.entry, before), now, login));
-        let by_thread = card.thread.as_ref().is_some_and(|thread| step(store, thread, login).is_some());
-        (card.is_of(&after.id) && !by_bot && !by_thread).then_some(Stage::Switched)
+        let kept = !card.is_of(&after.id)
+            || card.bot.as_ref().is_some_and(|now| still_needs(store, &chain(&card.entry, before), now, login))
+            || card.thread.as_ref().is_some_and(|thread| needs(store, thread, login, None));
+        Ok((!kept).then_some(Stage::Switched))
     })
 }
 
@@ -166,19 +153,30 @@ pub fn agent_changed(hub: &Hub, before: &BotConfig, after: &BotConfig) -> Vec<St
 pub(super) fn answered(hub: &Hub, cfg: &BotConfig) {
     let (store, bot, key) = (&hub.store, cfg.owner(), fallback::key_of(cfg));
     let took = |chain: &BotConfig| fallback::step_of(chain, &key);
-    hub.routines.stop_waiting_for(store, bot, Via::Answered, |login| {
-        let row = store.bot(bot).ok().flatten();
-        row.map(|row| fallback::threads(&row.config))
-            .is_some_and(|chain| took(&chain).is_some() && !needs(store, &chain, login, took(&chain)))
-    });
+    end_waits(hub, bot, Via::Answered, took);
     let_go(hub, |card| {
         let kept = !card.is_of(bot)
             || !card.chains().any(|chain| took(chain).is_some())
             || card.needed(store, took)
-            || card.holds(store);
+            || card.holds(store)?;
         let found = if of_thread(&card.entry).is_some() { Stage::Over } else { Stage::Answered };
-        (!kept).then(|| card.stage(store, found))
+        Ok((!kept).then(|| card.stage(store, found)))
     });
+}
+
+/// Ends the waits of `bot`'s routines for the logins below the step that takes their runs (`takes`; none: unknown, and
+/// they stay), and for those its threads no longer run.
+fn end_waits(hub: &Hub, bot: &str, via: Via, takes: impl Fn(&BotConfig) -> Option<usize>) {
+    let store = &hub.store;
+    let row = store.bot(bot).unwrap_or_else(|error| {
+        tracing::warn!(bot, error = format!("{error:#}"), "couldn't tell which routines still need a login");
+        None
+    });
+    if let Some(threads) = row.map(|row| fallback::threads(&row.config))
+        && let Some(step) = takes(&threads)
+    {
+        hub.routines.stop_waiting_for(store, bot, via, |login| !needs(store, &threads, login, Some(step)));
+    }
 }
 
 /// Looks for cards nobody needs, now and every ten minutes: neither a change nor an answer tells of a task that ended, a
@@ -197,34 +195,39 @@ pub fn watch(hub: &Arc<Hub>) {
 }
 
 /// Lets go of the cards nobody needs, found at `stage`. As the host starts, also of one for a fallback while turns would
-/// start above it, unless a routine waits for that login; not later, as an agent above that only comes back to fail
-/// again would have the card back each time.
+/// start above it, and routines stop waiting for that login: an older version left both as their bot moved to another
+/// agent (#1861). Not later, as an agent above that only comes back to fail again would have the card back each time.
 fn look(hub: &Hub, stage: Stage) {
     let (store, now) = (&hub.store, now_ms());
     let starts = |chain: &BotConfig| match stage {
         Stage::Left => fallback::first_step(store, chain, now, |_| false),
         _ => None,
     };
+    if let Stage::Left = stage {
+        for bot in hub.routines.waiting_bots() {
+            end_waits(hub, &bot, Via::AgentChanged, starts);
+        }
+    }
     let waited_for = |card: &Card| card.chains().any(|chain| hub.routines.wait_for(chain.owner(), &card.login));
     let_go(hub, |card| {
-        let kept = card.needed(store, starts) || card.holds(store) || waited_for(card);
-        (!kept).then(|| card.stage(store, stage))
+        let kept = card.needed(store, starts) || card.holds(store)? || waited_for(card);
+        Ok((!kept).then(|| card.stage(store, stage)))
     });
 }
 
 /// Cancels the waiting sign-in cards for which `unneeded` says why nobody needs them, and gives back the messages they
 /// held. One that can't be read or cancelled doesn't keep the others.
-fn let_go(hub: &Hub, unneeded: impl Fn(&Card) -> Option<Stage>) -> Vec<String> {
+fn let_go(hub: &Hub, unneeded: impl Fn(&Card) -> Result<Option<Stage>>) -> Vec<String> {
     let _guard = SIGN_IN.locked();
     let cancel = |entry: Entry| -> Result<Vec<String>> {
         let card = Card::of(&hub.store, entry)?;
-        let Some(stage) = unneeded(&card) else { return Ok(Vec::new()) };
+        let Some(stage) = unneeded(&card)? else { return Ok(Vec::new()) };
         if !end(hub, &card.entry.id, RequestStatus::Cancelled)? {
             return Ok(Vec::new());
         }
-        let props = [("agent", json!(card.login.backend)), ("stage", json!(stage.name()))];
-        analytics::capture(hub, Event::StaleSignInCard, Map::from_iter(props.map(|(key, v)| (key.to_owned(), v))));
-        Ok(card.held().map(str::to_owned).collect())
+        let props = Map::from_iter([("agent".into(), json!(card.login.backend)), ("stage".into(), json!(stage))]);
+        analytics::capture(hub, Event::StaleSignInCard, props);
+        Ok(requests::held(&card.entry).map(str::to_owned).collect())
     };
     let waiting = hub.store.every_pending_sign_in().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read the sign-in cards");
@@ -248,6 +251,7 @@ mod tests {
     use crate::market::agent_sign_in::invite;
     use crate::market::agent_sign_in::tests::{own, thread_card};
     use crate::store::{EntryKind, Lane};
+    use serde_json::Value;
 
     // Agents Codync doesn't know, so an answer changes no sign-in state, which is the process's.
 
@@ -370,6 +374,43 @@ mod tests {
         assert_eq!(waiting(&hub), [] as [String; 0], "a day-old message doesn't go out any more");
     }
 
+    /// What can't be read says nothing about who needs a login: the card and the routine's wait stay, `host.log` says why,
+    /// and the next answer looks again.
+    #[tokio::test]
+    async fn a_read_that_fails_is_logged_and_the_next_answer_ends_what_it_left_waiting() {
+        let dir = std::env::temp_dir().join(format!("codync-unneeded-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (db, log) = (dir.join("t.db"), dir.join("t.log"));
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).unwrap();
+        let hub = Hub::new(Store::open(&db).unwrap(), "h".into(), identity, "t".into(), 0);
+        let cfg = bot(&hub);
+        // The bot's card holds a message too old to go out, written in another chat.
+        save(&hub, "room", "top", &json!({}));
+        let data = json!({"text": "hi", "status": "sent"});
+        let held = hub.add_entry(&Lane::main("room"), EntryKind::User, 1, &data).unwrap().id;
+        hub.store.backdate_entry(&held, now_ms() - super::super::MAX_AGE - 1);
+        card(&hub, "bot", "bot", "low", &[held]);
+        crate::routines::setup::wait_for_test(&hub, "bot", &own("low"));
+        let answer = |unreadable: &str| {
+            // Bytes in a text column: SQLite keeps them, and that row can't be read.
+            let spoil = format!("UPDATE bots SET session_id = iif(id = '{unreadable}', x'00', NULL)");
+            rusqlite::Connection::open(&db).unwrap().execute_batch(&spoil).unwrap();
+            let file = std::fs::File::create(&log).unwrap();
+            let lines = tracing_subscriber::fmt().with_ansi(false).with_writer(file).finish();
+            tracing::subscriber::with_default(lines, || answered(&hub, &cfg));
+            let waits = hub.routines.wait_for("bot", &own("low"));
+            (waiting(&hub).len(), waits, std::fs::read_to_string(&log).unwrap())
+        };
+        let (cards, waits, log) = answer("bot");
+        assert_eq!((cards, waits), (1, true));
+        assert!(log.contains("couldn't tell which routines still need a login"), "{log}");
+        let (cards, waits, log) = answer("room");
+        assert_eq!((cards, waits), (1, false), "the routine runs again, and the held message might still go out");
+        assert!(log.contains("couldn't let a sign-in card go"), "{log}");
+        assert_eq!(answer("").0, 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     async fn a_fallback_is_needed_until_a_step_above_its_first_answers() {
         let hub = hub();
@@ -390,13 +431,29 @@ mod tests {
     async fn the_card_of_a_login_a_routine_waits_for_stays_with_it() {
         let hub = hub();
         let cfg = bot(&hub);
+        thread_card(&hub, "bot", "thread-run", "gone");
+        hub.store.delete_bot("thread-run").unwrap();
+        crate::routines::setup::wait_for_test(&hub, "bot", &own("gone"));
+        look(&hub, Stage::Over);
+        assert_eq!(waiting(&hub), ["gone"]);
+        answered(&hub, &cfg);
+        assert!(!hub.routines.wait_for("bot", &own("gone")), "its next run starts on the bot's own agent");
+        assert_eq!(waiting(&hub), [] as [String; 0]);
+    }
+
+    /// An older version left a routine waiting for the agent its bot had moved off, which stays behind the new one, and
+    /// the card with it (#1861).
+    #[tokio::test]
+    async fn a_routine_left_waiting_for_an_agent_below_the_bots_own_runs_again_as_the_host_starts() {
+        let hub = hub();
+        bot(&hub);
         thread_card(&hub, "bot", "thread-run", "low");
         hub.store.delete_bot("thread-run").unwrap();
         crate::routines::setup::wait_for_test(&hub, "bot", &own("low"));
+        let left = || (waiting(&hub).len(), hub.routines.wait_for("bot", &own("low")));
+        look(&hub, Stage::Over);
+        assert_eq!(left(), (1, true), "the agent above it may only have come back to fail again");
         look(&hub, Stage::Left);
-        assert_eq!(waiting(&hub), ["low"]);
-        answered(&hub, &cfg);
-        assert!(!hub.routines.wait_for("bot", &own("low")), "its next run starts on the bot's own agent");
-        assert_eq!(waiting(&hub), [] as [String; 0]);
+        assert_eq!(left(), (0, false));
     }
 }

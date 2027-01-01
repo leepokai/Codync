@@ -112,9 +112,9 @@ host's own `Failure`:
 
 | Reason | How Codync knows | Rest |
 |---|---|---|
-| `usageLimit` | Claude: `rate_limit`/`billing_error` with the Agent SDK's usage-limit text ("You've hit your…"). Codex: `usageLimitExceeded`. Antigravity: a `.par` refusal opening with a quota notice, or an `agy acp` `end_turn`/`refusal` right after its `"\n⚠ <quota>\n"` chunk (`acp::refusal`). Mistral Vibe: the message "Vibe budget exhausted.", or code -31001 with `data.reason: "usage_limit"` (a plain -31001 rate limit doesn't move the bot on; [mistral-vibe](../upstream-agents/mistral-vibe.md)) | Until the `Resets in …` duration on the error (`fallback::reason::resets_at`) or the reset the agent's `usage` windows report at 100%; unknown: 1 h |
-| `outOfCredits` | Claude `billing_error`, `account_on_hold` | 6 h |
-| `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; Codex `rateLimitExceeded`, `serverOverloaded` (its `codexErrorInfo`, as `rate_limit_exceeded` and `server_overloaded`); pi's error starting with HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
+| `usageLimit` | Claude: `rate_limit`/`billing_error` with the Agent SDK's usage-limit text ("You've hit your…"). Codex: `usageLimitExceeded`. Antigravity: a `.par` refusal opening with a quota notice, or an `agy acp` `end_turn`/`refusal` right after its `"\n⚠ <quota>\n"` chunk (`acp::refusal`). Mistral Vibe: the message "Vibe budget exhausted.", or code -31001 with `data.reason: "usage_limit"` ([mistral-vibe](../upstream-agents/mistral-vibe.md)) | Until the `Resets in …` duration on the error (`fallback::reason::resets_at`) or the reset the agent's `usage` windows report at 100%; unknown: 1 h |
+| `outOfCredits` | Claude `billing_error`, `account_on_hold`; pi's HTTP 402 | 6 h |
+| `rateLimited`, `overloaded` | Claude `rate_limit`, `overloaded`, `server_error`; Codex `rateLimitExceeded`, `serverOverloaded`, a failed connection (`httpConnectionFailed`, `responseStream…`); Copilot `connection`; pi's HTTP 429 or 5xx ([pi-acp](../upstream-agents/pi-acp.md)) | 1, 5, 25, then 60 min for failures in a row |
 | `signedOut` | ACP `-32000`, `authentication_failed`, CodeBuddy's `auth` category | Until it's signed in, looking again after 1 h; an agent Codync can't sign in to (no sign-in card): 10 min. The chat of each bot that moves past it gets the agent's sign-in card (holding no message: the fallback answers it), and signing in there brings the bot back; [when it goes](marketplace/sign-in-cards.md#when-a-card-goes) |
 | `providerAuth` | On OpenCode, ACP `-32000` to a prompt while the session's model is another provider's (`gateway/glm`, not `opencode/…` or `opencode-go/…`): that provider refused its key or the model ([opencode](../upstream-agents/opencode.md), `acp::provider_auth`) | The model alone, 10 min, or until the user gives the agent a key or signs in to it again (`fallback::given_keys`; a check that finds it signed in doesn't count). No sign-in card: signing in to OpenCode doesn't change another provider's key. With no other agent to try, the failure names the provider and the model, or [the variable its key is missing from](agent-fallback/opencode-limits.md) |
 | `notStarting` | `FailureKind::NotSetUp`, `InstallFailed` (its registry build couldn't be downloaded or installed, or has none this computer runs), `Timeout`, `Exited`, `StartRace` | 5 min |
@@ -122,9 +122,9 @@ host's own `Failure`:
 | `optionRefused` | [The agent refused a model option](agent-fallback/every-place.md#saved-model-and-permissions) | None, skip this step |
 | `modeMissing` | A fallback step lacks the bot's mode and any no more permissive than it, or refuses the switch (`FailureKind::ModeMissing`) | None, the same as `modelMissing` |
 
-OpenCode names its providers' limits and outages [its own way](agent-fallback/opencode-limits.md).
-Stop, refusal, output or step limits, a routine's time limit, compactions and uncategorized internal errors don't move
-on, and neither does any failure while the computer is offline ([the network](#the-network)).
+OpenCode names its providers' limits and outages [its own way](agent-fallback/opencode-limits.md). Where an
+adapter names none, [the provider's words](agent-fallback/error-words.md) are read.
+Stop, refusal, output or step limits, a routine's time limit, compactions and errors nothing explains don't move on, and neither does any failure while the computer is offline ([the network](#the-network)).
 
 CodeBuddy's CLI (CodeBuddy Code, WorkBuddy) answers a failed prompt as a refusal with the error in
 `_meta["codebuddy.ai/errorMessage"]`: that one counts as the error it holds (`acp::codebuddy::prompt_result`), so a
@@ -186,6 +186,7 @@ on the same account). Which failure moves to the next model on that login, and w
 |---|---|
 | `signedOut`, `outOfCredits`, `notStarting`, `modeMissing` | The login: every step on it is passed over, and the login rests (but for `modeMissing`) |
 | `modelMissing`, `optionRefused` | That step alone, skipped without a rest |
+| `outOfCredits` with [some left](agent-fallback/error-words.md) | The model: a cheaper one may answer |
 | `providerAuth` | The model: the login stays signed in, and bots on its other providers go on |
 | `usageLimit`, `rateLimited`, `overloaded` | The model, on OpenCode's other providers (`outOfCredits` too) or when the login's usage reading says so (Claude Code: that model's own window used up, the login's not); the login, when the login's own window is used up. When the reading says neither (no reading, or an agent that counts no window per model), the model while the chain has another step on this login that this turn can take, as some providers count usage per model; a limit of the whole login then fails there too and rests the login |
 

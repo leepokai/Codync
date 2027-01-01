@@ -7,7 +7,7 @@ mod unneeded;
 
 pub use unneeded::{agent_changed, watch};
 
-use super::requests::{MAX_AGE, RequestKind, RequestStatus};
+use super::requests::{self, MAX_AGE, RequestKind, RequestStatus};
 use crate::{
     LockExt,
     agent::{
@@ -183,16 +183,8 @@ fn post(
     };
     if let Some(card) = hub.store.pending_sign_ins(backend)?.into_iter().find(mine) {
         let mut data = card.data.clone();
-        let mut ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
-        let held = ids.len();
-        for id in entries {
-            if !ids.iter().any(|v| v == id.as_str()) {
-                ids.push(json!(id));
-            }
-        }
-        if ids.len() > held {
+        if requests::hold(&mut data, entries) {
             data["text"] = HOLDING.into();
-            data["connectionRequest"]["entryIds"] = Value::Array(ids);
         }
         // A thread's card is the task's it works on now (the next task joins the thread).
         if let Some(task) = task {
@@ -311,9 +303,8 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Resul
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
         hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not complete the sign-in request"))?;
-        let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
         // One card's messages that can't go out don't keep the next card's from going.
-        if let Err(error) = send_again(hub, ids.iter().filter_map(Value::as_str)) {
+        if let Err(error) = send_again(hub, requests::held(&card)) {
             tracing::warn!(card = card.id, error = format!("{error:#}"), "couldn't send held messages again");
         }
     }
@@ -564,9 +555,10 @@ mod tests {
     pub(super) fn thread_card(hub: &Hub, bot: &str, thread: &str, backend: &str) {
         let cfg =
             json!({"id": thread, "name": "bot", "backend": backend, "cwd": std::env::temp_dir(), "threadOf": bot});
-        hub.store.save_bot(&serde_json::from_value(cfg).unwrap()).unwrap();
+        let cfg: BotConfig = serde_json::from_value(cfg).unwrap();
+        hub.store.save_bot(&cfg).unwrap();
         crate::chat::work::put_working_for_test(&hub.store, bot, thread);
-        let task = crate::chat::work::mark(&hub.store, &hub.store.bot(thread).unwrap().unwrap().config);
+        let task = crate::chat::work::mark(&hub.store, &cfg);
         invite(hub, bot, &Lane::main(bot), &own(backend), &[], task.as_ref()).unwrap();
     }
 
@@ -599,9 +591,8 @@ mod tests {
         let lane = Lane::main("bot");
         hub.update_bot(&json!({"id": "bot", "fallbacks": [{"backend": "cline"}, {"backend": "devin"}]})).unwrap();
         let config = hub.store.bot("bot").unwrap().unwrap().config;
-        let on = |backend: &str| BotConfig { backend: backend.into(), command: None, ..config.clone() };
         invite(&hub, "bot", &lane, &own("cline"), &[], None).unwrap();
-        answered(&hub, &on("devin"));
+        answered(&hub, &crate::agent::fallback::effective(&config, 2));
         assert_eq!(cards(&hub, "cline", "bot").len(), 1, "the agent below it took the turn, which cline would have");
         answered(&hub, &config);
         assert!(cards(&hub, "cline", "bot").is_empty(), "the bot's own agent answers again");

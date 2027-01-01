@@ -125,30 +125,21 @@ function HomeIndicator() {
 
 /* ----------------------------------------------------------------- Roster */
 
-function preview(chat: Chat, chats: Chat[]) {
-  if (chat.activity?.needs)
-    return (
-      <span className="flex min-w-0 items-center gap-[6px]" style={{ color: palette.warning }}>
-        <Orb state="listening" color={palette.warning} />
-        <span className="truncate">{chat.activity.text}</span>
-      </span>
-    );
-  if (chat.activity)
-    return (
-      <span className="flex min-w-0 items-center gap-[6px]" style={{ color: palette.secondary }}>
-        <Orb color={palette.secondary} size={13} />
-        <span className="truncate">{chat.activity.text}</span>
-      </span>
-    );
-  const last = [...chat.entries].reverse().find((e) => e.kind === "agent" || e.kind === "user");
-  const text = last && "text" in last ? last.text : "";
-  const author = last?.kind === "agent" && last.author ? chats.find((c) => c.id === last.author)?.name : undefined;
+/** What a row says under the name while something goes on. */
+function Now({ activity }: { activity: NonNullable<Chat["activity"]> }) {
   return (
-    <span className="truncate" style={{ color: palette.secondary }}>
-      {author ? `${author}: ${text}` : text}
+    <span className="flex min-w-0 items-center gap-[6px] text-[13px]" style={{ color: activity.needs ? palette.attention : palette.secondary }}>
+      {activity.needs ? <Orb state="listening" color={palette.warning} /> : <Orb color={palette.secondary} size={13} />}
+      <span className="truncate">{activity.text}</span>
     </span>
   );
 }
+
+/** One notification dot, no number: amber while a card waits, else the ink while unread. */
+const dotOf = (c: Chat) => {
+  if (c.activity?.needs) return { color: palette.warning, label: "Needs you" };
+  return c.unread > 0 ? { color: palette.accentFill, label: "Unread" } : null;
+};
 
 export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => void }) {
   const sorted = [...chats].sort((a, b) => b.at - a.at);
@@ -172,39 +163,28 @@ export function Roster({ chats, open }: { chats: Chat[]; open: (id: string) => v
           <Plus size={20} weight="bold" color={palette.text} />
         </div>
       </div>
-      <ul className="absolute inset-x-0 top-[116px]">
-        {sorted.map((c) => (
-          <motion.li key={c.id} layout transition={conversation}>
-            <button
-              type="button"
-              onClick={() => open(c.id)}
-              className={`flex w-full items-center gap-[12px] px-[16px] py-[10px] text-left ${focus} active:bg-black/[0.04]`}
-            >
-              <AvatarWithStatus face={faceOf(c)} members={members(c)} size={46} />
-              <span className="flex min-w-0 flex-1 flex-col gap-[4px]">
-                <span className="flex items-baseline gap-[8px]">
-                  <span className="flex-1 truncate text-[17px] font-semibold" style={{ color: palette.text }}>
+      <ul className="absolute inset-x-[8px] top-[118px]">
+        {sorted.map((c) => {
+          const dot = dotOf(c);
+          return (
+            <motion.li key={c.id} layout transition={conversation}>
+              <button
+                type="button"
+                onClick={() => open(c.id)}
+                className={`flex w-full items-center gap-[12px] rounded-[12px] px-[12px] py-[6px] text-left ${focus} active:bg-black/[0.04]`}
+              >
+                <AvatarWithStatus face={faceOf(c)} members={members(c)} size={34} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={`truncate text-[17px] leading-[22px] ${dot ? "font-semibold" : ""}`} style={{ color: palette.text }}>
                     {c.name}
                   </span>
-                  <span className="text-[15px]" style={{ color: c.unread > 0 ? palette.text : palette.tertiary }}>
-                    {clock(c.at)}
-                  </span>
+                  {c.activity && <Now activity={c.activity} />}
                 </span>
-                <span className="flex items-center gap-[6px] text-[15px]">
-                  <span className="flex min-w-0 flex-1">{preview(c, chats)}</span>
-                  {/* One notification dot, no number: amber while a card waits, else the ink while unread. */}
-                  {c.unread > 0 && (
-                    <span
-                      className="size-[10px] shrink-0 rounded-full"
-                      style={{ background: faceOf(c).mood === "needs" ? palette.warning : palette.accentFill }}
-                      aria-label={faceOf(c).mood === "needs" ? "Needs you" : "Unread"}
-                    />
-                  )}
-                </span>
-              </span>
-            </button>
-          </motion.li>
-        ))}
+                {dot && <span className="size-[10px] shrink-0 rounded-full" style={{ background: dot.color }} aria-label={dot.label} />}
+              </button>
+            </motion.li>
+          );
+        })}
       </ul>
       <div aria-hidden className={`absolute bottom-[39px] left-1/2 flex -translate-x-1/2 gap-[4px] rounded-full p-[5px] ${glass}`}>
         {[

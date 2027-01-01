@@ -8,9 +8,14 @@ import { useStore } from '../../store/context'
 import { workflowActivity } from './api'
 import type { WorkflowStep } from './workflow'
 
-export function StepDuration({ step }: { step: WorkflowStep }) {
+export function stepDuration(step: WorkflowStep) {
   if (step.startedAt == null || step.endedAt == null) return null
-  return <Text tone="secondary" size="caption" tabular>{appFormat.length(Math.max(0, (step.endedAt - step.startedAt) / 1000))}</Text>
+  return appFormat.length(Math.max(0, (step.endedAt - step.startedAt) / 1000))
+}
+
+export function StepDuration({ step }: { step: WorkflowStep }) {
+  const duration = stepDuration(step)
+  return duration && <Text tone="secondary" size="caption" tabular>{duration}</Text>
 }
 
 export function StepActivity({ step }: { step: WorkflowStep }) {
@@ -25,7 +30,7 @@ function Activity({ step }: { step: WorkflowStep }) {
   </VStack>
 }
 
-export function ActivityLog({ step }: { step: WorkflowStep }) {
+export function ActivityLog({ step, paused = false }: { step: WorkflowStep; paused?: boolean }) {
   const store = useStore()
   const tr = useTr()
   const firstRead = useRef(true)
@@ -33,6 +38,7 @@ export function ActivityLog({ step }: { step: WorkflowStep }) {
   const [log, setLog] = useState<{ text: string; before: number | null }>()
   const [error, setError] = useState('')
   useEffect(() => {
+    if (paused) return
     let cancelled = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const load = async () => {
@@ -52,7 +58,7 @@ export function ActivityLog({ step }: { step: WorkflowStep }) {
     }
     void load()
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [store, step.id, step.status, cursor])
+  }, [store, step.id, step.status, cursor, paused])
   return (
     <VStack gap={4}>
       {error ? <Text tone="danger">{tr(error)}</Text> : null}

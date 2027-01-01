@@ -7,7 +7,7 @@ import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { ActivityLog, StepDuration } from './StepActivity'
+import { ActivityLog, StepDuration, stepDuration } from './StepActivity'
 import { runStatusLabel, stepTitle, type RunSummary, type WorkflowStep } from './workflow'
 
 const marks: Record<string, string> = {
@@ -63,7 +63,7 @@ export function WorkflowCalls({ run, calls, unfolded, toggle, retry, decide }: P
       <Status status={status} />
       <Icon name={collapsed ? 'chevron.down' : 'chevron.up'} size={14} />
     </Action>
-    {!collapsed && <div className="workflow-call-list" ref={list}>
+    <div hidden={collapsed} className="workflow-call-list" ref={list}>
       {calls.map((step, index) => {
         const open = activity === step.id
         const title = stepTitle(step, tr)
@@ -83,7 +83,7 @@ export function WorkflowCalls({ run, calls, unfolded, toggle, retry, decide }: P
           {/* eslint-disable-next-line interface/text -- phase titles are workflow author content */}
           {step.phase && step.phase !== calls[index - 1]?.phase && <Text className="workflow-call-phase" size="caption" tone="secondary">{step.phase}</Text>}
           {hasActivity ? <Action className="workflow-call-row" title={cue} aria-expanded={open}
-            aria-label={[cue, title, label, step.agents?.join(' → ')].filter(Boolean).join(' · ')}
+            aria-label={[cue, title, label, step.agents?.join(' → '), stepDuration(step)].filter(Boolean).join(' · ')}
             onClick={() => setActivity(open ? undefined : step.id)}>{contents}</Action>
             : <div className="workflow-call-row">{contents}</div>}
           {step.error && <Text className="workflow-call-note" tone="danger" size="caption">{tr(step.error)}</Text>}
@@ -97,9 +97,9 @@ export function WorkflowCalls({ run, calls, unfolded, toggle, retry, decide }: P
             <IconButton title="Reject" icon="xmark" onClick={() => decide(step.id, false)} />
             <IconButton title="Approve" icon="checkmark" onClick={() => decide(step.id, true)} />
           </HStack>}
-          {hasActivity && open && <ActivityLog step={step} />}
+          {hasActivity && open && <ActivityLog step={step} paused={collapsed} />}
         </div>
       })}
-    </div>}
+    </div>
   </section>
 }

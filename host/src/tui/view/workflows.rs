@@ -415,7 +415,6 @@ fn add_page(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet, edit: &Workflow
 fn status_face(status: &str) -> ratatui::style::Style {
     let t = theme();
     match status {
-        "done" => t.secondary,
         "failed" => t.red,
         "approval" => t.amber,
         "running" | "stopping" => t.bold,

@@ -279,7 +279,7 @@ fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResul
         .is_some_and(|v| v.to_boolean());
     host_call(
         context,
-        HostRequest {
+        Fresh {
             worker,
             optional: !required,
             kind: "agent".into(),
@@ -288,8 +288,7 @@ fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResul
             label,
             phase,
             schema,
-            target: String::new(),
-            text: String::new(),
+            ..Fresh::default()
         },
     )
 }
@@ -297,21 +296,7 @@ fn js_agent(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResul
 fn js_approval(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
     let question = arg_string(args, 0);
     let phase = HOST.with(|host| host.borrow().phase.clone().unwrap_or_default());
-    host_call(
-        context,
-        HostRequest {
-            worker: None,
-            optional: false,
-            kind: "approval".into(),
-            bot: String::new(),
-            prompt: question,
-            label: String::new(),
-            phase,
-            schema: None,
-            target: String::new(),
-            text: String::new(),
-        },
-    )
+    host_call(context, Fresh { kind: "approval".into(), prompt: question, phase, ..Fresh::default() })
 }
 
 fn js_output(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
@@ -319,21 +304,7 @@ fn js_output(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResu
     let text = object_string(args.first(), "text", context);
     let bot = object_string(args.first(), "bot", context);
     let phase = HOST.with(|host| host.borrow().phase.clone().unwrap_or_default());
-    host_call(
-        context,
-        HostRequest {
-            worker: None,
-            optional: false,
-            kind: "output".into(),
-            bot,
-            prompt: String::new(),
-            label: String::new(),
-            phase,
-            schema: None,
-            target,
-            text,
-        },
-    )
+    host_call(context, Fresh { kind: "output".into(), bot, phase, target, text, ..Fresh::default() })
 }
 
 #[expect(clippy::unnecessary_wraps, reason = "boa's `NativeFunction` signature returns a `JsResult`")]
@@ -371,10 +342,8 @@ fn js_timer_failed(_this: &JsValue, args: &[JsValue], context: &mut Context) -> 
 
 fn js_timer(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResult<JsValue> {
     let delay = args.first().map(|v| v.to_i32(context)).transpose()?.unwrap_or_default();
-    let wait = host_call(
-        context,
-        HostRequest { kind: "timer".into(), prompt: delay.max(0).to_string(), ..HostRequest::default() },
-    )?;
+    let wait =
+        host_call(context, Fresh { kind: "timer".into(), prompt: delay.max(0).to_string(), ..Fresh::default() })?;
     let index = HOST.with(|host| host.borrow().index);
     Ok(boa_engine::object::builtins::JsArray::from_iter([JsValue::from(index), wait], context).into())
 }
@@ -393,21 +362,7 @@ fn js_cancel(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsResu
     Ok(JsValue::undefined())
 }
 
-#[derive(Default)]
-struct HostRequest {
-    worker: Option<crate::request::Request>,
-    optional: bool,
-    kind: String,
-    bot: String,
-    prompt: String,
-    label: String,
-    phase: String,
-    schema: Option<String>,
-    target: String,
-    text: String,
-}
-
-fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
+fn host_call(context: &mut Context, mut request: Fresh) -> JsResult<JsValue> {
     let (promise, resolvers) = JsPromise::new_pending(context);
     let index = HOST.with(|host| {
         let mut host = host.borrow_mut();
@@ -429,38 +384,20 @@ fn host_call(context: &mut Context, request: HostRequest) -> JsResult<JsValue> {
         )?;
         return Ok(promise.into());
     };
-    let mut fail = None;
+    request.index = index;
     if request.kind == "agent" && request.prompt.trim().is_empty() {
-        fail = Some("The step didn't include a prompt".into());
-        note_fatal("The step didn't include a prompt");
+        let message = "The step didn't include a prompt";
+        note_fatal(message);
+        request.fail = Some(message.into());
     }
-    let text = request.text.clone();
-    let kind = request.kind.clone();
-    HOST.with(|host| {
-        host.borrow_mut().fresh.push(Fresh {
-            index,
-            worker: request.worker,
-            optional: request.optional,
-            kind: request.kind,
-            bot: request.bot,
-            prompt: request.prompt,
-            label: request.label,
-            phase: request.phase,
-            schema: request.schema,
-            target: request.target,
-            text: text.clone(),
-            fail,
-        });
-    });
-    if kind == "output" {
-        resolvers.resolve.call(&JsValue::undefined(), &[js_string!(text).into()], context)?;
-    }
-    if kind != "output" {
-        HOST.with(|host| {
-            host.borrow_mut()
-                .pending
-                .insert(index, Pending { pair: resolvers, optional: request.optional, timer: kind == "timer" })
-        });
+    let output = (request.kind == "output").then(|| js_string!(request.text.as_str()));
+    let optional = request.optional;
+    let timer = request.kind == "timer";
+    HOST.with(|host| host.borrow_mut().fresh.push(request));
+    if let Some(text) = output {
+        resolvers.resolve.call(&JsValue::undefined(), &[text.into()], context)?;
+    } else {
+        HOST.with(|host| host.borrow_mut().pending.insert(index, Pending { pair: resolvers, optional, timer }));
     }
     Ok(promise.into())
 }

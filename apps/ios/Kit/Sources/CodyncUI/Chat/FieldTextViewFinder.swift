@@ -2,7 +2,7 @@ import UIKit
 
 /// Finds the `UITextView` behind a SwiftUI `TextField(axis: .vertical)` it is the background of, once it's in a window
 /// and again after each update (SwiftUI may replace it). The hooks that reach the field's UIKit side use it
-/// (`pastesImages`, `commandCapsules`).
+/// (`pastesImages`, `commandCapsules`, `keepsCaretInView`).
 final class FieldTextViewFinder: UIView {
     var found: ((UITextView) -> Void)?
     /// The text view found last; searched again only once it has left the window.
@@ -10,6 +10,12 @@ final class FieldTextViewFinder: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        find()
+    }
+
+    /// Before the field has its place, its text view isn't there to be found.
+    override func layoutSubviews() {
+        super.layoutSubviews()
         find()
     }
 

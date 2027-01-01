@@ -693,8 +693,10 @@ mod tests {
         let building = Entry { updated_at: NOW - MINUTE, ..open_call("cargo build", 75) };
         assert_eq!(seen(&[building]), None, "it printed something since");
         // A subagent's own call says more than the one that runs it.
-        let within = seen(&[open_call("Review the change", 90), open_call("npm test", 80)]).expect("stuck");
-        assert!(within.contains("\"npm test\""), "{within}");
+        let within = look_at(&[open_call("Review the change", 90), open_call("npm test", 80)]).expect("stuck");
+        assert!(within.evidence().contains("\"npm test\""), "{within:?}");
+        assert_eq!(within.line("Ann"), "Ann looks stuck: a step has shown nothing new for 80 minutes");
+        assert_eq!(within.name(), "long_call");
     }
 
     #[test]
@@ -826,6 +828,12 @@ mod tests {
         look(&hub, 0);
         assert_eq!(timed(), Some(hangs), "timed from the same look, at the same step");
         assert!(super::super::hung_at(&hub, "thread-1", hangs.0), "and stopped, however many wait behind it");
+        // The bot's own turn runs, so the dispatcher starts nothing here.
+        hub.set_runtime("b1", |rt| rt.status = BotStatus::Working);
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
+        super::super::finished(&hub, &thread, super::super::Outcome::Stopped);
+        let settled = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "thread_settled");
+        assert_eq!(settled.map(|e| e["properties"]["action"].clone()).collect::<Vec<_>>(), ["hung"]);
     }
 
     #[test]

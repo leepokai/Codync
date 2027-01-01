@@ -120,7 +120,7 @@ keyring = { version = "3.6.3", features = ["windows-native"] }
 windows-registry = "0.101.0"
 # A project's folder linked into a bot's folder without Developer Mode (agent/project_settings/links.rs).
 junction = { version = "2.1.0", default-features = false }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation", "Win32_System_RemoteDesktop", "Win32_Storage_FileSystem", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }
 
 [lints]
 workspace = true

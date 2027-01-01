@@ -36,8 +36,8 @@ pub enum Event {
     HostFellBehind,
     /// An older host's database was brought up to date at start (`from`, `seconds`, `megabytes`).
     DatabaseUpgraded,
-    /// A program on this computer sent the API a token this host doesn't hold, such as another user's terminal UI
-    /// on the same port; once per host run.
+    /// A program on this computer called the API with a token this host doesn't hold, or with this host's while
+    /// another user runs it, such as a terminal UI on another user's port (`reason`); once per host run.
     LocalTokenRejected,
     /// The login shell's PATH couldn't be read (`stage`: `startup` or `refresh`), so agents miss the tools a fresh
     /// terminal finds; the host's start PATH no longer shadows them once read (`backends::hydrate_path`).

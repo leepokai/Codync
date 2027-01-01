@@ -26,6 +26,7 @@ codync-host status
 - `codync-host install` sets up a systemd user service and saves your current `PATH` into it, so install Node and your agents first. If you add an agent later and the host doesn't find it, run `codync-host install` again.
 - Run `codync-host install` from a real login session (an SSH login, not `sudo su user`), or systemd can't reach your user's services.
 - Each user on a computer runs their own host, and two can't share a port. When another user's host already holds 19222, `codync-host install` says so; install yours on a free port with `codync-host install --port 19223` and open it with `codync-host tui --port 19223`. The terminal UI says the same when it reaches a host that refuses your token, and then doesn't offer **I** (installing again can't take the port).
+- A host answers only the programs of the user who runs it. Run `codync-host` as that user, without `sudo`, and over SSH sign in as that user.
 - Only you can open `~/.codync`, the folder of your bots and chats. A web server that runs as another user can't serve files from a bot's folder in there, so have the bot put them in a project folder.
 
 `--host-only` also works on a Mac without a display.
@@ -54,7 +55,7 @@ The code works once and expires after 10 minutes. More about pairing and account
 
 The simplest way is to SSH into the server and run `codync-host tui` there.
 
-To run the terminal UI on your own machine instead, forward the server's port and pass the server's token. The host's API answers only local callers, which the tunnel makes you:
+To run the terminal UI on your own machine instead, forward the server's port and pass the server's token. Sign in as the user who runs the host there, since it answers only that user's programs:
 
 ```sh
 ssh -N -L 19333:127.0.0.1:19222 your-server &

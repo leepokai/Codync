@@ -8,13 +8,12 @@
 //! version from `/health`, or it puts the old one back. So a host still at it [`HELD`] after it came up answers with it, and
 //! `starting` beside it. Up to then a failed upgrade ends the host while the updater can still go back.
 
-use super::http::is_loopback;
+use super::Peer;
 use axum::Router;
 use axum::extract::{ConnectInfo, Request};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
-use std::net::SocketAddr;
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::SetOnce;
@@ -66,8 +65,8 @@ impl Startup {
             "ok": true, "starting": true, "process": *PROCESS,
             "computerId": upgrade.computer, "version": env!("CARGO_PKG_VERSION"),
         });
-        let peer = request.extensions().get::<ConnectInfo<SocketAddr>>();
-        if peer.is_some_and(|ConnectInfo(peer)| is_loopback(peer.ip())) {
+        let peer = request.extensions().get::<ConnectInfo<Peer>>();
+        if peer.is_some_and(|ConnectInfo(peer)| peer.is_local()) {
             health["binaryHash"] = json!(crate::service::binary_identity().map(|(_, hash)| hash));
         }
         Some(health)
@@ -98,7 +97,7 @@ mod tests {
     async fn serve(startup: &Startup) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind a free port");
         let url = format!("http://{}", listener.local_addr().expect("a bound address"));
-        let app = startup.router().into_make_service_with_connect_info::<SocketAddr>();
+        let app = startup.router().into_make_service_with_connect_info::<Peer>();
         tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
         url
     }
@@ -169,7 +168,7 @@ mod tests {
     async fn a_ready_host_answers_from_its_api_with_the_peer_address() {
         let startup = Startup::default();
         let url = serve(&startup).await;
-        let peer = |ConnectInfo(peer): ConnectInfo<SocketAddr>| async move { peer.ip().to_string() };
+        let peer = |ConnectInfo(peer): ConnectInfo<Peer>| async move { peer.ip().to_string() };
         startup.ready(Router::new().route("/health", get(peer)));
         let res = reqwest::get(format!("{url}/health")).await.expect("an answer once ready");
         assert_eq!(res.status(), StatusCode::OK);

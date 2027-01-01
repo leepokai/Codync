@@ -356,6 +356,11 @@ impl Actor {
         }
     }
 
+    /// Whether a message of the user's waits for its turn.
+    pub(super) fn message_waits(&self) -> bool {
+        self.queue.iter().any(|q| matches!(q, Queued::User { .. }))
+    }
+
     /// Queues `item`, and starts it right away when the bot is free.
     async fn enqueue(&mut self, item: Queued, done_tx: &mpsc::UnboundedSender<Done>) {
         self.queue.push_back(item);

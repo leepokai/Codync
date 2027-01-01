@@ -13,33 +13,36 @@ const STEPS = 3;
 const MESSAGE = "-MESSAGE";
 const REPLY = "still on it";
 
+/** What `body` makes of a new bot sent its goal (`sent`), with every card it asks on allowed meanwhile. */
+async function withGoal(t, mark, body) {
+  const bot = await t.bot();
+  const cards = t.answerCards(bot.id, "allow_once");
+  try {
+    return await body(bot, t.send(bot.id, `/goal ${mark}: run steps for ever`, 60));
+  } finally {
+    cards.stop();
+  }
+}
+
 /** A bot told to stop as the answer of its goal's first round is in: no turn runs then, and its agent is about to begin
  * the next. Qwen Code begins it in that same moment, so its bot never reads as idle: there the Stop is pressed as the model
  * is asked for that answer, and crosses the round's end. None on Copilot, whose rounds are all in the message's own turn. */
 async function stoppedBetweenRounds(t, mark) {
   if (t.backend === "copilot") return [];
-  const bot = await t.bot();
-  const cards = t.answerCards(bot.id, "allow_once");
-  try {
-    const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
+  return withGoal(t, mark, async (bot, sent) => {
     if (t.backend === "qwen") await t.until(() => t.requests(mark).length >= 2, "the first round's answer", 20);
     else completed(await sent.done);
     await t.api("stop", { botId: bot.id });
     await sent.done;
-  } finally {
-    cards.stop();
-  }
-  return [bot];
+    return [bot];
+  });
 }
 
 /** Has a bot that goes on towards its goal answer a message between two of its rounds, though it never gets there. Says
  * whether it goes on after that. Not on Copilot and OpenCode, whose whole goal is one turn that a message waits for. */
 async function answersBetweenRounds(t, mark) {
   if (["copilot", "opencode"].includes(t.backend)) return "";
-  const bot = await t.bot();
-  const cards = t.answerCards(bot.id, "allow_once");
-  try {
-    const sent = t.send(bot.id, `/goal ${mark}: run steps for ever`, 60);
+  return withGoal(t, mark, async (bot, sent) => {
     await t.until(() => t.requests(mark).length >= 2 * STEPS, `${STEPS} steps before the message`, 200, 120);
     await t.api("send", { botId: bot.id, text: `${mark}${MESSAGE}: are you still on it?` });
     const replied = async () => (await t.history(bot.id)).some((e) => e.kind === "agent" && textOf(e.data.text).includes(REPLY));
@@ -52,9 +55,7 @@ async function answersBetweenRounds(t, mark) {
     await sent.done;
     await t.idle(bot.id);
     return `; a message between two rounds is answered and ${goesOn ? "the goal goes on" : "ends the goal"}`;
-  } finally {
-    cards.stop();
-  }
+  });
 }
 
 export const goal = {

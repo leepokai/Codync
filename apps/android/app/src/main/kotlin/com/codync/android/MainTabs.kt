@@ -153,7 +153,7 @@ private const val BOT_LIST = "Bot list"
             if (drawer.isOpen) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.Bots))
             Column {
                 Box(Modifier.weight(1f)) {
-                    BotListView(app, listed, accounts, drawer, own.takeIf { tab == AppTab.Bots }, account, manage, create, edit,
+                    BotListView(app, listed, accounts, drawer, account, manage, create, edit,
                         hidden, filter.setHidden, sectionOrders, byComputer, { byComputer = it; BotListLayout.setByComputer(context, it) },
                         mergedOrder) { mergedOrder = it; MergedBotOrder.save(context, app.contextId, it) }
                 }

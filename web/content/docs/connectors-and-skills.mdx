@@ -63,7 +63,7 @@ Composio is in the featured connectors. Add it and sign in to your Composio acco
 
 If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`. A card that's already asking you to connect Composio only takes the one from the featured connectors: ask the bot again and it uses yours, and the old card expires after 24 hours.
 
-If you used Composio in an old version of Codync, this computer may still have a Composio API key saved. Bots then ask for each app with its own card ([below](/docs/connectors-and-skills#when-a-bot-asks-you)). If Composio no longer accepts that key, you can't complete those cards or remove the apps connected with it, and no app has a place to enter a new one. To clear that key and its apps, and nothing else you saved, run this on that computer while Codync runs.
+If you used Composio in an old version of Codync, this computer may still have a Composio API key saved. Bots then ask for each app with its own card ([below](/docs/connectors-and-skills#when-a-bot-asks-you)). If Composio no longer accepts that key, you can't complete those cards or remove the apps connected with it, and no app has a place to enter a new one. To clear that key and its apps, and nothing else you saved, run this on that computer, as the user who runs Codync there, while Codync is running. If you installed it [on a port other than 19222](/docs/linux-servers#install), use that port in the command.
 
 **macOS and Linux:**
 
@@ -79,7 +79,7 @@ Invoke-RestMethod http://127.0.0.1:19222/api/setComposioKey -Method Post -Body '
   -ContentType application/json -Headers @{Authorization = "Bearer $(Get-Content ~/.codync/token)"}
 ```
 
-The answer says `configured` is `false`. After that, bots ask for Composio itself.
+The answer says `configured` is `false`. After that, bots ask for Composio itself. If it says `invalid token` instead, the Codync on that port is another user's, and nothing was cleared.
 
 ## When a bot asks you
 

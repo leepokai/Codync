@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' bot list (what its rows say), their row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top right of a thread, how a link closes an open chat, what the Account sheet holds, or when a page opens empty on iPhone. The More tab's cards have a page of their own.
+description: Read when changing the rows of the phones' bot or thread list, their row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top right of a thread, how a link closes an open chat, what the Account sheet holds, or when a page opens empty on iPhone.
 ---
 
 # Phone navigation

@@ -69,18 +69,20 @@ normally after a failed attempt instead of staying shut.
 
 ## When the release isn't in place
 
-The app can open again on its old version: ShipIt gives up after three tries, and a restart then opens the app that is
-there. So the record of an install (`updateInstalling`) holds the release, the version that asked for it and when. The next start that finds
-that same version running knows that the release isn't in place (`Updates.afterInstall`); a newer version someone
-installed by hand is no failure. On Windows and Linux nothing tells whether the installer still runs, so there an old
-copy opened within two minutes waits two minutes more before it says so, or leaves it to its next start when it closes
-sooner; it doesn't install the release by itself meanwhile. Then:
+The app can open again on its old version. ShipIt gives up after three tries, and a restart then opens the app that is
+there. A shutdown or a logout can stop ShipIt halfway: launchd gives its job 5 seconds to end, and an install took 5 to
+13 in the runs measured. So the record of an install (`updateInstalling`) holds the release, the version that asked for
+it, when, and whether the app was quitting anyway (`onQuit`). The next start that finds that same version running knows
+that the release isn't in place (`Updates.afterInstall`); a newer version someone installed by hand is no failure. On
+Windows and Linux nothing tells whether the installer still runs, so there an old copy opened within two minutes waits
+two minutes more before it says so, or leaves it to its next start when it closes sooner; it doesn't install the release
+by itself meanwhile. Then:
 
 - **It is reported**: `app_update_failed` with the stage `swap` and a category of why, from the end of ShipIt's log
   (`~/Library/Caches/<app id>.ShipIt/ShipIt_stderr.log`, `installerFailure`). It goes by each error's domain and
-  code, since the words are in the Mac's language. `not_run`: ShipIt wrote nothing since it was asked. A log that can't
-  be read makes it `other`: the reason never keeps the app from starting. On Windows and Linux there is no such log, so
-  it is always `other`.
+  code, since the words are in the Mac's language. `not_run`: ShipIt wrote nothing since it was asked; `interrupted`: it
+  began and wrote no end, so it was stopped. A log that can't be read makes it `other`: the reason never keeps the app
+  from starting. On Windows and Linux there is no such log, so it is always `other`.
 - **It is said and offered again**: the Update badge is there at once, and its tooltip, **Settings → Updates** and the
   menu bar's Updates menu say that the update didn't install. Only someone who chose the update (**Restart to update**
   or the badge, kept over the restart in `updateRelaunchInFront`) gets a dialog too, `UpdateNotInstalled`, with
@@ -89,7 +91,9 @@ sooner; it doesn't install the release by itself meanwhile. Then:
 - **It isn't installed by itself again**, also after another start (`updateFailed`), or the app would close every day
   for nothing. It isn't even downloaded, since macOS installs what it has on the next Quit. **Update**, **Check for
   updates** and another device's request try it again; after **Check for updates** it still waits for **Restart to
-  update**. A newer release installs by itself as always.
+  update**. A newer release installs by itself as always. So does this one when its install was only stopped on the way
+  out (`onlyStopped`), which says nothing against the release: the app was quitting anyway, and ShipIt was cut off
+  (`interrupted`), never ran (`not_run`) or found Codync open again (`app_running`).
 
 A release macOS refuses before the app closes is told the same way, with the stage `unpack`, and so is an installer's
 error while the app is still open, with `install`. The dialog then also answers **Check for updates**. The one reason a
@@ -127,12 +131,15 @@ into `ElectronAsarIntegrity`, and sign it ad hoc with the published app's own re
 macOS's installer holds the release against that requirement, so this takes no Apple key and only a really signed
 release installs. Then let it update from the public Dev feed: opened from a read-only disk image, macOS refuses the
 release; in a folder that can't be written once it is ready, the swap fails. Quit it from its own menu: a signal skips
-[what the app does on the way out](#ready-to-install).
+[what the app does on the way out](#ready-to-install). A shutdown is macOS's own quit request
+(`NSRunningApplication.terminate`), then `launchctl bootout` of ShipIt's job as soon as it begins. A first start can take
+longer than the 30 seconds after which the app checks by itself: save a fresh `updatesLastCheck` in its
+`host-prefs.json` before it, or what the walk presses comes too late.
 
 Walked that way on macOS (2027-01-01): a refused release, a failed swap and the retry that then installs it, **Update**
-pressed while the release downloads, Codync's own Quit while macOS unpacks and with a release ready, and the menu bar's
-Updates menu after both failures. Unverified: on Windows and Linux, any update that doesn't install; only unit tests
-stand in for it.
+pressed while the release downloads, Codync's own Quit while macOS unpacks and with a release ready, a shutdown that stops
+ShipIt and the install that then follows by itself, and the menu bar's Updates menu after both failures. Unverified: a
+real shutdown or logout, and on Windows and Linux any update that doesn't install; only unit tests stand in for that.
 
 The macOS and Windows bundled-host branches and Linux's externally managed host
 branch run against simulated OS boundaries. These tests do not replace a signed

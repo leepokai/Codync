@@ -42,6 +42,7 @@ import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import com.codync.android.core.AgentBackend
 import com.codync.android.core.AgentSetup
+import com.codync.android.core.marketStatus
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -78,16 +79,6 @@ import com.kyant.shapes.RoundedRectangle
 
 /** An agent in the Agents grid: its logo on a tile, its name and where it stands. [install]: its install's latest run on the computer. */
 @Composable internal fun AgentCard(backend: AgentBackend, install: AgentSetup?, modifier: Modifier, action: () -> Unit) {
-    // A failed run says so until the agent is there after all.
-    val setup = install?.takeIf { it.isLive || !backend.installed }?.statusPhrase
-    val status = when {
-        setup != null -> setup
-        !backend.installed && backend.curated -> "Not installed"
-        backend.needsNode -> "Needs Node.js"
-        !backend.installed -> "Sets up on first use"
-        backend.signedIn == false -> "Not signed in"
-        else -> "Installed"
-    }
     Column(modifier.clip(RoundedRectangle(Radius.l)).background(Palette.surface).plainButton(action = action)
         .semantics(mergeDescendants = true) {}.padding(horizontal = Space.s10, vertical = Space.s16),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s12)) {
@@ -102,7 +93,7 @@ import com.kyant.shapes.RoundedRectangle
                     AgentSetup.State.NeedsInput -> Symbol("exclamationmark.bubble.fill", size = 13.dp, tint = Palette.attention)
                     else -> {}
                 }
-                Text(tr(status), style = Type.caption, color = Palette.secondary, textAlign = TextAlign.Center)
+                Text(tr(backend.marketStatus(install)), style = Type.caption, color = Palette.secondary, textAlign = TextAlign.Center)
             }
         }
     }

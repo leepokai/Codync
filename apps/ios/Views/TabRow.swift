@@ -17,9 +17,8 @@ struct TabRow: View {
     /// What is left under the row, down to the screen's end. `kept` is what the system keeps free there: over the home
     /// indicator's 34 the row stands lower than the system's own bar.
     static func gap(over kept: CGFloat) -> CGFloat { max(Space.s8, kept - Space.s14) }
-    /// How far the row reaches over what is free of a keyboard: `covered` is what the keyboard and the system take of the
-    /// screen's end together.
-    static func room(over kept: CGFloat, covered: CGFloat) -> CGFloat { max(0, gap(over: kept) + place.height - max(kept, covered)) }
+    /// Where the row begins, from the screen's end.
+    static func top(over kept: CGFloat) -> CGFloat { gap(over: kept) + place.height }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -88,7 +87,7 @@ private struct WithTabRow: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.tabRowRoom, width == .regular ? 0 : TabRow.room(over: kept, covered: covered))
+            .environment(\.tabRowTop, width == .regular ? 0 : TabRow.top(over: kept))
             .overlay {
                 let gone = width == .regular || away || covered > kept + 1
                 ZStack {

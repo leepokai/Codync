@@ -7,11 +7,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -27,10 +33,12 @@ import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
 
-/** A page of the More tab: its cards, or what one of them opens over them. [screen]: what it counts as. */
-internal enum class ExtensionsPage(val title: String, val icon: String, val screen: AnalyticsScreen) {
-    Cards("More", "circle.grid.2x2", AnalyticsScreen.More),
+/** A page of the More tab: its cards, or what opens over them. [screen]: what it counts as, unless its tab or the page counts it. */
+internal enum class ExtensionsPage(val title: String, val icon: String, val screen: AnalyticsScreen? = null) {
+    Cards("More", "circle.grid.2x2"),
     Workflows("Workflows", "workflow", AnalyticsScreen.Workflows),
+    /** One workflow the search found: Back returns to its results. */
+    Workflow("Workflow", "workflow"),
     Browser("Browser", "globe", AnalyticsScreen.BrowserSessions),
     Network("Network", "codync.network", AnalyticsScreen.Network),
     Marketplace("Extensions", "square.grid.2x2", AnalyticsScreen.Marketplace),
@@ -46,7 +54,8 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 /**
  * The More tab (iOS `ExtensionsTab`): a card for each thing a computer has beside its bots, opening its page over the
  * cards ([go] moves it from [place]). Workflows, Network and Extensions (its agents, connectors and skills) are one computer's,
- * picked at the top right for all three; Browser lists every computer's.
+ * picked at the top right for all three; Browser lists every computer's. The box at the bottom searches that computer's
+ * workflows, agents, connectors and skills, in place of the cards.
  */
 @Composable internal fun ExtensionsTab(app: AccountContext, account: () -> Unit, states: List<AppState>, accounts: AccountStore,
     place: ExtensionsPlace, go: (ExtensionsPlace) -> Unit, bottomInset: Dp) {
@@ -66,9 +75,21 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
         ListHeader({ if (page == ExtensionsPage.Cards) AccountSwitcherButton(app, account) else GlassBackButton(back) }, tr(page.title),
             named?.let { TitleLine.Name(it.hostName) }, actions = if (several) ({ picker() }) else null)
     }
+    // The search stays with its tab, on another computer too, and goes with the account.
+    var query by rememberSaveable(app.contextId, app.generation) { mutableStateOf("") }
+    // Whether it has results, and whether one was opened from it.
+    var found by remember { mutableStateOf(false) }
+    var opened by remember(app.contextId, app.generation) { mutableStateOf(false) }
+    val closeSearch = {
+        if (query.isNotBlank() && !opened) Analytics.capture(AnalyticsEvent.MoreSearched(if (found) MoreSearch.Left else MoreSearch.Nothing))
+        query = ""
+        opened = false
+    }
+    // A page that opens leaves the keyboard behind, one from a link too; a sheet does so itself.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(place.page) { if (place.page != ExtensionsPage.Cards) focus.clearFocus() }
     NavStack(listOf(ExtensionsPage.Cards, place.page).distinct(), key = { it }, pop = back, Modifier.fillMaxSize()) { page ->
-        // The cards count with their tab.
-        if (page != ExtensionsPage.Cards && LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(page.screen))
+        if (page.screen != null && LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(page.screen))
         when {
             page == ExtensionsPage.Browser -> BrowserManager(states, accounts, bottomInset, back)
             state == null || store == null -> HeaderStage(bottomInset, { header(page) }) {
@@ -76,18 +97,29 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
             }
             else -> key(state.computer.id) {
                 when (page) {
-                    ExtensionsPage.Workflows -> WorkflowsView(state, store, bottomInset, back, picker)
+                    ExtensionsPage.Workflows, ExtensionsPage.Workflow ->
+                        WorkflowsView(state, store, bottomInset, alone = page == ExtensionsPage.Workflow, back, picker)
                     ExtensionsPage.Network -> HeaderStage(bottomInset, { header(page) }) { room -> NetworkPage(state.network, store, room) }
                     ExtensionsPage.Marketplace -> MarketplaceView(state, store, bottomInset) { header(page) }
-                    else -> HeaderStage(bottomInset, { header(page) }) { room ->
-                        ExtensionCards(state, store, states, room) {
+                    // The box stands outside what its words change: another box would come without the keyboard.
+                    else -> HeaderStage(bottomInset, { header(page) }, { SearchBox(query, { query = it }, closeSearch) }) { room ->
+                        val words = query.trim()
+                        if (words.isEmpty()) ExtensionCards(state, store, states, room) {
                             if (it == ExtensionsPage.Workflows) store.showWorkflow(null)
                             go(place.copy(page = it))
+                        } else MoreResults(words, state, store, room, { found = it }, { kind ->
+                            opened = true
+                            Analytics.capture(AnalyticsEvent.MoreSearched(kind))
+                        }) { workflow ->
+                            store.showWorkflow(workflow.id)
+                            go(place.copy(page = ExtensionsPage.Workflow))
                         }
                     }
                 }
             }
         }
+        // Each page slides with the ground it has under the row of tabs; the cards have theirs behind the box.
+        if (page != ExtensionsPage.Cards) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) { TabRowGround(tabRowGap()) }
     }
 }
 

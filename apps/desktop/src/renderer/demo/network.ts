@@ -35,9 +35,9 @@ export class DemoNetwork {
 
   /** `onChange`: the view changed, to go out as the host's `network` event. */
   constructor(me: DemoComputer, private readonly onChange: (view: NetworkView) => void) {
-    const own = me === macBook
+    const own = me.id === macBook.id
     const name = own ? BOOK : MINI
-    const computersIn = [member(macBook, BOOK, 'owner'), member(macMini, MINI, 'admin'), linuxBox]
+    const computersIn = [member(own ? me : macBook, BOOK, 'owner'), member(own ? macMini : me, MINI, 'admin'), linuxBox]
       .map((c) => (c.name === name ? { ...c, me: true, own: false, canRemove: false, canPromote: false, agents: c.agents.map((a) => ({ ...a, bot: a.id })) } : c))
     const rules: NetworkRule[] = own
       ? [

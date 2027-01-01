@@ -59,6 +59,9 @@ struct CodyncApp: App {
                 }
                 // No scroll indicators anywhere in the app.
                 .scrollIndicators(.never)
+                // An iPhone keeps its narrow layout: a large one counts as wide while the screen viewer, the one page that turns
+                // with it (`OrientationLock`), is held sideways, and an iPad's bar of tabs would show as the viewer fades out.
+                .transformEnvironment(\.horizontalSizeClass) { if UIDevice.current.userInterfaceIdiom == .phone { $0 = .compact } }
                 .onChange(of: app.account.userID, initial: true) { _, userID in
                     app.switchAccount(to: userID)
                 }

@@ -1,0 +1,76 @@
+# A tap on the tab in front goes back to where its page starts, on that tab alone: the Bots list and the Threads list
+# return to their first row, each with the other left where it was scrolled, and on More an open page gives way to the
+# cards. (The cards themselves only scroll at a large text size: extensions.yaml.)
+# The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bots and threads there:
+#   node tools/maestro-run.mjs --flows tab-start.yaml
+# maestro-run: alone. It counts on its own bots and threads being the newest on the host.
+appId: com.pokai.Codync.ios.dev
+tags:
+  - root-tab-bar
+onFlowComplete:
+  - runScript:
+      file: tab-start.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: tab-start.js
+- runFlow: subflows/start-app.yaml
+- runFlow:
+    file: subflows/show-bots.yaml
+    env:
+      ROW: "${output.bots.first}.*"
+- runFlow: subflows/past-splash.yaml
+# Both lists scrolled until their first row is gone.
+- scrollUntilVisible:
+    element: "${output.bots.last}.*"
+    timeout: 60000
+- assertNotVisible: "${output.bots.first}.*"
+- tapOn:
+    id: "tab-threads"
+- extendedWaitUntil:
+    visible: "${output.threads.first}.*"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Show more"
+    centerElement: true
+    timeout: 60000
+- tapOn: "Show more"
+- scrollUntilVisible:
+    element: "${output.threads.last}.*"
+    timeout: 60000
+- assertNotVisible: "${output.threads.first}.*"
+# A tap on Threads is for the Threads list alone.
+- tapOn:
+    id: "tab-threads"
+- extendedWaitUntil:
+    visible: "${output.threads.first}.*"
+    timeout: 10000
+- tapOn:
+    id: "tab-bots"
+- extendedWaitUntil:
+    visible: "${output.bots.last}.*"
+    timeout: 10000
+- assertNotVisible: "${output.bots.first}.*"
+- takeScreenshot: ${maestro.platform}-tab-start-other-list
+- tapOn:
+    id: "tab-bots"
+- extendedWaitUntil:
+    visible: "${output.bots.first}.*"
+    timeout: 10000
+- takeScreenshot: ${maestro.platform}-tab-start
+# More: back from a card's page to the cards. Its search is in no other page's bar.
+- runFlow:
+    file: subflows/extension.yaml
+    env:
+      CARD: "Workflows"
+- extendedWaitUntil:
+    visible: "Search"
+    timeout: 10000
+- tapOn:
+    id: "tab-more"
+- extendedWaitUntil:
+    visible:
+      id: "card-workflows"
+    timeout: 10000
+- assertNotVisible: "Search"

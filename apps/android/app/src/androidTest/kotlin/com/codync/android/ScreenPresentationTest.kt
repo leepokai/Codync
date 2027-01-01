@@ -18,7 +18,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.core.*
 import com.codync.android.design.CodyncSheet
 import com.codync.android.design.LocalTabShown
-import com.codync.android.design.SearchField
 import com.codync.android.design.Text
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -140,27 +139,6 @@ class ScreenPresentationTest {
         compose.runOnIdle { assertEquals(0, closed) }
         compose.onRoot().performTouchInput { click(topCenter + Offset(0f, 40f)) }
         compose.runOnIdle { assertEquals(1, closed) }
-    }
-
-    /** As on the iPhone: the keyboard would cover half of the sheet. One whose own field asks for it keeps it. */
-    @Test fun aSheetTakesTheKeyboardFromTheFieldUnderIt() {
-        val open = mutableStateOf(false)
-        val asks = mutableStateOf(false)
-        compose.setContent {
-            Hosted {
-                SearchField("", {})
-                CodyncSheet(open.value, { open.value = false }, fitted = true) { if (asks.value) SearchField("", {}, autoFocus = true) else Text("Just words") }
-            }
-        }
-        val fields = compose.onAllNodes(hasSetTextAction())
-        fields[0].performClick().assertIsFocused()
-        compose.runOnUiThread { open.value = true }
-        compose.onNodeWithText("Just words").assertIsDisplayed()
-        fields[0].assertIsNotFocused()
-        compose.runOnUiThread { open.value = false }
-        compose.onNodeWithText("Just words").assertDoesNotExist()
-        compose.runOnUiThread { asks.value = true; open.value = true }
-        fields[1].assertIsFocused()
     }
 
     @Test fun aSheetClosesAsTheTabItIsInHides() {

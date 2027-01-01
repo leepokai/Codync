@@ -9,8 +9,7 @@ was said in yet, under the drawer's button alone.
 
 - **In the middle** who it is with: the bot's avatar (72 points; without a bot the agent's logo, 56) and **New thread
   with &lt;bot or agent&gt;** (title2, semibold).
-- **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands), always
-  [one row](../../guides/composer.md#the-box) that grows with the words.
+- **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands).
 - **Over the composer** three pills, of the kind an open thread has there (`BoxPillRow`). They scroll sideways where
   they don't fit.
 

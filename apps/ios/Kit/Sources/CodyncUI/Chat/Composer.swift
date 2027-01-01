@@ -175,19 +175,9 @@ struct Composer: View {
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: queued.isEmpty)
     }
 
-    private var buttonSize: CGFloat { ComposerRow.button }
-
-    /// Where the words belong now. A new thread's box has its choices over it and only Send beside the words, so it stays
-    /// one row and grows with them; an artifact's was opened to write in.
-    private var wantedShape: ComposerShape {
-        if dictation.busy, draft.isEmpty { return .unseen }
-        if start != nil { return .beside }
-        return focused || about != nil || !draft.isEmpty ? .over : .beside
-    }
-
-    private var outline: RoundedRectangle {
-        RoundedRectangle(cornerRadius: shape == .over ? Radius.xl : ComposerRow.height / 2, style: .continuous)
-    }
+    private var buttonSize: CGFloat { 34 }
+    /// How wide the call button is; the others are circles.
+    private var callWidth: CGFloat { buttonSize * 1.35 }
 
     private var field: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -199,9 +189,9 @@ struct Composer: View {
             }
             box
         }
-        .glass(in: outline)
+        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
         .glassEffectID(about.map { _ in ArtifactBox.glassID }, in: about?.glass ?? ownGlass)
-        .overlay { RecallFlash(count: recallFlash, shape: outline) }
+        .overlay { RecallFlash(count: recallFlash, shape: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)) }
         // Lines, not the text: an animated transaction on every keystroke breaks IME composition.
         .animation(Motion.layout, value: draft.count(where: \.isNewline))
         .animation(Motion.layout, value: files.map(\.id))
@@ -273,7 +263,7 @@ struct Composer: View {
                 .font(.system(size: size, weight: .bold))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(ink)
-                .frame(width: state == .call ? ComposerRow.call : buttonSize, height: buttonSize)
+                .frame(width: state == .call ? callWidth : buttonSize, height: buttonSize)
                 .background(fill, in: Capsule())
                 .contentShape(Capsule())
         }
@@ -305,30 +295,63 @@ struct Composer: View {
             .accessibilityLabel(L10n.tr("Dictate"))
             .help(L10n.tr("Dictate"))
             DictationEngineMenu(height: buttonSize)
-                .frame(width: shape == .over ? nil : 0, alignment: .leading)
-                .waits(shape != .over)
         }
         // The mic and its engine menu share one light capsule.
         .background(Palette.bubbleAgent, in: Capsule())
     }
 
-    /// Where the words stand. Its change animates everything the box moves, not only what's in it: the box grows from its
-    /// end, so its row would jump up with it and slide back down.
-    @State private var shape = ComposerShape.beside
+    /// The box is only the dictation bar until there are words to show above it. The field stays, unseen: what a keyboard
+    /// types goes in, and it keeps the focus. Its change animates everything the box moves, not only what's in it: the box
+    /// grows from its end, so its row would jump up with it and slide back down.
+    @State private var isBarAlone = false
 
-    /// The words and the row of buttons: the + for files, what the bot runs on, the mic and send / stop / call, or while it
-    /// dictates the dictation bar and send.
+    /// Two layers, as on the desktop: the field on top; under it the + for files, what the bot runs on, the mic and
+    /// send / stop / call, or while it dictates the dictation bar and send.
     private var box: some View {
-        ComposerRows(shape: shape, beside: besideWords) {
-            focused = true
-        } words: {
-            words
-        } buttons: {
-            buttonRow
+        VStack(alignment: .leading, spacing: isBarAlone ? 0 : Space.s4) {
+            HStack(alignment: .top, spacing: 0) {
+                // Over an artifact's page the system's faint placeholder doesn't read.
+                TextField(placeholder, text: $input.text, selection: $input.selection,
+                          prompt: about.map { _ in Text(placeholder).foregroundStyle(Palette.secondary) }, axis: .vertical)
+                    .lineLimit(1...8)
+                    .font(.body)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .environment(\.layoutDirection, ReadingDirection.of(input.text))
+                    // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
+                    .pastesImages(pasteTarget)
+                    // Each command it names stands on a capsule where it acts (a skill anywhere).
+                    .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
+                    // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
+                    .onSubmit(newline)
+                    .padding(.horizontal, Space.s10)
+                    .padding(.top, Space.s8)
+                if let about { foldButton(about) }
+            }
+            .frame(height: isBarAlone ? 0 : nil, alignment: .top)
+            .opacity(isBarAlone ? 0 : 1)
+            .accessibilityHidden(isBarAlone)
+            HStack(spacing: Space.s8) {
+                if dictation.busy {
+                    DictationBar(dictation: dictation, height: buttonSize).transition(.opacity)
+                } else {
+                    controls.transition(.opacity)
+                }
+                if starting != nil {
+                    Spinner().frame(width: buttonSize, height: buttonSize)
+                } else {
+                    trailingButton
+                        // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
+                        .frame(minWidth: isChat && !dictation.busy ? callWidth : nil, alignment: .trailing)
+                        .layoutPriority(1)
+                        .animation(Motion.layout, value: isEmpty)
+                }
+            }
         }
+        .padding(Space.s8)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: dictation.phase)
-        .onChange(of: wantedShape) { _, wanted in
-            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { shape = wanted }
+        .onChange(of: dictation.busy && draft.isEmpty) { _, alone in
+            withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { isBarAlone = alone }
         }
         .codyncSheet(isPresented: $dictation.needsKey) { VoiceChatSettingsView() }
         .notice("Couldn't dictate", isPresented: Binding(get: { dictation.failure != nil }, set: { if !$0 { dictation.failure = nil } }),
@@ -338,8 +361,6 @@ struct Composer: View {
         .onChange(of: draftKey, initial: true) {
             dictation.stop()
             draft = model.composerDraft(for: draftKey)
-            // Another draft's box is there at once, as its words are.
-            shape = wantedShape
         }
         .onChange(of: input.text) { old, new in
             let place = input.edited(from: old, commands: capsuleCommands)
@@ -371,68 +392,14 @@ struct Composer: View {
         }
     }
 
-    private var words: some View {
-        HStack(alignment: .top, spacing: 0) {
-            // Over an artifact's page the system's faint placeholder doesn't read.
-            TextField(placeholder, text: $input.text, selection: $input.selection,
-                      prompt: about.map { _ in Text(placeholder).foregroundStyle(Palette.secondary) }, axis: .vertical)
-                // At rest there is only the placeholder, which stays one line.
-                .lineLimit(shape == .beside && start == nil ? 1...1 : 1...4)
-                .font(.body)
-                .textFieldStyle(.plain)
-                .focused($focused)
-                .environment(\.layoutDirection, ReadingDirection.of(input.text))
-                // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
-                .pastesImages(pasteTarget)
-                // Each command it names stands on a capsule where it acts (a skill anywhere).
-                .commandCapsules(capsuleCommands, later: true, text: input.text, agentRegistry: model.agentRegistry)
-                // A hardware keyboard's Return (⌘↩ too) submits the field and ends editing.
-                .onSubmit(newline)
-                .padding(.horizontal, Space.s10)
-                .padding(.vertical, ComposerRow.over)
-            if let about { foldButton(about) }
-        }
-    }
-
-    private var buttonRow: some View {
-        HStack(spacing: Space.s8) {
-            if dictation.busy {
-                DictationBar(dictation: dictation, height: buttonSize).transition(.opacity)
-            } else {
-                controls.transition(.opacity)
-            }
-            if starting != nil {
-                Spinner().frame(width: buttonSize, height: buttonSize)
-            } else {
-                trailingButton
-                    // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
-                    .frame(minWidth: isChat && !dictation.busy ? ComposerRow.call : nil, alignment: .trailing)
-                    .layoutPriority(1)
-                    .animation(Motion.layout, value: isEmpty)
-            }
-        }
-    }
-
-    /// A chat's box and an artifact's take dictation.
-    private var dictates: Bool { thread == nil && start == nil }
-
-    /// What the buttons beside the words take of the one row: the +, and the mic with the button that ends the row.
-    private var besideWords: (leading: CGFloat, trailing: CGFloat) {
-        let end = isChat ? ComposerRow.call : buttonSize
-        return (canAttach ? buttonSize : 0, dictates ? buttonSize + Space.s8 + end : end)
-    }
-
     /// The row beside the button that ends it: the + for files, what the bot runs on, and the mic.
     @ViewBuilder private var controls: some View {
         if canAttach { addButton }
         Spacer(minLength: 0)
-        Group {
-            // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
-            if dictates, let bot, !bot.isGroup { ModelChip(bot: bot) }
-            if let bot, let threadTask { ThreadComposerChips(bot: bot, task: threadTask) }
-        }
-        .waits(shape != .over)
-        if dictates { micButton.layoutPriority(1) }
+        // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
+        if thread == nil, start == nil, let bot, !bot.isGroup { ModelChip(bot: bot) }
+        if let bot, let threadTask { ThreadComposerChips(bot: bot, task: threadTask) }
+        if thread == nil, start == nil { micButton.layoutPriority(1) }
     }
 
     /// Reports a capsule Backspace took out whole, once the update is over: `rest` is the box's text as the key alone left it.

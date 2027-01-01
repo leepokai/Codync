@@ -55,3 +55,9 @@ Connect on a connector that signs in opens the server's page in the browser, the
 - **On Android the page opens in the browser itself** (`Browser.kt`), an agent's sign-in from its setup terminal too. As any link it could open in an app that takes the site's links, and GitHub's own app is [registered for all of github.com](https://github.com/.well-known/assetlinks.json). Whether that happened to #1900's reporter isn't known: it is tested with a stand-in for that app (`BrowserTest`), not with GitHub's.
 
 `connector_sign_in_unopened` counts a sign-in on Android that opened no page.
+
+## Limits
+
+- **A connector's refused key has no page to open.** Connect on a card for that connector checks the saved key again, which fails again. The new one goes in with **Reconnect** in Extensions, and the card then completes by itself.
+- **In the terminal UI, a card for a registry entry only checks a refused sign-in** of the connector already installed from that entry, since `installConnector` answers without the connector's health. **Reconnect** on that connector's page signs in again, and the card completes. This is read in the code, not walked.
+- **In the terminal UI, what follows a completed card in a bot's chat or a group stands above the older messages**: the line that says the setup is complete, and the bot's answer. The host stores that line with turn 0 (`go_on` in `host/src/market/requests.rs`), and the terminal UI sorts by turn first (`App::lane`). The iPhone and desktop apps show both last, and a thread has them in order.

@@ -98,7 +98,7 @@ in line (`back_in_line`, `work_waits_for_seat`) and goes on where it was (`pause
 limit counts on meanwhile. It never gives way to another either: it has no seat to give. The count can still be over it: a message the user writes
 to a thread that had ended ([talking to a thread](#talking-to-a-thread)), or a card they complete there, works there again at once, and a lowered
 `maxThreads` stops nothing that works. Nothing new starts until fewer than `maxThreads` work, and `work::lines` says the
-count is over and names the message and the lowering. The host counts `work_over_ceiling` when a reopened thread takes a seat past it (`cause:
+count is over and names the message, the card and the lowering. The host counts `work_over_ceiling` when a reopened thread takes a seat past it (`cause:
 reopened`), or should a dispatcher pass ever seat more work past it than it found (`cause: dispatch`, a bug).
 
 A new thread waits for any turn of the bot to end, a routine run's too (it shares its actor); that turn's end looks

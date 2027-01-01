@@ -55,6 +55,7 @@ public struct ThreadList: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                ListStart()
                 if let found {
                     rows(found, in: "found")
                 } else {

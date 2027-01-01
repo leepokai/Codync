@@ -11,6 +11,7 @@ import com.codync.android.core.ThreadOrigin
 import com.codync.android.core.VersionMismatch
 import com.codync.android.core.VersionRefusal
 import com.codync.android.core.VoiceProvider
+import com.codync.android.design.KeyboardGesture
 import com.codync.android.design.LightGlassReason
 import com.google.android.play.core.review.ReviewException
 import com.google.android.play.core.review.model.ReviewErrorCode
@@ -355,6 +356,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ThreadListMovedOnOpen(val cause: ThreadListMove) : AnalyticsEvent("thread_list_moved_on_open") {
         override val properties get() = mapOf("cause" to cause.json)
     }
+    /** The Bots list said *No bots yet* of a computer that had bots still to send (iOS `botListEmptyEarly`): the bug of a list that doesn't wait. */
+    data object BotListEmptyEarly : AnalyticsEvent("bot_list_empty_early")
     /** The Bots list's Hidden section was unfolded ([open]) or folded, on this device (iOS `hiddenSectionToggled`). */
     data class HiddenSectionToggled(val open: Boolean) : AnalyticsEvent("hidden_section_toggled") {
         override val properties get() = mapOf("open" to JsonPrimitive(open))
@@ -392,6 +395,11 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** Frames kept taking too long to draw with light glass too (#347): what is left to lighten isn't the glass. */
     data object DrawingStillSlow : AnalyticsEvent("drawing_still_slow")
+    /** The keyboard was still up a second after a drag down or a tap on empty ground ([by]) should have put it away (iOS
+     *  `keyboardStayed`). */
+    data class KeyboardStayed(val by: KeyboardGesture) : AnalyticsEvent("keyboard_stayed") {
+        override val properties get() = mapOf("by" to JsonPrimitive(by.wire))
+    }
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -835,5 +843,5 @@ internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"), OwnBrowser("own_browser"), BrowserSessions("browser_sessions"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),
-    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), Extensions("extensions"),
+    Workflows("workflows"), Workflow("workflow"), WorkflowRun("workflowRun"), WorkflowStep("workflowStep"), More("more"),
 }

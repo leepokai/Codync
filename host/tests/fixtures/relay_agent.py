@@ -28,7 +28,8 @@ the network down, or a firewall in the way. While `<name>.authtext` exists, ever
 whose text alone says it's about signing in (no ACP code, no category). While `<name>.stuck` exists, a prompt waits for
 the Stop, after which the process refuses every prompt as busy, as Kimi Code 2.11.0 may. It answers with the text in
 `<name>.says` instead when that is there; `<name>.last` makes its next answer the last before its limit
-(`<name>.limit`). While `<name>.held` exists, a prompt waits; once it's gone, it goes as the other files say."""
+(`<name>.limit`). While `<name>.held` exists, a prompt waits; once it's gone, it goes as the other files say. One that
+answers a prompt while `<name>.hung` exists reads nothing more, until it is killed."""
 
 import json
 import os
@@ -236,5 +237,7 @@ for line in sys.stdin:
                 os.rename(f"{NAME}.last", f"{NAME}.limit")
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": says}})
             send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+            if os.path.exists(f"{NAME}.hung"):
+                time.sleep(1000)
     else:
         send({"id": message["id"], "error": {"code": -32601, "message": "not supported"}})

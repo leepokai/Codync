@@ -1152,15 +1152,12 @@ dependencies = [
 
 [[package]]
 name = "codync-host"
-version = "2.67.1"
+version = "2.68.0"
 dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
- "boa_ast",
  "boa_engine",
- "boa_interner",
- "boa_parser",
  "cap-fs-ext",
  "cap-std",
  "chacha20poly1305",
@@ -1174,10 +1171,11 @@ dependencies = [
  "codync-mem",
  "codync-network",
  "codync-sandbox",
+ "codync-schedule",
  "codync-screen-protocol",
  "codync-test-support",
+ "codync-workflow",
  "core-foundation 0.10.1",
- "croner",
  "crossterm",
  "dbus-secret-service",
  "dirs",
@@ -1191,12 +1189,10 @@ dependencies = [
  "hkdf 0.13.0",
  "hmac 0.13.0",
  "httparse",
- "iana-time-zone",
  "icu_normalizer",
  "if-addrs",
  "ignore",
  "image",
- "jsonschema",
  "junction",
  "keyring",
  "libc",
@@ -1284,6 +1280,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "codync-schedule"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "chrono-tz",
+ "croner",
+ "iana-time-zone",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "codync-screen-protocol"
 version = "0.1.0"
 dependencies = [
@@ -1304,6 +1313,23 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "codync-workflow"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "boa_ast",
+ "boa_interner",
+ "boa_parser",
+ "chrono",
+ "codync-schedule",
+ "jsonschema",
+ "regex",
+ "serde",
+ "serde_json",
  "uuid",
 ]
 

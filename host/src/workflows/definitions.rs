@@ -39,10 +39,14 @@ struct Canvas {
 }
 
 fn projected(script: &str, graph: &Graph) -> Option<Graph> {
-    let prepare = |source: &str| script::prepare(source, graph, "", &|_| BotState::Ok).ok().map(|v| v.graph);
+    let prepare = |source: &str| {
+        script::prepare(crate::workflows::executor::known_harness, source, graph, "", &|_| BotState::Ok)
+            .ok()
+            .map(|v| v.graph)
+    };
     prepare(script).or_else(|| {
         // The previous file format projects its canvas from the old call syntax.
-        let converted = script::upgrade::convert(script).ok()?;
+        let converted = script::upgrade::convert(crate::workflows::executor::known_harness, script).ok()?;
         (converted != script).then(|| prepare(&converted)).flatten()
     })
 }
@@ -138,7 +142,7 @@ fn bytes(dir: &Dir, file: &str) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn approved(tx: &Transaction<'_>, id: &str) -> Result<Option<String>> {
+pub(super) fn approved(tx: &Transaction<'_>, id: &str) -> Result<Option<String>> {
     Ok(tx.query_row("SELECT digest FROM workflow_files WHERE workflow_id=?1", [id], |r| r.get(0)).optional()?)
 }
 

@@ -29,11 +29,11 @@ If the browser names Electron or a different app, choose **Cancel**. Wait for an
 
 ## The phone can't reach the computer
 
-The computer's status shows next to its name above its bots, and at the top of its bots' chats.
+The computer's status shows at the top of its bots' chats and under the filter button at the top right of the **Bots** tab. With more than one computer, it also shows next to the computer's name above its bots, where a Wi-Fi or cloud symbol alone means online. The bots of a computer the phone can't reach are faint in the list.
 
 | Status | What it means | What to do |
 | --- | --- | --- |
-| **Offline** | The phone can't reach the computer's host. | Codync keeps trying on its own; to try again right away, tap the **Reconnect** button (the circular arrow) on the computer's heading. Check that the computer is on and Codync is open on it: quitting Codync stops it ([above](#quitting-codync-stops-it)). Away from its network, the phone needs the relay: the computer must be in your account with **Reach from anywhere** on. Otherwise use the same Wi-Fi or Tailscale. See [Remote access](/docs/remote-access#how-the-phone-picks-a-route). |
+| **Offline** or **Can't reach** | The phone can't reach the computer's host. | Codync keeps trying on its own; to try again right away, tap the filter button, then **Reconnect**, or the circular arrow on the computer's heading. Check that the computer is on and Codync is open on it: quitting Codync stops it ([above](#quitting-codync-stops-it)). Away from its network, the phone needs the relay: the computer must be in your account with **Reach from anywhere** on. Otherwise use the same Wi-Fi or Tailscale. See [Remote access](/docs/remote-access#how-the-phone-picks-a-route). |
 | **No access** | The computer no longer lets this phone in, for example after its access was revoked or the computer left the account. | Ask for access again, or pair again. See [Removing a device's access](/docs/remote-access#removing-a-devices-access). |
 | **Not paired** | This phone has no pairing with that computer. | Show a pairing code on the computer and scan it. See [Pairing](/docs/remote-access#pairing). |
 | **Needs update** | The phone app and the computer's Codync are too far apart in version. | See [the next section](#needs-update). |
@@ -79,8 +79,9 @@ On a minimal Linux system or container the host needs the system's certificates:
 
 ## A bot seems stuck
 
-- Look under the last message: it says what the bot is doing and for how long. An approval card or a choice card waits for your answer.
-- **Stop** ends the running turn. See [Stopping a turn](/docs/conversations#stopping-a-turn).
+- Look under the last message: it says what the bot is doing and for how long. An approval card or a choice card waits for your answer. An agent can ask before it even starts on your message, as Hermes does [before it changes a long conversation's model](/docs/conversations#when-an-agent-asks-before-it-starts).
+- **Stop** ends the running turn, also while it still reads **Starting…**, **Starting agent…** or **Resuming session…**. With an agent that hangs it takes about 15 seconds. Earlier versions could miss that Stop on a Windows computer: update Codync there to fix it. See [Stopping a turn](/docs/conversations#stopping-a-turn).
+- An agent that doesn't answer for three minutes while it opens the conversation is stopped, and your message goes to the bot's next [fallback agent](/docs/agent-fallbacks) if it has one.
 - If the conversation has gone wrong, take it back with [Rewinding the chat](/docs/conversations#rewinding-the-chat), or start a [fresh conversation](/docs/conversations#fresh-conversations).
 
 ## The phone app is slow or uses a lot of battery

@@ -15,10 +15,12 @@ tags:
     timeout: 20000
 - tapOn: "Skip"
 - extendedWaitUntil:
-    visible: "Settings"
+    visible:
+      id: "tab-more"
     timeout: 20000
 - runFlow: subflows/start-app.yaml
 - extendedWaitUntil:
-    visible: "Settings"
+    visible:
+      id: "tab-more"
     timeout: 20000
 - assertNotVisible: "Connect a computer"

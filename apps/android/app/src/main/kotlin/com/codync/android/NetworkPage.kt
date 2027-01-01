@@ -49,7 +49,7 @@ import com.kyant.shapes.Capsule
 }
 
 /**
- * One computer's networks, a page of the Extensions tab, read-only (iOS `NetworkPage`): in each, the computers with the bots each offers
+ * One computer's networks, a page of the More tab, read-only (iOS `NetworkPage`): in each, the computers with the bots each offers
  * and who may message the bots here; the account's cloud assistant apps (renamed or forgotten here: a name, not access);
  * whether cloud assistants may reach its bots; and who else may reach it (cloud assistants, sessions, apps). Other changes
  * are made on a computer.

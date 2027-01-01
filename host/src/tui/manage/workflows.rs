@@ -83,6 +83,7 @@ pub enum WorkflowPage {
 
 #[derive(Default)]
 pub struct WorkflowSheet {
+    pub files: Option<super::workflow_files::Files>,
     pub review: Option<super::workflow_review::Review>,
     pub list: WorkflowList,
     pub page: WorkflowPage,
@@ -120,7 +121,7 @@ impl WorkflowSheet {
 }
 
 impl WorkflowRun {
-    fn activity_due(&mut self, now: Instant) -> Option<String> {
+    fn activity_due(&mut self, now: Instant) -> Option<(String, bool)> {
         let step = &self.run.as_ref()?["steps"][self.cursor];
         if !self.output || step["supportsActivity"] != true {
             self.requested = None;
@@ -136,9 +137,10 @@ impl WorkflowRun {
         {
             return None;
         }
+        let opened = self.requested.as_ref().is_none_or(|(previous, _, _)| previous != id);
         self.reading_activity = true;
         self.requested = Some((id.to_owned(), status.to_owned(), now));
-        Some(id.to_owned())
+        Some((id.to_owned(), opened))
     }
 }
 
@@ -147,8 +149,12 @@ impl App {
     pub(in crate::tui) fn refresh_workflow_activity(&mut self, now: Instant) {
         let Some(Overlay::Workflows(sheet)) = self.overlays.last_mut() else { return };
         let WorkflowPage::Run(page) = &mut sheet.page else { return };
-        if let Some(id) = page.activity_due(now) {
-            self.sheet("workflowStepEntries", json!({"stepId":id}), Reply::Workflow(WorkflowReply::Activity(id, now)));
+        if let Some((id, opened)) = page.activity_due(now) {
+            self.sheet(
+                "workflowStepEntries",
+                json!({"stepId":id,"opened":opened}),
+                Reply::Workflow(WorkflowReply::Activity(id, now)),
+            );
         }
     }
 
@@ -210,6 +216,10 @@ impl App {
     }
 
     pub(in crate::tui) fn workflows_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+        if sheet.files.is_some() {
+            self.files_key(&mut sheet, k);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         if sheet.review.is_some() {
             self.review_key(&mut sheet, k);
             return Some(Overlay::Workflows(Box::new(sheet)));
@@ -257,6 +267,7 @@ impl App {
                     self.sheet("previewWorkflowRun", body, Reply::Workflow(WorkflowReply::Review(token)));
                 }
             }
+            WorkflowReply::Files(token) => self.file_answer(&token, v),
             WorkflowReply::Review(token) => {
                 for overlay in &mut self.overlays {
                     if let Overlay::Workflows(sheet) = overlay
@@ -350,6 +361,13 @@ impl App {
                 {
                     r.sending = false;
                 }
+                if let WorkflowReply::Files(token) = reply {
+                    let Some(files) = &mut sheet.files else { continue };
+                    if files.pending.as_ref() != Some(token) {
+                        continue;
+                    }
+                    files.pending = None;
+                }
                 if let WorkflowReply::Activity(_, sent) = reply {
                     let WorkflowPage::Run(page) = &mut sheet.page else { continue };
                     if page.requested.as_ref().is_none_or(|(_, _, when)| when != sent) {
@@ -371,6 +389,10 @@ impl App {
     }
 
     fn workflow_list_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
+        if k.code == KeyCode::Char('f') && self.has_workflow_files() {
+            self.list_sources(&mut sheet);
+            return Some(Overlay::Workflows(Box::new(sheet)));
+        }
         let n = sheet.list.items.as_ref().map_or(0, Vec::len);
         if let Some(id) = selected_id(&sheet).filter(|id| id.starts_with("claude:")) {
             match k.code {
@@ -645,17 +667,17 @@ mod activity_tests {
         let now = Instant::now();
         assert_eq!(page.activity_due(now), None);
         page.output = true;
-        assert_eq!(page.activity_due(now).as_deref(), Some("a"));
+        assert_eq!(page.activity_due(now), Some(("a".to_owned(), true)));
         assert_eq!(page.activity_due(now), None);
         page.cursor = 1;
-        assert_eq!(page.activity_due(now).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(now), Some(("b".to_owned(), true)));
         assert_eq!(page.activity_due(now), None);
         let later = now + Duration::from_secs(3);
         assert_eq!(page.activity_due(later), None, "no overlapping reads");
         page.reading_activity = false;
-        assert_eq!(page.activity_due(later).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(later), Some(("b".to_owned(), false)));
         page.run.as_mut().unwrap()["steps"][1]["status"] = json!("done");
-        assert_eq!(page.activity_due(later).as_deref(), Some("b"));
+        assert_eq!(page.activity_due(later), Some(("b".to_owned(), false)));
         assert_eq!(page.activity_due(later + Duration::from_secs(5)), None);
         page.cursor = 2;
         assert_eq!(page.activity_due(later), None);

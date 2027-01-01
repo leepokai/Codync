@@ -86,8 +86,10 @@ the roster opens the page of every bot with a live or waiting task or a plan not
 roster's order, over its Threads rows and its numbered Event box rows, with the keys above. `↵` on a name opens that
 bot's Details. With no work anywhere it says `No work`, and an open page closes once nothing is left.
 
-**A roster row's line** is the most pressing thing (`rosterLine`): what the chat waits for, **Needs you** for a task's
-card, what the chat does, `2 working · 3 waiting`, else the last message.
+**A roster row's line** is the most pressing thing (`rosterLine`, `botLine` on Android): what the chat waits for,
+**Needs you** for a task's card, what the chat does, `2 working · 3 waiting`. With none of them the desktop and the
+terminal show the last message; the phones do only after a failed turn, and say what a bot is until its first message
+([the bot list](../../design/ui-conventions/phone-navigation.md#the-bot-list)).
 
 **Away from the chat** a client follows `bot.outside` ([outside the chat](../work.md#outside-the-chat)), and the chat's
 own status with a host that doesn't send it: the avatar's mood and needs-you badge on every client, the desktop's
@@ -108,12 +110,17 @@ How each client opens one and what its header holds: [conversation details](../.
   and in a thread opened over its bot's chat **Open chat** (iPhone; Android opens that thread in the bot's details, so
   it has neither).
 - **The title on the phones** takes the room the buttons at the top right leave; a tap on it shows it whole
-  (`TaskWordsSheet`). Known limits:
-  - **iPhone, 375 points wide** (such as the 13 mini): with a pull request and three buttons in the capsule (**Try again**
-    or the plan, the ring, **⋯**) the system's bar drops its middle, so neither the title nor how the thread stands shows.
-    At 402 points a failed thread with a pull request keeps the first letters of both.
-  - **Android** cuts the title and never drops it. At the largest text size a plan thread's header is four or five lines
-    high, and rows that scroll under its last lines show through them, where its blur (`ScrollEdge`) already fades.
+  (`TaskWordsSheet`). Where they leave hardly any:
+  - **iPhone**: the system's bar draws no title at all with less than about 75 points for it (measured on iOS 27.2; iOS 26
+    wasn't tried), as beside a pull request, **Try again**, the ring and **⋯** on a phone 375 points wide, or a pull
+    request and a plan on one of 402. The page sees that (`ThreadBar`) and shows the title and how the thread stands on a
+    line of their own under the bar, on the page's ground: there messages end at an edge and don't blur away. With more
+    room they stay in the bar, cut: at 402 points a failed thread with a pull request keeps the first letters of both.
+  - **Android** has no such line and cuts the title. From a text size of 1.5 times a plan thread's **Planning · read
+    only** is one line, cut too where it has no room, and the header's blur reaches down to it (`HeaderEdge`), so no
+    message reads through it. Known limits at twice the size: on a phone 375 dp wide that line reads **Plannin…**, and on
+    one of 320 dp only the bot's avatar is left of the title beside a pull request and a plan (a tap on it opens the same
+    sheet), and only dots beside a pull request and **Try again**.
 - **The message box** (**Message this thread**) shows where the host says `talk`, with + for files where it says
   `talkFiles`. Each client keeps a draft per task, apart from the chat's. The phones have no dictation there; the
   desktop has.

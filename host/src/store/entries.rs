@@ -517,14 +517,15 @@ impl Store {
     }
 
     /// The user's own messages in `bot_id`'s chat that still wait for their turn (not what the host wrote there, but
-    /// what a thread's chat passed on to it, `relay`, or its conflict notice, `overlap`), oldest first.
+    /// what a thread's chat passed on to it, `relay`, its conflict notice, `overlap`, or Codync's own sentence it goes on
+    /// with once what it asked for is set up, `ours`), oldest first.
     pub fn queued_messages(&self, bot_id: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user'
                AND json_extract(data, '$.status') = 'queued'
                AND (COALESCE(json_extract(data, '$.from'), '') != 'host' OR json_extract(data, '$.relay') = 1
-                    OR json_extract(data, '$.overlap') = 1)
+                    OR json_extract(data, '$.overlap') = 1 OR json_extract(data, '$.ours') = 1)
              ORDER BY seq"
         ))?;
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
@@ -550,15 +551,12 @@ impl Store {
         )
     }
 
-    /// Bot `bot`'s pending agent sign-in cards, whatever agent each waits on, in any chat (a room's included), but
-    /// not its background threads' (marked as the thread's task) nor one a rewind took. Read as each turn ends.
-    pub fn pending_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
+    /// Every pending agent sign-in card, in any chat, but one a rewind took. Read as each turn ends.
+    pub fn every_pending_sign_in(&self) -> Result<Vec<Entry>> {
         self.waiting_where(
             "json_extract(data, '$.connectionRequest.kind') = 'agent'
-               AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.botId') = ?1
-               AND json_extract(data, '$.thread.id') IS NULL",
-            [bot],
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'",
+            [],
         )
     }
 

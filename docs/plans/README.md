@@ -11,13 +11,14 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 | Plan | Updated | When to read it |
 |---|---|---|
-| [Phone navigation: three tabs, a drawer and a card page](phone-navigation.md) | 2027-01-01 | Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the Extensions cards), or ask why a phone screen moved. |
+| [Android parity and acceptance](android-app.md) | 2027-01-01 | Read before you change the Android app's parity with the iPhone's, or check the app on a real phone. |
+| [Phone navigation: three tabs, a drawer and a card page](phone-navigation.md) | 2027-01-01 | Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved. |
+| [Standalone workflow core](workflow-crate.md) | 2027-01-01 | Read before migrating workflow graph execution or script conversion out of the host. |
 | [Cloud review and CI automation](review-and-ci-flow.md) | 2026-12-31 | Read before you add a review, a scanner or a deploy to CI, to see what is built, planned and decided against. |
 | [Unified conversations](unified-conversations.md) | 2026-12-31 | Read before you work on what is left of unified conversations, or ask what was decided when talks between bots, threads and groups became one kind. |
 | [Bot messaging limits](bot-messaging-limits.md) | 2026-12-29 | Read before you add or change a limit on bots messaging each other, or when you ask what a limit protects against. |
 | [Codync Cloud](codync-cloud.md) | 2026-12-29 | Read before you decide something about Codync Cloud, or when you ask why cloud computers work as they do and what is still missing. |
 | [codync-network and cloud assistants: what's left](codync-network-next.md) | 2026-12-29 | Read before you build what is left of the codync-network: our own relays, account networks, the roster cap or Windows. |
-| [Android parity and acceptance](android-app.md) | 2026-12-28 | Read before you change the Android app's parity with the iPhone's, or check the app on a real phone. |
 | [Cloud assistants on the network](cloud-assistant-addresses.md) | 2026-12-28 | Read when you ask why cloud assistants have an address, a mailbox and rows in the access table, or before you remove the old names kept for older apps (read_replies, setAssistants). |
 | [Codync sandbox: plan](codync-sandbox.md) | 2026-12-28 | Read before you change what the Codync sandbox holds, build its part for outside sources, or decide one of its numbered questions (decided 1 to 15, D1 to D34). |
 | [Computer use and remote screen, split](computer-use-split.md) | 2026-12-28 | Read when you ask why computer use and remote screen are two things, or why a screen permission sits where it does. How both work now is on their feature pages. |

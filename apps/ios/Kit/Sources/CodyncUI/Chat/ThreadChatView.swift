@@ -24,52 +24,16 @@ struct PushedThread: Hashable {
     var task: WorkTask
 }
 
-extension View {
-    /// A pushed thread page's bar, the chat's: the system navigation bar's glass, its own back (and the swipe back),
-    /// `title` in the middle, and on the right the thread's pull request (`pr`), then `trailing` sharing one capsule
-    /// (Claude's header: the usage ring and ⋯); the content scrolls under it, softly.
-    func threadBar(pr: PullRequest? = nil, @ViewBuilder title: () -> some View, @ViewBuilder trailing: () -> some View) -> some View {
-        modifier(ThreadBar(title: title(), trailing: trailing(), pr: pr))
-            .scrollEdgeEffectStyle(.soft, for: .top)
-    }
-
-    /// The bar with nothing on its right (a thread still to start).
-    func threadBar(@ViewBuilder title: () -> some View) -> some View {
-        threadBar(title: title) { EmptyView() }
-    }
-}
-
-private struct ThreadBar<Title: View, Trailing: View>: ViewModifier {
-    let title: Title
-    let trailing: Trailing
-    let pr: PullRequest?
-
-    func body(content: Content) -> some View {
-        content
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.visible, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .principal) { title }
-                if let pr {
-                    ToolbarItem(placement: .topBarTrailing) { PullChip(pr: pr) }
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) { trailing }
-            }
-    }
-}
-
 public extension View {
-    /// Pushes `thread` over this view in the chat's form (`ThreadChatView`), inside its navigation stack, with the tab
-    /// bar hidden; `store` is its computer's, and `openChat` goes to its bot's chat. Put it outside what the stack swaps
-    /// (a list and its empty states), so it pushes whichever shows.
+    /// Pushes `thread` over this view in the chat's form (`ThreadChatView`), inside its navigation stack; `store` is its
+    /// computer's, and `openChat` goes to its bot's chat. Put it outside what the stack swaps (a list and its empty
+    /// states), so it pushes whichever shows.
     func threadChat(_ thread: Binding<ThreadTarget?>, store: @escaping (RosterItem) -> BotStore?,
                     openChat: @escaping (RosterItem, WorkTask) -> Void) -> some View {
         navigationDestination(isPresented: Binding(get: { thread.wrappedValue != nil }, set: { if !$0 { thread.wrappedValue = nil } })) {
             if let target = thread.wrappedValue, let store = store(target.of) {
                 ThreadChatView(botId: target.of.bot.id, task: target.task, openChat: { openChat(target.of, $0) })
                     .environment(store)
-                    .toolbar(.hidden, for: .tabBar)
             }
         }
     }
@@ -176,11 +140,10 @@ struct ThreadChatView: View {
             .codyncSheet(isPresented: $showingWords) { TaskWordsSheet(botId: botId, task: task) }
             .codyncSheet(item: $plan) { PlanSheet(botId: botId, target: $0) }
             // A pushed destination doesn't inherit this view's environment objects: the store goes along (as
-            // `threadChat` gives it), and the tab bar stays hidden.
+            // `threadChat` gives it).
             .navigationDestination(item: $linked) {
                 ThreadChatView(botId: botId, task: $0, showsDetails: showsDetails, openChat: openChat)
                     .environment(model)
-                    .toolbar(.hidden, for: .tabBar)
             }
             .threadRename($renaming)
             .imageViewer($viewingImage)

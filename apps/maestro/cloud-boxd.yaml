@@ -93,8 +93,7 @@ env:
     visible: "EU · \\$5 free to start"
     timeout: 10000
 - assertNotVisible:
-    text: "More"
-    below: "Provider"
+    id: "cloudProviderKey\\..*"
 - tapOn: "Close"
 - extendedWaitUntil:
     notVisible: "Provider"

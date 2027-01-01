@@ -30,11 +30,11 @@ class StartScreensTest : Screens() {
     @Test fun `choose-computer`() = screen(paired = false, account = ::choosing)
     @Test fun access() = screen(account = ::sharing) { tap(MANAGE); tap("Manage computers"); reach("Code"); tap("Code") }
     @Test fun `access-banner`() = screen(account = ::sharing)
-    @Test fun account() = screen { tap("Switch account") }
-    @Test fun `account-signed-in`() = screen(account = ::signedIn) { tap("Switch account") }
-    @Test fun `account-add`() = screen(account = ::signedIn) { tap("Switch account"); tap("Add account") }
-    @Test fun `pair-another`() = screen { tap("Switch account"); tap("Scan a computer's code") }
-    @Test fun `account-sign-out`() = screen(account = ::signedIn) { tap("Switch account"); tap("Sign out") }
+    @Test fun account() = screen { tap("Account") }
+    @Test fun `account-signed-in`() = screen(account = ::signedIn) { tap("Account") }
+    @Test fun `account-add`() = screen(account = ::signedIn) { tap("Account"); tap("Add account") }
+    @Test fun `pair-another`() = screen { tap("Account"); tap("Scan a computer's code") }
+    @Test fun `account-sign-out`() = screen(account = ::signedIn) { tap("Account"); tap("Sign out") }
     @Test fun `whats-new`() = try {
         screen {
             WhatsNew.start(ApplicationProvider.getApplicationContext(), seen = "0.0.0")

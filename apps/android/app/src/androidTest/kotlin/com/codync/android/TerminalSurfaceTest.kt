@@ -6,6 +6,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -29,8 +32,10 @@ class TerminalSurfaceTest {
 
     private fun show(height: State<Int> = mutableStateOf(400), visible: State<Boolean> = mutableStateOf(true)): TerminalRenderer {
         compose.setContent {
-            if (visible.value) TerminalSurface(Modifier.fillMaxWidth().height(height.value.dp), ready::set,
-                inputs::add, { cols, rows -> sizes.add(cols to rows) }, { failures.incrementAndGet() }, created = created::set)
+            Hosted {
+                if (visible.value) TerminalSurface(Modifier.fillMaxWidth().height(height.value.dp), ready::set,
+                    inputs::add, { cols, rows -> sizes.add(cols to rows) }, { failures.incrementAndGet() }, created = created::set)
+            }
         }
         compose.waitUntil(15_000) { ready.get() != null || failures.get() != 0 }
         if (failures.get() != 0) fail("Bundled terminal must load: " + script(requireNotNull(created.get()),
@@ -119,9 +124,7 @@ class TerminalSurfaceTest {
         }
         instrumentation.waitForIdleSync()
         // The IME hide animation ends when the window's insets no longer include the keyboard.
-        compose.waitUntil(5_000) {
-            androidx.core.view.ViewCompat.getRootWindowInsets(renderer.view)?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) != true
-        }
+        compose.waitUntil(5_000) { !renderer.view.showsKeyboard() }
         awaitTyping(renderer)
         val keyboard = android.view.InputDevice.getDeviceIds().toList().mapNotNull(android.view.InputDevice::getDevice)
             .firstOrNull { !it.isVirtual && it.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
@@ -164,6 +167,16 @@ class TerminalSurfaceTest {
         if (receivedBytes() < "café 🐈".toByteArray().size) fail("Fixture IME state: " + script(renderer,
             "[document.activeElement.value,document.hasFocus(),document.visibilityState]") + "; connection: " + active.javaClass.name + "; received: " + receivedBytes())
         assertEquals("café 🐈", received())
+    }
+
+    /** As on every page that is typed in, though a web view keeps its keyboard when only the focus goes. */
+    @Test fun aDragDownPutsTheKeyboardAway() {
+        val renderer = show()
+        compose.waitUntil(5_000) { renderer.view.hasWindowFocus() }
+        compose.runOnIdle { renderer.focus(showKeyboard = true) }
+        compose.waitUntil(10_000) { renderer.view.showsKeyboard() }
+        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.1f, endY = height * 0.3f) }
+        compose.waitUntil(5_000) { !renderer.view.showsKeyboard() }
     }
 
     @Test fun imeCommitThenEnterDoesNotSendADuplicateCharacterOrBackspace() {

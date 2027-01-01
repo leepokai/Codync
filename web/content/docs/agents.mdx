@@ -6,7 +6,7 @@ If an agent's login stops working (for example, signing in somewhere else revoke
 
 ## Usage limits
 
-On desktop, open the **Usage** page to see the limits reported by your connected computers. On the phones, the **Usage limits** card under Show status on the **Settings** tab shows each agent's tightest limit (most often the weekly one); tap it for every limit. With more than one computer, the button at the top right of that page picks which one you see, and its menu says why a computer can't be used right now. In the terminal UI press `U`. The host refreshes usage every five minutes, and GitHub Copilot's every 30.
+On desktop, open the **Usage** page to see the limits reported by your connected computers. On the phones, the **Usage limits** card in **Settings** (tap your picture at the top left) shows each agent's tightest limit (most often the weekly one); tap it for every limit. With more than one computer, the button at the top right of that page picks which one you see, and its menu says why a computer can't be used right now. In the terminal UI press `U`. The host refreshes usage every five minutes, and GitHub Copilot's every 30.
 
 Usage shows the agents your bots run. The button beside the computer's name opens a list of every agent that can report on that computer: use its switches to turn on one no bot uses yet or hide one you don't want to see, and drag an agent by its handle to change the order Usage lists them in. In the terminal UI, press `s` on the usage sheet to open that list, and `J` or `K` to move an agent. The choices belong to the computer: your other devices follow them. An agent that's on but has nothing to read says **No reading yet**, which usually means it's signed out. An agent Codync reads with keys you saved in it (Grok Build, for one) also says it after Codync restarts, until your [saved keys](/docs/connectors-and-skills#where-credentials-are-kept) are opened again: a bot's turn on that agent does that, and so does pulling down the list on iPhone and Android. When a check fails, Usage keeps the last numbers it read and marks them **Out of date** until the next check works.
 
@@ -114,7 +114,7 @@ Opening **Extensions** checks again, so an agent you installed or signed in to o
 Agents are set up from **Extensions**, which belongs to one computer:
 
 - **Desktop:** **Extensions** (four squares) in the bar of icons at the left of the window (under **More** in a low window). With several computers, choose the computer at the top of the page, or use the Extensions button on its heading in the bot list.
-- **iPhone and Android:** open the **Extensions** tab and tap the **Extensions** card. With several computers, the button at the top right picks the computer.
+- **iPhone and Android:** open the **More** tab and tap **Extensions**. With several computers, the button at the top right picks the computer.
 - **Terminal UI:** press `A`.
 
 The **Agents** section shows each agent's status: **Installed**, **Not installed**, **Not signed in**, **Needs Node.js**, or **Sets up on first use** (registry agents). Select an agent to open its setup sheet. It walks through up to three steps.
@@ -142,7 +142,7 @@ The **Sign in** step shows whether the agent is signed in on that computer, with
 
 You can always sign in yourself in a terminal on the computer instead, using the commands in the table above. Sign in as the same user the host runs as.
 
-For an agent Codync knows by name, the chat also tells you when it needs signing in: if the agent isn't signed in when you create the bot, or a turn fails because it signed out, the chat shows a card with **Sign in**. For a bot on another [login profile](#login-profiles), the card opens that login profile's sign-in, or its key form for an API key. Once you've signed in or saved a key, Codync sends your waiting message again. Other agents show their own error in the chat.
+For an agent Codync knows by name, the chat also tells you when it needs signing in: if the agent isn't signed in when you create the bot, or a turn fails because it signed out, the chat shows a card with **Sign in**. For a bot on another [login profile](#login-profiles), the card opens that login profile's sign-in, or its key form for an API key. Once you've signed in or saved a key, Codync sends your waiting message again. If you'd rather use another agent, pick it in the bot's settings or its message box: the card closes, and your waiting message goes to the new agent. A task's card, with the line **Work ·**, stays while the task waits for that sign-in, even if you pick another agent for the bot or the thread: sign in, or stop the task. A card also closes by itself within ten minutes once nothing needs the sign-in, for example when the task that asked for it has ended and the bot doesn't use that agent. Other agents show their own error in the chat.
 
 ### Login profiles
 

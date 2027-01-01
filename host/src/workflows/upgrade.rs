@@ -39,7 +39,7 @@ pub(crate) fn migrate_scripts(tx: &Transaction<'_>, first: bool) -> Result<()> {
 
 fn upgrade_one(tx: &Transaction<'_>, id: &str) -> Result<()> {
     let mut definition = definitions::read(tx, id)?;
-    let converted = script::upgrade::convert(&definition.script)?;
+    let converted = script::upgrade::convert(crate::workflows::executor::known_harness, &definition.script)?;
     if converted == definition.script {
         return Ok(());
     }
@@ -62,7 +62,7 @@ fn snapshots(tx: &Transaction<'_>, table: &str) -> Result<()> {
     for row in rows {
         let (id, original) = row?;
         // A version we cannot prove equivalent stays intact. Restore validates it again.
-        if let Ok(new) = script::upgrade::convert(&original)
+        if let Ok(new) = script::upgrade::convert(crate::workflows::executor::known_harness, &original)
             && new != original
         {
             write.execute(params![id, new])?;

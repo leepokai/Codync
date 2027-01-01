@@ -1,3 +1,4 @@
+import CodyncKit
 import Testing
 import UIKit
 @testable import CodyncUI
@@ -37,4 +38,13 @@ import UIKit
     defer { window.isHidden = true }
     canvas.setKeyboard(false)
     #expect(hasKeys(canvas))
+}
+
+/// A drag on the picture is the computer's, with the keyboard up too. The address is a field like any other.
+@MainActor @Test func aDragOnThePageLeavesItsKeyboardUp() throws {
+    let (window, canvas, address) = pageAndAddress()
+    defer { window.isHidden = true }
+    let typing = try #require(canvas.subviews.first { $0.isFirstResponder })
+    #expect(KeyboardAway.leftOut.contains(typing))
+    #expect(!KeyboardAway.leftOut.contains(address))
 }

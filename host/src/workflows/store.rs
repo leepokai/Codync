@@ -116,7 +116,9 @@ pub fn create(
     let mut graph = graph.unwrap_or_else(default_graph);
     let mut title = title_of(title);
     let (source, script_text) = if let Some(script) = script {
-        let applied = super::script::prepare(script, &graph, "", &|id| bot_state(store, id))?;
+        let applied = super::script::prepare(crate::workflows::executor::known_harness, script, &graph, "", &|id| {
+            bot_state(store, id)
+        })?;
         if let Some(name) = applied.title {
             title = title_of(&name);
         }
@@ -225,7 +227,10 @@ fn prepare_existing(
     canvas: &Graph,
     previous: &str,
 ) -> Result<super::script::Applied> {
-    let mut applied = super::script::prepare(script, canvas, previous, &|bot| bot_state(store, bot))?;
+    let mut applied =
+        super::script::prepare(crate::workflows::executor::known_harness, script, canvas, previous, &|bot| {
+            bot_state(store, bot)
+        })?;
     if store.with_immediate(|tx| Ok(definitions::project::find(tx, id)?.is_some()))? {
         applied.source = "script";
         applied.graph = super::script::triggers_only(canvas);
@@ -239,7 +244,10 @@ pub(super) fn review_file(store: &Store, id: &str, approval: Option<(&str, i64)>
     graph::validate(&applied.graph, &|bot| bot_state(store, bot))?;
     let Some((expected, base)) = approval else {
         let summary = store.with_immediate(|tx| metadata(tx, id))?.context("Workflow not found")?;
-        return Ok(json!({"digest":digest,"revision":summary["revision"],"script":script,"graph":applied.graph}));
+        let changed = store.with_immediate(|tx| Ok(definitions::approved(tx, id)?.as_ref() != Some(&digest)))?;
+        return Ok(
+            json!({"digest":digest,"revision":summary["revision"],"script":script,"graph":applied.graph,"changed":changed}),
+        );
     };
     anyhow::ensure!(expected == digest, "This workflow was edited somewhere else");
     change(store, |tx| {
@@ -514,7 +522,11 @@ pub fn version_graph(store: &Store, id: &str, version: &str) -> Result<Graph> {
 pub fn restore_saved(store: &Store, id: &str, base: i64, graph: &Graph, script: &str, source: &str) -> Result<Saved> {
     let Some((summary, current)) = load(store, id)? else { bail!("This workflow was deleted") };
     let title = summary["title"].as_str().unwrap_or("Workflow");
-    let converted = if script.is_empty() { String::new() } else { super::script::upgrade::convert(script)? };
+    let converted = if script.is_empty() {
+        String::new()
+    } else {
+        super::script::upgrade::convert(crate::workflows::executor::known_harness, script)?
+    };
     let script = converted.as_str();
     let applied = if restores_graph(source, script, graph, title) {
         super::script::Applied {
@@ -634,7 +646,7 @@ pub(super) fn write_graph(
     let source = tx.query_row("SELECT source FROM workflows WHERE id=?1", [id], |r| r.get(0))?;
     if tx.prepare("SELECT 1 FROM workflow_upgrades WHERE workflow_id=?1")?.exists([id])? {
         // Saving only the triggers must not authorize an unconverted script.
-        super::script::draws(script)?;
+        super::script::draws(crate::workflows::executor::known_harness, script)?;
         tx.execute("DELETE FROM workflow_upgrades WHERE workflow_id=?1", [id])?;
     }
     definitions::write(tx, id, &Definition { graph: graph.clone(), script: script.to_owned(), source })?;

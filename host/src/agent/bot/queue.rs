@@ -3,6 +3,7 @@
 use super::background_work::background_work;
 use super::cmd::Refresh;
 use super::decisions::Picked;
+use super::fallback::KeptTurn;
 use super::opened_servers;
 use super::steer::Otherwise;
 use super::tools_change::{self, Apply, Change as ToolsChange};
@@ -343,8 +344,7 @@ impl Actor {
     pub(super) async fn enforce_turn_turbo_boundary(&mut self) {
         let current = self.conn.as_ref().is_some_and(|c| c.turbo);
         let wanted = super::modes::turbo_process_wanted(&self.cfg, &self.hub, current);
-        let acp = self.conn.as_ref().filter(|c| c.turbo != wanted).map(|c| c.acp.clone());
-        if let Some(acp) = acp {
+        if self.conn.as_ref().is_some_and(|c| c.turbo != wanted) {
             tracing::info!(bot = %self.cfg.id, current, wanted, "retiring an agent process across a Turbo boundary");
             self.forget_row();
             let sid = self.turn_session.clone().or_else(|| self.session_id.clone());
@@ -352,10 +352,13 @@ impl Actor {
                 self.close_reopenable(sid).await;
             }
             self.restart_before_turn = true;
-            acp.kill().await;
-            self.background_lost();
-            self.conn = None;
+            self.kill_agent().await;
         }
+    }
+
+    /// Whether a message of the user's waits for its turn.
+    pub(super) fn message_waits(&self) -> bool {
+        self.queue.iter().any(|q| matches!(q, Queued::User { .. }))
     }
 
     /// Queues `item`, and starts it right away when the bot is free.
@@ -474,6 +477,10 @@ impl Actor {
         self.expire_network_cards();
         crate::actions::turn_stopped(&self.hub, &self.cfg.id);
         self.action_cards.clear();
+        // Its agent never got a prompt to stop (`end_cut_start`).
+        if self.start_cut {
+            return;
+        }
         self.cancel_running().await;
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
             let unspoken = self.agent_text.is_empty() && self.tools.is_empty() && matches!(self.seg, Seg::None);
@@ -669,16 +676,28 @@ impl Actor {
             }
             let ids: Vec<String> = batch.iter().map(|(id, _)| id.clone()).collect();
             let text = batch.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join("\n\n");
-            // A handoff waiting in the chat starts a new conversation with this message, as does one already taken
-            // for a turn that couldn't start.
-            if lane == main {
-                self.handoff = self.take_handoff().or_else(|| self.handoff.take());
-            }
-            let manual = if lane == main && batch.len() == 1 { self.manual_rebase(&text).await } else { None };
-            let text = manual.unwrap_or(text);
-            if let Err(e) = self.start_turn(lane, &ids, &text, false, done_tx).await {
-                self.start_error(e, done_tx).await;
-            }
+            self.start_messages(lane, &ids, text, done_tx).await;
+        }
+    }
+
+    /// Starts a turn on the messages `ids`, which say `text`.
+    async fn start_messages(
+        &mut self,
+        lane: Lane,
+        ids: &[String],
+        text: String,
+        done_tx: &mpsc::UnboundedSender<Done>,
+    ) {
+        let in_chat = lane == Lane::main(&self.cfg.id);
+        // A handoff waiting in the chat starts a new conversation with this message, as does one already taken
+        // for a turn that couldn't start.
+        if in_chat {
+            self.handoff = self.take_handoff().or_else(|| self.handoff.take());
+        }
+        let manual = if in_chat && ids.len() == 1 { self.manual_rebase(&text).await } else { None };
+        let text = manual.unwrap_or(text);
+        if let Err(e) = self.start_turn(lane, ids, &text, false, done_tx).await {
+            self.start_error(e, done_tx).await;
         }
     }
 
@@ -788,14 +807,17 @@ impl Actor {
     }
 
     /// Grok Bot's upgrade resume: the previous host process stopped mid-turn, so
-    /// the agent is told, in the same session, to finish without redoing steps.
+    /// the agent is told, in the same session, to finish without redoing steps. A turn no agent had heard yet starts
+    /// again as it was: there is nothing to finish.
     pub(super) async fn resume_interrupted(&mut self, lane: Lane, done_tx: &mpsc::UnboundedSender<Done>) {
         let inflight = Inflight::load(&self.hub.store, &self.cfg.id).map(|turn| turn.under_row_now(&self.hub.store));
         let follow_up = inflight.and_then(|turn| turn.follow_up);
         let hold = inflight.and_then(|turn| turn.hold);
         self.set_inflight(false);
         self.resume_chain(inflight.map_or(0, |turn| turn.hops));
-        if self.session_id.is_none() {
+        let cut_off = self.kept_turn();
+        let unsent = cut_off.as_ref().is_some_and(|turn| turn.unsent);
+        if self.session_id.is_none() && !unsent {
             // Its next turn reads what this one had of its records.
             crate::chat::team::conclusion::read_over(&self.hub, &self.cfg.id, false);
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
@@ -803,11 +825,17 @@ impl Actor {
         }
         self.turn_carried = hold;
         self.own_row = inflight.is_some_and(|turn| turn.own_row);
-        let prompt = if let Some(chain) = follow_up {
+        if let Some(chain) = follow_up {
             // Still the follow-up's turn: a `(pass)` stays silent and alerts no one, and a follow-up it sets
             // continues the chain it was in.
             self.host_turn = Some(HostTurn::FollowUp);
             self.hub.routines.resume_follow_up(&self.cfg.id, chain);
+        }
+        let cut_off = match cut_off {
+            Some(turn) if unsent => return self.start_unsent(lane, turn, done_tx).await,
+            cut_off => cut_off,
+        };
+        let prompt = if follow_up.is_some() {
             prompt::note(
                 NoteKind::Restart,
                 &format!(
@@ -821,7 +849,6 @@ impl Actor {
             }
             prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
-        let cut_off = self.kept_turn();
         match self.start_turn(lane.clone(), &[], &prompt, true, done_tx).await {
             // Still the cut-off turn's messages: it moves on as it would have.
             Ok(()) if self.turn.is_some() => self.relay_restored(&lane, cut_off),
@@ -831,6 +858,17 @@ impl Actor {
                 self.relay_restored(&lane, cut_off);
                 self.start_error(e, done_tx).await;
             }
+        }
+    }
+
+    /// `turn`, which the last host was starting as it stopped, starts again: its messages, or a follow-up's words.
+    async fn start_unsent(&mut self, lane: Lane, turn: KeptTurn, done_tx: &mpsc::UnboundedSender<Done>) {
+        self.handoff = turn.handoff;
+        if !turn.entries.is_empty() {
+            return self.start_messages(lane, &turn.entries, turn.text, done_tx).await;
+        }
+        if let Err(e) = self.start_turn(lane, &[], &turn.text, false, done_tx).await {
+            self.start_error(e, done_tx).await;
         }
     }
 
@@ -2004,13 +2042,19 @@ pub(super) mod turbo_tests {
     }
 
     /// `update` as the agent says it of the chat's session.
-    fn says(update: &Value) -> Incoming {
+    pub(in crate::agent::bot) fn says(update: &Value) -> Incoming {
         says_of(SID, update)
     }
 
     /// The agent sends `update` of the chat's session while no turn runs in it.
     pub(in crate::agent::bot) async fn hears(actor: &mut Actor, update: Value) {
         actor.on_incoming(Some(says(&update))).await;
+    }
+
+    /// The user writes `text`, which waits in the queue for its turn.
+    pub(in crate::agent::bot) fn writes(actor: &mut Actor, text: &str) {
+        let lane = actor.lane.clone();
+        actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: text.into() });
     }
 
     pub(in crate::agent::bot) fn compaction(status: &str) -> Value {

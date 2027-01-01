@@ -69,7 +69,7 @@ terminal (an install, a sign-in), and a turn, or a thread whose task waits betwe
 - **as long as it runs**: a workflow step's, one that Kilo or DeepSeek Harness began by itself, whose
   [end they don't tell](../features/chat-messages/own-turns.md#across-a-host-restart), a call's opening, one with a switch waiting for its end (another agent, model or folder), and a compaction, but not one
   [beside running work](../features/context-and-memory/compact-beside-work.md);
-- **for a moment**: until a turn's prompt is out, while the agent takes in a message sent into it, until it answers
+- **for a moment**: until a turn's prompt is out (longer while [its start](../features/chat-messages/turn-start.md) waits on a card), while the agent takes in a message sent into it, until it answers
   a stop, and between two rounds towards a goal.
 
 A thread whose task waits between turns for the user (an answer, a sign-in, trust in a folder), for a usage limit to

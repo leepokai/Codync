@@ -212,9 +212,9 @@ fun AccountStore.openThreadLink(uri: Uri, threadId: String) = openNotification(u
 /** The Threads tab opened the notification's thread. */
 internal fun AccountStore.threadLinkOpened() = mutableState.update { it.copy(threadLink = null) }
 
-/** Closes what's open, then shows [page], [computer]'s where it is about one. */
+/** Closes the sheets that are open, then shows [page], [computer]'s where it is about one. What opens on a tab closes the chat too. */
 private fun AccountStore.navigate(page: LinkPage, computer: String? = null) {
-    openBot(null)
+    if (page != LinkPage.Usage && page != LinkPage.Computers) openBot(null)
     mutableState.update { it.copy(error = null, navigationRequest = it.navigationRequest + 1, navigationPage = page, navigationComputer = computer) }
 }
 

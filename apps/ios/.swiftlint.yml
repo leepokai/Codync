@@ -32,6 +32,12 @@ custom_rules:
     excluded: 'SystemDialogs\.swift$'
     message: "Confirm with .confirmation (the system action sheet) and tell with .notice (the system alert), both in CodyncUI/SystemDialogs.swift, which put the copy in the app's language. A dialog with a text field is .textPrompt."
     severity: error
+  own_window:
+    name: Window of its own
+    regex: '\bUIWindow\s*\('
+    match_kinds: [identifier, typeidentifier]
+    message: "Show it in the app's window (.codyncSheet, .confirmation, .textPrompt, an overlay): in a window of its own no drag or tap puts the keyboard away (putsKeyboardAway, CodyncKit Design/)."
+    severity: error
   hand_made_sheet_close:
     name: Hand-made Close
     # A Close drawn as an xmark IconButton; in a sheet it belongs in the system bar. The find bar's Close and the search
@@ -107,7 +113,7 @@ custom_rules:
     match_kinds: [identifier]
     # The native-navigation screens docs/design/ui-conventions.md names (system Liquid Glass bars), the sheet chrome
     # that hosts .codyncSheet's NavigationStack, and the share extension's root. A new one is added here, on purpose.
-    excluded: '/(ModalChrome|Chrome|BotDetailsView|FolderPage|FolderPicker|ListSearch|ChatView|ModelPanel|ThreadChatView|MarketplaceView|InstalledView|BrowserManager|WorkflowDetailView|WorkflowRunView|WorkflowsView|ShareViewController|BotListView|RootView|ThreadsTab|ExtensionsTab|NewThreadView)\.swift$'
+    excluded: '/(ModalChrome|Chrome|BotDetailsView|FolderPage|FolderPicker|ListSearch|ChatView|ModelPanel|ThreadBar|ThreadChatView|MarketplaceView|InstalledView|BrowserManager|WorkflowDetailView|WorkflowRunView|WorkflowsView|ShareViewController|BotListView|RootView|ThreadsTab|ExtensionsTab|NewThreadView)\.swift$'
     message: "Screens draw their own header: ScreenHeader (CodyncUI/Chrome.swift) or, in a sheet, ModalHeader (CodyncKit Design/). System bars and toolbars belong only to the native-navigation screens in docs/design/ui-conventions.md, listed in this rule's excluded."
     severity: error
   system_list:
@@ -117,6 +123,13 @@ custom_rules:
     # The native List screens (system drag to reorder, searchable List, grouped Usage and group page) in docs/design/ui-conventions.md.
     excluded: '/(BotListView|UsageView|FolderPicker|FolderPage|GroupPage)\.swift$'
     message: "Lay out rows with CardSection (CodyncKit Design/) in a ScrollView. A system List or Form is only for the native List screens in docs/design/ui-conventions.md, listed in this rule's excluded."
+    severity: error
+  page_under_the_tabs:
+    name: Page under the tabs
+    # What these folders push lies on the More tab, under the row of tabs.
+    included: '/CodyncUI/(Browser|Marketplace|Workflows)/|/samples\.swift$'
+    regex: 'navigationDestination\([^{]*\{(?![^}]*\.overTabRow\(\))'
+    message: "Put .overTabRow() on the pushed page. A page pushed by another one doesn't get the room its first page leaves for the row of tabs, which then covers its last lines."
     severity: error
   disable_without_reason:
     name: Disable without a reason

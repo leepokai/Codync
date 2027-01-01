@@ -1,0 +1,7 @@
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil: { visible: "Threads(, .*)?", timeout: 120000 }
+- runFlow: ../apps/maestro/subflows/past-splash.yaml
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil: { visible: "What should it work on\\?", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }

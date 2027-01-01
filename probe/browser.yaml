@@ -1,0 +1,9 @@
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow: story-start.yaml
+- tapOn: "Thread list"
+- tapOn: "Fix the flaky sync test.*"
+- extendedWaitUntil: { visible: "Editing sync/queue.js", timeout: 20000 }
+- tapOn: { id: "browser-capsule" }
+- extendedWaitUntil: { visible: { id: "browser-page" }, timeout: 20000 }
+- takeScreenshot: browser

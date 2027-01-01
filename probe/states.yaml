@@ -1,0 +1,18 @@
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow: story-start.yaml
+- tapOn: "Thread list"
+- tapOn: "Deploy the staging build.*"
+- extendedWaitUntil: { visible: "Needs you, .*", timeout: 20000 }
+- takeScreenshot: thread-needs-you
+- tapOn: "Thread list"
+- tapOn: "Fix the flaky sync test.*"
+- extendedWaitUntil: { visible: "Editing sync/queue.js", timeout: 20000 }
+- takeScreenshot: thread-working
+- tapOn: "Thread list"
+- tapOn: "Plan, Offline sync.*"
+- extendedWaitUntil: { visible: { id: "plan-read-only" }, timeout: 20000 }
+- takeScreenshot: thread-plan
+- tapOn: { id: "thread-plan" }
+- extendedWaitUntil: { visible: { id: "plan-text" }, timeout: 20000 }
+- takeScreenshot: plan

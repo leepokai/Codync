@@ -1,0 +1,8 @@
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow: story-start.yaml
+- tapOn: "Thread list"
+- tapOn: "Draft the 1.4 release notes.*"
+- tapOn: { id: "thread-title" }
+- extendedWaitUntil: { visible: "Added later", timeout: 20000 }
+- takeScreenshot: task-words

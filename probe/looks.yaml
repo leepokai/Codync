@@ -1,0 +1,12 @@
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow: story-start.yaml
+- takeScreenshot: thread-new
+- tapOn: "Thread list"
+- extendedWaitUntil: { visible: "Plan, Offline sync.*", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: threads
+- tapOn: "Add a weekly pace chart.*"
+- extendedWaitUntil: { visible: "Done: WeeklyChart .*", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: thread

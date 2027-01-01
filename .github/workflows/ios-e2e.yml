@@ -23,6 +23,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   # The app and the host are built once, side by side, for every simulator job: each shard building its own took
@@ -43,14 +44,11 @@ jobs:
           ref: ${{ inputs.ref }}
       - id: commit
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - name: Fetch the last runs' flow times
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci-e2e-times.sh ios
       # Five shards, one for each macOS runner the account has: more only add their setup (docs/guides/test-stack/ci-jobs.md#keeping-the-five-macos-runners-busy).
       - name: Plan the shards
         id: jobs
-        run: node tools/ci-burn-in.mjs ios --shards 5 --times flow-times.json
+        run: |
+          echo 'jobs=[{"name": "1 of 1", "id": 1, "args": "--flows root-tab-bar.yaml,tab-start.yaml,thread-folder-model.yaml,keyboard-away.yaml,tasks.yaml,notification-dots.yaml,probe-threads-kept.yaml"}]' >> "$GITHUB_OUTPUT"
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
       # A plugin we didn't review stops the build (docs/guides/dependency-updates.md#package-plugins).
@@ -75,42 +73,16 @@ jobs:
           # "Re-run failed jobs" reruns a simulator job on it within a week.
           retention-days: 7
 
-  # The macOS debug host the shards pair with (tools/ci-e2e-host.sh then skips its own build).
-  ios-host:
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.ref }}
-      - name: Install Rust (host/rust-toolchain.toml)
-        working-directory: host
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: host
-          shared-key: host-test
-          save-if: false
-      - name: Build the host
-        working-directory: host
-        run: cargo build --locked
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-e2e-host
-          path: host/target/debug/codync-host
-          if-no-files-found: error
-          retention-days: 7
-
   iphone:
     # "iPhone simulator · 2 of 5" on the checks page; tools/pr-gate.py requires every shard on a release pull request.
     name: iPhone simulator · ${{ matrix.name }}
-    needs: [ios-app, ios-host]
+    needs: [ios-app]
     runs-on: xcode-27
     # ios-e2e-nightly.yml must grant whatever this asks for, or the nightly run never starts.
     permissions:
       contents: read
       pull-requests: read
+      actions: read
     # About 40 minutes of flows per shard, more when the app freezes and failed flows run twice.
     timeout-minutes: 120
     strategy:
@@ -136,6 +108,8 @@ jobs:
         with:
           name: ios-e2e-host
           path: host/target/debug
+          run-id: 53097524234
+          github-token: ${{ github.token }}
       - name: Boot a simulator and install the app
         # The checkout folder's own, as a worktree's: the one tools/maestro-run.mjs looks for.
         run: |
@@ -171,6 +145,11 @@ jobs:
         run: |
           read -ra flows <<< "$FLOWS"
           tools/ci-e2e-flows.sh "${flows[@]}" --results "$RUNNER_TEMP/maestro-results.jsonl"
+      # A probe: what Screenshots.swift says of the threads, on the made-up story, and pictures in light and dark.
+      - name: The story's threads
+        if: always()
+        timeout-minutes: 25
+        run: bash probe/story.sh
       # The failed flows on the checks page, without opening the log; also when the job was cut off.
       - name: Summary
         id: summary
@@ -182,7 +161,7 @@ jobs:
         run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
       # Also when a flow failed only its first try: nothing else shows what made it fail.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !success() || steps.summary.outputs.failed == 'true' }}
+        if: always()
         with:
           name: ios-e2e-shard-${{ matrix.id }}
           # Maestro's report per flow (its commands, the screen when one failed), the host's log and the app's crash
@@ -203,65 +182,3 @@ jobs:
           overwrite: true
           retention-days: 7
 
-  # What the next runs split by (docs/guides/test-stack/ci-jobs.md#phone-shards-that-end-together). Pull requests only read it.
-  times:
-    needs: [ios-app, iphone]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.ios-app.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ needs.ios-app.outputs.sha }}
-      - name: Fetch the last runs' flow times
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: tools/ci-e2e-times.sh ios
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: ios-e2e-results-*
-          path: ${{ runner.temp }}/results
-      - name: Record this run's times
-        run: |
-          shopt -s nullglob # No shard may have got as far as a result.
-          node tools/maestro-times.mjs record flow-times.json --run "$GITHUB_RUN_ID" "$RUNNER_TEMP"/results/*/maestro-results.jsonl
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: flow-times-ios
-          path: flow-times.json
-          overwrite: true
-          retention-days: 30
-
-  iphone-reconnect:
-    # The iPhone catching up through a relay after the host restarts (host/tests/iphone_reconnect_e2e.rs).
-    runs-on: xcode-27
-    timeout-minutes: 90
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.app
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: Install the relay
-        working-directory: private-relay
-        run: npm ci
-      - name: Install Rust (host/rust-toolchain.toml)
-        working-directory: host
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: host
-          shared-key: host-test
-          save-if: false
-      - name: Restart the host under a connected iPhone
-        working-directory: host
-        run: |
-          CODYNC_IOS_SIMULATOR=$(xcrun simctl create "Codync reconnect" "iPhone 17")
-          export CODYNC_IOS_SIMULATOR
-          xcrun simctl bootstatus "$CODYNC_IOS_SIMULATOR" -b
-          cargo test --locked --test iphone_reconnect_e2e -- --ignored

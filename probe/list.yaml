@@ -1,0 +1,30 @@
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow: story-start.yaml
+- tapOn: "Thread list"
+- extendedWaitUntil: { visible: "Plan, Offline sync.*", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: threads
+- tapOn: "Search"
+- extendedWaitUntil: { visible: "Close search", timeout: 20000 }
+- takeScreenshot: threads-search
+- tapOn: "Close search"
+- extendedWaitUntil: { visible: "Plan, Offline sync.*", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- longPressOn: "Fix the flaky sync test.*"
+- extendedWaitUntil: { visible: "Open pull request", timeout: 20000 }
+- takeScreenshot: thread-row-menu
+- runFlow: ../apps/maestro/subflows/close-menu.yaml
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Add a weekly pace chart.*"
+- extendedWaitUntil: { visible: "Done: WeeklyChart .*", timeout: 20000 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: thread
+- tapOn: { id: "thread-more" }
+- extendedWaitUntil: { visible: "Copy title", timeout: 20000 }
+- takeScreenshot: thread-menu
+- runFlow: ../apps/maestro/subflows/close-menu.yaml
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "What it was told"
+- extendedWaitUntil: { visible: "Add a small chart .*", timeout: 20000 }
+- takeScreenshot: thread-told

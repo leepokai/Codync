@@ -1,0 +1,16 @@
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow: story-start.yaml
+- takeScreenshot: thread-new
+- tapOn: { id: "thread-folder" }
+- extendedWaitUntil: { visible: "Browse other folders", timeout: 20000 }
+- takeScreenshot: thread-folder-menu
+- tapOn: "Browse other folders"
+- waitForAnimationToEnd: { timeout: 3000 }
+- runFlow:
+    when: { notVisible: "Filter this folder" }
+    commands:
+      - takeScreenshot: thread-folder-first-tap
+      - tapOn: "Browse other folders"
+- extendedWaitUntil: { visible: "Filter this folder", timeout: 20000 }
+- takeScreenshot: thread-folder

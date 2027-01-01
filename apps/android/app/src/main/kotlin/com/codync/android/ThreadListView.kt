@@ -9,141 +9,72 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.codync.android.core.Bot
-import com.codync.android.core.BotOn
-import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
-import com.codync.android.core.NotificationDot
 import com.codync.android.core.NO_BOT_GROUP
+import com.codync.android.core.NotificationDot
+import com.codync.android.core.TaskKind
 import com.codync.android.core.ThreadGroupKind
 import com.codync.android.core.ThreadGrouping
 import com.codync.android.core.ThreadMark
 import com.codync.android.core.ThreadOrigin
+import com.codync.android.core.ThreadReference
 import com.codync.android.core.ThreadRow
-import com.codync.android.core.TaskKind
+import com.codync.android.core.ThreadSections
 import com.codync.android.core.WorkStatus
 import com.codync.android.core.WorkTask
 import com.codync.android.core.fill
 import com.codync.android.core.folded
 import com.codync.android.core.foldedPlans
+import com.codync.android.core.inPlaces
 import com.codync.android.core.mark
+import com.codync.android.core.rows
 import com.codync.android.core.threadMatches
 import com.codync.android.core.threadSections
 import com.codync.android.design.*
+import com.kyant.shapes.RoundedRectangle
 
-/** A bot in the Threads list, with its computer's state. */
-internal class WorkingBot(val state: AppState, val bot: Bot) {
-    val on: BotOn get() = BotOn(state.computer.id, bot.id)
-}
-
-/** A page pushed over the Threads list. */
-internal sealed interface ThreadsRoute
-
-/** A thread open over the Threads tab: [computerId]'s bot [botId]'s (or its box without a bot's) task [taskId]. */
-internal data class ThreadRef(val computerId: String, val botId: String, val taskId: String) : ThreadsRoute
-
-/** The page a new thread starts from, which its thread chat replaces once sent. */
-internal data object NewThreadRoute : ThreadsRoute
-
-/**
- * The Threads tab, the desktop's Threads list: every task of [roster]'s bots, what needs the user first, then the plans, then the groups the
- * list's options make (folders and routines' runs, a group per bot, or one per computer), then the rest under Recent,
- * newest first, the last of it on demand. A row is a thread's title and one mark for how it stands; a group's heading folds
- * it (on this device). Tapping a row a thread has or had pushes its thread chat over the list ([open], which [openThread]
- * sets and clears); one with no thread that needs the user opens the chat at its card, any other the bot's details (the
- * box of threads without a bot: nothing, the desktop's). Touching and holding a row offers what its bot's details do.
- * The header's + pushes the page a new thread starts from, which the thread's chat replaces once it starts.
- */
-@Composable internal fun ThreadsView(app: AccountContext, account: () -> Unit, roster: List<WorkingBot>, filter: ComputerFilter, accounts: AccountStore,
-    bottomInset: Dp, open: ThreadsRoute?, openThread: (ThreadsRoute?) -> Unit) {
-    val bots = threadBots(roster)
-    val shown = ComputerSelection(filter.states.map { it.computer.id }, filter.hidden).shown.mapNotNull { id -> filter.states.firstOrNull { it.computer.id == id } }
-    val plains = plainComputers(shown)
-    // A thread that starts once its page was left opens nowhere.
-    val current by rememberUpdatedState(open)
-    // The threads a thread's plan links opened over it (iOS pushes them the same way): Back returns to the one before.
-    var linked by remember(open) { mutableStateOf(emptyList<ThreadRef>()) }
-    val back = { if (linked.isEmpty()) openThread(null) else linked = linked.dropLast(1) }
-    NavStack(listOfNotNull<Any>(ThreadsPage, open) + linked, key = {
-        when (it) {
-            is ThreadRef -> "${it.computerId}/${it.botId}/${it.taskId}"
-            NewThreadRoute -> "new"
-            else -> "threads"
-        }
-    }, pop = back) { page ->
-        when (page) {
-            is ThreadRef -> ThreadPage(page, roster, accounts, openLinked = { bot, task ->
-                val stack = listOfNotNull(open as? ThreadRef) + linked
-                linked = openPlanLink(bot, task, stack, page.copy(taskId = task)).drop(1)
-            }, back = back)
-            NewThreadRoute -> NewThreadPage(bots, plains, filter.states, app.lastNewThread, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
-            else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plains.isNotEmpty(), openThread)
-        }
-    }
-}
-
-private data object ThreadsPage
-
-/** A thread chat pushed over the list, with its bot's details over it on demand (the desktop's panel). */
-@Composable private fun ThreadPage(ref: ThreadRef, roster: List<WorkingBot>, accounts: AccountStore, openLinked: (Bot, String) -> Unit, back: () -> Unit) {
-    val of = roster.firstOrNull { it.state.computer.id == ref.computerId && it.bot.id == ref.botId }
-    val store = accounts.store(ref.computerId)
-    // Its computer or bot gone meanwhile: nothing to show.
-    LaunchedEffect(of == null || store == null) { if (of == null || store == null) back() }
-    if (of == null || store == null) return
-    var details by remember(ref) { mutableStateOf<DetailsRequest?>(null) }
-    var viewing by remember(ref) { mutableStateOf<OpenArtifact?>(null) }
-    // It draws over the whole app, so it closes with the tab, as a sheet does (a notification opens another bot's chat on the Bots tab).
-    val onScreen = LocalTabShown.current
-    LaunchedEffect(onScreen) { if (!onScreen) viewing = null }
-    // The box of threads without a bot has no details.
-    ThreadChat(of.bot, ref.taskId, of.state, store, inDetails = false, openDetails = if (of.bot.plain) null else { request -> details = request },
-        openArtifact = { viewing = it }, openThread = { openLinked(of.bot, it) }, back = back, openChat = { store.openChat(of.bot, it) })
-    CodyncSheet(details, { details = null }) { request ->
-        BotDetailsView(of.bot, request, of.state, store, openCard = null) { viewing = it }
-    }
-    ArtifactLayer(viewing) { open -> ArtifactViewer(open, of.bot, of.state, store) { viewing = null } }
-}
+/** How long nobody touches the open list before it catches up with what came and moved meanwhile. */
+private const val REST_MILLIS = 10_000L
 
 /** How the thread list is laid out, kept on this device; and whether all of Recent shows. */
 @Stable private class ThreadListLayout(private val context: Context) {
@@ -172,63 +103,59 @@ private data object ThreadsPage
     }
 }
 
-/** Where the list's rows lead: their threads open over it ([openThread]). Stop and Cut in [ask] first, Rename asks for a [name]. */
-private class ThreadRowActions(val accounts: AccountStore, private val openThread: (ThreadRef) -> Unit, val ask: (WorkQuestion) -> Unit, val name: (Naming) -> Unit) {
-    fun show(of: WorkingBot, task: WorkTask) = openThread(ThreadRef(of.state.computer.id, of.bot.id, task.id))
+/** Where the list's rows lead: to the page beside it, which the [drawer] then makes way for. Stop and Cut in [ask] first, Rename asks for a [name]. */
+private class ThreadRowActions(val accounts: AccountStore, private val drawer: Drawer, val ask: (WorkQuestion) -> Unit, val name: (Naming) -> Unit) {
+    fun show(of: WorkingBot, task: WorkTask) = leave { accounts.show(of.thread(task)) }
+
+    fun leave(open: () -> Unit) {
+        drawer.close(DrawerEnd.Row)
+        open()
+    }
 
     /** Its thread; a task without one its bot's chat where it needs the user, else the bot's details. The box of threads without a bot has neither. */
     fun open(of: WorkingBot, task: WorkTask, store: AppStore) = when {
         task.thread != null -> show(of, task)
         of.bot.plain -> {}
-        task.status == WorkStatus.NeedsYou -> store.openCard(of.bot.id, task)
-        else -> store.openDetails(of.bot.id)
+        task.status == WorkStatus.NeedsYou -> leave { store.openChat(of.bot, task) }
+        else -> leave { store.openDetails(of.bot.id) }
     }
 }
 
 /**
- * The list under the tab's header: every task of [roster]'s bots as the filter menu lays them out ([threadListLines]). What a search finds,
- * threads by title or bot, is flat and newest first.
+ * The thread list in the [drawer] (iOS `ThreadListView`): every task of [roster]'s bots as the filter menu lays them out ([threadListLines]),
+ * under a bar like the bot list's. [chosen] shows on the page beside it; [start], none while no computer can, opens a new one there. What a
+ * search finds, threads by title or bot, is flat and newest first.
  */
-@Composable private fun ThreadsList(app: AccountContext, account: () -> Unit, roster: List<WorkingBot>, filter: ComputerFilter, accounts: AccountStore, bottomInset: Dp,
-    shown: List<AppState>, startsThreads: Boolean, openThread: (ThreadsRoute) -> Unit) {
+@Composable internal fun ThreadListView(app: AccountContext, account: () -> Unit, roster: List<WorkingBot>, shown: List<AppState>, filter: ComputerFilter,
+    accounts: AccountStore, drawer: Drawer, chosen: ThreadReference?, start: (() -> Unit)?) {
     val context = LocalContext.current
     val layout = remember { ThreadListLayout(context) }
+    val search = rememberDrawerSearch(drawer, DrawerList.Threads)
     var question by remember { mutableStateOf<WorkQuestion?>(null) }
     var naming by remember { mutableStateOf<Naming?>(null) }
-    val actions = remember(accounts, openThread) { ThreadRowActions(accounts, openThread, { question = it }, { naming = it }) }
-    // Saveable: kept while a page pushed over the list is open, so Back returns to the search, as on iOS.
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val place = rememberLazyListState()
-    ReturnsToStart { place.animateScrollToItem(0) }
+    val actions = remember(accounts, drawer) { ThreadRowActions(accounts, drawer, { question = it }, { naming = it }) }
+    val sections = threadsInPlace(roster, shown, filter.hidden, layout, drawer.shows(DrawerList.Threads))
+    val words = search.query.trim()
     LoadsFirstOlderThreads(shown, accounts)
-    // The Bots tab's stage: the list scrolls under the glass header, softly blurred at the top.
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
-        // The Bots tab's header: the title over how the shown computers are connected, then the computers to show, Search and New thread.
-        val summary = connectionSummary(shown)
-        ListHeader({ AccountSwitcherButton(app, account) }, tr("Threads"), TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, { searching = false; query = "" },
-            Modifier.statusBarsPadding()) {
+        DrawerHeader(app, account, "Threads", shown, search, "Search") {
             ComputerFilterHeader(filter.states, filter.hidden, filter.setHidden, filter.reconnect, filter.manage, layoutOptions(layout) + botStatusOption(shown, accounts))
-            HeaderButton("magnifyingglass", "Search") { searching = true }
-            if (startsThreads) HeaderButton("plus", "New thread") { openThread(NewThreadRoute) }
+            HeaderButton("magnifyingglass", "Search", action = search::open)
+            HeaderButton("plus", "New thread", enabled = start != null) { start?.invoke() }
         }
     }) {
-        // An empty search keeps the list, as on the iPhone.
-        val words = query.trim()
-        if (searching && words.isNotEmpty()) key(words) {
+        val place = rememberLazyListState()
+        if (words.isNotEmpty()) key(words) {
             // Each search from its top; the list is where it was once it ends.
             val found = threadMatches(roster, WorkingBot::bot, WorkingBot::key, words, WorkingBot::showsStatus).map { ThreadListLine.Row("found", it) }
             if (found.isEmpty()) EmptyState("magnifyingglass", "No results", Modifier.fillMaxSize())
-            else ThreadLines(found, rememberLazyListState(), top, bottomInset, layout, actions)
-        } else if (roster.any { it.bot.work.isNotEmpty() }) {
-            val sections = remember(roster, layout.grouping, layout.byActivity) {
-                threadSections(roster, WorkingBot::bot, WorkingBot::key, { it.state.hostName }, layout.grouping, layout.byActivity, WorkingBot::showsStatus)
-            }
+            else ThreadLines(found, rememberLazyListState(), top, chosen, layout, actions)
+        } else if (sections.rows.isNotEmpty()) {
             val lines = threadListLines(sections, layout.folded, counted = layout.grouping == ThreadGrouping.Status, layout.showsAll)
-            ThreadLines(lines, place, top, bottomInset, layout, actions, roster.sumOf { it.bot.work.size }) { shown.forEach { accounts.store(it.computer.id)?.loadOlderThreads() } }
-        } else EmptyState("checklist", "No threads right now", Modifier.fillMaxSize(), message = "Tasks your bots work on show up here.")
+            ThreadLines(lines, place, top, chosen, layout, actions, sections.rows.size) { shown.forEach { accounts.store(it.computer.id)?.loadOlderThreads() } }
+        } else NoThreads(waits = shown.any(AppState::awaitsBots), Modifier.fillMaxSize())
     }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
@@ -236,6 +163,27 @@ private class ThreadRowActions(val accounts: AccountStore, private val openThrea
 
 private val WorkingBot.key: String get() = "${state.computer.id}/${bot.id}"
 private val WorkingBot.showsStatus: Boolean get() = state.showsBotThreadStatus
+
+/**
+ * The threads as the [layout] puts them. While the list [isShown] they keep their places under the finger, what comes and moves shows once
+ * nobody has touched it for a while, and only what the user changes at once.
+ */
+@Composable private fun threadsInPlace(roster: List<WorkingBot>, shown: List<AppState>, hidden: String, layout: ThreadListLayout, isShown: Boolean): ThreadSections<WorkingBot> {
+    val held = remember { HeldRows<ThreadSections<WorkingBot>> { now, held -> now.inPlaces(held) } }
+    var rests by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isShown) {
+        if (isShown) while (true) {
+            AppTouches.awaitIdle(REST_MILLIS)
+            rests++
+        }
+    }
+    val now = remember(roster, layout.grouping, layout.byActivity) {
+        threadSections(roster, WorkingBot::bot, WorkingBot::key, { it.state.hostName }, layout.grouping, layout.byActivity, WorkingBot::showsStatus)
+    }
+    if (isShown) return held.inPlace(now, listOf(layout.grouping, layout.byActivity, hidden, shown.map { it.showsBotThreadStatus }, rests))
+    held.release()
+    return now
+}
 
 /** The first page of each computer's older threads, again whenever a computer starts them over. */
 @Composable private fun LoadsFirstOlderThreads(shown: List<AppState>, accounts: AccountStore) {
@@ -260,7 +208,7 @@ private fun layoutOptions(layout: ThreadListLayout): List<MenuItem> {
 }
 
 /**
- * *Show bot threads' status* (iOS `ThreadsTab.botStatus`), for the shown online computers that keep it (hosts before it don't): the
+ * *Show bot threads' status* (iOS `ThreadListView.botStatus`), for the shown online computers that keep it (hosts before it don't): the
  * computer keeps it, so it reaches every device of the account.
  */
 private fun botStatusOption(shown: List<AppState>, accounts: AccountStore): List<MenuItem> {
@@ -274,10 +222,11 @@ private fun botStatusOption(shown: List<AppState>, accounts: AccountStore): List
 }
 
 /** [lines] under the bar, which ends [top] and its own height below the screen's; at their end [loadMore] asks for threads older than the [held] ones. */
-@Composable private fun ThreadLines(lines: List<ThreadListLine>, place: LazyListState, top: Dp, bottom: Dp, layout: ThreadListLayout,
+@Composable private fun ThreadLines(lines: List<ThreadListLine>, place: LazyListState, top: Dp, chosen: ThreadReference?, layout: ThreadListLayout,
     actions: ThreadRowActions, held: Int = 0, loadMore: (() -> Unit)? = null) {
     val isShown = LocalTabShown.current
-    LazyColumn(Modifier.fillMaxSize(), place, PaddingValues(start = Space.s8, end = Space.s8, top = top + GLASS_HEADER_HEIGHT + Space.s6, bottom = bottom)) {
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LazyColumn(Modifier.fillMaxSize(), place, PaddingValues(start = Space.s8, end = Space.s8, top = top + GLASS_HEADER_HEIGHT + Space.s6, bottom = bottom + Space.s24)) {
         // The list holds on to its first line: this one stays, so what comes in over the others shows.
         item("start") {}
         items(lines, key = ThreadListLine::key) { line ->
@@ -286,7 +235,7 @@ private fun botStatusOption(shown: List<AppState>, accounts: AccountStore): List
                 is ThreadListLine.Label -> if (line.count == null) RosterLabel(line.title, moves) else StatusLabel(line.title, line.count, moves)
                 is ThreadListLine.Group -> GroupHeading(line, moves) { layout.toggle(line.group.key) }
                 is ThreadListLine.Plans -> PlansHeading(line, moves) { layout.toggle(line.group.plansKey) }
-                is ThreadListLine.Row -> ThreadRowItem(line, actions, moves)
+                is ThreadListLine.Row -> ThreadRowItem(line, line.row.of.isIn(chosen, line.row.task), actions, moves)
                 is ThreadListLine.Gap -> Spacer(moves.height(Space.s8))
                 ThreadListLine.More -> Text(tr("Show more"), moves.plainButton { layout.showsAll = true }.inRow().wrapContentHeight(), style = Type.body, color = Palette.tertiary)
             }
@@ -344,15 +293,16 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
 
 /**
  * One thread: the agent it runs on, its title (a routine's run: when it started) and its one mark at the end ([mark]: none for one a bot
- * started unless its computer shows bot threads' status). One with a dot has a heavier title.
+ * started unless its computer shows bot threads' status). The one [chosen], which has a ground, and one with a dot have a heavier title.
  */
-@Composable private fun ThreadRowItem(line: ThreadListLine.Row, actions: ThreadRowActions, modifier: Modifier) {
+@Composable private fun ThreadRowItem(line: ThreadListLine.Row, chosen: Boolean, actions: ThreadRowActions, modifier: Modifier) {
     val row = line.row
     val (of, task) = row
     val store = actions.accounts.store(of.state.computer.id) ?: return
+    val ground = if (chosen) Modifier.background(Palette.fieldStrong, RoundedRectangle(Radius.m)) else Modifier
     // The row is one element, so UI tests find its mark by the row.
-    Row(modifier.contextActions(onClick = { actions.open(of, task, store) }, items = threadRowMenu(of, task, store, actions))
-        .semantics { testTagsAsResourceId = true }.testTag(row.mark?.accessibilityId ?: "thread-row").inRow()
+    Row(modifier.then(ground).contextActions(onClick = { actions.open(of, task, store) }, items = threadRowMenu(of, task, store, actions))
+        .semantics { testTagsAsResourceId = true; if (chosen) selected = true }.testTag(row.mark?.accessibilityId ?: "thread-row").inRow()
         .padding(start = if (line.under == null) 0.dp else GROUP_INDENT), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
         // Its place is kept without one, so titles line up.
@@ -364,7 +314,7 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
         }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Text(if (line.under == ThreadGroupKind.Routine) appFormat().separator(task.createdAt) else task.title, Modifier.weight(1f, fill = false),
-                style = if (task.dot != null) Type.body.semibold else Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = if (chosen || task.dot != null) Type.body.semibold else Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             task.fallback?.let { FallbackMark(it.headBack) }
         }
         task.pr?.let { PullRowMark(it) }
@@ -383,10 +333,10 @@ private val GROUP_INDENT = GROUP_FACE + Space.s8
     return {
         threadMenuItems(task, bot, ThreadMenuActions(enabled = state.actualConnection is LinkState.Ready && workKey(bot.id) !in state.busy,
             openThread = { actions.show(of, task) }.takeIf { task.thread != null },
-            openChat = { store.openChat(bot, task) },
+            openChat = { actions.leave { store.openChat(bot, task) } },
             rename = { actions.name(Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) }) }.takeIf { state.renamesThreads },
             routineRunsTalk = state.routineRunsTalk, openLink = { uri.open(it, OutboundLink.PullRequest) },
-            run = { store.runWork(it, task, bot, actions.ask) { store.openDetails(bot.id, DetailsTab.Settings) } },
+            run = { store.runWork(it, task, bot, actions.ask) { actions.leave { store.openDetails(bot.id, DetailsTab.Settings) } } },
             switchBack = switchBack, home = state.home) { clipboard.setPrimaryClip(ClipData.newPlainText("Codync", it)) })
     }
 }

@@ -88,14 +88,15 @@ class NewThreadDraftTest {
      */
     private fun withScoutAndPacer(test: (AppStore, AppStore) -> Unit) = compose.withPreviewAccounts(previewComputer, other) { accounts ->
         val (scouts, pacers) = listOf(previewComputer, other).map { requireNotNull(accounts.store(it.id)) }
+        // As from another tab: what the test before this one picked is gone.
+        compose.runOnUiThread { accounts.leaveThreads(); accounts.startThread() }
         compose.setContent {
+            val app by accounts.state.collectAsState()
             val states = listOf(scouts to "Scout", pacers to "Pacer").map { (store, bot) ->
                 store.state.collectAsState().value.copy(actualConnection = LinkState.Ready(HostRoute.Direct), bots = listOf(Bot(bot, bot)), busy = busy)
             }
-            Hosted {
-                NewThreadPage(states.map { WorkingBot(it, it.bots.single()) }, states.filter { it.computer.id in plains }, states, last = null, accounts,
-                    back = {}, opened = {})
-            }
+            val starts = ThreadStarts(states.map { WorkingBot(it, it.bots.single()) }, states.filter { it.computer.id in plains })
+            Hosted { NewThreadPage(app.copy(lastNewThread = null), starts, states, accounts, ChatOnTabs({}), typing = false, typed = {}) }
         }
         test(scouts, pacers)
     }

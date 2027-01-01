@@ -155,6 +155,11 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
         ?.takeIf { it.size == 2 }?.let { (computer, bot) -> ShownChat(computer, bot) }
     internal fun saveLastBot(chat: ShownChat) = write(AtomicFile(File(directory, "last-bot")), "${chat.computerId}/${chat.botId}".toByteArray())
 
+    /** What the Threads tab opens with (iOS `lastThread`, `startsThread`). */
+    internal fun threads(): KeptThreads = AtomicFile(File(directory, "threads-tab.json")).takeIf { it.baseFile.exists() }
+        ?.let { json.decodeFromString<KeptThreads>(it.readFully().toString(Charsets.UTF_8)) } ?: KeptThreads()
+    internal fun saveThreads(kept: KeptThreads) = write(AtomicFile(File(directory, "threads-tab.json")), json.encodeToString(kept).toByteArray())
+
     /** The computer whose lead "Talk to Codync" calls; none is Automatic. */
     fun shortcutLead(): String? = File(directory, "shortcut-lead").takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
     fun saveShortcutLead(id: String?) {

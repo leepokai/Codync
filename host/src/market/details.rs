@@ -63,7 +63,7 @@ impl SignIn {
 /// Connector `id`'s page. Starts it to list its tools (as `connectorVerify` does); a start that fails is the
 /// page's `error`, not this call's.
 pub async fn details(store: &Store, id: &str, port: u16) -> Result<Value> {
-    if let Some(toolkit) = id.strip_prefix(composio::PREFIX) {
+    if let Some(toolkit) = composio::toolkit_of(store, id)? {
         let app = composio::connections(store)?
             .into_iter()
             .find(|c| c.toolkit == toolkit)

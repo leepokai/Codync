@@ -26,10 +26,11 @@ class BotsTabChatsTest {
         val second = computer("second", Bot("mini"))
         val early = listOf(computer("first", done = false), second)
         assertNull("the first computer still sends its bots", early.firstBot(shown))
-        assertTrue(early.waitsForBots(null))
+        assertTrue(early.waitsForBots(null, shown))
+        assertEquals("nor is one waited for that the list leaves out", ShownChat("second", "mini"), early.firstBot(listOf("second")))
+        assertFalse(early.waitsForBots(null, listOf("second")))
         val first = computer("first", Bot("old", lastAt = 1), Bot("new", lastAt = 2))
         assertEquals(ShownChat("first", "new"), listOf(first, second).firstBot(shown))
-        assertEquals("the list leaves the first out", ShownChat("second", "mini"), listOf(first, second).firstBot(listOf("second")))
         // A pinned bot stands above the other computers' too.
         assertEquals(ShownChat("second", "mini"), listOf(first, computer("second", Bot("mini", pinned = true))).firstBot(shown))
         assertEquals("every bot hidden", ShownChat("second", "away"), listOf(computer("first"), computer("second", Bot("away", hidden = true))).firstBot(shown))
@@ -42,10 +43,10 @@ class BotsTabChatsTest {
             for (first in listOf(failed, failed.showing(LinkState.Connecting))) {
                 val states = listOf(first, computer("second", Bot("mini")))
                 assertEquals(ShownChat("second", "mini"), states.firstBot(shown))
-                assertFalse(states.waitsForBots(null))
+                assertFalse(states.waitsForBots(null, shown))
             }
             val back = failed.showing(LinkState.Ready(HostRoute.Direct))
-            assertTrue("it answered: its bots are on their way", listOf(back).waitsForBots(null))
+            assertTrue("it answered: its bots are on their way", listOf(back).waitsForBots(null, shown))
         }
     }
 
@@ -60,7 +61,7 @@ class BotsTabChatsTest {
         assertFalse(listOf(computer("first", Bot("mine"), link = offline)).isGone(own))
         val syncing = listOf(computer("first", Bot("other"), done = false))
         assertFalse("its computer may yet send it", syncing.isGone(own))
-        assertTrue(syncing.waitsForBots(own))
+        assertTrue(syncing.waitsForBots(own, shown))
         for (states in listOf(listOf(computer("first", Bot("other"))), listOf(computer("first", Bot("mine", deleted = true))),
             listOf(computer("first", done = false, link = offline)), listOf(computer("second", Bot("mine"))))) assertTrue(states.isGone(own))
     }

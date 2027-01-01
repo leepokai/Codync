@@ -1,13 +1,15 @@
 //! Own a program's descendants (an agent's, a dev server's) even after its leader exits or its owner unwinds.
 
 #[cfg(unix)]
+pub use super::process_table::{list_processes, tree};
+#[cfg(unix)]
 use super::process_unix::{Tree, end_groups, in_session};
 #[cfg(unix)]
 pub(crate) use super::process_unix::{
     boot, end_session, end_tree, retain_running, sessions_in, started, starts_in, starts_within,
 };
 #[cfg(unix)]
-pub use super::process_unix::{end_sessions_under, list_processes, session, sessions_under};
+pub use super::process_unix::{end_sessions_under, session, sessions_under};
 #[cfg(windows)]
 pub use super::process_windows::list_processes;
 #[cfg(unix)]
@@ -40,27 +42,14 @@ const CONSOLE_HOST: &str = "conhost.exe";
 /// What Codync runs an agent's command line in: `cmd` on Windows, bubblewrap for a sandboxed bot on Linux.
 const WRAPPERS: [&str; 2] = ["cmd.exe", "bwrap"];
 
-/// One process in an agent's tree: on Windows its job, on Unix what `ps` lists under it.
-#[derive(Clone)]
+/// One process in an agent's tree: on Windows its job, on Unix what runs under it.
+#[derive(Clone, Debug, Default)]
 pub struct JobProcess {
     pub pid: u32,
     pub parent: u32,
     pub name: String,
-}
-
-/// Rows of `ps -o pid=,ppid=,comm=`; a name may hold spaces.
-pub fn parse_ps(listed: &str) -> Vec<JobProcess> {
-    listed
-        .lines()
-        .filter_map(|line| {
-            let mut fields = line.trim_start().splitn(2, char::is_whitespace);
-            let pid = fields.next()?.parse().ok()?;
-            let mut fields = fields.next()?.trim_start().splitn(2, char::is_whitespace);
-            let parent = fields.next()?.parse().ok()?;
-            let name = fields.next().unwrap_or_default().trim().to_owned();
-            Some(JobProcess { pid, parent, name })
-        })
-        .collect()
+    /// What it was started with, its own name first. Only a Unix [`tree`] has it.
+    pub args: Vec<String>,
 }
 
 /// Everything under `leader` in `rows`, without it.
@@ -535,7 +524,7 @@ mod tests {
     use super::*;
 
     fn process(pid: u32, parent: u32, name: &str) -> JobProcess {
-        JobProcess { pid, parent, name: name.to_owned() }
+        JobProcess { pid, parent, name: name.to_owned(), ..JobProcess::default() }
     }
 
     /// Codync's MCP servers and its adapter are one program: only where it runs tells them apart.
@@ -703,12 +692,12 @@ mod tests {
             .filter_map(|e| e.ok()?.file_name().to_str()?.strip_prefix("kept.")?.parse().ok())
             .collect();
 
-        end_sessions_under(leader, &kept).await.expect("ps runs");
+        end_sessions_under(leader, &kept).await.expect("its processes are listed");
         assert!(wait_for(&|| file("ended")).await, "the turn's command still runs");
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(!file("lost"), "the earlier command or the MCP server was ended");
 
-        end_sessions_under(leader, &[]).await.expect("ps runs");
+        end_sessions_under(leader, &[]).await.expect("its processes are listed");
         process.kill().await;
         let _ = std::fs::remove_dir_all(dir);
     }

@@ -14,7 +14,7 @@ Click a connector in your library (on a phone, tap it; in the terminal, press �
 
 ### Reconnect a connector
 
-If a connector's sign-in ends, or its service refuses the key you saved (for example, the key was revoked or expired), the connector says **Reconnect so bots can use it** in your library and on its page, instead of looking fine. Choose **Reconnect**: a connector you signed in to opens its sign-in page again, and one that uses a key asks for the new value, then checks that it works. A connector with nothing to sign in to shows **Check again** instead.
+If a connector's sign-in ends, or its service refuses the key you saved (for example, the key was revoked or expired), the connector says **Reconnect so bots can use it** in your library and on its page, instead of looking fine. Choose **Reconnect**: a connector you signed in to opens its sign-in page again, and one that uses a key asks for the new value, then checks that it works. A connector with nothing to sign in to shows **Check again** instead. In a narrow desktop window, a row with **Reconnect** has little room and can cut the connector's name short; click the row to see the whole name on its page.
 
 ## Add a connector from the registry
 
@@ -59,19 +59,37 @@ Everything you enter is saved on that computer only. A command or URL can't reus
 
 ## Apps through Composio
 
-Composio is in the featured connectors. Add it and sign in to your Composio account; no API key is needed. Your bots can then find and connect apps through Composio's own tools.
+Composio is in the featured connectors. Add it and sign in to your Composio account; no API key is needed. Your bots can then find and connect apps such as Gmail or Slack through Composio's own tools. If a bot needs an app before you've added Composio, it asks you to connect Composio with a card in the chat.
 
-If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`.
+If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`. A card that's already asking you to connect Composio only takes the one from the featured connectors: ask the bot again and it uses yours, and the old card expires after 24 hours.
+
+If you used Composio in an old version of Codync, this computer may still have a Composio API key saved. Bots then ask for each app with its own card ([below](/docs/connectors-and-skills#when-a-bot-asks-you)). If Composio no longer accepts that key, you can't complete those cards or remove the apps connected with it, and no app has a place to enter a new one. To clear that key and its apps, and nothing else you saved, run this on that computer, as the user who runs Codync there, while Codync is running. If you installed it [on a port other than 19222](/docs/linux-servers#install), use that port in the command.
+
+**macOS and Linux:**
+
+```sh
+curl http://127.0.0.1:19222/api/setComposioKey -d '{"key":""}' \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $(cat ~/.codync/token)"
+```
+
+**Windows (PowerShell):**
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:19222/api/setComposioKey -Method Post -Body '{"key":""}' `
+  -ContentType application/json -Headers @{Authorization = "Bearer $(Get-Content ~/.codync/token)"}
+```
+
+The answer says `configured` is `false`. After that, bots ask for Composio itself. If it says `invalid token` instead, the Codync on that port is another user's, and nothing was cleared.
 
 ## When a bot asks you
 
 A bot can search the registry and ask you to connect something. The request shows up as a card in the chat:
 
 - **Connect a connector:** press **Connect**. The connector's page opens as if you'd picked it in Extensions; press **Connect** there. When it's done, the connector is turned on for that bot and the bot is told.
-- **Connect an app:** the card shows the app's name and logo (such as Gmail or Slack). Press **Connect** to sign in to it through Composio (see [Apps through Composio](/docs/connectors-and-skills#apps-through-composio)); the card then says **Connected**.
+- **Connect an app:** apps such as Gmail or Slack connect through Composio, so the card asks for **Composio** if it isn't set up on this computer, or not turned on for the bot. Press **Connect** and sign in to Composio once. The bot then connects the app itself and gives you the app's sign-in page if it needs one (see [Apps through Composio](/docs/connectors-and-skills#apps-through-composio)). If you added Composio with a consumer key and Composio no longer accepts it, the card has a field for a new key. On a computer that still has a Composio API key saved from an old version of Codync, the card shows the app's name and logo instead, and **Connect** signs in to that app.
 - **Provide a secret:** the card names the connector and the field the bot needs. Type the value (or a 1Password `op://` reference) and press **Connect**. The value goes to that connector, is saved on the computer, and never appears in the conversation or reaches the bot.
 
-The cards themselves hold no credentials. You can answer them in the iPhone app, the desktop app, or the terminal UI (pick the card and press ↵). A request can be answered for 24 hours; after that, ask the bot for a new one. If you remove a connector, the requests that were waiting for it, including one to install it, close and read **Cancelled**. If you want it after all, ask the bot for a new request.
+The cards themselves hold no credentials. You can answer them in the phone apps, the desktop app, or the terminal UI (pick the card and press ↵). A card in a thread works the same way: once it's done, the thread carries on, even if its work had already ended. A request can be answered for 24 hours; after that, ask the bot for a new one. If you remove a connector, the requests that were waiting for it, including one to install it, close and read **Cancelled**. If you want it after all, ask the bot for a new request.
 
 ## Where credentials are kept
 

@@ -114,9 +114,11 @@ class WorkWordsTest {
         assertEquals(BotLine(BotLineKind.Working, "2 working"), botLine(bot(work = box.take(2)), english))
         assertEquals(BotLine(BotLineKind.Waiting, "3 waiting"), botLine(bot(work = box.drop(2)), english))
         assertEquals(BotLine(BotLineKind.Waiting, "3 等待中"), botLine(bot("failed", work = box.drop(2)), traditional))
-        // Then a last turn that failed.
-        assertEquals(BotLine(BotLineKind.Failed, "Something went wrong"), botLine(bot("failed", work = listOf(task(WorkStatus.Done))), english))
-        // Nothing going on: the row is its name.
+        // Then the last words of a turn that failed.
+        assertEquals(BotLine(BotLineKind.Failed, "You: Write the notes"),
+            botLine(bot("failed", work = listOf(task(WorkStatus.Done))).copy(lastMessage = "You: **Write** the notes", lastMine = true), english))
+        assertEquals(BotLine(BotLineKind.Failed, "Something went wrong"), botLine(bot("failed"), english))
+        // Nothing going on.
         assertNull(botLine(bot(), english))
         assertNull(botLine(bot(work = listOf(task(WorkStatus.Done), task(WorkStatus.Stopped))), english))
     }

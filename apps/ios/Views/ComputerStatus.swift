@@ -4,14 +4,17 @@ import SwiftUI
 
 extension BotStore {
     /// One short line for a computer's connection, used next to its name.
-    var statusText: String {
+    var statusText: String { statusUnlessOnline ?? "Online" }
+
+    /// What the bot list says beside the name: that it is online only the symbol of its route shows.
+    var statusUnlessOnline: String? {
         if isUpdating { return "Updating…" }
         if isWaking { return "Waking the computer…" }
         if isAsleep { return "Sleeping · wakes when you message" }
         return switch connection {
         case .online where isCloudUpdating: "Updating…"
         case .online where mismatch != nil: "Needs update"
-        case .online: "Online"
+        case .online: nil
         case .connecting: "Connecting…"
         case .computerOffline where cloudHosting?.state == .failed: "Cloud computer failed"
         case let .computerOffline(lastSeen, _): lastSeen.map { "Offline · seen \(RelativeTime.day($0))" } ?? "Offline"
@@ -35,12 +38,21 @@ extension AccountStore {
         if case .unauthorized = store.connection { return store.statusText }
         return isStale(store.computer.id) ? "Older copy of this computer · \(store.statusText)" : store.statusText
     }
+}
 
-    /// What the bot list says beside the computer's name: nothing while it answers, or is asked for the first time.
-    func trouble(_ store: BotStore) -> String? {
-        switch store.connection {
-        case .online where store.mismatch == nil, .connecting where !store.isUpdating: nil
-        default: statusText(store)
+/// How the phone reaches a computer right now: a subtle icon, direct Wi-Fi/LAN or the encrypted relay.
+struct RouteIcon: View {
+    let route: HostRoute?
+    var cloud: URL?
+
+    var body: some View {
+        switch route {
+        case .direct:
+            Image(systemName: "wifi").accessibilityLabel(L10n.tr("Wi-Fi or Tailscale"))
+        case .relay:
+            Image(systemName: "cloud").accessibilityLabel(L10n.tr(RelayCopy.through(cloud: cloud)))
+        case nil:
+            EmptyView()
         }
     }
 }

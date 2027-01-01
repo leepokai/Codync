@@ -72,14 +72,17 @@ internal val AppState.unreachable: Boolean get() =
 internal val AppState.canReconnect: Boolean get() = unreachable && !connection.unauthorized && (connection as? LinkState.Failed)?.refusal == null
 
 /** One short line for the computer's connection, next to its name (iOS `BotStore.statusText`); [day] writes when it was last seen. */
-internal fun statusText(state: AppState, day: (Long) -> String): String = if (state.isUpdating) "Updating…" else when (val link = state.connection) {
-    is LinkState.Ready -> if (state.mismatch != null) state.updateWord else "Online"
+internal fun statusText(state: AppState, day: (Long) -> String): String = state.statusUnlessOnline(day) ?: "Online"
+
+/** What the bot list says beside the name: that it is online only the symbol of its route shows (iOS `BotStore.statusUnlessOnline`). */
+internal fun AppState.statusUnlessOnline(day: (Long) -> String): String? = if (isUpdating) "Updating…" else when (val link = connection) {
+    is LinkState.Ready -> if (mismatch != null) updateWord else null
     LinkState.Connecting -> "Connecting…"
-    is LinkState.ComputerOffline -> if (state.isWaking) "Waking the computer…" else state.cloud?.offlineText ?: link.lastSeenAt?.let { "Offline · seen ${day(it)}" } ?: "Offline"
+    is LinkState.ComputerOffline -> if (isWaking) "Waking the computer…" else cloud?.offlineText ?: link.lastSeenAt?.let { "Offline · seen ${day(it)}" } ?: "Offline"
     is LinkState.Failed -> when {
         link.unauthorized -> link.message
-        state.mismatch != null -> "Needs update"
-        else -> state.cloud?.offlineText ?: "Can't reach"
+        mismatch != null -> "Needs update"
+        else -> cloud?.offlineText ?: "Can't reach"
     }
 }
 
@@ -93,10 +96,6 @@ internal val AppState.runWaits: Boolean get() = workflows.any { it.needsYou }
 /** The status line in Computer management: one that's offline while its new identity is around says so. */
 internal fun computerStatusText(state: AppState, stale: Boolean, day: (Long) -> String): String =
     if (stale && !state.connection.unauthorized) "Older copy of this computer · ${statusText(state, day)}" else statusText(state, day)
-
-/** What the bot list says beside the computer's name: nothing while it answers, or is asked for the first time (iOS `AccountStore.trouble`). */
-internal fun AppState.trouble(stale: Boolean, day: (Long) -> String): String? =
-    if (outOfReach(day) == null || connection == LinkState.Connecting && !isUpdating) null else computerStatusText(this, stale, day)
 
 /** A word for the link: the computer filter's rows and the chat header. */
 internal fun connectionLabel(state: AppState): String = when (val link = state.connection) {

@@ -64,7 +64,7 @@ The client tries direct connectivity before falling back to Cloudflare. Successf
 
 1. Start with one paired computer and confirm its bot list loads.
 2. On the phone, disable Wi-Fi and use cellular. Disable a VPN/Tailscale route to this computer for this scenario. Leave the host online.
-3. Check the route in the app: the symbol under the bot's name at the top of a chat (a cloud is the relay, which VoiceOver and TalkBack read as “Connected through Cloudflare”; the Wi-Fi symbol is direct), or the word after the number of bots on the computer's card in Computer management (*Cloudflare* or *Wi-Fi/Tailscale*). The bot list doesn't say it. Require **relay** rather than direct or loopback; correlate host logs if the UI cannot establish the route.
+3. Check the computer's connection route in the app. The cloud icon means relay (accessibility label: “Through the encrypted relay”); the Wi-Fi icon means direct. Require **relay** rather than direct or loopback; correlate host logs if the UI cannot establish the route.
 4. Send a harmless prompt, observe streamed state and the final reply, then close/reopen the app and confirm the transcript catches up without duplicate entries.
 5. Return to Wi-Fi and repeat; record whether the route changes. A direct result is valid for the direct scenario only.
 

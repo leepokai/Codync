@@ -84,7 +84,7 @@ Files go both ways: users attach them, and bots share what they made.
   bot-shared one, which is how the terminal downloads it. Dragging a file onto the terminal pastes its path, which becomes an attachment (⌫ on
   an empty draft removes the last one), in a chat or while writing to a thread that takes files; sent files show as `▤ name size` lines. It uploads with the
   same `upload` chunks.
-- A files-only message previews as file names (`lastMessage`).
+- A files-only message previews in the roster as its file names.
 
 ## The camera card
 

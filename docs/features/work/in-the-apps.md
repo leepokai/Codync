@@ -88,7 +88,7 @@ bot's Details. With no work anywhere it says `No work`, and an open page closes 
 
 **A roster row's line** is the most pressing thing (`rosterLine`, `botLine` on Android): what the chat waits for,
 **Needs you** for a task's card, what the chat does, `2 working · 3 waiting`. With none of them the desktop and the
-terminal show the last message; the phones say *Something went wrong* after a failed turn, else nothing
+terminal show the last message; the phones do only after a failed turn, and say what a bot is until its first message
 ([the bot list](../../design/ui-conventions/phone-navigation.md#the-bot-list)).
 
 **Away from the chat** a client follows `bot.outside` ([outside the chat](../work.md#outside-the-chat)), and the chat's

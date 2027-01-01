@@ -8,7 +8,7 @@ import { api, attach, openDetails, rosterRow, sandbox, typeMessage } from './san
 // a used-up quota moves the bot on to its next agent, and words that blame no provider leave it where it is
 // (docs/features/agent-fallback/error-words.md).
 
-type Bot = { id: string; agentStep?: unknown; resting?: { reason: string }[] }
+type Bot = { id: string; agentStep?: unknown; resting?: { reason: string; model?: string | null }[] }
 
 /** Says "Hello" to a new bot whose own agent, `backend`, answers with an error that holds `words` alone, and who has a
  * Codex fallback. Both are played by the scripted agent, under a command of this test's own: an agent that rests does so
@@ -56,4 +56,47 @@ test('words that blame no provider keep the bot on its agent, and its chat shows
     expect({ agentStep: agentStep ?? null, resting: resting ?? [] }, 'it stays on its own agent, which rests for nothing').toEqual({ agentStep: null, resting: [] })
     await page.screenshot({ path: 'test-results/fallback-words-stayed.png' })
   })
+})
+
+// OpenRouter's words where some credit is left, only too little for the tokens an agent asks for each time.
+const TOO_DEAR = 'This request requires more credits, or fewer max_tokens. You requested up to 32000 tokens, but can only afford 1200.'
+
+test('a model too dear for the credit left rests alone: the login goes on with a cheaper one, for every bot', async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const on = (model: string) => ({ backend: 'kimi', command: `${agent('primary')} ${stamp}`, model, modelOptions: {} })
+  const codex = { backend: 'codex', command: `${agent('standin')} ${stamp}`, model: null, modelOptions: {} }
+  const bots: string[] = []
+  const add = async (name: string, model: string, fallbacks: object[]) => {
+    const { bot } = await api<{ bot: Bot }>(page, 'createBot', { name, ...on(model), connectors: [], skills: [], notify: false, fallbacks })
+    bots.push(bot.id)
+    return bot.id
+  }
+  const [dear, cheap] = [`Dear model e2e ${stamp}`, `Cheap model e2e ${stamp}`]
+  const chat = page.getByRole('log', { name: 'Messages' })
+  const sayHello = async (name: string) => {
+    await rosterRow(page, name).click()
+    await typeMessage(page, 'Hello')
+    await expect(chat.getByText('primary answered')).toBeVisible({ timeout: 30_000 })
+    await expect(chat.getByText('standin answered')).toHaveCount(0)
+  }
+  try {
+    const id = await add(dear, 'big', [on('small'), codex])
+    await add(cheap, 'small', [codex])
+    writeFileSync(join(sandbox().home, 'bots', id, 'workspace', 'primary.error_once.json'), JSON.stringify({ code: -32603, message: TOO_DEAR }))
+
+    await sayHello(dear)
+    await expect(chat.locator('.switch-divider')).toHaveText(/Kimi Code · big.*Kimi Code · small.*Out of credits/)
+    const { bot } = await api<{ bot: Bot }>(page, 'updateBot', { id })
+    expect(bot.resting?.map((r) => [r.model, r.reason])).toEqual([['big', 'outOfCredits']])
+    const panel = await openDetails(page, 'Settings')
+    await expect(panel.getByText('Using Kimi Code · small while Kimi Code · big is out of credits')).toBeVisible()
+    await page.screenshot({ path: 'test-results/fallback-words-too-dear.png' })
+
+    await sayHello(cheap)
+    await expect(chat.locator('.switch-divider')).toHaveCount(0)
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
 })

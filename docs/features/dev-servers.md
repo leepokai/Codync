@@ -167,11 +167,12 @@ measures how often this happens; an idle stop that ended one all the same shows 
 ## Tests
 
 `host/tests/dev_server_e2e.rs` runs on every system host CI does, and walks the table above: its Unix-only parts are a
-crashed host's leftover process, an agent stopped after a routine's run (Windows can't tell that fixture from one with
-a server, see `background_work`) and a process list that can't be read. `apps/desktop/e2e/dev-servers.spec.ts` and
-`apps/maestro/dev-servers.yaml` walk the clients; `apps/maestro/details-width.yaml` and the spec's many-ports case check
-that a server on nine ports never widens the page (on the desktop its row stays one line). `apps/desktop/e2e/title-bar.spec.ts` and a test in
-`host/src/tui/view/chat.rs` check that a long name in the title lies over nothing beside it.
+crashed host's leftover process and an agent stopped after a routine's run (Windows can't tell that fixture from one
+with a server, see `background_work`). `apps/desktop/e2e/dev-servers.spec.ts` and `apps/maestro/dev-servers.yaml` walk
+the clients, the spec also with a server its agent left running; `apps/maestro/details-width.yaml` and the spec's
+many-ports case check that a server on nine ports never widens the page (on the desktop its row stays one line).
+`apps/desktop/e2e/title-bar.spec.ts` and a test in `host/src/tui/view/chat.rs` check that a long name in the title lies
+over nothing beside it.
 
 ## Later
 

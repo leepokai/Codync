@@ -29,11 +29,16 @@ val LocalSwipeKeeper = staticCompositionLocalOf<SwipeKeeper?> { null }
 /** A swipe that starts here while [keeps] is this view's own, never the page's (iOS `keepsSwipes`). */
 @Composable fun Modifier.keepsSwipes(keeps: () -> Boolean = { true }): Modifier {
     val keeper = LocalSwipeKeeper.current ?: return this
-    val now by rememberUpdatedState(keeps)
-    return pointerInput(keeper) {
+    return asFingerLands { if (keeps()) keeper.keeps = true }
+}
+
+/** Runs [say] as a finger comes down here: what listens above this view hears the finger first, and asks a moment later. */
+@Composable internal fun Modifier.asFingerLands(say: () -> Unit): Modifier {
+    val now by rememberUpdatedState(say)
+    return pointerInput(Unit) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
-            if (now()) keeper.keeps = true
+            now()
         }
     }
 }

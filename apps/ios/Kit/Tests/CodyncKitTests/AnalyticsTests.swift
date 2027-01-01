@@ -379,4 +379,7 @@ import Testing
     let moved = AnalyticsEvent.chatPictureMoved(.unknown)
     #expect(moved.name == "chat_picture_moved")
     #expect(String(decoding: try encoder.encode(moved.properties), as: UTF8.self) == #"{"size":"unknown"}"#)
+    let stayed = AnalyticsEvent.keyboardStayed(.drag)
+    #expect(stayed.name == "keyboard_stayed")
+    #expect(String(decoding: try encoder.encode(stayed.properties), as: UTF8.self) == #"{"by":"drag"}"#)
 }

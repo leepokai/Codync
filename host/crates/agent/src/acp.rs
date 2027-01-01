@@ -187,6 +187,13 @@ struct Waiter {
     compaction: Option<kimi::Asked>,
 }
 
+impl Waiter {
+    /// For the answer to `method` with `params`, which goes to `answer`.
+    fn of(method: &str, params: &Value, answer: oneshot::Sender<Result<Value, Value>>) -> Self {
+        Self { answer, prompt: method == "session/prompt", compaction: kimi::Asked::by(method, params) }
+    }
+}
+
 /// What the reader of an agent's output remembers from one line to the next.
 #[derive(Default)]
 struct Heard {
@@ -528,9 +535,7 @@ impl Acp {
     pub async fn send(&self, method: &str, params: Value) -> Result<Answer> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
-        let waiter =
-            Waiter { answer: tx, prompt: method == "session/prompt", compaction: kimi::Asked::by(method, &params) };
-        self.pending.locked().insert(id, waiter);
+        self.pending.locked().insert(id, Waiter::of(method, &params, tx));
         let turn = if opens_session(method) { self.opening.locked().take() } else { None };
         let answer = Answer { id, pending: self.pending.clone(), rx: Some(rx), _turn: turn };
         self.write(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).await?;

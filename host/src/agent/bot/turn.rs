@@ -4,7 +4,7 @@ use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
 use super::opening::Opened;
-use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
+use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Reacted, Seg, SegKind};
 use crate::analytics::{self, AlertSkip, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::team::{Hold, conclusion};
@@ -754,9 +754,7 @@ impl Actor {
             }
             // Stopped by Send now: the message going out next is what the user sees, not a line drawn under it (a
             // Stop or Remove since took it back).
-            _ if self.stop_requested
-                && self.stopped_for_message
-                && self.queue.iter().any(|q| matches!(q, Queued::User { .. })) => {}
+            _ if self.stop_requested && self.stopped_for_message && self.message_waits() => {}
             // A stopped turn says so even when its agent still ended it normally: its reply is withheld above.
             (_, "cancelled") | (Err(_), _) => self.say_stopped(),
             (Ok(_), _) if self.stop_requested => self.say_stopped(),
@@ -888,7 +886,7 @@ impl Actor {
         self.wait_for_sign_in(goes_on.as_ref());
         self.hub.end_turn(&self.cfg.id);
         // A room turn's news comes from the group once the room is done (see `group`).
-        let more = self.queue.iter().any(|q| matches!(q, Queued::User { .. }));
+        let more = self.message_waits();
         // It held back its only answer, a reaction: it said nothing, so there is nothing to tell either.
         let held_back = final_text.is_none() && matches!(reacted, Reacted::Refused);
         // A turn the host started that found nothing worth saying (a follow-up's `(pass)`): the same.

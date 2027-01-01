@@ -6,7 +6,7 @@
 //! else still runs. A side's fork on a page is a thread in this: its question waits on that work, and its agent's own turn
 //! is one of its round's (`chat::rounds`), or is stopped once that round is over.
 
-use super::cmd::{HostTurn, Queued};
+use super::cmd::HostTurn;
 use super::{Actor, Done, inflight};
 use crate::analytics::{self, Event as Analytics};
 use crate::chat::rounds;
@@ -185,6 +185,11 @@ impl Actor {
         self.agent_turn.is_some() || !self.hub.runtime(&self.cfg.id).background.is_empty()
     }
 
+    /// The agent is to begin a turn by itself from now on, within [`own_turn_wait`].
+    pub(super) fn expect_own_turn(&mut self) {
+        self.own_turn_due = Some(Instant::now() + own_turn_wait());
+    }
+
     /// Whether the agent is about to begin a turn by itself, about work that just ended.
     pub(super) fn owes_own_turn(&self) -> bool {
         self.own_turn_due.is_some_and(|due| Instant::now() < due)
@@ -254,7 +259,7 @@ impl Actor {
             // Its own chat may be free for the rebase then. A turn that runs answers what ended in it, unless it is a
             // compaction, which that turn follows.
             if answered && (self.turn.is_none() || self.compacting.is_some()) {
-                self.own_turn_due = Some(Instant::now() + own_turn_wait());
+                self.expect_own_turn();
             } else if self.turn.is_none() {
                 self.check_rebase(analytics::RebaseCause::BackgroundEnd).await;
             }
@@ -268,7 +273,7 @@ impl Actor {
         if !answered && !self.held() {
             work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundStopped);
         } else {
-            self.own_turn_due = Some(Instant::now() + own_turn_wait());
+            self.expect_own_turn();
         }
     }
 
@@ -297,7 +302,7 @@ impl Actor {
         } else if self.held() {
             // Asked once what it waits for came.
         } else if self.awaits_background().await {
-            self.own_turn_due = Some(Instant::now() + own_turn_wait());
+            self.expect_own_turn();
         } else {
             self.own_turn_due = None;
             work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundEnded);
@@ -318,7 +323,7 @@ impl Actor {
         if over && in_chat && !stopped && !self.cfg.is_thread() {
             self.ending = Ending::NextWaits;
             // A rebase, which would stop the agent, waits for it too.
-            self.own_turn_due = Some(Instant::now() + own_turn_wait());
+            self.expect_own_turn();
         }
     }
 
@@ -435,14 +440,13 @@ impl Actor {
     /// The agent begins a turn by itself in the running one. A message sent between two of them may wait for one more,
     /// never for a second.
     pub(super) fn count_passed_message(&mut self) {
-        if !self.queue.iter().any(|q| matches!(q, Queued::User { .. })) || self.turns_held_stop().is_some() {
+        if !self.message_waits() || self.turns_held_stop().is_some() {
             return;
         }
         self.passed_message += 1;
         if self.passed_message == 2 {
             tracing::warn!(bot = %self.cfg.id, "a message waits while the agent goes on by itself");
-            let chat = if self.cfg.is_thread() { "thread" } else { "bot" };
-            let properties = json!({"agent": self.cfg.backend, "chat": chat});
+            let properties = json!({"agent": self.cfg.backend, "chat": self.cfg.chat_kind()});
             let properties = properties.as_object().cloned().unwrap_or_default();
             analytics::capture(&self.hub, Analytics::OwnTurnBeforeMessage, properties);
         }

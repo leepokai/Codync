@@ -7,7 +7,7 @@ mod unneeded;
 
 pub use unneeded::{agent_changed, watch};
 
-use super::requests::{MAX_AGE, RequestKind, RequestStatus};
+use super::requests::{self, MAX_AGE, RequestKind, RequestStatus};
 use crate::{
     LockExt,
     agent::{
@@ -183,16 +183,8 @@ fn post(
     };
     if let Some(card) = hub.store.pending_sign_ins(backend)?.into_iter().find(mine) {
         let mut data = card.data.clone();
-        let mut ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
-        let held = ids.len();
-        for id in entries {
-            if !ids.iter().any(|v| v == id.as_str()) {
-                ids.push(json!(id));
-            }
-        }
-        if ids.len() > held {
+        if requests::hold(&mut data, entries) {
             data["text"] = HOLDING.into();
-            data["connectionRequest"]["entryIds"] = Value::Array(ids);
         }
         // A thread's card is the task's it works on now (the next task joins the thread).
         if let Some(task) = task {
@@ -311,9 +303,8 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Resul
         let mut data = card.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
         hub.set_entry(&card.id, &data).ok_or_else(|| anyhow!("could not complete the sign-in request"))?;
-        let ids = data["connectionRequest"]["entryIds"].as_array().cloned().unwrap_or_default();
         // One card's messages that can't go out don't keep the next card's from going.
-        if let Err(error) = send_again(hub, ids.iter().filter_map(Value::as_str)) {
+        if let Err(error) = send_again(hub, requests::held(&card)) {
             tracing::warn!(card = card.id, error = format!("{error:#}"), "couldn't send held messages again");
         }
     }

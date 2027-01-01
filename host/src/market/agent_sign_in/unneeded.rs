@@ -10,13 +10,13 @@ use crate::agent::{fallback, login_profiles::Login};
 use crate::analytics::{self, Event};
 use crate::chat::{group::chats, work};
 use crate::hub::Hub;
-use crate::market::requests::{RequestStatus, end};
+use crate::market::requests::{self, RequestStatus, end};
 use crate::routines::setup::Via;
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use crate::workflows::worker;
 use anyhow::Result;
 use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -89,14 +89,9 @@ impl Card {
         if self.needed(store, |_| None) { Stage::Recovered } else { found }
     }
 
-    /// The messages it holds.
-    fn held(&self) -> impl Iterator<Item = &str> {
-        self.entry.data["connectionRequest"]["entryIds"].as_array().into_iter().flatten().filter_map(Value::as_str)
-    }
-
-    /// Whether one of them still goes out once the user has signed in.
+    /// Whether a message it holds still goes out once the user has signed in.
     fn holds(&self, store: &Store) -> Result<bool> {
-        for id in self.held() {
+        for id in requests::held(&self.entry) {
             if goes_out(store, id)?.is_some() {
                 return Ok(true);
             }
@@ -232,7 +227,7 @@ fn let_go(hub: &Hub, unneeded: impl Fn(&Card) -> Result<Option<Stage>>) -> Vec<S
         }
         let props = Map::from_iter([("agent".into(), json!(card.login.backend)), ("stage".into(), json!(stage))]);
         analytics::capture(hub, Event::StaleSignInCard, props);
-        Ok(card.held().map(str::to_owned).collect())
+        Ok(requests::held(&card.entry).map(str::to_owned).collect())
     };
     let waiting = hub.store.every_pending_sign_in().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read the sign-in cards");
@@ -256,6 +251,7 @@ mod tests {
     use crate::market::agent_sign_in::invite;
     use crate::market::agent_sign_in::tests::{own, thread_card};
     use crate::store::{EntryKind, Lane};
+    use serde_json::Value;
 
     // Agents Codync doesn't know, so an answer changes no sign-in state, which is the process's.
 

@@ -79,24 +79,21 @@ import UIKit
     func forgetComputer() { accounts.forget(computer.id) }
 }
 
-/// A page of the tabs, the sheet over it, and how tall the top of each is: a point, and the bar where there is one.
-@MainActor @Observable private final class SheetOverPage {
-    var opened = false
-    var page: CGFloat?
-    var sheet: CGFloat?
+/// A page and one pushed over it, and how tall the top of each is: a point, and the bar where there is one.
+@MainActor @Observable private final class Tops {
+    var pushed = false
+    var first: CGFloat?
+    var second: CGFloat?
 }
 
-private struct PageWithSheet: View {
-    @Bindable var place: SheetOverPage
+private struct TwoPages: View {
+    @Bindable var tops: Tops
 
     var body: some View {
-        top { place.page = $0 }
-            .codyncSheet(isPresented: $place.opened, stack: .own) {
-                // As a bot's details have a thread, and the thread a conversation: on a page pushed in the sheet.
-                NavigationStack(path: .constant([1])) {
-                    Color.clear.navigationDestination(for: Int.self) { _ in top { place.sheet = $0 } }
-                }
-            }
+        NavigationStack {
+            top { tops.first = $0 }
+                .navigationDestination(isPresented: $tops.pushed) { top { tops.second = $0 } }
+        }
     }
 
     private func top(_ measured: @escaping (CGFloat) -> Void) -> some View {
@@ -151,19 +148,20 @@ private struct PageWithSheet: View {
         #expect(other.accounts.call == nil && other.engines[0].ended)
     }
 
-    @Test func aSheetLeavesTheBarToThePageUnderIt() async throws {
+    /// A bot's details push its thread, and that a conversation, in the sheet's own stack.
+    @Test(arguments: [false, true]) func everyPageHasTheBarAndNoneInASheet(inSheet: Bool) async {
         let phone = await CallingPhone()
         defer { phone.close() }
         phone.call("b1")
-        let place = SheetOverPage()
+        let tops = Tops()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        window.rootViewController = UIHostingController(rootView: PageWithSheet(place: place).environment(phone.accounts))
+        window.rootViewController = UIHostingController(rootView: TwoPages(tops: tops).environment(\.inSheet, inSheet).environment(phone.accounts))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        #expect(await until(10) { (place.page ?? 0) > 1 })
-        place.opened = true
-        #expect(await until(10) { place.sheet != nil })
-        #expect(place.sheet == 1)
+        func isRight(_ top: CGFloat?) -> Bool { inSheet ? top == 1 : (top ?? 0) > 1 }
+        #expect(await until(10) { isRight(tops.first) })
+        tops.pushed = true
+        #expect(await until(10) { isRight(tops.second) })
     }
 
     @Test func aProvidersVoiceThatFailsHandsOverToThePhonesOwnStillMuted() async throws {

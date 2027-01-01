@@ -52,9 +52,10 @@ struct ConversationList: View {
     @State private var pull = PullToRefresh()
     @Environment(\.tabRowRoom) private var tabRowRoom
     @Environment(\.keyboardIsUp) private var keyboardIsUp
+    @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
 
-    /// Nobody, where nothing gives way: without the row, or with a keyboard in its place.
-    private var told: Binding<Bool>? { keyboardIsUp || tabRowRoom == 0 ? nil : readsBack }
+    /// Nobody, where nothing gives way: without the row, with a keyboard in its place, or with VoiceOver, for which it stays where it was heard.
+    private var told: Binding<Bool>? { keyboardIsUp || tabRowRoom == 0 || hasVoiceOver ? nil : readsBack }
 
     var body: some View {
         // The list itself stays inside the safe area (so its rows never see one) and reaches out past it. Its

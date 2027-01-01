@@ -25,7 +25,7 @@ How the iPhone and Android apps are moved around in, one section for each part a
 A chat or a thread moved more than 26 back, over 90 from its end, sends the row away and the message box down by its 52, for a taller page to read on: the box then ends 28 above the end of an iPhone's screen, 16 where the phone keeps nothing free there. Moved 26 down again, at its newest message, with a keyboard or with another tab, the row is back (`ReadingBack` on both phones).
 
 - **The conversation stays**: only the box moves, over the same end of the list, so nothing shifts under the finger. *Jump to latest* comes down with the box.
-- **Only the reader's own way counts.** A row that gets its height moves the list too, and a reply that grows its end; counted, they had the row come and go under a resting finger. Nor does an iPhone's list count that springs back from a pull past its first message, nor a scroll by VoiceOver or TalkBack, for which the tabs stay where they were heard (not yet walked with either).
+- **Only the reader's own way counts.** A row that gets its height moves the list too, and a reply that grows its end; counted, they had the row come and go under a resting finger. Nor does an iPhone's list count that springs back from a pull past its first message. With VoiceOver or TalkBack on, the row stays where it was heard, whatever scrolls.
 - **A page over the chat brings the row back, a sheet leaves it away.** A thread opened from a chat is a page on the iPhone and a sheet on Android, so the two differ once it closes (from the code, not yet walked).
 - **A Maestro flow** that scrolled a chat back scrolls on a little before it taps a tab (`apps/maestro/tab-start.yaml`).
 

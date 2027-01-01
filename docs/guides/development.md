@@ -156,6 +156,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Cloud | `cd cloud && npm ci && npm test && npm run typecheck`; integration checks: [Cloudflare testing](cloudflare-testing.md) | Node and npm; CI uses Node 24 |
 | Cloud integration | `cd cloud && env -u CODYNC_CLOUD npm run e2e` | Built host; see [Cloudflare testing](cloudflare-testing.md) |
 | APNs relay | `cd relay && npm ci && npm test && npm run typecheck` | Separate package from `cloud/` |
+| Website | `cd web && npm ci && npm run lint && npm run check:docs` | Node |
 | Dependency vulnerabilities | `git ls-files \| grep -E '(Cargo\.lock\|package-lock\.json\|Package\.resolved\|bun\.lock)$' \| sed 's/^/--lockfile=/' \| xargs osv-scanner scan source --config=osv-scanner.toml` | `brew install osv-scanner`. Fix with the smallest upgrade (in range, then an `overrides` entry or `cargo update -p`); what can't be fixed yet goes in the root `osv-scanner.toml` with a reason and an `effectiveUntil` date |
 
 The macOS helper's socket lifecycle and candidate rule checks run without capture permissions:

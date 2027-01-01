@@ -10,6 +10,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkflowTest {
+    @Test
+    fun `older hosts keep retry on the latest failure unless explicitly refused`() {
+        val step = WorkflowStep(id = "s", nodeId = "a", status = "failed")
+        val run = WorkflowRunDetail(id = "r", status = "failed", steps = listOf(step))
+        assertTrue(run.canRetry(step))
+        val next = step.copy(id = "next", canRetry = false)
+        val updated = run.copy(steps = listOf(step, next))
+        assertFalse(updated.canRetry(step))
+        assertFalse(updated.canRetry(next))
+    }
+
     @Test fun `search finds workflows by title or id prefix and keeps them all for a blank query`() {
         val list = listOf(WorkflowSummary("a1b2", "Nightly build"), WorkflowSummary("c3d4", "Release notes"))
         assertEquals(list, workflowMatches(list, " "))

@@ -76,7 +76,7 @@ public struct ChatView: View {
         let shown = revealed?.step == findReveal ? nil : find?.index(in: matches).map { matches[$0] }
         return transcript(items, shown: shown)
         .background(Palette.background)
-        .pageEnd(onRow: tabs != nil, readsBack: tabs?.readsBack, spacing: nil) {
+        .safeAreaInset(edge: .bottom) {
             VStack(spacing: Space.s6) {
                 if let mismatch = model.mismatch {
                     // Nothing sent now could be read on the other side.
@@ -92,13 +92,14 @@ public struct ChatView: View {
                     BrowserCapsuleSlot(id: botId, name: bot?.name ?? "") {
                         Composer(botId: botId, replyingTo: $replyingTo,
                                  queued: model.messages(botId).hidingCalls().queue(working: busy),
-                                 onCall: startCall, onInterrupt: interruptCall)
+                                 onCall: startCall, onInterrupt: interruptCall, bottom: tabs == nil ? Space.s16 : Space.s8)
                     }
                     ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
                 }
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
+            .overTabs(room: tabs?.room, readsBack: tabs?.readsBack)
         }
         .overlay(alignment: .top) {
             VStack(spacing: Space.s4) {
@@ -288,9 +289,9 @@ public struct ChatView: View {
         accounts.startCall(reference)
     }
 
-    /// Calls the bot, while this phone is on no call.
+    /// Calls the bot, but not while this phone is on a call with it; one with another bot ends first.
     private var startCall: (() -> Void)? {
-        guard accounts.call == nil, let bot, bot.ownedBy == nil else { return nil }
+        guard accounts.call?.bot != reference, let bot, bot.ownedBy == nil else { return nil }
         return { accounts.startCall(reference) }
     }
 
@@ -480,15 +481,18 @@ public struct ChatView: View {
 public struct ChatOnTabs {
     /// Whether a page opened from the chat stands over it, for the tabs' row to give way. Set to false, that page closes.
     let covered: Binding<Bool>
-    /// Whether its conversation is read back, for the row to give way.
+    /// Whether its conversation is read back, for the row to give way too.
     let readsBack: Binding<Bool>
     /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
+    /// What the tabs' row takes over the chat's end.
+    let room: CGFloat
 
-    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, returns: Int = 0) {
+    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, returns: Int = 0, room: CGFloat) {
         self.covered = covered
         self.readsBack = readsBack
         self.returns = returns
+        self.room = room
     }
 }
 
@@ -786,7 +790,7 @@ extension ChatView {
         return ConversationList(rows: rows, following: $following, reveal: reveal, nearTop: { showEarlier() }, refresh: {
             model.restartStream()
             _ = try? await model.ready()
-        })
+        }, readsBack: tabs?.readsBack)
     }
 
     private var moreOnComputer: Bool {

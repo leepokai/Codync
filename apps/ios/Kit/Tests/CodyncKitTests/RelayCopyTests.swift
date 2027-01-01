@@ -19,6 +19,7 @@ struct RelayCopyTests {
         #expect(RelayCopy.host(of: URL(string: "https://[2001:db8::1]:8443")) == "[2001:db8::1]:8443")
         #expect(RelayCopy.host(of: URL(string: "https://[2001:db8::1]")) == "[2001:db8::1]")
         #expect(RelayCopy.connected(cloud: cloud) == "Connected through Private relay (relay.example.com)")
+        #expect(RelayCopy.through(cloud: cloud) == "Through Private relay (relay.example.com)")
         #expect(RelayCopy.routeTitle(.cloudflareFirst, cloud: cloud) == "Private relay (relay.example.com), then Wi-Fi or Tailscale")
         #expect(RelayCopy.routeShortTitle(.cloudflareFirst, cloud: cloud) == "Private relay first")
         #expect(RelayCopy.routeLabel(.relay, cloud: cloud) == "Private relay (relay.example.com)")

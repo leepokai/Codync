@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onSizeChanged
@@ -237,8 +238,10 @@ private class RosterBlock(private val context: Context, val key: String, private
     }
     val lines = if (isShown && !loose) {
         held.inPlace(now, listOf(search, movingComputer, grouped, collapsed, folded, openHidden, byStatus, workflows.map(ListLine::key), blocks.map(ListBlock::arrangement),
-            scopes.values.map { it.roster.reorder.order }, rests))
+            scopes.values.map { it.roster.reorder.moves }, rests))
     } else now.also { held.release() }
+    val rows = lines.filterIsInstance<ListLine.Row>().groupBy(ListLine.Row::scope)
+    for ((name, scope) in scopes) scope.roster.reorder.let { reorder -> reorder.held = rows[name].orEmpty().map { reorder.key(it.item.bot) } }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
@@ -409,38 +412,54 @@ private fun sharedItems(bot: Bot, id: String, store: AppStore, actions: RosterAc
 )
 
 /**
- * Drag-to-reorder for the roster (iOS `List.onMove`): long-press a row, then move it. The order
- * shown follows the finger until the host's synced order catches up.
+ * Drag-to-reorder for the roster (iOS `List.onMove`): long-press a row, then move it, or TalkBack's steps. A move starts from the
+ * order the list shows, and what it makes of it shows until the host's synced order catches up.
  */
-private class RosterReorder {
+internal class RosterReorder {
     var roster: List<Bot> = emptyList()
     /** What tells [roster]'s bots apart: the id, or in the merged list `MergedBot.key`. */
     var key: (Bot) -> String = Bot::id
     /** With Group by status on, the status group a bot moves within ([rosterStatus]); none otherwise. */
     var group: (Bot) -> StatusGroup? = { null }
+    /** [roster]'s bots as the list shows them: while it is open its rows keep their places ([HeldRows]). */
+    var held: List<String> = emptyList()
     var save: (List<String>) -> Unit = {}
     var order by mutableStateOf<List<String>?>(null)
+    /** Counts the places the user moved a bot, each of which shows at once in a list that keeps its rows. */
+    var moves by mutableIntStateOf(0)
+        private set
     var dragged by mutableStateOf<String?>(null)
     var offset by mutableFloatStateOf(0f)
     val heights = mutableMapOf<String, Int>()
     private val handles = mutableMapOf<String, ContextDrag>()
     private val synced: List<String> get() = roster.map(key)
+    private val standing: List<String> get() = order ?: heldOrder(roster, held, key, group)
 
     fun shown(bots: List<Bot>): List<Bot> {
         val ids = order ?: return bots
         // Dropped and synced: the host's order is the one to show again.
         if (dragged == null && ids == synced) { order = null; return bots }
-        return ids.mapNotNull { id -> bots.firstOrNull { key(it) == id } } + bots.filter { key(it) !in ids }
+        return bots.inOrder(ids)
     }
 
+    private fun List<Bot>.inOrder(ids: List<String>) = ids.mapNotNull { id -> firstOrNull { key(it) == id } } + filter { key(it) !in ids }
+
     /** One place up (-1) or down (+1), TalkBack's way to reorder; false when there's no place to go. */
-    fun step(id: String, offset: Int): Boolean = moved(roster, id, offset, key, group)?.let(save) != null
+    fun step(id: String, offset: Int): Boolean {
+        val stepped = moved(roster.inOrder(standing), id, offset, key, group) ?: return false
+        order = stepped
+        moves++
+        save(stepped)
+        return true
+    }
 
     fun handle(id: String): ContextDrag = handles.getOrPut(id) {
-        ContextDrag(start = { order = order ?: synced; dragged = id; offset = 0f }, move = { step -> offset += step; swap(id) }, end = {
+        var before: List<String>? = null
+        var lifted = emptyList<String>()
+        ContextDrag(start = { before = order; lifted = standing; order = lifted; dragged = id; offset = 0f }, move = { step -> offset += step; swap(id) }, end = {
             val dropped = order
             dragged = null; offset = 0f
-            if (dropped != null && dropped != synced) save(dropped) else order = null
+            if (dropped != null && dropped != lifted) save(dropped) else order = before
         })
     }
 
@@ -452,6 +471,7 @@ private class RosterReorder {
         val height = heights[swapped[bots.indexOfFirst { key(it) == id }]] ?: return
         if (kotlin.math.abs(offset) < height / 2f) return
         order = swapped
+        moves++
         offset -= direction * height
     }
 }
@@ -475,6 +495,17 @@ internal fun moved(roster: List<Bot>, id: String, offset: Int, key: (Bot) -> Str
 }
 
 private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section == other.section)
+
+/**
+ * [roster] with the bots that move among each other ([moved]) in the order they are [held] in on the screen, one the list doesn't show yet
+ * after them; which places are theirs stays the user's own.
+ */
+internal fun heldOrder(roster: List<Bot>, held: List<String>, key: (Bot) -> String = Bot::id, group: (Bot) -> StatusGroup? = { null }): List<String> {
+    val places = held.withIndex().associate { (place, id) -> id to place }
+    val lane = { bot: Bot -> Triple(bot.band, bot.section.takeUnless { bot.pinned }, group(bot)) }
+    val waiting = roster.groupBy(lane).mapValues { (_, bots) -> bots.map(key).sortedBy { places[it] ?: Int.MAX_VALUE }.iterator() }
+    return roster.map { waiting.getValue(lane(it)).next() }
+}
 
 @Composable private fun BotRowItem(bot: Bot, owner: Owner, drag: ContextDrag?, step: (Int) -> Boolean, sections: List<String>, actions: RosterActions, chosen: Boolean) {
     val state = owner.state
@@ -534,6 +565,12 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
     }
 }
 
+/** The bot's newest message as the list shows it: the user's own says so in the app's language. */
+internal fun Bot.lastLine(translate: (String) -> String): String? {
+    val mine = lastMessage?.takeIf { lastMine && it.startsWith("You: ") } ?: return lastMessage
+    return fill(translate("You: {text}"), "text" to mine.removePrefix("You: "))
+}
+
 /** The first non-empty line, without Markdown markers (CodyncKit `MessagePreview`). */
 internal fun messagePreview(text: String): String {
     val first = text.lines().map(String::trim).firstOrNull(String::isNotEmpty).orEmpty()
@@ -560,17 +597,18 @@ internal fun messagePreview(text: String): String {
     }
 }
 
-/** The account capsule: who's signed in, opening the Account sheet. */
-@Composable internal fun AccountSwitcherButton(state: AccountContext, open: () -> Unit) {
+/** The account capsule: who's signed in, opening the Account sheet; in a [tight] bar without its arrow. */
+@Composable internal fun AccountSwitcherButton(state: AccountContext, open: () -> Unit, tight: Boolean = false) {
     val (source, pressed) = rememberPress()
     val account = state.account.current?.title ?: tr("Local pairing")
     val label = tr("Account")
     Row(Modifier.height(44.dp).glass(Capsule(), pressed = pressed)
         .clickable(source, null, role = Role.Button, onClick = open)
         .semantics { contentDescription = label; stateDescription = account }
-        .padding(start = Space.s8, end = Space.s12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
+        .padding(start = Space.s8, end = if (tight) Space.s8 else Space.s12),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s4)) {
         AccountAvatar(state, 30.dp)
-        Symbol("chevron.down", size = 21.dp, tint = Palette.secondary)
+        if (!tight) Symbol("chevron.down", size = 21.dp, tint = Palette.secondary)
     }
 }
 

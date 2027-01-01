@@ -4,6 +4,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
+import com.codync.android.core.VersionRefusal
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -62,6 +63,20 @@ class BotsTabChatsTest {
         assertTrue(syncing.waitsForBots(own))
         for (states in listOf(listOf(computer("first", Bot("other"))), listOf(computer("first", Bot("mine", deleted = true))),
             listOf(computer("first", done = false, link = offline)), listOf(computer("second", Bot("mine"))))) assertTrue(states.isGone(own))
+    }
+
+    @Test fun aChatSaysWhichOtherComputersNeedAnUpdateAndOnceThatThisAppDoes() {
+        val old = computer("first", link = LinkState.Failed("Update Codync on that computer.", 426, VersionRefusal(null, null)))
+        val refused = LinkState.Failed("Update Codync to keep using it.", 426)
+        val newer = listOf(computer("second", link = refused), computer("third", link = refused))
+        val all = listOf("first", "second", "third", "fourth")
+        val told = { states: List<AppState>, shown: List<String>, own: String? -> states.outdated(shown, own).map { it.computer.id } }
+        val states = listOf(old) + newer + computer("fourth")
+        assertEquals("no chat says any of it", listOf("first", "second", "third"), told(states, all, null))
+        assertEquals(listOf("first", "second", "third"), told(states, all, "fourth"))
+        assertEquals("the box's place has its own", listOf("second", "third"), told(states, all, "first"))
+        assertEquals("the box's place has this app's", listOf("first"), told(states, all, "second"))
+        assertEquals("the list leaves the first out", listOf("second", "third"), told(states, listOf("second", "third", "fourth"), "fourth"))
     }
 
     @Test fun aChatTakesTheTabOrStandsOverTheOneThereAndIsGoneBackToWhereItIsAlready() {

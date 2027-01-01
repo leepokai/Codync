@@ -113,6 +113,19 @@ fn folder_version(hub: &Hub, cfg: &BotConfig, entry: &str) -> Option<(PathBuf, S
     Some((dir, version))
 }
 
+/// The message a rewind goes back to: one of the user's own in `bot`'s chat, still in it.
+pub(super) fn target(hub: &Hub, bot: &str, entry_id: &str) -> Result<Entry> {
+    let entry = hub.store.entry(entry_id);
+    let entry = entry.filter(|e| e.bot_id == bot && e.kind == EntryKind::User.as_str()).ok_or(Refused::NotFound)?;
+    if entry.data["removed"] == true {
+        return Err(Refused::Removed.into());
+    }
+    if entry.data["from"] == "host" {
+        return Err(Refused::NotUsers.into());
+    }
+    Ok(entry)
+}
+
 /// What the rewind dialog offers for `entry` of `cfg`'s chat (`rewindPoint`): whether its folder can go back too.
 pub fn point(hub: &Hub, cfg: &BotConfig, entry: &str) -> bool {
     folder_version(hub, cfg, entry).is_some()
@@ -121,7 +134,7 @@ pub fn point(hub: &Hub, cfg: &BotConfig, entry: &str) -> bool {
 impl Actor {
     /// `Cmd::Rewind`: checks the message, then rewinds, once the running turn (stopped here) has ended.
     pub(super) async fn rewind(&mut self, entry_id: &str, folder: bool, reply: oneshot::Sender<Result<Rewound>>) {
-        let entry = match self.rewind_point(entry_id) {
+        let entry = match target(&self.hub, &self.cfg.id, entry_id) {
             Ok(entry) => entry,
             Err(error) => {
                 self.rewind_failed(&error);
@@ -144,20 +157,6 @@ impl Actor {
         if !running {
             self.finish_rewind().await;
         }
-    }
-
-    /// The message a rewind goes back to: one of the user's own in this chat, still in it.
-    fn rewind_point(&self, entry_id: &str) -> Result<Entry> {
-        let entry = self.hub.store.entry(entry_id);
-        let entry =
-            entry.filter(|e| e.bot_id == self.cfg.id && e.kind == EntryKind::User.as_str()).ok_or(Refused::NotFound)?;
-        if entry.data["removed"] == true {
-            return Err(Refused::Removed.into());
-        }
-        if entry.data["from"] == "host" {
-            return Err(Refused::NotUsers.into());
-        }
-        Ok(entry)
     }
 
     /// The rewind waiting, once no turn runs, nor a compaction in place.
@@ -197,7 +196,7 @@ impl Actor {
     /// The message's text, for the user's message box, and the entries taken back.
     async fn rewound(&mut self, entry: &Entry, from_turn: i64, folder: bool) -> Result<(Rewound, Vec<Entry>)> {
         // The message may have gone meanwhile (a Stop's cancelled message is still there; an unqueue isn't).
-        let entry = self.rewind_point(&entry.id)?;
+        let entry = target(&self.hub, &self.cfg.id, &entry.id)?;
         let removed = self.hub.rewind_entries(&self.cfg.id, entry.seq, from_turn)?;
         let gone: HashSet<&str> = removed.iter().map(|e| e.id.as_str()).collect();
         // Messages that waited after it never go out.

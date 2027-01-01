@@ -934,6 +934,7 @@ pub fn start_script(
     snapshot: &super::model::Graph,
     json_args: bool,
     total: Option<i64>,
+    review: Option<&Value>,
 ) -> Result<String> {
     let run::NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     if let Some(node) = from
@@ -941,7 +942,12 @@ pub fn start_script(
     {
         bail!("That step is not in this workflow");
     }
-    let plan = super::worker::preflight(hub, id, summary)?;
+    let (plan, remember) = if let Some(body) = review {
+        let (plan, binding) = super::worker::authorized(hub, id, summary, body)?;
+        (Some(plan), binding)
+    } else {
+        (super::worker::preflight(hub, id, summary)?, None)
+    };
     let run_id = new_id();
     let now = now_ms();
     hub.store.with_immediate(|tx| {
@@ -957,6 +963,9 @@ pub fn start_script(
             ],
         )?;
         super::results::remember(tx, &run_id, home, summary)?;
+        if let Some(binding) = remember {
+            tx.execute("INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v",params![super::worker::key(id),binding])?;
+        }
         if let Some(plan) = plan {
             tx.execute("INSERT INTO workflow_run_workers(run_id,plan) VALUES(?1,?2)",params![run_id,plan])?;
         }
@@ -982,7 +991,7 @@ mod tests {
     #[test]
     fn the_lead_gets_notifications_even_without_a_current_definition() {
         crate::analytics::tests::queued(|hub| {
-            let lead = serde_json::json!({"id":"lead","name":"Lead","backend":"claude","cwd":"/tmp","lead":true});
+            let lead = serde_json::json!({"id":"lead","name":"Lead","backend":"claude","cwd":"/nowhere","lead":true});
             hub.store.save_bot(&serde_json::from_value(lead).unwrap()).unwrap();
             assert_eq!(super::anchor(hub, &crate::workflows::default_graph()).as_deref(), Some("lead"));
         });

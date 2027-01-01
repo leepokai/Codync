@@ -192,6 +192,8 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
 
     /** Opens [computer]'s store and, in the foreground, its link (iOS `AccountStore.open`). */
     internal suspend fun open(computer: Computer) {
+        // A computer to go on with after the chat's own was removed; one that comes back brings its chat.
+        mutableState.update { it.copy(chats = it.removedChat?.takeIf { gone -> gone.computerId == computer.id }?.let(::listOf) ?: it.chats, removedChat = null) }
         val context = state.value
         val store = AppStore(getApplication(), local, computer, context.contextId, context.generation, contextJob, ::saveComputer, ::openChat, ::publishUsage) { gone ->
             closeThread { it == gone }
@@ -207,6 +209,11 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
     /** Forgets [id] here: its link, mirror and drafts; its bots and chats stay on the computer. */
     internal suspend fun close(id: String) {
         val store = store(id) ?: return
+        // Before its bots go: the Bots tab says what happened to its chat, not that another bot's is asked for.
+        mutableState.update { state ->
+            val own = state.chats.firstOrNull()?.takeIf { it.computerId == id }
+            if (own == null) state else state.copy(chats = emptyList(), removedChat = own)
+        }
         mutableStores.update { list -> list.filter { it.id != id } }
         closeThread { it.computerId == id }
         store.retire()
@@ -273,14 +280,18 @@ class AccountStore(application: Application) : AndroidViewModel(application) {
     /** Puts [chats] on the Bots tab. Its own, the first, is what the next launch opens with. */
     internal fun showChats(chats: List<ShownChat>) {
         val before = state.value.chats.firstOrNull()
-        mutableState.update { it.copy(chats = chats) }
+        mutableState.update { it.copy(chats = chats, removedChat = it.removedChat.takeIf { chats.isEmpty() }) }
         for (store in stores.value) store.select(chats.frontOn(store.id))
-        val own = chats.firstOrNull()?.takeUnless { it.sameBot(before) } ?: return
+        // Two bots' own conversation is only read: the next launch opens the chat before it.
+        val own = chats.firstOrNull()?.takeUnless { it.sameBot(before) || stores.value.map { store -> store.state.value }.bot(it)?.conversation != null } ?: return
         contextScope.launch(Dispatchers.IO) { local.saveLastBot(own) }
     }
 
-    /** Back from a chat opened over the Bots tab's own. */
-    internal fun closeChat() = showChats(state.value.chats.dropLast(1))
+    /** Back from a chat opened over the Bots tab's own, which stays: a second Back can come before the first has closed one. */
+    internal fun closeChat() { if (state.value.chats.size > 1) showChats(state.value.chats.dropLast(1)) }
+
+    /** The Bots tab is left: so are the calls "Talk to Codync" asked for there (iOS `AppStore.tab`). */
+    internal fun dropCallRequests() { for (store in stores.value) store.dropCallRequest() }
 
     /** The Bots tab's chats whose bot is gone close, its own for [first] (iOS `RootView`). Nobody asked for that one, so the tab in front stays. */
     internal fun leaveGone(first: ShownChat?) {

@@ -88,8 +88,15 @@ import Testing
     storage.computers = [computer]
     let launch = { remote in AccountStore(storage: storage, cloud: nil) { BotStore(computer: $0, storage: storage) { _ in remote } } }
     let last = BotReference(accountId: nil, computerId: computer.id, botId: "b1")
-    let first = launch(FakeRemote(.ready(.direct)))
+    let before = FakeRemote(.ready(.direct))
+    let first = launch(before)
+    #expect(await until { await before.subscribed })
+    // A chat made on this phone opens before its computer has sent the bot.
     first.selection = last
+    #expect(storage.lastBot == nil, "it may be a conversation between bots")
+    await before.emit(#"{"type":"hello","hostId":"h1","rev":1}"#)
+    await before.emit(#"{"type":"bot","rev":1,"bot":{"id":"b1","name":"Ada","rev":1}}"#)
+    #expect(await until { storage.lastBot == last })
     first.retire()
 
     let remote = FakeRemote(.ready(.direct))
@@ -97,10 +104,12 @@ import Testing
     defer { next.retire() }
     #expect(next.selection == last)
     #expect(!next.selectionIsGone)
-    // Deleted while the app was closed: the computer lists the bots it has, and this one isn't among them.
+    // Deleted while the app was closed: its computer says so once it is reached.
     #expect(await until { await remote.subscribed })
-    await remote.emit(#"{"type":"hello","hostId":"h1","rev":4,"catchUp":1}"#)
-    await remote.emit(#"{"type":"bot","rev":4,"bot":{"id":"b2","name":"Bo","rev":4}}"#)
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":4,"catchUp":2}"#)
+    await remote.emit(#"{"type":"bot","rev":3,"bot":{"id":"b2","name":"Bo","rev":3}}"#)
+    #expect(!next.selectionIsGone)
+    await remote.emit(#"{"type":"bot","rev":4,"bot":{"id":"b1","deleted":true,"rev":4}}"#)
     #expect(await until { next.selectionIsGone })
 }
 
@@ -113,12 +122,41 @@ import Testing
     return (accounts, storage, suite, computer.id)
 }
 
-@MainActor @Test func aBotThisPhoneDoesntHaveIsGoneOnceItsComputerCantBeReached() async throws {
-    let (accounts, _, suite, computer) = try phone(FakeRemote(.hostOffline(lastSeen: nil)))
+@MainActor @Test func aBotThisPhoneDoesntHaveIsGoneOnceItsComputerCantBeReachedUnlessItWasAskedFor() async throws {
+    let remote = FakeRemote(.hostOffline(lastSeen: nil))
+    let (accounts, _, suite, computer) = try phone(remote)
     defer { accounts.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-    accounts.selection = BotReference(accountId: accounts.accountId, computerId: computer, botId: "b1")
+    let chat = BotReference(accountId: accounts.accountId, computerId: computer, botId: "b1")
+    accounts.selection = chat
     #expect(!accounts.selectionIsGone, "its computer is still being reached")
     #expect(await until(4) { accounts.selectionIsGone })
+    // An alert's chat isn't swapped for another bot's: it waits for its computer to say which bots it has.
+    accounts.show(chat)
+    #expect(!accounts.selectionIsGone)
+    await remote.set(.ready(.direct))
+    #expect(await until(4) { await remote.subscribed })
+    await remote.emit(#"{"type":"hello","hostId":"h1","rev":1,"catchUp":1}"#)
+    await remote.emit(#"{"type":"bot","rev":1,"bot":{"id":"b2","name":"Bo","rev":1}}"#)
+    #expect(await until { accounts.selectionIsGone })
+}
+
+@MainActor @Test func theChatOfARemovedComputerSaysSoUntilAnotherIsChosenOrAdded() async throws {
+    let (accounts, storage, suite, computer) = try phone(FakeRemote(.ready(.direct)))
+    defer { accounts.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let chat = BotReference(accountId: accounts.accountId, computerId: computer, botId: "b1")
+    accounts.show(chat)
+    storage.lastBot = chat
+    #expect(!accounts.selectionIsRemoved)
+
+    accounts.forget(computer)
+    #expect(accounts.selectionIsRemoved)
+    #expect(!accounts.selectionIsGone, "the tab goes on to another bot only when the user does")
+    #expect(storage.lastBot == nil, "the next launch has nothing to say about it")
+
+    let next = randomComputer("Next")
+    accounts.save(next)
+    accounts.open(next)
+    #expect(accounts.selection == nil && !accounts.selectionIsRemoved)
 }
 
 @MainActor @Test func aConversationBetweenBotsIsntTheChatTheNextLaunchOpens() async throws {
@@ -133,5 +171,13 @@ import Testing
     let chat = BotReference(accountId: accounts.accountId, computerId: computer, botId: "b1")
     accounts.selection = chat
     accounts.selection = BotReference(accountId: accounts.accountId, computerId: computer, botId: "talk")
+    #expect(storage.lastBot == chat)
+    // Deleted while it shows, it doesn't take the chat before it along; nor does one an alert opens before it is known here.
+    await remote.emit(#"{"type":"bot","rev":3,"bot":{"id":"talk","deleted":true,"rev":3}}"#)
+    #expect(await until { accounts.selection == nil })
+    #expect(storage.lastBot == chat)
+    accounts.show(BotReference(accountId: accounts.accountId, computerId: computer, botId: "later"))
+    await remote.emit(#"{"type":"bot","rev":4,"bot":{"id":"later","kind":"group","rev":4,"conversation":{}}}"#)
+    #expect(await until { accounts.store(for: computer)?.bots["later"] != nil })
     #expect(storage.lastBot == chat)
 }

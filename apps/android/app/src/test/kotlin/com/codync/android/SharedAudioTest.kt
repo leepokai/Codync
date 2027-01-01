@@ -78,6 +78,43 @@ class SharedAudioTest {
         assertEquals(listOf("release"), speaker.log)
     }
 
+    @Test fun `a sound stopped as its page is left goes quiet and starts over at the next tap`() = runBlocking {
+        val tap = launch { audio.toggle() }
+        yield()
+        fetch.complete(File("note.m4a"))
+        tap.join()
+        speaker.position = 7.0
+        audio.syncElapsed()
+        audio.stop()
+        assertEquals(listOf("open", "start", "pause", "seek 0.0"), speaker.log)
+        assertFalse(speaker.playing)
+        assertEquals(AudioPhase.Idle, audio.phase)
+        assertEquals(0.0, audio.elapsed, 0.0)
+        assertEquals("its length still shows", 48.0, audio.duration, 0.0)
+        audio.toggle()
+        assertEquals(AudioPhase.Playing, audio.phase)
+        assertEquals("nothing loads again", 1, loads)
+    }
+
+    @Test fun `a page left while its sound loads plays nothing and leaves the next tap free to play`() = runBlocking {
+        val left = launch { audio.toggle() }
+        yield()
+        val late = fetch
+        audio.stop()
+        assertEquals(AudioPhase.Idle, audio.phase)
+        // Back on the page, the next tap loads anew; the first load, answered late, changes nothing.
+        fetch = CompletableDeferred()
+        val retry = launch { audio.toggle() }
+        yield()
+        late.completeExceptionally(java.io.IOException("gone"))
+        left.join()
+        assertEquals(AudioPhase.Loading, audio.phase)
+        fetch.complete(File("note.m4a"))
+        retry.join()
+        assertEquals(listOf("open", "start"), speaker.log)
+        assertEquals(AudioPhase.Playing, audio.phase)
+    }
+
     @Test fun `a sound that fails to play fails the card and the next tap loads again`() = runBlocking {
         val tap = launch { audio.toggle() }
         yield()

@@ -797,8 +797,8 @@ mod tests {
 
     #[test]
     fn agent_mcp_follows_the_starter_even_with_another_base() {
-        let owner = BotConfig { harness_mcp: false, ..bot("b", "Owner", "/tmp") };
-        let base = bot("c", "Other", "/tmp");
+        let owner = BotConfig { harness_mcp: false, ..bot("b", "Owner", "/nowhere") };
+        let base = bot("c", "Other", "/nowhere");
         assert!(base.harness_mcp);
         assert!(!as_side(&owner, base, "side".into(), 0).harness_mcp);
     }
@@ -832,10 +832,10 @@ mod tests {
 
     #[test]
     fn a_thread_gets_its_bots_computer_use_and_manage_the_team() {
-        let on = BotConfig { computer: true, manage_team: true, ..bot("b", "Bot", "/tmp") };
+        let on = BotConfig { computer: true, manage_team: true, ..bot("b", "Bot", "/nowhere") };
         let thread = thread_bot(&on, &task("a", Status::Waiting, 0));
         assert_eq!((thread.computer, thread.manage_team), (true, true));
-        let thread = thread_bot(&bot("b", "Bot", "/tmp"), &task("a", Status::Waiting, 0));
+        let thread = thread_bot(&bot("b", "Bot", "/nowhere"), &task("a", Status::Waiting, 0));
         assert_eq!((thread.computer, thread.manage_team), (false, false));
     }
 
@@ -961,7 +961,7 @@ mod tests {
         let resets = now_ms() / 1000 + 3600;
         let five_hour = json!({"used_percentage": 91, "resets_at": resets});
         crate::usage::ingest_statusline(&hub, None, &json!({"rate_limits": {"five_hour": five_hour}}));
-        let full_speed = BotConfig { backend: "claude".into(), ..bot("b", "Bot", "/tmp") };
+        let full_speed = BotConfig { backend: "claude".into(), ..bot("b", "Bot", "/nowhere") };
         assert!(!super::capacity(&hub, &full_speed, &[], None).near_limit, "off unless turned on");
         let slows = BotConfig { slow_near_limit: true, ..full_speed };
         assert!(super::capacity(&hub, &slows, &[], None).near_limit);
@@ -1017,7 +1017,7 @@ mod tests {
     #[test]
     fn work_stopped_before_its_thread_started_never_reaches_it() {
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
         let planned = tasks::load(&hub.store, "b1").remove(0);
@@ -1036,7 +1036,7 @@ mod tests {
     #[tokio::test]
     async fn a_following_task_brings_its_own_rounds_to_the_thread() {
         let hub = hub();
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         hub.store.save_bot(&cfg).expect("saved");
         crate::chat::work::put_working_for_test(&hub.store, "b1", "thread-1");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
@@ -1054,7 +1054,7 @@ mod tests {
     #[test]
     fn work_tried_again_waits_while_its_worktree_is_looked_over() {
         let hub = hub();
-        hub.store.save_bot(&BotConfig { max_threads: Some(2), ..bot("b1", "Mika", "/tmp") }).expect("saved");
+        hub.store.save_bot(&BotConfig { max_threads: Some(2), ..bot("b1", "Mika", "/nowhere") }).expect("saved");
         let worktree = json!({"branch": "codync/t", "path": "/w", "cwd": "/w", "base": "abc", "left": "settling"});
         let waiting = json!({"id": "i1", "title": "Work", "brief": "x", "status": "waiting", "order": 1,
             "createdAt": 0, "worktree": worktree});
@@ -1066,7 +1066,7 @@ mod tests {
     #[test]
     fn a_routines_next_run_gives_its_place_to_the_task_behind_it() {
         let hub = hub();
-        let cfg = BotConfig { max_threads: Some(2), ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { max_threads: Some(2), ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let routine = json!({"name": "Check", "instruction": "x", "triggers": [{"type": "interval", "seconds": 1800}]});
         let routine =
@@ -1098,7 +1098,7 @@ mod tests {
         let hub = hub();
         // Thread settings: the threads run on Codex, a thread the user starts on Claude runs on the bot's own agent.
         let codex: crate::store::Fallback = serde_json::from_value(json!({"backend": "codex"})).expect("a step");
-        let read = BotConfig { max_threads: Some(2), thread_agent: Some(codex), ..bot("b1", "Mika", "/tmp") };
+        let read = BotConfig { max_threads: Some(2), thread_agent: Some(codex), ..bot("b1", "Mika", "/nowhere") };
         // Saved after the dispatcher read the bot: Bypass permissions reaches the threads it starts.
         let now = BotConfig { mode: Some("bypassPermissions".into()), ..read.clone() };
         hub.store.save_bot(&now).expect("saved");
@@ -1119,7 +1119,7 @@ mod tests {
     #[test]
     fn a_thread_still_stopping_keeps_its_place() {
         let hub = hub();
-        let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
         hub.store.save_bot(&thread).expect("saved");
@@ -1136,7 +1136,7 @@ mod tests {
     fn of_two_turns_that_end_at_once_the_second_finds_the_chat_and_the_seat_free() {
         for (first, second) in [("b1", "thread-1"), ("thread-1", "b1")] {
             let hub = hub();
-            let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/tmp") };
+            let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/nowhere") };
             hub.store.save_bot(&cfg).expect("saved");
             let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
             hub.store.save_bot(&thread).expect("saved");
@@ -1168,7 +1168,7 @@ mod tests {
     fn a_thread_waiting_on_the_user_keeps_its_seat_so_its_answer_never_passes_the_ceiling() {
         // As on 2026-11-29: five seats, five threads working, one of them on an approval card. The next task waited.
         let hub = hub();
-        let cfg = BotConfig { max_threads: Some(5), ..bot("b1", "Mika", "/tmp") };
+        let cfg = BotConfig { max_threads: Some(5), ..bot("b1", "Mika", "/nowhere") };
         hub.store.save_bot(&cfg).expect("saved");
         let mut box_: Vec<Task> =
             (0..5).map(|n| on(&format!("thread-{n}"), task(&format!("w{n}"), Status::Working, n))).collect();
@@ -1190,7 +1190,7 @@ mod tests {
 
     #[test]
     fn work_that_goes_on_in_a_thread_keeps_the_project_and_approvals_of_the_work_before_it() {
-        let cfg = bot("b1", "Mika", "/tmp");
+        let cfg = bot("b1", "Mika", "/nowhere");
         let plan = tasks::Approval { mode: Some("plan".into()) };
         let first = Task {
             setup: Setup {

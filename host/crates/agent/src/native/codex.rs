@@ -375,7 +375,7 @@ mod tests {
         let call = started_call(&mcp);
         assert_eq!(call.title.as_deref(), Some("chat.add_task"));
         assert_eq!(call.input, Some(json!({"title": "Fix login"})));
-        let command = json!({"id": "2", "type": "commandExecution", "command": "ls", "cwd": "/tmp"});
+        let command = json!({"id": "2", "type": "commandExecution", "command": "ls", "cwd": "/nowhere"});
         assert_eq!(started_call(&command).input, None);
     }
 }

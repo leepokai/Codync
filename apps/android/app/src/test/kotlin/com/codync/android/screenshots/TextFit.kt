@@ -40,8 +40,8 @@ internal val LOOKS = listOf(Look(412), Look(360), Look(360, 1.3f, AppLanguage.De
  *   [counted]), but for the hint in an empty field, which is gone with the first letter;
  * - run down a column a few letters wide;
  *
- * and an icon or a switch may not be squeezed under the size it was given. What scrolls is measured whole, in view or not, and what is
- * `unbounded` in height (a folded message, a menu's copy of a row) shows a part on purpose.
+ * and an icon or a switch may not be squeezed under the size it was given. What scrolls is measured whole, in view or not. What is
+ * `unbounded` in height (a folded message, a menu's copy of a row) shows a part on purpose, and so does a page beside the open drawer.
  */
 internal fun ComposeTestRule.textProblems(own: Set<String>): List<String> {
     val said = onAllNodes(SemanticsMatcher("anything") { true }, useUnmergedTree = true).fetchSemanticsNodes().groupBy { it.layoutInfo }
@@ -82,6 +82,8 @@ private class TextFit(private val root: LayoutInfo, private val said: Map<Layout
 
     private fun walk(info: LayoutInfo, within: Within) {
         if (!info.isPlaced || !info.isAttached || info.isTransparent) return
+        // A page that has made room for the drawer shows an edge, under a veil.
+        if (info.width >= root.width && whole(info.coordinates).left > slack) return
         val turn = turns++
         var here = Within(within.nodes + info, within.fills, within.scroller)
         val modifiers = info.getModifierInfo()

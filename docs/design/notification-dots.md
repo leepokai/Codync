@@ -49,8 +49,10 @@ How every client shows that something is new: one dot, no numbers. Agreed with t
   everywhere on the desktop (rows, headings, rail).
 - A tab's dot stands at its icon's top-right corner in a ring of 2 in the page's color, which keeps it clear of the
   glyph ([the row of tabs](ui-conventions/phone-navigation.md#the-row-of-tabs)). VoiceOver and TalkBack say its meaning
-  after the tab's name.
-- A bot's chat has white and amber; red is for threads (a chat's failed turn says so under its bot's name, in
+  after the tab's name. An iPad keeps the system's bar along the top, where a dot is the tab badge's text, a `●` at a
+  10-point font (8 points across) on a clear badge (`TabDots.swift`): that bar draws a badge's fill at its own large size,
+  and VoiceOver reads the dot as its `●`, whatever label the item has.
+- A bot's chat has white and amber; red is for threads (a chat's failed turn says so in its row's preview line, in
   danger ink).
 - Stopping a thread of one's own isn't news: it ends without a red dot.
 
@@ -118,7 +120,8 @@ sign-in and another holds the task's message, that one.
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats. The phones' More tab has the
   amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-more.md),
-  or the badge that picks the computer while the run is on another one.
+  or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
+  has the highest dot of the pages under it, and its menu shows each page's.
 - **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
   has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on More too, where the
   Bots tab then speaks for that one alone; on Threads it is the highest dot of the threads the tab doesn't show. So each dot
@@ -129,7 +132,8 @@ sign-in and another holds the task's message, that one.
   threads' status** on, bot-started threads count too. Nothing else: no fallback to a failed thread's mark, so a
   heading never keeps a dot nobody can clear.
 - **App icon badge** (phones, while turned on in Settings): the number of items that need the user (amber) only.
-- **Extensions** install notices: a failed install's notice is red; a finished one gets no dot.
+- **Extensions** install notices: a failed install's notice is red, and while it is up so is the dot on the desktop
+  rail's Extensions entry; a finished one gets no dot.
 - **Terminal UI**: the same rule in glyphs: `●` white (bold), `●` amber, `●` coral, no counts; a thread's row keeps
   its own status glyph and, for one the user started, the glyph takes the dot's colour while unseen.
 

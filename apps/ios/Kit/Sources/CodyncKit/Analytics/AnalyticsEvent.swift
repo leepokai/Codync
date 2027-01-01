@@ -381,8 +381,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// `row`: one was tapped; `new`: its New thread was; `closed`: the page was taken back without one; `left`: a link, an
     /// alert or a shortcut opened something else.
     public enum DrawerEnd: String, Sendable { case row, new, closed, left }
-    /// `bar`: the + over a thread; `drawer`: the one over the thread list; `tab`: a second tap on the Threads tab.
-    public enum NewThreadPlace: String, Sendable { case bar, drawer, tab }
+    /// `drawer`: the + over the thread list; `tab`: a second tap on the Threads tab.
+    public enum NewThreadPlace: String, Sendable { case drawer, tab }
     /// `launch`: the one shown last; `notification`: a tapped one's.
     public enum AwaitedThread: String, Sendable { case launch, notification }
     /// `left`: closed over results; `nothing`: closed without any.

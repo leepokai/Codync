@@ -65,6 +65,25 @@ onFlowComplete:
       - extendedWaitUntil:
           visible: "Approve"
           timeout: 10000
+      # So does one that comes while a sheet is still on its way up over another tab (nothing waits between the two
+      # links): pushed under the moving sheet, the page stayed empty.
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: codync-dev://plugins
+            FROM: "Approve"
+            EXPECT: "Credentials"
+      - runFlow: subflows/show-threads.yaml
+      - openLink: codync-dev://computers
+      - openLink: codync-dev://workflows/${output.workflow.id}
+      - extendedWaitUntil:
+          visible: "Run history"
+          timeout: 30000
+      - assertNotVisible: "Computer management"
+      - tapOn: "Run 1.*"
+      - extendedWaitUntil:
+          visible: "Approve"
+          timeout: 10000
 - tapOn: "Approve"
 - extendedWaitUntil:
     notVisible: "Approve"

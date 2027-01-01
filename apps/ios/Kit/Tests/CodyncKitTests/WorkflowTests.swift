@@ -213,3 +213,17 @@ private func trigger(_ id: String) -> WorkflowNode {
     #expect(WorkflowSummary.matching(list, " c3 ").map(\.id) == ["c3d4"])
     #expect(WorkflowSummary.matching(list, "b2").isEmpty)
 }
+
+@Test func olderHostsKeepRetryOnTheLatestFailedAttemptUnlessExplicitlyRefused() throws {
+    let json = #"{"id":"s","nodeId":"a","attempt":1,"requestId":"r","kind":"agent","status":"failed","input":"","passes":1,"truncated":false,"title":"Agent"}"#
+    let step = try JSONDecoder().decode(WorkflowStep.self, from: Data(json.utf8))
+    var run = WorkflowRunDetail(id: "r", number: 1, source: "script", status: "failed", startedAt: 0,
+                                graph: WorkflowGraph(nodes: [], edges: []), steps: [step])
+    #expect(run.canRetry(step))
+    var next = step
+    next.id = "next"
+    next.canRetry = false
+    run.steps.append(next)
+    #expect(!run.canRetry(step))
+    #expect(!run.canRetry(next))
+}

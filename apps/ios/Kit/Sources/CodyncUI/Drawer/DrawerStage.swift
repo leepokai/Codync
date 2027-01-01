@@ -2,6 +2,11 @@ import CodyncKit
 import SwiftUI
 import UIKit
 
+extension EnvironmentValues {
+    /// The page this is in stands aside for the drawer: what comes to a chat there isn't read yet.
+    @Entry var standsAside = false
+}
+
 public extension EnvironmentValues {
     /// The page has room for more than one column. `horizontalSizeClass` is the window's, of which a list may take a part.
     @Entry internal(set) var isWidePage = false
@@ -27,6 +32,7 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
             panel(.bots, bots, open: open)
             if drawer.listsThreads { panel(.threads, threads, open: open) }
             page
+                .environment(\.standsAside, drawer.isOpen)
                 .environment(\.isWidePage, drawer.hasWidePage)
                 // Until it is back in its place: what is read or tapped by name before that is somewhere else by then.
                 .accessibilityHidden(drawer.isShown)

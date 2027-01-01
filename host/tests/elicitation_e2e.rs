@@ -148,6 +148,7 @@ return await agent("ASK_CHOICE", {bot:"BOT",required:true});"#
     host.call("startWorkflowRun", json!({"id":made["workflow"]["id"],"requestId":"choice"})).await;
     let asked = card(&host, &bot).await;
     assert!(asked["data"]["workflowStepId"].is_string());
+    assert_eq!(asked["turn"], 0, "a workflow step starts no turn in the empty chat");
     host.call("respondDecision", json!({"entryId":asked["id"],"option":"sqlite"})).await;
     assert_eq!(reply(&host, &bot, 0).await["result"]["content"]["answer"], "sqlite");
 }

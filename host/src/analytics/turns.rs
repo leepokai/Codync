@@ -256,6 +256,32 @@ pub fn stop_forced(
     );
 }
 
+/// How a turn's start that waited on its agent went on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StalledStart {
+    /// The agent did what was asked of it, after the user allowed it.
+    Allowed,
+    /// The user turned it down.
+    TurnedDown,
+    /// The agent gave it up by itself.
+    Failed,
+    /// It never answered.
+    Timeout,
+    /// The user (or what else ends a turn) stopped the start.
+    Stopped,
+}
+
+/// `session_start_stalled`: before `agent` heard a turn's prompt, it kept `request` (an ACP session method, without
+/// `session/`) waiting: `asked`, a card asked the user something first, or it didn't answer.
+pub fn session_start_stalled(hub: &Hub, agent: &str, request: &str, outcome: StalledStart, seconds: u64, asked: bool) {
+    capture(
+        hub,
+        Event::SessionStartStalled,
+        obj(json!({"agent": agent, "request": request, "outcome": outcome, "seconds": seconds, "asked": asked})),
+    );
+}
+
 /// `agent_fell_back`: a turn moved on from `agent` to the bot's next one, and why (never the error's text).
 /// `login_profile`: the step it left or the one taking over runs on a login profile (never which). `step`: whether
 /// the next step is another model on the same login or another login. `done_bytes`: the size of what the agent taking
@@ -280,6 +306,8 @@ pub enum Missed {
     NoAttempt,
     OwnTurnNoReason,
     NotResent,
+    /// An agent the turn failed on could answer again (it signed in, its limit reset), and the turn ended all the same.
+    CameBack,
 }
 
 /// `fallback_missed`: a bot with fallbacks had a turn fail on `agent` that the chain couldn't take on.
@@ -394,6 +422,8 @@ pub enum Resend {
 /// How a turn the network went down under stands (`network_wait`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NetworkWait<'a> {
+    /// The offline turn couldn't be saved for retry.
+    SaveFailed,
     /// It failed offline on `agent`, which would otherwise have moved on for `reason`.
     Waiting {
         agent: &'a str,
@@ -411,6 +441,7 @@ pub fn network_wait(hub: &Hub, state: NetworkWait) {
     let p = match state {
         NetworkWait::Waiting { agent, reason } => json!({"outcome": "waiting", "agent": agent, "reason": reason}),
         NetworkWait::Resent { rests_ended } => json!({"outcome": "resent", "restsEnded": rests_ended}),
+        NetworkWait::SaveFailed => json!({"outcome":"save_failed"}),
         NetworkWait::Cancelled => json!({"outcome": "cancelled"}),
     };
     capture(hub, Event::NetworkWait, obj(p));
@@ -1273,7 +1304,7 @@ mod tests {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::{bot, hub};
         let hub = hub();
-        let own = bot("b1", "Ada", "/tmp");
+        let own = bot("b1", "Ada", "/nowhere");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..own.clone() };
         // Its box holds no task at work any more: a run the user stopped has ended by the time its turn does.
         let turn = TurnEnd {
@@ -1348,7 +1379,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
-        let cfg = bot("b-turbo", "Turbo", "/tmp");
+        let cfg = bot("b-turbo", "Turbo", "/nowhere");
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",
@@ -1403,7 +1434,7 @@ mod tests {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
-        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/tmp") };
+        let cfg = BotConfig { backend: "antigravity".into(), ..bot("b-agy", "Agy", "/nowhere") };
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",

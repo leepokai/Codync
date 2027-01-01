@@ -199,7 +199,7 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   old way.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
   names is stopped, waited for before any agent starts ([no agent left behind](#no-agent-left-behind)). A record stays until its actor takes it, so a kept turn counts as resumable however long
-  it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
+  it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped, but for one no agent had heard), for the bot and for its
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
   once, as if nothing happened). An idle record is taken the same way (`take_idle`), with no turn: what the agent

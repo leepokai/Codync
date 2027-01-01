@@ -14,6 +14,8 @@ public struct NewThreadView: View {
     let bots: [RosterItem]
     /// The computers a thread without a bot can start on.
     let plains: [BotStore]
+    /// What the tabs' row takes over the page's end.
+    let room: CGFloat
     /// The box takes the keyboard, once.
     @Binding var typing: Bool
     @Environment(AccountStore.self) private var accounts
@@ -22,9 +24,10 @@ public struct NewThreadView: View {
     @State private var approval: ThreadSetup.Approval?
     @State private var error: String?
 
-    public init(bots: [RosterItem], plains: [BotStore], typing: Binding<Bool>) {
+    public init(bots: [RosterItem], plains: [BotStore], room: CGFloat, typing: Binding<Bool>) {
         self.bots = bots
         self.plains = plains
+        self.room = room
         _typing = typing
     }
 
@@ -62,7 +65,7 @@ public struct NewThreadView: View {
             // As a tap on a chat: the keyboard goes, which had the tabs' place.
             .contentShape(Rectangle())
             .onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-            .pageEnd { footer }
+            .safeAreaInset(edge: .bottom, spacing: 0) { footer }
             .overlay(alignment: .top) { CallBarSlot() }
             .threadBar { EmptyView() }
             // Words in the box are for whom it showed as they were typed.
@@ -116,7 +119,8 @@ public struct NewThreadView: View {
                 }
                 Composer(botId: choice.botId ?? "", replyingTo: .constant(nil),
                          start: ComposerStart(draftKey: BotStore.newThreadDraft, ready: bot != nil || (plain != nil && !agent.login.backend.isEmpty),
-                                              takesKeyboard: $typing, send: send))
+                                              takesKeyboard: $typing, send: send),
+                         bottom: Space.s8)
                     .environment(box)
                 if let error {
                     Text(L10n.tr(error))
@@ -127,6 +131,7 @@ public struct NewThreadView: View {
                         .padding(.bottom, Space.s8)
                 }
             }
+            .overTabs(room: room)
         }
     }
 

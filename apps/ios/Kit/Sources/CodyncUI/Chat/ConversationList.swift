@@ -47,8 +47,14 @@ struct ConversationList: View {
     var nearTop: (() -> Void)?
     /// Letting go of a full pull past the top: the force refresh, its indicator held until it returns.
     var refresh: (() async -> Void)?
+    /// Whether the reader goes back through it (`ReadingBack`), for the row of tabs to give way.
+    var readsBack: Binding<Bool>?
     @State private var pull = PullToRefresh()
-    @Environment(\.readsBack) private var readsBack
+    @Environment(\.tabRowRoom) private var tabRowRoom
+    @Environment(\.keyboardIsUp) private var keyboardIsUp
+
+    /// Nobody, where nothing gives way: without the row, or with a keyboard in its place.
+    private var told: Binding<Bool>? { keyboardIsUp || tabRowRoom == 0 ? nil : readsBack }
 
     var body: some View {
         // The list itself stays inside the safe area (so its rows never see one) and reaches out past it. Its
@@ -56,7 +62,7 @@ struct ConversationList: View {
         // animation, in step with the composer.
         GeometryReader { geometry in
             let insets = geometry.safeAreaInsets
-            ConversationCollection(rows: rows, following: $following, reveal: reveal, nearTop: nearTop, refresh: refresh, pull: pull, readsBack: readsBack,
+            ConversationCollection(rows: rows, following: $following, reveal: reveal, nearTop: nearTop, refresh: refresh, pull: pull, readsBack: told,
                                    size: geometry.size, outsets: UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0))
         }
         .overlay(alignment: .top) {
@@ -65,7 +71,12 @@ struct ConversationList: View {
         .overlay(alignment: .bottom) {
             JumpToLatest(visible: !following && !rows.isEmpty) { following = true }.comesDown(with: readsBack)
         }
-        .onDisappear { if readsBack?.wrappedValue == true { readsBack?.wrappedValue = false } }
+        .onChange(of: told == nil) { _, nobody in if nobody { bringTabsBack() } }
+        .onDisappear(perform: bringTabsBack)
+    }
+
+    private func bringTabsBack() {
+        if readsBack?.wrappedValue == true { readsBack?.wrappedValue = false }
     }
 }
 
@@ -278,7 +289,7 @@ private struct ConversationCollection: UIViewRepresentable {
             view.beginDragging()
             stutter.begin(scrollView)
             lastOffset = scrollView.contentOffset.y
-            // The page may have ended it: a keyboard, another page.
+            // A keyboard or another page may have ended it.
             reading = ReadingBack(isOn: parent?.readsBack?.wrappedValue == true)
         }
 

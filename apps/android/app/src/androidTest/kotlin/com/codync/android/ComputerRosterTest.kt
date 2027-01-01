@@ -1,6 +1,7 @@
 package com.codync.android
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,8 +28,7 @@ class ComputerRosterTest {
     private val app = AccountContext(loading = false, setupComplete = true, account = AccountState(ready = true), computers = listOf(mac, linux))
     private fun state(computer: Computer, vararg bots: String) = AppState(computer, loading = false, rosterLoaded = true,
         connection = LinkState.Ready(HostRoute.Direct), actualConnection = LinkState.Ready(HostRoute.Direct), bots = bots.map { Bot(it, it) })
-    /** A computer that answers says nothing but its name. */
-    private fun heading(name: String) = hasContentDescription(name) and isHeading()
+    private fun heading(name: String) = hasContentDescription("$name,", substring = true) and isHeading()
 
     @Test fun browserDetailsStayBelowTheToolbarAfterSelectingASession() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val hello = WireJson.parseToJsonElement(
@@ -115,7 +115,7 @@ class ComputerRosterTest {
         assertNotNull(accounts.store(linux.id))
     }
 
-    @Test fun theBotsTabGoesOnWithAnotherComputersBotOnceItsOwnIsRemoved() = compose.withPreviewAccounts(mac, linux) { accounts ->
+    @Test fun theBotsTabSaysThatItsChatsComputerWasRemovedUntilAnotherChatIsChosen() = compose.withPreviewAccounts(mac, linux) { accounts ->
         compose.runOnUiThread { requireNotNull(accounts.store(linux.id)).openBot("Linux bot") }
         val states = mutableStateOf(listOf(state(mac, "Mac bot"), state(linux, "Linux bot")))
         compose.setContent {
@@ -128,9 +128,52 @@ class ComputerRosterTest {
         compose.onNodeWithText("The chat of Linux bot").assertIsDisplayed()
         runBlocking(Dispatchers.Main) { accounts.close(linux.id) }
         compose.runOnUiThread { states.value = states.value.take(1) }
-        compose.onNodeWithText("The chat of Mac bot").assertIsDisplayed()
+        compose.onNodeWithText("This computer was removed").assertIsDisplayed()
+        // Nobody asked for the other computer's bot, and the way to it is there.
+        compose.onNodeWithText("The chat of Mac bot").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Bot list").assertIsDisplayed()
         compose.onNode(tab("Bots")).assertIsDisplayed()
-        // The next launch opens with it too.
-        compose.runOnIdle { assertEquals(listOf(ShownChat(mac.id, "Mac bot")), accounts.state.value.chats) }
+        compose.runOnUiThread { requireNotNull(accounts.store(mac.id)).openBot("Mac bot") }
+        compose.onNodeWithText("The chat of Mac bot").assertIsDisplayed()
+        compose.onNodeWithText("This computer was removed").assertDoesNotExist()
+    }
+
+    @Test fun aSecondBackAtOnceLeavesTheTabItsOwnChat() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        compose.runOnUiThread {
+            requireNotNull(accounts.store(mac.id)).openBot("Mac bot")
+            requireNotNull(accounts.store(linux.id)).openBot("Linux bot", over = true)
+            repeat(2) { accounts.closeChat() }
+            assertEquals(listOf(ShownChat(mac.id, "Mac bot")), accounts.state.value.chats)
+        }
+    }
+
+    @Test fun aRemovedComputerThatComesBackBringsItsChat() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        compose.runOnUiThread { requireNotNull(accounts.store(linux.id)).openBot("Linux bot") }
+        runBlocking(Dispatchers.Main) {
+            accounts.close(linux.id)
+            assertEquals(emptyList<ShownChat>(), accounts.state.value.chats)
+            accounts.open(linux)
+        }
+        assertEquals(listOf(ShownChat(linux.id, "Linux bot")), accounts.state.value.chats)
+        assertNull(accounts.state.value.removedChat)
+    }
+
+    @Test fun theChatTellsOfAnotherComputersUpdateWithoutTheListAndOfItsOwnInTheBoxsPlace() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        compose.runOnUiThread { requireNotNull(accounts.store(mac.id)).openBot("Mac bot") }
+        val refused = LinkState.Failed("Update Codync on that computer.", 426, VersionRefusal(null, null))
+        val states = listOf(state(mac, "Mac bot"), state(linux, "Linux bot").copy(connection = refused, actualConnection = refused))
+        compose.setContent {
+            val live by accounts.state.collectAsState()
+            Hosted {
+                MainTabs(live, states, accounts, {}, {}, {}, {}, { _, _ -> }, MorePlace(), {}, AppTab.Bots, {}) { chat, tabs ->
+                    Column { tabs.notices(); Text("The chat of ${chat.selectedBot}") }
+                }
+            }
+        }
+        compose.onNodeWithText("Update Codync on Linux fixture").assertIsDisplayed()
+        compose.onNodeWithText("The chat of Mac bot").assertIsDisplayed()
+        compose.runOnUiThread { requireNotNull(accounts.store(linux.id)).openBot("Linux bot") }
+        compose.onNodeWithText("The chat of Linux bot").assertIsDisplayed()
+        compose.onNodeWithText("Update Codync on Linux fixture").assertDoesNotExist()
     }
 }

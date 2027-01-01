@@ -15,6 +15,13 @@ struct TabRow: View {
     private static let place = CGSize(width: 86, height: PageEnd.row)
     private static let ground = CGSize(width: 64, height: 40)
 
+    /// What is left under the row, down to the screen's end. `kept` is what the system keeps free there: over the home
+    /// indicator's 34 the row stands lower than the system's own bar.
+    static func gap(over kept: CGFloat) -> CGFloat { max(Space.s8, kept - Space.s14) }
+    /// How far the row reaches over what is free of a keyboard: `covered` is what the keyboard and the system take of the
+    /// screen's end together.
+    static func room(over kept: CGFloat, covered: CGFloat) -> CGFloat { max(0, gap(over: kept) + place.height - max(kept, covered)) }
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(AppTab.allCases, id: \.self) { tab in
@@ -55,39 +62,48 @@ struct TabRow: View {
 }
 
 extension View {
-    /// The row of tabs over the system's `TabView`. It gives way to a keyboard, and to the page in front (`tabRowGivesWay`).
-    /// `choose` hears every tap on a tab, also on the one in front.
-    func withTabRow(dots: [AppTab: NotificationDot], choose: @escaping (AppTab) -> Void) -> some View {
-        modifier(WithTabRow(dots: dots, choose: choose))
+    /// The row of tabs over the system's `TabView`. It gives way to a keyboard, to a page with its own way back (`away`), and
+    /// to a chat or a thread read back; where the system has its bar along the top there is no row. `choose` hears every tap
+    /// on a tab, also on the one in front.
+    func withTabRow(away: Bool, dots: [AppTab: NotificationDot], choose: @escaping (AppTab) -> Void) -> some View {
+        modifier(WithTabRow(away: away, dots: dots, choose: choose))
     }
 }
 
 private extension AppStore {
-    /// Under a page opened from a chat or a thread, whose own way back is at the top, and while one of them is read back.
-    var tabRowGivesWay: Bool {
+    /// The conversation in front is read back.
+    var readsBack: Bool {
         switch tab {
-        case .bots: chatCovered || chatReadsBack
-        case .threads: threadCovered || threadReadsBack
+        case .bots: chatReadsBack
+        case .threads: threadReadsBack
         case .more: false
         }
     }
 }
 
 private struct WithTabRow: ViewModifier {
+    let away: Bool
     let dots: [AppTab: NotificationDot]
     let choose: (AppTab) -> Void
     @Environment(AppStore.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var width
+    /// What the system keeps free at the end of the screen, a home indicator's until it is measured.
+    @State private var kept: CGFloat = 34
+    /// The same with a keyboard on the screen.
+    @State private var covered: CGFloat = 0
+    private var keyboardIsUp: Bool { covered > kept + 1 }
 
     func body(content: Content) -> some View {
-        content.overlay {
-            GeometryReader { screen in
-                let covered = screen.safeAreaInsets.bottom
-                let gone = app.tabRowGivesWay || PageEnd.hasKeyboard(covered)
+        content
+            .environment(\.tabRowRoom, width == .regular ? 0 : TabRow.room(over: kept, covered: covered))
+            .environment(\.keyboardIsUp, keyboardIsUp)
+            .overlay {
+                let gone = width == .regular || away || app.readsBack || keyboardIsUp
                 ZStack {
                     if !gone {
                         TabRow(dots: dots, choose: choose)
-                            .padding(.bottom, PageEnd.gap(over: covered))
+                            .padding(.bottom, TabRow.gap(over: kept))
                             .transition(reduceMotion ? .opacity : .offset(y: 70).combined(with: .opacity))
                     }
                 }
@@ -95,11 +111,16 @@ private struct WithTabRow: ViewModifier {
                 .ignoresSafeArea(edges: .bottom)
                 .animation(reduceMotion ? Motion.fade : Motion.layout, value: gone)
             }
-        }
+            .background { Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { covered = $0 } }
+            .background {
+                Color.clear
+                    .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { kept = $0 }
+                    .ignoresSafeArea(.keyboard)
+            }
     }
 }
 
-private extension AppTab {
+extension AppTab {
     var title: String {
         switch self {
         case .bots: "Bots"
@@ -107,7 +128,9 @@ private extension AppTab {
         case .more: "More"
         }
     }
+}
 
+private extension AppTab {
     /// Heavier while its tab is in front. The sizes are fixed, as the system's bar has them: a long press shows it large.
     @ViewBuilder func symbol(chosen: Bool) -> some View {
         switch self {

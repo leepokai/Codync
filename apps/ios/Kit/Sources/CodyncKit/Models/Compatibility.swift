@@ -11,6 +11,14 @@ public enum VersionMismatch: Equatable, Sendable {
     /// The Codync cloud's emergency floor turned this app version away (`AppFloor`); `reason` says why.
     case appFloor(reason: String)
 
+    /// This app is the side to update.
+    public var isForApp: Bool {
+        switch self {
+        case .updateApp, .appFloor: true
+        case .updateHost: false
+        }
+    }
+
     /// The oldest host this app works with. Raise it only when the app starts depending on
     /// something older hosts don't have (an optional feature hides its control instead).
     /// 2.58.1: the channel is X-Wing only (docs/reference/remote-relay.md).

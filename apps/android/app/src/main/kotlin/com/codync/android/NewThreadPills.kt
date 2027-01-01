@@ -29,11 +29,12 @@ import kotlinx.coroutines.CancellationException
 // The three choices over a new thread's box (iOS `NewThreadPills`): who it is with, where it works and what it runs on.
 
 /**
- * Who a new thread is with: the [bots], under their computer's name once they are on several, then No bot where one of [plains]
- * can start one so. Another one starts from its own folder, place and model.
+ * Who a new thread is with: [bot] (null for no bot, or for one that went away with its computer). The menu has the [bots] it can be with
+ * now, under their computer's name once they are on several, then No bot where one of [plains] can start one so. Another one starts from
+ * its own folder, place and model.
  */
-@Composable internal fun NewThreadWho(bots: List<WorkingBot>, plains: List<AppState>, choice: NewThreadChoice, choose: (NewThreadChoice) -> Unit) {
-    val bot = bots.firstOrNull { it.on == choice.bot }
+@Composable internal fun NewThreadWho(bot: WorkingBot?, bots: List<WorkingBot>, plains: List<AppState>, choice: NewThreadChoice,
+    choose: (NewThreadChoice) -> Unit) {
     val none = tr("No bot")
     val said = bot?.bot?.name ?: none.takeIf { choice.botId == null }
     DropdownMenu({ whoRows(bots, plains, choice, choose) },

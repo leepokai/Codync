@@ -3,9 +3,15 @@ description: Read first when you look for a page in docs/ and don't know which o
 ---
 # Codync documentation
 
-These pages describe the code you have checked out. A documented feature is not a claim that its deployed service was verified: a source review, a build, local tests and production are different checks.
+## Progressive disclosure
+
+**Progressive disclosure is the first design priority for Codync documentation and agent context.** Show what the reader needs to take the next step safely. Keep applicable instructions, safety limits and uncertain outcomes in view. For background, link directly to the original section or record the reader is allowed to access and say when to open it.
+
+See [writing docs](guides/writing-docs.md#the-shape) to organize a page and [agent handoffs](architecture/overview.md#agent-handoffs) to decide what a receiving session needs.
 
 ## Find a page
+
+These pages describe the code you have checked out. A documented feature is not a claim that its deployed service was verified: a source review, a build, local tests and production are different checks.
 
 Every page opens with a `description` that says when to read it, so list them before you open one:
 

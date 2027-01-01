@@ -3,7 +3,9 @@ description: Read before you add, split, move or lengthen a page in docs/, or wh
 ---
 # Writing docs
 
-An agent pays for every line it opens, so a page is one subject that somebody reads together. The sizes are the ones Anthropic publishes for Claude. `tools/repo-lint.mjs` checks what a tool can: `docs-pages` and `docs-links`, `docs-plans` for a [plan](writing-docs/plans.md), and `manual-map` for a page in `features/`.
+Put [progressive disclosure](../README.md#progressive-disclosure) first. Lead with the answer or decision. Keep steps readers use together on one page. Link to a specific section for a special case, naming the condition that makes it relevant. For example, [when a page already exceeds the limits](#adding-to-a-page-that-is-over-the-limits), check where new material belongs.
+
+The sizes are the ones Anthropic publishes for Claude. `tools/repo-lint.mjs` checks what a tool can: `docs-pages` and `docs-links`, `docs-plans` for a [plan](writing-docs/plans.md), and `manual-map` for a page in `features/`.
 
 ## The shape
 

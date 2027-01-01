@@ -104,7 +104,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
           {picked.map((bot) => member(bot, () => toggle(bot.id)))}
           {remote.map((bot) => member(asBot(bot), () => toggleRemote(bot), standing(bot)))}
           {adding ? [
-            <label key="search" className="whole-row">
+            <label key="search" className="whole-row fade-in">
               <IconSlot width={32} tone="secondary"><Icon name="magnifyingglass" size={16} /></IconSlot>
               <TextInput
                 className="group-field"

@@ -98,10 +98,11 @@ then only reported. Then:
   that, so on Windows and Linux a release that isn't in place always waits.
 
 A release macOS refuses before the app closes is told the same way, with the stage `unpack`, and so is an installer's
-error while the app is still open, with `install`. The dialog then also answers **Check for updates**. The one reason a
-person can mend is where the app runs from: opened from the disk image, or from Downloads, where macOS runs a copy of
-it, it is on a read-only volume and can't be replaced, so the text says to move Codync to Applications. Nothing closed
-for a refused release, so it isn't remembered, and the next daily check tries it again.
+error while the app is still open, with `install`. The dialog then also comes up for someone who pressed only **Check
+for updates**, since that press downloaded the release. The one reason a person can mend is where the app runs from:
+opened from the disk image, or from Downloads, where macOS runs a copy of it, it is on a read-only volume and can't be
+replaced, so the text says to move Codync to Applications, and the dialog has only **OK**. Nothing closed for a refused
+release, so it isn't remembered, and the next daily check tries it again.
 
 What the app says is its own (`problemText` in `apps/desktop/src/shared/update-action.ts`), never the installer's
 words, which are in English or in the Mac's language whatever Codync's is. Other failures still show the error as it

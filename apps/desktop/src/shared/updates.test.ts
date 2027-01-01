@@ -506,6 +506,9 @@ test('an update macOS refuses to unpack leaves the host running, says what to do
   await refuse()
   assert.deepEqual(f.tracked[1], { event: 'app_update_failed', stage: 'unpack', error: 'read_only', manual: true })
   assert.deepEqual(f.problem(), { kind: 'mustMove', chosen: true })
+  f.updates.check()
+  await refuse()
+  assert.deepEqual(f.problem(), { kind: 'mustMove', chosen: true }, 'Check for updates is answered too')
   assert.equal(f.updates.state.installing, false)
   assert.equal(f.calls.prepare + f.calls.install, 0, 'the host never stops for it')
   // Moved to Applications, it updates by itself again: the release itself never failed.

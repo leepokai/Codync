@@ -23,6 +23,8 @@ struct Samples: View {
         Text("system_navigation_bar").navigationTitle("Bots")
         Text("page_under_the_tabs").navigationDestination(isPresented: $shown) { Text("Hi") }
         Text("Ours").navigationDestination(isPresented: $shown) { Text("Hi").overTabRow() }
+        GeometryReader { page in Text("keyboard_in_environment").environment(\.room, max(0, 72 - page.safeAreaInsets.bottom)) }
+        Text("Ours").environment(\.tabRowTop, 72) // and no keyboard
         List { Text("system_list") }
         BotList { Text("Not a List { of the system's") }
     }

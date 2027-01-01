@@ -1,0 +1,143 @@
+diff --git b/apps/ios/Kit/Sources/CodyncUI/Chat/ChatView.swift a/apps/ios/Kit/Sources/CodyncUI/Chat/ChatView.swift
+index 6c34bf4486..1bf6efa964 100644
+--- b/apps/ios/Kit/Sources/CodyncUI/Chat/ChatView.swift
++++ a/apps/ios/Kit/Sources/CodyncUI/Chat/ChatView.swift
+@@ -77,7 +77,7 @@ public struct ChatView: View {
+         let shown = revealed?.step == findReveal ? nil : find?.index(in: matches).map { matches[$0] }
+         return transcript(items, shown: shown)
+         .background(Palette.background)
+-        .pageEnd(onTabs: tabs != nil) {
++        .safeAreaInset(edge: .bottom) {
+             VStack(spacing: Space.s6) {
+                 if let mismatch = model.mismatch {
+                     // Nothing sent now could be read on the other side.
+@@ -102,6 +102,7 @@ public struct ChatView: View {
+             }
+             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
+             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
++            .overTabs(tabs != nil)
+         }
+         // Grok Bot's call: a bar floating over the chat, which stays readable and usable.
+         .overlay(alignment: .top) {
+diff --git b/apps/ios/Kit/Sources/CodyncUI/Drawer/Drawer.swift a/apps/ios/Kit/Sources/CodyncUI/Drawer/Drawer.swift
+index 6fdbf570de..32e7c7d9b8 100644
+--- b/apps/ios/Kit/Sources/CodyncUI/Drawer/Drawer.swift
++++ a/apps/ios/Kit/Sources/CodyncUI/Drawer/Drawer.swift
+@@ -24,7 +24,7 @@ public final class Drawer {
+     }
+     /// Where the page is drawn at this moment, which a finger takes over from an animation.
+     @ObservationIgnored var drawn: CGFloat = 0
+-    /// What the page stands on, in whose window the keyboard makes way for the list.
++    /// What the page stands on, in whose window the keyboard makes way.
+     @ObservationIgnored weak var ground: UIView?
+     @ObservationIgnored private var grabbed: CGFloat = 0
+     @ObservationIgnored private var screen = Drawer.unmeasured
+@@ -53,6 +53,9 @@ public final class Drawer {
+         rest(open: false)
+     }
+ 
++    /// For the list, and for a tab that comes in front of the one typed in (Android `TabLayer`). What was typed stays.
++    public func putKeyboardAway() { ground?.window?.endEditing(true) }
++
+     func fit(_ screen: CGFloat) {
+         self.screen = screen
+         width = fillsScreen ? screen : Self.width(on: screen)
+@@ -86,7 +89,7 @@ public final class Drawer {
+         isOpen = open
+         if open {
+             isShown = true
+-            ground?.window?.endEditing(true)
++            putKeyboardAway()
+         }
+         withAnimation(Self.motion) {
+             x = open ? width : 0
+diff --git b/apps/ios/Kit/Sources/CodyncUI/PageEnd.swift a/apps/ios/Kit/Sources/CodyncUI/PageEnd.swift
+index cf7a4cd1f1..9e1745227c 100644
+--- b/apps/ios/Kit/Sources/CodyncUI/PageEnd.swift
++++ a/apps/ios/Kit/Sources/CodyncUI/PageEnd.swift
+@@ -4,48 +4,63 @@ import SwiftUI
+ public extension EnvironmentValues {
+     /// Where the row of tabs begins, from the end of the screen; 0 where there is no row.
+     @Entry var tabRowTop: CGFloat = 0
++    /// How far the row of tabs reaches over the end of a page it stands on.
++    @Entry var tabRowRoom: CGFloat = 0
++    /// A keyboard is on the screen, which needs the room of what can wait.
++    @Entry var keyboardIsUp = false
+ }
+ 
+ public extension View {
+     /// A page the row of tabs stands on: it scrolls clear of the row, over which stands what waits for an answer, and of the
+     /// fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack, none of its pages has
+     /// the room.
+-    func overTabRow() -> some View { modifier(OverTabRow(end: EmptyView(), clearsFade: true)) }
++    func overTabRow() -> some View { modifier(OverTabRow()).onTabRow() }
+ 
+-    /// A page with an `end` of its own: `onTabs` it stands over the row, under what waits for an answer, with the fade behind it.
+-    @ViewBuilder func pageEnd(onTabs: Bool, @ViewBuilder _ end: () -> some View) -> some View {
+-        if onTabs { modifier(OverTabRow(end: end(), clearsFade: false)) } else { safeAreaInset(edge: .bottom, content: end) }
+-    }
++    /// Such a page with an end of its own, which stands `overTabs`. It knows the room as it is laid out, so a keyboard moves
++    /// its end in one go: measured afterwards, the room comes some frames late and the end jumps by it.
++    func onTabRow() -> some View { modifier(OnTabRow()) }
++
++    /// The end of a page the row is on, under what waits for an answer: it leaves the row its room. Not `on` one, it stands
++    /// as it is.
++    @ViewBuilder func overTabs(_ on: Bool = true) -> some View { if on { modifier(OverTabs()) } else { self } }
+ }
+ 
+-/// The page knows how far the row reaches over its end as it is laid out, so a keyboard moves that end in one go: measured
+-/// afterwards, the room comes some frames late and the end jumps by it.
+-private struct OverTabRow<End: View>: ViewModifier {
+-    let end: End
+-    let clearsFade: Bool
++private struct OnTabRow: ViewModifier {
+     @Environment(\.tabRowTop) private var top
+ 
+     func body(content: Content) -> some View {
+         GeometryReader { page in
+-            let room = max(0, top - page.safeAreaInsets.bottom)
+-            let fade = room > 0 ? Space.s32 : 0
+             content
+-                .safeAreaInset(edge: .bottom, spacing: clearsFade ? fade : nil) {
+-                    VStack(spacing: 0) {
+-                        AccessBanners()
+-                        end
+-                        Color.clear.frame(height: room)
+-                    }
+-                    .frame(maxWidth: .infinity)
+-                    .background(alignment: .bottom) { if room > 0 { ground(room) } }
+-                }
++                .environment(\.tabRowRoom, max(0, top - page.safeAreaInsets.bottom))
+                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+         }
+     }
++}
++
++private struct OverTabRow: ViewModifier {
++    @Environment(\.tabRowRoom) private var room
++
++    func body(content: Content) -> some View {
++        content.safeAreaInset(edge: .bottom, spacing: room > 0 ? Space.s32 : 0) { EmptyView().overTabs() }
++    }
++}
++
++private struct OverTabs: ViewModifier {
++    @Environment(\.tabRowRoom) private var room
++
++    func body(content: Content) -> some View {
++        VStack(spacing: 0) {
++            AccessBanners()
++            content
++            Color.clear.frame(height: room)
++        }
++        .frame(maxWidth: .infinity)
++        .background(alignment: .bottom) { if room > 0 { ground } }
++    }
+ 
+     /// The page ends in its own color under the row, and fades into it over the row (behind the lower half of a box there), so
+     /// nothing runs under an icon. A wash and no blur: it is drawn with every step of a scroll.
+-    private func ground(_ room: CGFloat) -> some View {
++    private var ground: some View {
+         VStack(spacing: 0) {
+             LinearGradient(colors: [Palette.background.opacity(0), Palette.background], startPoint: .top, endPoint: .bottom)
+                 .frame(height: Space.s32)

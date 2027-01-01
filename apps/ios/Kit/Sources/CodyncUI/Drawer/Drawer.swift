@@ -24,7 +24,7 @@ public final class Drawer {
     }
     /// Where the page is drawn at this moment, which a finger takes over from an animation.
     @ObservationIgnored var drawn: CGFloat = 0
-    /// What the page stands on, in whose window the keyboard makes way.
+    /// What the page stands on, in whose window the keyboard makes way for the list.
     @ObservationIgnored weak var ground: UIView?
     @ObservationIgnored private var grabbed: CGFloat = 0
     @ObservationIgnored private var screen = Drawer.unmeasured
@@ -52,9 +52,6 @@ public final class Drawer {
         Analytics.shared.capture(.drawerUsed(openedBy, ended))
         rest(open: false)
     }
-
-    /// For the list, and for a tab that comes in front of the one typed in (Android `TabLayer`). What was typed stays.
-    public func putKeyboardAway() { ground?.window?.endEditing(true) }
 
     func fit(_ screen: CGFloat) {
         self.screen = screen
@@ -89,7 +86,7 @@ public final class Drawer {
         isOpen = open
         if open {
             isShown = true
-            putKeyboardAway()
+            ground?.window?.endEditing(true)
         }
         withAnimation(Self.motion) {
             x = open ? width : 0

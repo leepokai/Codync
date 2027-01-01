@@ -38,7 +38,7 @@ import UIKit
         #expect(await until { !place.opened })
     }
 
-    @Test(arguments: [true, false]) func theKeyboardMakesWayForTheDrawerHoweverItOpensAndForAnotherTab(opens: Bool) async {
+    @Test func theKeyboardMakesWayForTheDrawerHoweverItOpens() async {
         let drawer = Drawer()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
         window.rootViewController = UIHostingController(rootView: DrawerStage(drawer, swipes: true) { Text(verbatim: "List") } page: {
@@ -49,7 +49,7 @@ import UIKit
 
         func field(in view: UIView) -> UITextField? { view as? UITextField ?? view.subviews.lazy.compactMap(field).first }
         #expect(await until { field(in: window)?.becomeFirstResponder() == true })
-        if opens { drawer.open() } else { drawer.putKeyboardAway() }
+        drawer.open()
         #expect(await until { field(in: window)?.isFirstResponder == false })
     }
 }

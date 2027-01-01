@@ -141,18 +141,15 @@ final class AppStore {
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
     var tab = AppTab.bots {
-        didSet {
-            if tab != .bots { accounts.cancelVoiceCallRequests() }
-            // The system would leave it up over the new page, for a field nobody sees: after a link or an alert, and on an iPad,
-            // whose tabs stay in reach of a finger.
-            if tab != oldValue { drawer.putKeyboardAway() }
-        }
+        didSet { if tab != .bots { accounts.cancelVoiceCallRequests() } }
     }
 
     /// The bot list, under the page at its left.
     let drawer = Drawer()
     /// A page opened from the Bots tab's chat stands over it; set to false, it closes.
     var chatCovered = false
+    /// A keyboard is on the screen, which needs the room of what can wait.
+    var keyboardIsUp = false
     /// The bot or group being made, from the bot list or an empty Bots tab.
     var creating: NewTarget?
     var showComputers = false

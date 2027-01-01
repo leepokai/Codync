@@ -123,7 +123,7 @@ pub(in crate::tui::view) fn workflows(buf: &mut Buffer, area: Rect, app: &App, s
         return;
     }
     match &sheet.page {
-        WorkflowPage::List => list(buf, area, sheet),
+        WorkflowPage::List => list(buf, area, app, sheet),
         WorkflowPage::Detail(detail) => detail_page(buf, area, app, sheet, detail),
         WorkflowPage::Edit(edit) => edit_page(buf, area, app, sheet, edit),
         WorkflowPage::Add(add) => add_page(buf, area, sheet, &add.edit, add.cursor),
@@ -164,7 +164,7 @@ fn row_state(item: &serde_json::Value) -> String {
     }
 }
 
-fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
+fn list(buf: &mut Buffer, area: Rect, app: &App, sheet: &WorkflowSheet) {
     let t = theme();
     let inner = frame(buf, area, &tr("Workflows"));
     let title = |item: &serde_json::Value| {
@@ -179,6 +179,8 @@ fn list(buf: &mut Buffer, area: Rect, sheet: &WorkflowSheet) {
     let cut = picked.filter(|item| w(&title(item)) + 2 + w(&row_state(item)) > usize::from(inner.width)).map(title);
     let keys = if picked.is_some_and(|r| r["id"].as_str().is_some_and(|id| id.starts_with("claude:"))) {
         "Read only"
+    } else if !app.has_workflow_files() {
+        "j/k move · ↵ open · n new · r run · e edit · d delete · p pause · esc close"
     } else {
         "j/k move · ↵ open · f files · n new · r run · e edit · d delete · p pause · esc close"
     };
@@ -748,10 +750,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_older_host_does_not_open_the_files_chooser() {
+        let mut app = on(WorkflowPage::List);
+        app.host_version = "2.67.0".into();
+        app.on_key(KeyCode::Char('f').into());
+        let Some(Overlay::Workflows(sheet)) = app.overlays.last() else { unreachable!() };
+        assert!(sheet.files.is_none());
+        assert!(!app.has_workflow_files());
+        app.host_version = "2.67.1".into();
+        assert!(app.has_workflow_files());
+    }
+
+    #[tokio::test]
     async fn a_file_list_error_does_not_claim_there_are_no_workflows() {
         let mut app = on(WorkflowPage::List);
         let Some(Overlay::Workflows(sheet)) = app.overlays.last_mut() else { unreachable!() };
-        sheet.files = Some(Default::default());
+        sheet.files.get_or_insert_default();
         sheet.error = Some("Unavailable".into());
         let screen = shown(&app);
         assert!(screen.contains("Unavailable") && !screen.contains("No workflows yet"), "{screen}");

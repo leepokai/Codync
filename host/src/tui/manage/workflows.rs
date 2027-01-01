@@ -384,7 +384,7 @@ impl App {
     }
 
     fn workflow_list_key(&mut self, mut sheet: WorkflowSheet, k: KeyEvent) -> Option<Overlay> {
-        if k.code == KeyCode::Char('f') {
+        if k.code == KeyCode::Char('f') && self.has_workflow_files() {
             self.list_sources(&mut sheet);
             return Some(Overlay::Workflows(Box::new(sheet)));
         }

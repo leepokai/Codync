@@ -14,6 +14,10 @@ pub struct Files {
 }
 
 impl App {
+    pub(in crate::tui) fn has_workflow_files(&self) -> bool {
+        crate::compat::at_least(&self.host_version, "2.67.1")
+    }
+
     pub(super) fn list_sources(&self, sheet: &mut WorkflowSheet) {
         let mut files = Files::default();
         self.file_request(&mut files, "workflowProjectFiles", json!({}));

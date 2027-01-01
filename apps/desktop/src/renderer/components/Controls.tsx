@@ -8,7 +8,7 @@ import { Radio as BaseRadio } from '@base-ui/react/radio'
 import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
 import { Tabs as BaseTabs } from '@base-ui/react/tabs'
-import { Children, Fragment, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { Children, Fragment, isValidElement, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { Icon } from './Icon'
 import { IconButtonBase, usePresence } from './Overlay'
 import { AnchoredMenu, type MenuItem } from './Menu'
@@ -250,7 +250,8 @@ export function CardSection({ title, footer, accessory, fold, children }: { titl
     <>
       <div className="card-section-rows">
         {rows.map((row, i) => (
-          <Fragment key={i}>
+          // By its own key, so a row that comes or goes takes nothing from the others: the cursor in a field, a fade.
+          <Fragment key={isValidElement(row) ? row.key : i}>
             <div className="card-row">{row}</div>
             {i < rows.length - 1 ? <Separator className="hairline inset" /> : null}
           </Fragment>

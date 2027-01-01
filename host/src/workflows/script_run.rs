@@ -918,14 +918,7 @@ pub fn schema_miss(schema: &str, output: &str) -> Option<String> {
     }
 }
 
-/// The crate's network and filesystem resolvers are disabled in Cargo.toml.
-/// Bound pattern backtracking even when validation runs outside the script realm.
-pub(super) fn validator(schema: &Value) -> Result<jsonschema::Validator> {
-    jsonschema::options()
-        .with_pattern_options(jsonschema::PatternOptions::fancy_regex().backtrack_limit(10_000))
-        .build(schema)
-        .map_err(|_| anyhow::anyhow!("this step's schema isn't supported"))
-}
+use codync_workflow::script::validator;
 
 pub fn start_script(
     hub: &Hub,
@@ -984,8 +977,8 @@ pub fn start_script(
 mod tests {
     use super::{Engine, WorkerCall, rewrite, run_open, script_request};
     use crate::workflows::model::NodeKind;
+    use crate::workflows::script::fixtures::{DRAWN, NOT_DRAWN, canvas, saved, saved_over};
     use crate::workflows::script::generate;
-    use crate::workflows::script::tests::{DRAWN, NOT_DRAWN, canvas, saved, saved_over};
     use codync_workflow::walk::fixtures::calls;
 
     #[test]
@@ -1232,7 +1225,81 @@ return String(n + got[0]);"#;
                 r#"export const meta = {{name: "Optional"}}
 await agent("Read", {{bot: "a"{option}}});"#
             );
-            assert_eq!(crate::workflows::script::draws(&script).unwrap(), draws);
+            assert_eq!(
+                crate::workflows::script::draws(crate::workflows::executor::known_harness, &script).unwrap(),
+                draws
+            );
         }
+    }
+}
+
+#[cfg(test)]
+mod project_scripts {
+    #[test]
+    fn the_project_workflows_declare_their_agents_and_children() {
+        let mut errors = Vec::new();
+        for (name, script, nested) in [
+            ("after-code-change", include_str!("../../../.claude/workflows/after-code-change.js"), false),
+            ("release-pr", include_str!("../../../.claude/workflows/release-pr.js"), true),
+            ("review-issue-pr", include_str!("../../../.claude/workflows/review-issue-pr.js"), true),
+        ] {
+            let checked = match super::super::script::requests(crate::workflows::executor::known_harness, script) {
+                Ok(checked) => checked,
+                Err(e) => {
+                    errors.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            assert_ne!(checked.len(), 0, "{name}");
+            assert_eq!(
+                super::super::script::children(crate::workflows::executor::known_harness, script)
+                    .unwrap()
+                    .contains("after-code-change"),
+                nested,
+                "{name}"
+            );
+            let body = super::super::script::format::parts(script).unwrap().1;
+            let source = crate::workflows::composition::wrap(body, &std::collections::BTreeMap::new()).unwrap();
+            let mut engine = crate::workflows::script_run::Engine::start(
+                &source,
+                r#"{"items":[{"kind":"issue","number":42}],"change":"fixture","ship":false}"#,
+                None,
+            )
+            .unwrap();
+            let opening = engine.slice(vec![]).unwrap();
+            if let Some(error) = opening.fatal {
+                errors.push(format!("{name}: {error:?}"));
+                continue;
+            }
+            let step = opening
+                .fresh
+                .iter()
+                .find(|x| x.kind == "agent")
+                .unwrap_or_else(|| panic!("{name}: {:?}", opening.output));
+            let (answer, expected) = match name {
+                "after-code-change" => (
+                    serde_json::json!({"tier":"light","reasons":[],"code":false,"subagents":0,"e2e":{"walk":false}}),
+                    "no code changed",
+                ),
+                "release-pr" => (serde_json::json!({"open_prs":[],"nothing_to_release":true}), "nothing"),
+                _ => (
+                    serde_json::json!({"items":[{"kind":"issue","number":42,"skip":"already handled"}]}),
+                    "already handled",
+                ),
+            };
+            let end = engine
+                .slice(vec![crate::workflows::script_child::WorkerCall {
+                    tokens: 12,
+                    index: step.index,
+                    status: "done".into(),
+                    output: Some(answer.to_string()),
+                    error: None,
+                    schema: step.schema.clone(),
+                }])
+                .unwrap();
+            assert_eq!(end.fatal, None, "{name}");
+            assert!(end.output.as_deref().is_some_and(|o| o.contains(expected)), "{name}: {:?}", end.output);
+        }
+        assert_eq!(errors, Vec::<String>::new());
     }
 }

@@ -4,7 +4,7 @@ description: Read when a bot stays on "Starting…", "Starting agent…" or "Res
 
 # A turn's start
 
-Before a message goes out, its turn opens the conversation's session (`session/new`, or `session/load` or `session/resume` for one it goes on with) and puts it on the bot's model and options, mode and Fast mode. Each is a request the agent answers when it likes: ACP lets it ask the user something first, and nothing makes it answer at all. So the start listens while it waits (`host/src/agent/bot/opening.rs`), to the agent and to whatever ends a running turn. Until 2.67.1 it did neither, and an agent that asked before a switch of model held its bot for days ([#1844](https://github.com/leepokai/Codync/issues/1844)).
+Before a message goes out, its turn opens the conversation's session (`session/new`, or `session/load` or `session/resume` for one it goes on with) and puts it on the bot's model and options, mode and Fast mode. Each is a request the agent answers when it likes: ACP lets it ask the user something first, and nothing makes it answer at all. So the start listens while it waits (`host/src/agent/bot/opening.rs`), to the agent and to whatever ends a running turn. Until 2.68.0 it did neither, and an agent that asked before a switch of model held its bot for days ([#1844](https://github.com/leepokai/Codync/issues/1844)).
 
 ## What the agent asks first
 

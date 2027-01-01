@@ -4,7 +4,7 @@ description: Read when a chat says "Something went wrong in Codync", when the ho
 
 # When a bot's actor breaks
 
-One task of the host runs each bot, thread and side of a conversation: its actor (`host/src/agent/bot/`). A panic anywhere in it ends that task and nothing else. The known cause is a Windows computer out of memory: the system can't start a thread, and tokio's `spawn_blocking` panics in whoever called it. Until 2.67.1 nothing stood behind the actor. Its bot read as working for good, what it was sent reached nobody, and whoever waited for its turn (the user, another bot, a thread's own bot) never heard ([#1796](https://github.com/leepokai/Codync/issues/1796)).
+One task of the host runs each bot, thread and side of a conversation: its actor (`host/src/agent/bot/`). A panic anywhere in it ends that task and nothing else. The known cause is a Windows computer out of memory: the system can't start a thread, and tokio's `spawn_blocking` panics in whoever called it. Until 2.68.0 nothing stood behind the actor. Its bot read as working for good, what it was sent reached nobody, and whoever waited for its turn (the user, another bot, a thread's own bot) never heard ([#1796](https://github.com/leepokai/Codync/issues/1796)).
 
 Now the task outlives its actor (`live` in `host/src/agent/bot/revive.rs`). When one breaks, it winds that one up, waits, and starts the next on the same inbox and queue: what the bot is sent meanwhile is read then.
 

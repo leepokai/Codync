@@ -324,10 +324,6 @@ struct BotListView: View {
                 query = nil
             }
         }
-        .onChange(of: app.drawer.isOpen) { _, open in
-            // A link closed the drawer: what was opened from the list goes too, or it stands over the page asked for.
-            if !open { (editing, editingGroup, naming) = (nil, nil, nil) }
-        }
         .onChange(of: query == nil) { _, closed in app.drawer.fillsScreen = !closed }
         .codyncSheet(item: $editing) { target in
             if let store = accounts.store(for: target.computerId) {

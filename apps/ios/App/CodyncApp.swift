@@ -289,6 +289,7 @@ final class AppStore {
     private func leavePlaces() {
         tab = .bots
         drawer.close(.left)
+        drawer.fillsScreen = false
         chatCovered = false
         creating = nil
         showComputers = false

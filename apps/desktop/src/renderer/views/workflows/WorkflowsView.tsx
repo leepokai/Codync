@@ -59,6 +59,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
     focus && 'id' in focus ? focus.id : store.workflows.some((w) => w.id === lastShown) ? lastShown : null)
   const [undoable, setUndoable] = useState({ undo: false, redo: false })
   const [graph, setGraph] = useState<Graph>(emptyGraph())
+  const [reload, setReload] = useState(0)
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [runs, setRuns] = useState<RunSummary[]>([])
@@ -209,7 +210,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       }
     })()
     return () => { cancel = true }
-  }, [selected])
+  }, [selected, reload])
 
   useEffect(() => {
     const detail = store.workflowDetail
@@ -366,7 +367,9 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       if (previous && previous !== id && (await settle()) === 'failed') return
       hold.current = false
       setNotice(null)
-      setSelected(id)
+      // An external edit may have prevented the initial load from registering a session.
+      if (previous === id && !ready) setReload(value => value + 1)
+      else setSelected(id)
     })()
   }
   const pinned = selected ? isWorkflowPinned(store.computer.id, selected) : false
@@ -527,7 +530,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       </Dialog>
       <Dialog open={confirmDelete} title={tr('Delete workflow')} actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
       <Dialog open={draft !== null} cardClassName="workflow-script-dialog" title={tr('Script')} message={notice ? tr(notice) : undefined}
-        actions={[{ title: 'Save', disabled: savingScript, action: () => void saveScript() }]}
+        actions={draft?.readOnly ? [] : [{ title: 'Save', disabled: savingScript, action: () => void saveScript() }]}
         cancel={savingScript ? null : 'Cancel'} onCancel={() => { setDraft(null); setNotice(null) }} onClose={() => {}}>
         {draft ? <WorkflowScriptEditor draft={draft} saving={savingScript} /> : null}
       </Dialog>
@@ -548,7 +551,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
       adopt(workflow)
       const text = workflow.script ?? ''
       setNotice(null)
-      setDraft({ id, revision: workflow.revision, source: text, text, line: workflow.revision === pathDetail?.revision ? line : undefined })
+      setDraft({ id, readOnly: workflow.location?.readOnly, revision: workflow.revision, source: text, text, line: workflow.revision === pathDetail?.revision ? line : undefined })
     } catch (error) {
       if (!store.reportWorkflowFailure(error)) setNotice(error instanceof Error ? error.message : String(error))
     }
@@ -557,7 +560,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
   async function saveScript() {
     if (!selected || !saver.current) return
     const id = selected
-    if (!draft || draft.id !== id || savingScript) return
+    if (!draft || draft.readOnly || draft.id !== id || savingScript) return
     const current = saver.current
     setSavingScript(true)
     setNotice(null)

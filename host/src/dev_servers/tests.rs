@@ -8,7 +8,7 @@ use super::scan::SETTLE_MS;
 use super::tools::tidied;
 use super::{DevServers, Live, Saved, Status};
 use crate::LockExt;
-use codync_agent::process::{JobProcess, descendants, parse_ps};
+use codync_agent::process::{JobProcess, descendants};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -60,7 +60,7 @@ fn sockets_belong_to_their_processes_in_a_stable_order() {
 }
 
 fn process(pid: u32, parent: u32, name: &str) -> JobProcess {
-    JobProcess { pid, parent, name: name.into() }
+    JobProcess { pid, parent, name: name.into(), ..JobProcess::default() }
 }
 
 fn pids(servers: &[Detected]) -> Vec<Vec<u32>> {
@@ -229,13 +229,6 @@ fn a_scan_tells_of_what_changed_and_counts_what_is_new() {
     bots.sort();
     assert_eq!(bots, ["b", "c"]);
     assert_eq!(new, 2);
-}
-
-#[test]
-fn ps_rows_keep_names_with_spaces() {
-    let rows = parse_ps("  10     1 /Applications/Some App/run\n bad row\n 11 10 sh\n 12 11\n");
-    assert_eq!(rows.iter().map(|r| (r.pid, r.parent)).collect::<Vec<_>>(), [(10, 1), (11, 10), (12, 11)]);
-    assert_eq!(rows[0].name, "/Applications/Some App/run");
 }
 
 #[test]

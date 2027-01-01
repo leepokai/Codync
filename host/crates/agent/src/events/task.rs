@@ -128,6 +128,14 @@ impl Task {
         Some(Self { id, change, error })
     }
 
+    /// Which turn the agent began by itself, where this report says that it did.
+    pub fn own_turn(&self) -> Option<TaskKind> {
+        match self.change {
+            TaskChange::Started { kind: kind @ (TaskKind::Turn | TaskKind::Goal), .. } => Some(kind),
+            _ => None,
+        }
+    }
+
     /// Why a turn of the agent's own failed, as a prompt's error answer would have said it.
     pub fn failure(&self) -> Option<RpcError> {
         self.error.as_ref().map(rpc_error)

@@ -128,21 +128,19 @@ impl Saves {
         self.turn = workspace::own_folder(cfg).map(|dir| (dir, title(text)));
         let (dir, title) = self.turn.clone()?;
         let hub = hub.clone();
-        let saved = dir.clone();
-        let (outcome, told) = tokio::sync::oneshot::channel();
+        let (version, told) = tokio::sync::oneshot::channel();
         let saving = self.then(async move {
+            let saved = save(&hub, &dir, &format!("Before: {title}")).await;
+            let at = if matches!(saved, Outcome::Failed | Outcome::Behind) { None } else { current(&dir).await };
             // Unheard only once `before` stopped waiting.
-            let _ = outcome.send(save(&hub, &saved, &format!("Before: {title}")).await);
+            let _ = version.send(at);
         });
         if tokio::time::timeout(BEFORE_WAIT, saving).await.is_err() {
             return None;
         }
         // Done: a finished task is never awaited again.
         self.last = None;
-        if matches!(told.await.ok()?, Outcome::Failed | Outcome::Behind) {
-            return None;
-        }
-        current(&dir).await
+        told.await.ok()?
     }
 
     /// After the turn: saves what it did.
@@ -172,12 +170,13 @@ pub fn at_key(bot: &str, entry: &str) -> String {
     format!("version.{bot}.{entry}")
 }
 
-/// The commit `dir` is at, when it is a repository Codync keeps versions in and has one.
+/// The commit `dir` is at, when it is a repository Codync keeps versions in and has one. Git is stopped once no turn can
+/// still wait for its answer: the next save waits for it too, and it leaves no lock.
 async fn current(dir: &Path) -> Option<String> {
     if !kept(dir) {
         return None;
     }
-    let head = git(dir, &["rev-parse", "-q", "--verify", "HEAD"]).await.ok()?;
+    let head = git_within(dir, &["rev-parse", "-q", "--verify", "HEAD"], Some(BEFORE_WAIT)).await.ok()?;
     Some(head.trim().to_owned()).filter(|h| !h.is_empty())
 }
 
@@ -346,16 +345,24 @@ async fn commit(dir: &Path, message: &str) -> Result<Saved, (Stage, anyhow::Erro
 }
 
 /// `git <args>` in `dir`, as Codync, to its end: a stopped `add` or `commit` would leave its lock behind, and no
-/// version would be saved there again. Its output untrimmed: a `-z` list's names may start with a space. The folder is
-/// trusted whoever owns it (a bot's folder copied from another account, or on a drive Windows doesn't own).
+/// version would be saved there again. Its output untrimmed: a `-z` list's names may start with a space.
 async fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    git_within(dir, args, None).await
+}
+
+/// [`git`], or with a `limit` stopped after it and its output trimmed. The folder is trusted whoever owns it (a bot's
+/// folder copied from another account, or on a drive Windows doesn't own).
+async fn git_within(dir: &Path, args: &[&str], limit: Option<Duration>) -> Result<String> {
     let safe = dir.to_str().map(|dir| format!("safe.directory={dir}"));
     let mut all = AS_CODYNC.to_vec();
     if let Some(safe) = &safe {
         all.extend(["-c", safe]);
     }
     all.extend(args);
-    crate::git::run_to_end(dir, &all).await
+    match limit {
+        Some(limit) => crate::git::run(dir, &all, limit).await,
+        None => crate::git::run_to_end(dir, &all).await,
+    }
 }
 
 /// What stays out of `dir`'s versions, as git names it, what the bot staged included: new and changed files bigger

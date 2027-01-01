@@ -234,6 +234,21 @@ pub fn subagent_steps_closed(hub: &Hub, agent: &str, when: StepsClosed, steps: u
     capture(hub, Event::SubagentStepsClosed, obj(json!({"agent": agent, "when": when, "steps": steps})));
 }
 
+/// What a bot waited for (`bot_held_up`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeldUpBy {
+    /// Which programs its agent runs, read from the system (`agent::bot::background_work`).
+    Programs,
+    /// A version of its own folder, saved before its turn (`agent::versions`).
+    FolderVersion,
+}
+
+/// `bot_held_up`: a bot waited `seconds` for one step around its agent's work, taking no message meanwhile.
+pub fn bot_held_up(hub: &Hub, by: HeldUpBy, seconds: u64) {
+    capture(hub, Event::BotHeldUp, obj(json!({"by": by, "seconds": seconds})));
+}
+
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
 /// `adapter`: as `turn_finished`'s, so Codync's own adapters read apart. What the turn was doing then: `tool`, the kind
 /// of a tool call still running (`execute`, `other`, ...); `streaming`, `text` or `thought` when it was writing one;

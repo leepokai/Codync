@@ -18,7 +18,7 @@ const ELSEWHERE: &[&str] = &["mcp", "disk quota"];
 
 // In each list `*` is any one word: a model's name, a period.
 
-/// The account has nothing left to pay with.
+/// The account has nothing left to pay with, or too little for the request ([`is_unaffordable`]).
 const UNPAID: &[&str] = &[
     "insufficient balance",
     "insufficient account balance",
@@ -37,6 +37,9 @@ const UNPAID: &[&str] = &[
     "余额不足",
     "欠费",
 ];
+
+/// What `OpenRouter` adds to "requires more credits" where some credit is left: "… but can only afford 1200".
+const SOME_CREDIT_LEFT: &str = "or fewer max_tokens";
 
 /// An allowance used up, beside the notices [`limit_named`] knows.
 const QUOTA: &[&str] = &[
@@ -150,6 +153,12 @@ pub fn is_unread(error: &RpcError) -> bool {
     category(error).is_none() && !says_auth(&error.message)
 }
 
+/// Whether `error` says the account's credit is too small for this request, not that it is gone. An agent asks for as
+/// many tokens each time, so its model can't answer until credit is added, while a cheaper one on the account still may.
+pub fn is_unaffordable(error: &RpcError) -> bool {
+    error.message.to_lowercase().contains(SOME_CREDIT_LEFT)
+}
+
 fn of_words(message: &str) -> Option<&'static str> {
     let text = message.to_lowercase();
     let any = |phrases: &[&str]| phrases.iter().any(|phrase| says(&text, phrase));
@@ -157,12 +166,12 @@ fn of_words(message: &str) -> Option<&'static str> {
         return None;
     }
     let limit = limit_named(&text);
+    let used_up = limit == Some(LimitKind::UsageLimitExceeded) || any(QUOTA);
     Some(if any(UNPAID) {
         "billing_error"
-    } else if limit == Some(LimitKind::UsageLimitExceeded) || any(QUOTA) {
-        let kind = if text.contains(BACK_SOON) { LimitKind::RateLimitExceeded } else { LimitKind::UsageLimitExceeded };
-        kind.as_str()
-    } else if limit.is_some() || any(RATE) {
+    } else if used_up && !text.contains(BACK_SOON) {
+        LimitKind::UsageLimitExceeded.as_str()
+    } else if used_up || limit.is_some() || any(RATE) {
         LimitKind::RateLimitExceeded.as_str()
     } else if any(NO_MODEL) {
         "model_not_found"
@@ -189,7 +198,7 @@ fn says(text: &str, phrase: &str) -> bool {
 fn status(text: &str) -> Option<u16> {
     let mut before = None;
     for word in text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty()) {
-        if before.is_none_or(|word| BEFORE_STATUS.contains(&word))
+        if before.is_none_or(|before| BEFORE_STATUS.contains(&before))
             && let Ok(status @ 400..=599) = word.parse()
         {
             return Some(status);
@@ -232,7 +241,6 @@ mod tests {
                 "Internal error (Insufficient Balance)",
                 "Insufficient balance or no resource package. Please recharge.",
                 "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing.",
-                "This request requires more credits, or fewer max_tokens. You requested up to 32000 tokens.",
                 "Your team has either used all available credits or reached its monthly spending limit.",
                 "您的账户已欠费，请充值后重试",
                 "HTTP 402: no money",
@@ -251,6 +259,18 @@ mod tests {
                 "已达到 5 小时的使用上限。您的限额将在 05:00 重置",
             ],
         );
+    }
+
+    #[test]
+    fn credit_too_small_for_one_request_is_told_from_none_left() {
+        let short = error(
+            "This request requires more credits, or fewer max_tokens. You requested up to 32000 tokens, but can only \
+             afford 1200. To increase, visit https://openrouter.ai/settings/credits and add more credits",
+            None,
+        );
+        assert_eq!(category(&short), Some("billing_error"));
+        assert!(is_unaffordable(&short), "a cheaper model may still answer");
+        assert!(!is_unaffordable(&error("Insufficient Balance", None)), "no model of the account answers");
     }
 
     #[test]

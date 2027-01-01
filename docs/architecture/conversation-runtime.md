@@ -87,7 +87,7 @@ the computer has none. The dispatcher (`dispatch::standings`, one pure function,
 changes) starts a task that follows one that ended in that thread first, then the rest in order, while a seat is
 free, the bot's own turn is over (not for a task from a group chat or a conversation), and the agent is not near its usage limit for a bot that slows down there (near it, one thread at a time); the
 rest wait with a reason on the wire (`wait`). A thread waiting on the user keeps its seat, and a task that follows
-goes on in its idle thread only when a seat is free: only a message the user writes to an ended thread, or a lowered ceiling, can leave the
+goes on in its idle thread only when a seat is free: only a message the user writes to an ended thread, a card they complete there, or a lowered ceiling can leave the
 count above it ([the dispatcher](../features/work.md#the-dispatcher)).
 
 **Where it works.** The bot lives in its own folder; its projects are the user's folders it sends work to. A

@@ -31,6 +31,7 @@ export interface ScriptDraft {
   id: string
   revision: number
   source: string
+  readOnly?: boolean
   line?: number
   text: string
 }
@@ -43,6 +44,7 @@ export function WorkflowScriptEditor({ draft, saving }: { draft: ScriptDraft; sa
     const state = EditorState.create({
       doc: draft.text,
       extensions: [
+        EditorState.readOnly.of(!!draft.readOnly), EditorView.editable.of(!draft.readOnly),
         javascript(), lineNumbers(), history(), EditorState.tabSize.of(2),
         EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false' }),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),

@@ -166,6 +166,11 @@ The line being typed and the whole row of buttons always show. On a phone of 360
 half with what they do under their names, so that list goes on over the header. A new list over the box puts its rows in
 `RowsToScroll`, which says how many it can do with; any other part keeps its whole height.
 
+On the iPhone the header is never reached: the box, the queued messages and the lists get what lies under it together,
+share it evenly and scroll in their parts (`BoxUnderLists.swift`). The box's part is never less than the line being
+typed and the row of buttons, which at the largest text size take more than half of it on an iPhone SE. When a list
+opens and makes the box shorter, its words scroll on to the line being typed (`keepsCaretInView`).
+
 ## Draft lifetime
 
 Text is saved exactly, including leading/trailing whitespace, blank lines and emoji.
@@ -226,7 +231,9 @@ the first takes the space, the second the whole command, out of the box and its 
 `command-chip` Maestro flow picks a skill, erases it, picks it again and sends it with words after it.
 
 `BoxRoomTest.kt` (Android, JVM) checks the order in which a small phone's parts give way, and `SmallPhoneBoxTest.kt`
-(instrumented) the real chat with a long `/` list, a long message, an `@` in one, and queued messages.
+(instrumented) the real chat with a long `/` list, a long message, an `@` in one, and queued messages. On the iPhone
+`SmallPhoneBoxTests.swift` opens an `@` list over eight lines, and puts queued messages over the box at the largest text
+size.
 
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must

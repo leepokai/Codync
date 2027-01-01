@@ -29,7 +29,7 @@ export const SCREEN = { w: 402, h: 874 };
 /** How much of the screen the bot list takes; the chat beside it shows in the rest. */
 export const DRAWER = 354;
 /** Palette.fieldStrong. */
-const fieldStrong = "rgba(20,20,20,0.12)";
+export const fieldStrong = "rgba(20,20,20,0.12)";
 const mono = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace';
 const glass = "bg-white shadow-[0_0_0_0.5px_rgba(0,0,0,0.1),0_6px_18px_rgba(0,0,0,0.07)]";
 const focus = "outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1084FE]";
@@ -168,18 +168,19 @@ export function Roster({ chats, chosen, open }: { chats: Chat[]; chosen: string;
       <ul className="absolute inset-x-[8px] top-[118px]">
         {chats.map((c) => {
           const dot = dotOf(c);
+          const current = c.id === chosen;
           return (
             <li key={c.id}>
               <button
                 type="button"
                 onClick={() => open(c.id)}
-                aria-current={c.id === chosen ? "page" : undefined}
+                aria-current={current ? "page" : undefined}
                 className={`flex w-full items-center gap-[12px] rounded-[12px] px-[12px] py-[6px] text-left ${focus} active:bg-black/[0.04]`}
-                style={{ background: c.id === chosen ? fieldStrong : undefined }}
+                style={{ background: current ? fieldStrong : undefined }}
               >
                 <AvatarWithStatus face={faceOf(c)} members={members(c)} size={34} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className={`truncate text-[17px] leading-[22px] ${c.id === chosen || dot ? "font-semibold" : ""}`} style={{ color: palette.text }}>
+                  <span className={`truncate text-[17px] leading-[22px] ${current || dot ? "font-semibold" : ""}`} style={{ color: palette.text }}>
                     {c.name}
                   </span>
                   {c.activity && <Now activity={c.activity} />}

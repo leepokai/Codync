@@ -10,12 +10,15 @@ struct NewTarget: Identifiable {
     let computerId: ComputerID
 }
 
+private extension AccountStore {
+    /// Every computer's store, in the list's order.
+    var storesInOrder: [BotStore] { computers.compactMap { store(for: $0.id) } }
+}
+
 extension AppStore {
     /// Computers that can take a new bot once they're connected (not ones waiting for an update, or
     /// ones that won't come back: they turned this iPhone away, or are this computer's older identity).
-    var botComputers: [BotStore] {
-        accounts.computers.compactMap { accounts.store(for: $0.id) }.filter { $0.mismatch == nil && !accounts.isStale($0.computer.id) }
-    }
+    var botComputers: [BotStore] { accounts.storesInOrder.filter { $0.mismatch == nil && !accounts.isStale($0.computer.id) } }
 
     /// Computers that can take a new bot right now.
     var onlineBotComputers: [BotStore] { botComputers.filter { $0.connection == .online } }
@@ -65,8 +68,8 @@ private struct CreateSheet: ViewModifier {
                 }
             }
             // Watched here, not in the sheet: the dialog closes as it selects, and a closing sheet sees no change.
-            .onChange(of: accounts.computers.map { accounts.store(for: $0.id)?.selection }) {
-                for store in accounts.computers.compactMap({ accounts.store(for: $0.id) }) {
+            .onChange(of: accounts.storesInOrder.map(\.selection)) {
+                for store in accounts.storesInOrder {
                     guard let botId = store.selection else { continue }
                     store.selection = nil
                     app.show(BotReference(accountId: accounts.accountId, computerId: store.computer.id, botId: botId))

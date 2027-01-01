@@ -29,7 +29,7 @@ struct BotsTab: View {
                 .safeAreaBar(edge: .top, spacing: 0) { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
                 .environment(store)
         } else {
-            NoChatPage(outdated: accounts.outdated(of: shown))
+            NoChatPage(shown: shown)
         }
     }
 }
@@ -91,15 +91,16 @@ private struct RemovedComputerPage: View {
 
 /// The Bots tab before there is a bot: what its computers wait for, or how to make the first one.
 private struct NoChatPage: View {
-    let outdated: [BotStore]
+    let shown: Set<ComputerID>
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
 
     var body: some View {
+        let outdated = accounts.outdated(of: shown)
         ScrollView {
             VStack(spacing: 0) {
                 UpdateNotices(outdated: outdated)
-                if outdated.isEmpty { EmptyRoster().padding(.horizontal, Space.s16) }
+                if outdated.isEmpty { EmptyRoster(shown: shown).padding(.horizontal, Space.s16) }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)

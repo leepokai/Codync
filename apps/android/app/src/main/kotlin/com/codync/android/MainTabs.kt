@@ -166,7 +166,7 @@ private const val BOT_LIST = "Bot list"
                 BotsTab(chats, states, ChatOnTabs(listButton, room, notices = { NoticesOverChat(outdated, accounts) },
                     requests = { AccessBanners(app, accounts, app.access.isNotEmpty(), Modifier.padding(bottom = Space.s8)) }), back, none = {
                     if (app.removedChat != null) RemovedComputerPage(listButton, barSpace)
-                    else NoChatPage(app, states, outdated, accounts, listButton, create, manage, barSpace)
+                    else NoChatPage(app, states, shownIds, outdated, accounts, listButton, create, manage, barSpace)
                 }, chat)
             }
             TabLayer(tab == AppTab.Threads, taps) { ThreadsView(app, account, threads, filter, accounts, barSpace, thread) { thread = it } }

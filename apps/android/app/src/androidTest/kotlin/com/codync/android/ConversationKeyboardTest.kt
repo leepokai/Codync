@@ -77,6 +77,40 @@ class ConversationKeyboardTest {
         assertTrue(keyboardIsUp)
     }
 
+    /** Which of the two knows first, and what a drag does that comes in between. */
+    @Test fun whoKnowsOfTheKeyboardFirst() {
+        val lines = mutableListOf<String>()
+        fun window() = compose.activity.window.decorView.showsKeyboard()
+        for (waits in listOf("window", "page")) repeat(20) { n ->
+            val field = mutableStateOf("")
+            compose.activity.setContent {
+                Hosted {
+                    HearsKeyboard { keyboardIsUp = it }
+                    Column(Modifier.fillMaxSize().imePadding()) {
+                        Box(Modifier.weight(1f)) {
+                            ConversationList(rememberLazyListState(), listOf(ArrivingRow("message", false)), 1, false, PaddingValues(0.dp)) {
+                                items(60) { Text("Line $it") }
+                            }
+                        }
+                        BasicTextField(field.value, { field.value = it }, Modifier.testTag("field"))
+                    }
+                }
+            }
+            compose.waitUntil(10_000) { !window() && !keyboardIsUp }
+            val message = compose.onNodeWithTag("field")
+            message.performClick().assertIsFocused()
+            val from = android.os.SystemClock.uptimeMillis()
+            compose.waitUntil(10_000) { if (waits == "window") window() else keyboardIsUp }
+            val page = keyboardIsUp
+            val at = android.os.SystemClock.uptimeMillis() - from
+            dragDown()
+            val after = keyboardIsUp
+            val kept = message.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Focused]
+            lines += "waits for the $waits, $n: window up after $at ms, page knew: $page, knew after the drag: $after, drag missed: $kept"
+        }
+        org.junit.Assert.fail(lines.joinToString("\n", "\n"))
+    }
+
     /** A message box under a page that scrolls, with the keyboard up for it. */
     private fun typeAMessage(about: ArtifactBox?): SemanticsNodeInteraction {
         val ready = LinkState.Ready(HostRoute.Direct)

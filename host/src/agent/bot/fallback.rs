@@ -14,6 +14,7 @@ pub(super) use handoff::carries_session;
 pub(crate) use handoff::{owe_move, owe_switch};
 pub(super) use park::resume_step;
 pub(crate) use park::{kept_step, leave_fallback, lost_step, on_fallback};
+pub(super) use tried::{Turn as KeptTurn, unsent};
 
 use super::background_work::background_work;
 use super::held::Held;
@@ -111,6 +112,8 @@ pub(super) struct Relay {
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
+    /// The turn's prompt went out to one of them ([`Actor::prompt_goes_out`]).
+    sent: bool,
     /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
     restarted: bool,
     /// This turn goes on from where it was stopped (`apply_mode`), so what is asked again is to go on, not its messages.
@@ -248,6 +251,7 @@ impl Actor {
         self.relay.signed_out.clear();
         self.relay.stopped = None;
         self.relay.held = None;
+        self.relay.sent = true;
         self.relay.new_attempt();
         self.relay.line = None;
         let note = match (self.cfg.is_thread(), towards_goal) {
@@ -265,6 +269,7 @@ impl Actor {
         let Some(turn) = turn else { return };
         self.turn_entries.clone_from(&turn.entries);
         self.relay.tried = turn.tried;
+        self.relay.sent = !turn.unsent;
         self.relay.attempt = Some(Attempt::new(lane.clone(), turn.entries, turn.text));
     }
 
@@ -277,6 +282,7 @@ impl Actor {
             self.relay.signed_out.clear();
             self.relay.stopped = None;
             self.relay.held = None;
+            self.relay.sent = false;
             self.relay.restarted = false;
             self.relay.must_reopen = None;
         }
@@ -1259,7 +1265,8 @@ mod tests {
         };
         let read = |id: &str| hub.store.entry(id).expect("kept").data["readByAgent"] == true;
         let (first, joins, users) = (says(json!({"client": "a"})), says(json!({"client": "a"})), says(json!(null)));
-        let turn = tried::Turn { entries: vec![first.clone(), users.clone()], text: "go".into(), tried: Vec::new() };
+        let turn = json!({"entries": [first, users], "tried": [], "text": "go"});
+        let turn: tried::Turn = serde_json::from_value(turn).expect("a kept turn");
         actor.relay_restored(&lane, Some(turn));
         assert!(!read(&first), "its agent said nothing yet");
         actor.agent_spoke();

@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, rosterRow, typeMessage } from './sandbox.ts'
 
 // A scripted agent that, like Kimi Code 2.11.0, goes on counting a stopped `LOSE` turn as running and refuses every
 // later message as busy until a new process reopens the session. Each start adds a line to `starts` in the bot's folder,
-// each new session one to `sessions` (host/tests/fixtures/busy_after_stop_agent.py). Playwright loads specs as CommonJS
-// here, so `__dirname` is defined.
+// each new session one to `sessions`, each `LOSE` it takes one to `taken` (host/tests/fixtures/busy_after_stop_agent.py).
+// Playwright loads specs as CommonJS here, so `__dirname` is defined.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/busy_after_stop_agent.py')
 
 test('the message after a Stop is answered in the same chat when the agent still counts the stopped turn', async () => {
@@ -27,6 +27,8 @@ test('the message after a Stop is answered in the same chat when the agent still
     await expect(answers).toHaveCount(1, { timeout: 20_000 })
 
     await typeMessage(page, 'LOSE')
+    // A stop before the agent has the message ends the turn's start, and leaves the agent nothing to count.
+    await expect.poll(() => existsSync(join(bot.cwd, 'taken'))).toBe(true)
     await stop.click()
     await expect(page.locator('.transcript')).toContainText('Stopped.')
     await expect(stop).toHaveCount(0)

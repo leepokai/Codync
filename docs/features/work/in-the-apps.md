@@ -134,9 +134,10 @@ How each client opens one and what its header holds: [conversation details](../.
     (`THREAD_START_MILLIS`). Known limit: with words typed meanwhile it isn't emptied, and the words sent stay in front
     of them. A page opened before that keeps the words: its box (`ThreadComposer`) reads the draft as it opens and as
     the thread goes to another computer, and doesn't follow it otherwise, which a chat's box does.
-  - **iPhone** empties it as soon as the computer took the message, unless something was typed in that moment, and the
-    box follows: words typed from then on stand alone. A page left before that stops waiting for the answer, so the
-    words stay in the draft.
+  - **iPhone** empties it as soon as the computer took the message, and the box follows: words typed from then on stand
+    alone. Known limit: with words typed before that it isn't emptied (`clearComposerDraft` and the box take out only
+    the very words sent), and the words sent stay in front of them, as on Android. A page left before the computer took
+    the message stops waiting for the answer, so the words stay in the draft.
 - **A message that waits** offers **Edit**, **Send now** and **Remove**: under its bubble on the desktop, which reads
   **Queued**, and in the tray over the box on the phones, as a chat's.
 - **A thread that takes no message** has no box and one quiet line where its result has another owner: *Read only:

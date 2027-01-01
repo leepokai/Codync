@@ -46,8 +46,9 @@ the model picked. It is kept for each account once the computer took the thread 
 
 `startThread`: with a bot only what was picked (`{cwd?, remote?, place?, model?}`), without one its whole `setup` (agent,
 login, folder, model with its settings, and mode). The send button is a spinner meanwhile (greyed on Android), and the
-three choices are off and faint: the thread goes as it was sent. Words typed meanwhile stay in the box, on Android behind
-the sent ones ([each phone's box](../../features/work/in-the-apps.md#a-threads-page)). Once the thread is there the page
+three choices are off and faint: the thread goes as it was sent. Words typed meanwhile stay in the box, behind the sent
+ones on Android, and on iPhone when typed before the computer had the message
+([each phone's box](../../features/work/in-the-apps.md#a-threads-page)). Once the thread is there the page
 becomes its chat, so Back returns to the list; with none within 10 seconds it is the list, then the bot's Details (a
 thread without a bot: the list). A failure shows under the box in danger ink and keeps the text.
 

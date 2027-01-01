@@ -16,6 +16,7 @@ Every plan that was built or dropped, kept for its decisions and their reasons (
 
 | Plan | Updated | How it works now |
 |---|---|---|
+| [Standalone workflow core](workflow-crate.md) | 2027-01-01 | [Rust crate boundaries](../architecture/rust-crates.md) describes the portable engine and the host’s responsibilities. |
 | [Workflow canvas run panel](workflow-run-panel.md) | 2027-01-01 | [Workflow run steps and activity](../features/workflows.md#what-a-run-does). |
 | [A bot's own browser](bot-browser.md) | 2026-12-31 | [a bot's own browser](../features/bot-browser.md), with what was measured first, the whole design, its security and its limits. |
 | [Working on other computers, and groups across computers](remote-computers-and-groups.md) | 2026-12-31 | [remote computers](../features/remote-computers.md) and [groups across computers](../features/groups-across-computers.md), with [files in such a group](../features/group-files.md). |

@@ -3,8 +3,8 @@
 
 use super::parse::{key_text, string_lit, text};
 use super::{edge, field_map, json_str, node, order_edge, side_edge, triggers_only};
-use crate::workflows::graph::loop_edges;
-use crate::workflows::model::{Branch, Edge, Graph, NodeKind, Point, default_graph, field_str, new_id};
+use crate::graph::loop_edges;
+use crate::model::{Branch, Edge, Graph, NodeKind, Point, default_graph, field_str, new_id};
 use boa_ast::StatementListItem;
 use boa_ast::declaration::{Binding, Declaration, LexicalDeclaration};
 use boa_ast::expression::Expression;
@@ -19,8 +19,8 @@ use std::collections::BTreeMap;
 
 /// Match a return against the approved canvas, never against the last agent to finish.
 /// Canvas-generated scripts have node hints. A handwritten script draws nodes in source order.
-pub(crate) fn returned_agents(script: &str, graph: &Graph) -> Vec<String> {
-    let Ok(super::parse::Kind::Static(steps)) = super::parse::inspect(script).map(|s| s.kind) else {
+pub fn returned_agents(known: fn(&str) -> bool, script: &str, graph: &Graph) -> Vec<String> {
+    let Ok(super::parse::Kind::Static(steps)) = super::parse::inspect(known, script).map(|s| s.kind) else {
         return Vec::new();
     };
     let nodes: Vec<_> = graph.nodes.iter().filter(|n| n.kind != NodeKind::Trigger && !n.kind.is_annotation()).collect();

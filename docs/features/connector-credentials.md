@@ -226,7 +226,7 @@ the agent signed in, or a turn of the agent finishes (signed in outside Codync),
 every pending card for it completes, its messages go out again and bots that moved on to a
 fallback while it was signed out come back on their next message;
 a chat's message older than 24 hours isn't sent again (a thread's goes as long as its task still works). The card
-itself doesn't expire.
+has no time limit: it goes once [nobody needs the sign-in](marketplace/sign-in-cards.md#when-a-card-goes).
 
 MCP connection requests and runtime secret retrieval are loopback-only. Authorized
 Control devices may submit or cancel requests. No endpoint exposes a generic

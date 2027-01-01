@@ -49,8 +49,8 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | built | #1924 |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | building | |
-| A thread's top right as it was before #1915 | built | #1945 |
 | The thread list's rows as the bot list has them | building | |
+| A thread's top right as it was before #1915 | built | #1945 |
 | Threads the same way as Bots, on the iPhone: the last thread, its list in the drawer with ＋ over it | building | |
 | The same on Android | building | |
 | A new thread's three choices over the box: who, where (computer, folder, worktree), what | built | #1970 |

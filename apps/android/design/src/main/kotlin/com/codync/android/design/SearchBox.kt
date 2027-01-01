@@ -47,11 +47,10 @@ val SEARCH_ROOM = BOX_HEIGHT + Space.s8
     var typing by remember { mutableStateOf(false) }
     val open = typing || text.isNotEmpty()
     val keyboard = keyboardUp()
-    val shown = LocalTabShown.current
-    // A keyboard put away ends the typing, as on the iPhone, and so does another tab in front of this one.
-    LaunchedEffect(keyboard, shown) { if (typing && !(keyboard && shown)) focus.clearFocus() }
+    // A keyboard put away ends the typing, as on the iPhone.
+    LaunchedEffect(keyboard) { if (typing && !keyboard) focus.clearFocus() }
     val leave = { focus.clearFocus(); close() }
-    BackHandler(shown && open, leave)
+    BackHandler(LocalTabShown.current && open, leave)
     Row(Modifier.padding(horizontal = Space.s16).padding(bottom = Space.s8).fillMaxWidth().heightIn(min = BOX_HEIGHT).glass(Capsule())
         .pointerInput(Unit) { detectTapGestures { field.requestFocus() } }.padding(start = Space.s16, end = Space.s6),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {

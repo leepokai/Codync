@@ -1,6 +1,6 @@
 import Foundation
 
-/// A workflow read as columns (trigger, steps, one condition's branches). Same rules as `host/src/workflows/outline.rs`.
+/// A workflow read as columns (trigger, steps, one condition's branches). Same rules as `host/crates/workflow/src/outline.rs`.
 public struct WorkflowOutline: Equatable, Sendable {
     public var trigger: String
     public var main: [String]

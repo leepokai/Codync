@@ -1,19 +1,13 @@
 package com.codync.android
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -27,20 +21,11 @@ import com.codync.android.design.*
 @Composable internal fun PlainInput(text: String, onChange: (String) -> Unit, prompt: String, modifier: Modifier = Modifier,
     secret: Boolean = false, style: TextStyle = Type.body, minLines: Int = 1, maxLines: Int = 1, enabled: Boolean = true,
     label: String? = null) {
-    val hint = tr(prompt)
-    val name = label ?: hint
-    BasicTextField(text, onChange, modifier.fillMaxWidth().keepsSwipesWhileTyping().semantics { contentDescription = name }, enabled = enabled,
-        singleLine = maxLines == 1, minLines = minLines, maxLines = maxLines, textStyle = style.copy(color = Palette.text),
-        cursorBrush = SolidColor(Palette.accent),
-        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
-            keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
-        decorationBox = { field ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (text.isEmpty()) Text(hint, style = style, color = Palette.tertiary, maxLines = maxLines)
-                field()
-            }
-        })
+    val name = label ?: tr(prompt)
+    PlainTextField(text, onChange, modifier.fillMaxWidth().semantics { contentDescription = name }, prompt, singleLine = maxLines == 1, style = style,
+        minLines = minLines, maxLines = maxLines, enabled = enabled,
+        keyboard = plainKeyboard().copy(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Text),
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
 }
 
 /** A small caption over a field (iOS `CredentialFieldRow`). */

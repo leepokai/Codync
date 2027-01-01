@@ -236,9 +236,13 @@ private val WorkingBot.showsStatus: Boolean get() = state.showsBotThreadStatus
 
 /** The first page of each computer's older threads, again whenever a computer starts them over. */
 @Composable private fun LoadsFirstOlderThreads(shown: List<AppState>, accounts: AccountStore) {
-    val unread = shown.filter { it.wantsFirstOlderThreads && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }.map { it.computer.id }
+    val unread = unreadOlderThreads(shown)
     LaunchedEffect(unread) { unread.forEach { accounts.store(it)?.loadOlderThreads() } }
 }
+
+/** The [shown] computers whose older threads the list has yet to read: none while its tab is hidden, where it stays composed and asks for nothing. */
+@Composable internal fun unreadOlderThreads(shown: List<AppState>): List<String> = if (!LocalTabShown.current) emptyList() else
+    shown.filter { it.wantsFirstOlderThreads && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }.map { it.computer.id }
 
 /** The filter menu's own options: how the threads are grouped, and beside that how each group's are ordered. */
 private fun layoutOptions(layout: ThreadListLayout): List<MenuItem> {

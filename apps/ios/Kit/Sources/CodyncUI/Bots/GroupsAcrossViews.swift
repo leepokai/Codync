@@ -10,19 +10,25 @@ struct OnComputer: View {
     }
 }
 
-/// Over the bots of a computer that a group can take in: its name, and who else reads the group then.
-struct CandidatesHeading: View {
+/// The row over the bots of a computer that a group can take in: its name, who else reads the group then, and a `note`.
+struct CandidatesHeading<Note: View>: View {
     let computer: String
     let bots: [GroupCandidate]
+    @ViewBuilder let note: Note
 
     var body: some View {
-        Text(verbatim: computer).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary).lineLimit(1)
-        if bots.contains(where: \.cloud) {
-            Text(L10n.tr("A cloud computer: its provider can read what is said in the group."))
-                .font(.caption)
-                .foregroundStyle(Palette.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Space.s2) {
+            Text(verbatim: computer).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary).lineLimit(1)
+            if bots.contains(where: \.cloud) {
+                Text(L10n.tr("A cloud computer: its provider can read what is said in the group."))
+                    .font(.caption)
+                    .foregroundStyle(Palette.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            note
         }
+        .listRowSeparator(.hidden, edges: .bottom)
+        .listRowInsets(.bottom, 0)
     }
 }
 

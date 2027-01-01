@@ -84,14 +84,18 @@ class BotEditorTest {
     }
 
     @Test fun aNewGroupIsNamedAfterThePickedBotsUntilNamed() {
-        val bots = listOf(Bot("a", "Scout", avatarShape = "blob"), Bot("b", "Reviewer", avatarShape = "hex"))
+        val reviewer = "Reviewer of the apps and the site"
+        val bots = listOf(Bot("a", "Scout", avatarShape = "blob"), Bot("b", reviewer, avatarShape = "hex"))
         compose.setContent { Hosted { NewGroupView(fixture().copy(bots = bots), store) } }
         compose.onNodeWithText("New group chat").assertIsDisplayed()
         compose.onNodeWithContentDescription("Create").assertIsNotEnabled()
-        compose.onNode(hasSetTextAction() and hasText("Name your group")).assertIsDisplayed()
+        // The bots come first: the keyboard stays down until the name is tapped.
+        compose.onNode(hasSetTextAction() and hasText("Name your group")).assertIsDisplayed().assertIsNotFocused()
+        val before = compose.onNodeWithContentDescription(reviewer).getUnclippedBoundsInRoot()
         compose.onNodeWithContentDescription("Scout").performClick().assertIsSelected()
-        compose.onNodeWithContentDescription("Reviewer").performClick().assertIsSelected()
-        compose.onNode(hasSetTextAction() and hasText("Scout, Reviewer")).assertIsDisplayed()
+        compose.onNodeWithContentDescription(reviewer).performClick().assertIsSelected()
+        compose.onNode(hasSetTextAction() and hasText("Scout, $reviewer")).assertIsDisplayed()
+        assertEquals("no row moves as bots are picked", before, compose.onNodeWithContentDescription(reviewer).getUnclippedBoundsInRoot())
         compose.onNodeWithContentDescription("Create").assertIsEnabled()
         compose.onNodeWithContentDescription("Scout").performClick().assertIsNotSelected()
         snapshot("new-group-preview.png")

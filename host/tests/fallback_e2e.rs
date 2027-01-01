@@ -687,18 +687,20 @@ async fn a_signed_out_agent_hands_the_turn_over_and_asks_to_sign_in() {
     assert!(last_prompt(&host, &bot, "primary").contains("Thanks"));
 }
 
+/// A bot on `model` of agent `primary`, as `backend`, with another agent to move on to.
+async fn on_model(host: &Host, backend: &str, model: &str) -> String {
+    let bot = json!({"name": model, "backend": backend, "command": agent("primary"), "model": model, "connectors": [],
+        "notify": false, "fallbacks": [{"backend": "codex", "command": agent("standin")}]});
+    host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
+}
+
 /// #840: `OpenCode` answers any provider's 401 as ACP's auth-required error. One provider's key refused rests that
 /// model alone: the login stays signed in for the bots on its other providers.
 #[tokio::test]
 async fn one_providers_refusal_rests_its_model_and_not_the_login() {
     let host = Host::start().await;
-    let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
-    let on = async |model: &str| {
-        let bot = json!({"name": model, "backend": "opencode", "command": agent("primary"), "model": model,
-            "connectors": [], "notify": false, "fallbacks": fallbacks});
-        host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
-    };
-    let (refused, other) = (on("gateway/glm").await, on("other/mini").await);
+    let (refused, other) =
+        (on_model(&host, "opencode", "gateway/glm").await, on_model(&host, "opencode", "other/mini").await);
     let asks = r#"{"code": -32000, "message": "Authentication required: provider authentication required"}"#;
     std::fs::write(host.workspace(&refused).join("primary.error.json"), asks).unwrap();
 
@@ -726,6 +728,29 @@ async fn one_providers_refusal_rests_its_model_and_not_the_login() {
     host.call("send", json!({"botId": refused, "text": "Again"})).await;
     let failed = wait_for(&host, &refused, "failure", |e| e["data"]["style"] == "error").await;
     assert!(failed["data"]["text"].as_str().unwrap().contains("The provider gateway refused"), "{failed}");
+}
+
+/// `OpenRouter` refuses a request that asks for more tokens than the account's credit covers. There is credit left, so
+/// only that model rests: a bot on a cheaper one of the login is still answered there.
+#[tokio::test]
+async fn a_model_too_dear_for_the_credit_left_rests_and_not_the_login() {
+    let host = Host::start().await;
+    let (dear, cheap) = (on_model(&host, "custom", "big").await, on_model(&host, "custom", "small").await);
+    let words = "Internal error: This request requires more credits, or fewer max_tokens. You requested up to 32000 \
+                 tokens, but can only afford 1200.";
+    let refused = json!({"code": -32603, "message": words}).to_string();
+    std::fs::write(host.workspace(&dear).join("primary.error.json"), refused).expect("write the test file");
+
+    host.reply(&dear, "Hello").await;
+    let line = wait_for(&host, &dear, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["reason"], "outOfCredits", "{line}");
+    let resting = bot_value(&host, &cheap).await["resting"].clone();
+    let rests: Vec<_> = resting.as_array().expect("resting is a list").iter().map(|r| r["model"].as_str()).collect();
+    assert_eq!(rests, [Some("big")], "the login itself doesn't rest: {resting}");
+
+    host.reply(&cheap, "Hello").await;
+    let reply = wait_for(&host, &cheap, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "primary answered", "a bot on a cheaper model stays on the login");
 }
 
 /// How `CodeBuddy`'s CLI (`WorkBuddy`'s) says it's signed out: a refusal with the error in its meta.

@@ -56,7 +56,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "No results"
     timeout: 10000
-- tapOn: "(Close search|Cancel)"
+- tapOn: "(Close search|Close|Cancel)"
 - extendedWaitUntil:
     visible: ".*Audit the repo.*"
     timeout: 10000
@@ -79,6 +79,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Threads(, .*)?"
     timeout: 60000
+- runFlow: subflows/past-splash.yaml
 - tapOn:
     text: "Threads(, .*)?"
     waitToSettleTimeoutMs: 300

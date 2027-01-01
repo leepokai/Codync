@@ -101,6 +101,18 @@ class BotEditorTest {
         snapshot("new-group-preview.png")
     }
 
+    @Test fun whyANewGroupWasNotCreatedStaysUnderTheTitle() {
+        val why = "a group needs at least one bot"
+        compose.setContent { Hosted { NewGroupView(fixture().copy(bots = List(30) { Bot("$it", "Bot $it") }, error = why), store) } }
+        val name = compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        val line = compose.onNodeWithText(why).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("under the title", compose.onNodeWithText("New group chat").getUnclippedBoundsInRoot().bottom <= line.top)
+        assertTrue("over the name", line.bottom <= name.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithContentDescription("Bot 29").performScrollTo().assertIsDisplayed()
+        name.assertIsNotDisplayed()
+        assertEquals("the rows scroll under it", line, compose.onNodeWithText(why).assertIsDisplayed().getUnclippedBoundsInRoot())
+    }
+
     @Test fun aNewGroupWithoutBotsSaysToCreateOneFirst() {
         compose.setContent { Hosted { NewGroupView(fixture(), store) } }
         compose.onNodeWithText("No bots yet. Create a bot first.").assertIsDisplayed()

@@ -15,7 +15,6 @@ public struct NewGroupView: View {
 
     public init() {}
 
-    private var bots: [Bot] { model.roster.filter { !$0.isGroup } }
     private var elsewhere: [RemoteBot] { offered.map(\.bot).filter { members.contains($0.id) } }
     private var picked: [Bot] { members.compactMap { model.bots[$0] } + elsewhere.map(\.face) }
     /// "Alice, Bob" when no name is typed.
@@ -54,16 +53,14 @@ public struct NewGroupView: View {
 
     private var memberGroup: some View {
         MembersSection(note: elsewhere.isEmpty ? nil : L10n.tr("A bot on another computer takes part once you allow it there.")) {
+            let bots = model.roster.filter { !$0.isGroup }
             if bots.isEmpty, offered.isEmpty {
                 Text(L10n.tr("No bots yet. Create a bot first.")).font(.subheadline).foregroundStyle(Palette.secondary)
             }
             ForEach(bots) { row($0) }
             ForEach(GroupCandidate.byComputer(offered), id: \.computer) { computer, theirs in
-                CandidatesHeading(computer: computer, bots: theirs) {
-                    if !theirs.contains(where: \.online) {
-                        Text(RemoteMember.State.asking.line(on: computer)).font(.caption).foregroundStyle(Palette.tertiary)
-                    }
-                }
+                CandidatesHeading(computer: computer, bots: theirs,
+                                  note: theirs.contains(where: \.online) ? nil : RemoteMember.State.asking.line(on: computer))
                 ForEach(theirs) { row($0.bot.face) }
             }
         }

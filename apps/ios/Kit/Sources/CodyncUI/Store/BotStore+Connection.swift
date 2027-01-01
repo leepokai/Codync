@@ -20,7 +20,6 @@ extension BotStore {
         cloudUpdateWatch?.cancel()
         onConnected = nil
         onBotUpdated = nil
-        onUsageChanged = nil
         onSent = nil
         onRosterChanged = nil
         onBotDeleted = nil

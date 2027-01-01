@@ -1,7 +1,6 @@
 import CodyncKit
 import CodyncUI
 import SwiftUI
-import WidgetKit
 
 struct RootView: View {
     @Environment(AppStore.self) private var app
@@ -381,8 +380,7 @@ struct UsageSheet: View {
             if let store, accounts.computers.count > 1 {
                 ComputerPicker(shown: store.computer) { id in
                     picked = id
-                    accounts.storage.lastComputerId = id
-                    WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage")
+                    UsageWidgets.select(id, in: accounts.storage)
                 }
             }
         }

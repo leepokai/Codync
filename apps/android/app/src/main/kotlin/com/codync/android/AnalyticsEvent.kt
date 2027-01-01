@@ -37,6 +37,8 @@ internal sealed class AnalyticsEvent(val name: String) {
             fun of(context: Context) = AppOpened(NotificationAccess.of(context), runCatching { CodyncWidgets.installed(context) }.getOrNull())
         }
     }
+    data object WidgetUpdatesCoalesced : AnalyticsEvent("widget_updates_coalesced")
+
     data class OnboardingStepViewed(val step: OnboardingStep) : AnalyticsEvent("onboarding_step_viewed") {
         override val properties get() = mapOf("step" to step.json)
     }

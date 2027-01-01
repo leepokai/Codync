@@ -200,9 +200,9 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
         val hasRoom = box > 0 && whole.height <= room
         if (box > 0) fits = hasRoom
         val alpha = seen ?: if (hasRoom) 1f else 0f
-        // Beside the button at the bar's start.
+        // Beside the button at the bar's start. The page has no width yet while a wide window first finds its place.
         val start = (Space.s16 + HEADER_BUTTON + Space.s8).roundToPx()
-        val line = spoken.singleOrNull()?.measure(Constraints.fixed(page.maxWidth - 2 * start, HEADER_BUTTON.roundToPx()))
+        val line = spoken.singleOrNull()?.measure(Constraints.fixed((page.maxWidth - 2 * start).coerceAtLeast(0), HEADER_BUTTON.roundToPx()))
         layout(page.maxWidth, page.maxHeight) {
             if (alpha > 0f) whole.placeWithLayer((page.maxWidth - whole.width) / 2, bar.roundToPx() + (room - whole.height) / 2) { this.alpha = alpha }
             else line?.place(start, bar.roundToPx() - line.height)

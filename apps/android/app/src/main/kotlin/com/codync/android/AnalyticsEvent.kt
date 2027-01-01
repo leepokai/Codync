@@ -402,6 +402,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class KeyboardStayed(val by: KeyboardGesture) : AnalyticsEvent("keyboard_stayed") {
         override val properties get() = mapOf("by" to JsonPrimitive(by.wire))
     }
+    /** For a second a message box had less room than its line and its buttons take, so some of them were cut ([tellsWhenCut]). */
+    data object MessageBoxCut : AnalyticsEvent("message_box_cut")
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))

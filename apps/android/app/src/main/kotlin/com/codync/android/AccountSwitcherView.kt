@@ -35,13 +35,41 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.codync.android.core.CloudComputer
 import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
 
-/** Who you're signed in as, and the other accounts on this phone (iOS `AccountSwitcherView`). */
-@Composable internal fun AccountSwitcherView(state: AccountContext, store: AccountStore, pair: () -> Unit) {
+/** A page of the Account sheet, its own first. [screen]: what it counts as. */
+internal enum class AccountPage(val screen: AnalyticsScreen) {
+    Account(AnalyticsScreen.Account),
+    Settings(AnalyticsScreen.Settings),
+    Computers(AnalyticsScreen.Computers),
+}
+
+/** The Account sheet at [pages], the last in front; [go] pushes another over it or goes back. [status], [usage], [pair] and [ask] open
+ *  sheets of their own. */
+@Composable internal fun AccountSheet(app: AccountContext, states: List<AppState>, accounts: AccountStore, pages: List<AccountPage>, go: (List<AccountPage>) -> Unit,
+    status: () -> Unit, usage: () -> Unit, pair: () -> Unit, ask: (CloudComputer) -> Unit) {
+    val back = { go(pages.dropLast(1)) }
+    NavStack(pages, key = { it }, pop = back) { page ->
+        AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(page.screen))
+        // Only the page in front opens another: a second tap while that one slides in adds nothing.
+        val open = { next: AccountPage -> if (page == pages.last()) go(pages + next) }
+        when (page) {
+            AccountPage.Account -> AccountSwitcherView(app, accounts, open, pair)
+            AccountPage.Settings -> Column {
+                PageHeader("Settings", back)
+                // A bot's reply coming in changes nothing there.
+                SettingsView(app, rememberUnchanged(states.map(AppState::withoutRows)), accounts, status, usage)
+            }
+            AccountPage.Computers -> ComputersView(app, states, accounts, pair, ask, back)
+        }
+    }
+}
+
+/** The Account sheet's first page: the ways to Settings and Computers, who you're signed in as, and the other accounts on this phone. */
+@Composable internal fun AccountSwitcherView(state: AccountContext, store: AccountStore, open: (AccountPage) -> Unit, pair: () -> Unit) {
     val account = state.account
     val current = account.current
     val busy = "session" in state.busy
@@ -53,11 +81,10 @@ import com.kyant.shapes.RoundedRectangle
         val signingIn = tr("Signing in")
         ModalHeader("Account") { if (busy) ThinkingOrb(ThinkingOrbState.Connecting, 20.dp, modifier = Modifier.semantics { contentDescription = signingIn }) }
         CardForm(Modifier.weight(1f)) {
-            Row(Modifier.fillMaxWidth().clip(RoundedRectangle(Radius.l)).background(Palette.bubbleAgent).plainButton(action = pair).padding(Space.s16),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
-                Symbol("qrcode.viewfinder", size = 24.dp, tint = Palette.text)
-                Text(tr("Scan a computer's code"), Modifier.weight(1f), style = Type.body.medium, color = Palette.text)
-                Symbol("chevron.right", size = 13.dp, tint = Palette.tertiary)
+            CardSection {
+                row({ open(AccountPage.Settings) }) { RowLabel("Settings", "gearshape.fill", chevron = true) }
+                row({ open(AccountPage.Computers) }) { RowLabel("Computers", "desktopcomputer", chevron = true) }
+                row(pair) { RowLabel("Scan a computer's code", "qrcode.viewfinder", chevron = true) }
             }
             // The big picture: your face and address when signed in, both login options when not.
             Column(Modifier.fillMaxWidth().padding(vertical = Space.s8), horizontalAlignment = Alignment.CenterHorizontally,

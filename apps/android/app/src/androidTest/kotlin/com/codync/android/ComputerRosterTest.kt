@@ -53,7 +53,7 @@ class ComputerRosterTest {
             compose.setContent {
                 Hosted {
                     var shown by remember { mutableStateOf("") }
-                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, {}, {}, { _, _ -> }, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
+                    BotListView(app, listOf(state(mac, "Mac bot"), state(linux, "Linux bot")), accounts, {}, {}, NewChats(null, null), { _, _ -> }, 0.dp, shown, { shown = it }, mutableMapOf(), true, {}, emptyList(), {})
                 }
             }
             compose.onNode(heading("Mac fixture")).assertIsDisplayed()
@@ -79,6 +79,15 @@ class ComputerRosterTest {
         }
     }
 
+    /** One left out of the list isn't waited for: the mark that says it loads would stand there until it answers. */
+    @Test fun aComputerLeftOutOfTheListDoesNotHoldBackTheFirstBot() = compose.withPreviewAccounts(mac, linux) { accounts ->
+        val connecting = AppState(linux, loading = false)
+        assertTrue(connecting.awaitsBots)
+        compose.setContent { Hosted { BotListView(app, listOf(state(mac), connecting), accounts, {}, {}, NewChats({}, null), { _, _ -> }, 0.dp, linux.id, {}, mutableMapOf(), true, {}, emptyList(), {}) } }
+        compose.onNodeWithText("No bots yet").assertIsDisplayed()
+        compose.onNodeWithText("Create your first bot").assertIsDisplayed()
+    }
+
     @Test fun withGroupByComputerOffTheComputersBotsAreOneListAndABotMovesAmongAnothers() = compose.withPreviewAccounts(mac, linux) { accounts ->
         val context = compose.activity
         val hidden = RosterComputers.hidden(context)
@@ -87,7 +96,7 @@ class ComputerRosterTest {
         try {
             compose.setContent {
                 Hosted {
-                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, {}, {}, { _, _ -> }, 0.dp,
+                    BotListView(app, listOf(state(mac, "Mac one", "Mac two"), state(linux, "Linux one")), accounts, {}, {}, NewChats(null, null), { _, _ -> }, 0.dp,
                         "", {}, mutableMapOf(), false, {}, saved) { saved = it }
                 }
             }
@@ -124,9 +133,11 @@ class ComputerRosterTest {
         // The account's own state, as the app shows it: Back clears it there.
         compose.setContent {
             val live by accounts.state.collectAsState()
-            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}, status = {}, usage = {}) {} }
+            Hosted { MainTabs(live, listOf(state(mac, "Mac bot")), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) {} }
         }
         compose.onNodeWithText("This computer was removed").assertIsDisplayed()
+        // It is no chat any more, so the tabs stay with it.
+        compose.onNode(tab("Bots")).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntil(5_000) { !accounts.state.value.removedChat }
     }

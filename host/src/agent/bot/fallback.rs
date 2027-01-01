@@ -689,7 +689,14 @@ impl Actor {
         if self.went_offline(reason).await {
             return false;
         }
-        let Some(mut reason) = reason else { return false };
+        let Some(mut reason) = reason else {
+            if !self.base.fallbacks.is_empty()
+                && let Some(unread) = fallback::reason::unread(error)
+            {
+                crate::analytics::fallback_unread(&self.hub, &self.cfg.backend, unread);
+            }
+            return false;
+        };
         let Some(attempt) = self.relay.attempt.clone() else {
             if !self.base.fallbacks.is_empty() {
                 crate::analytics::fallback_missed(&self.hub, &self.cfg.backend, crate::analytics::Missed::NoAttempt);
@@ -1222,6 +1229,35 @@ mod tests {
             let events = hub.analytics.take_events();
             let missing = events.iter().filter(|e| e["event"] == "fallback_reason_missing").count();
             assert_eq!(missing, reported, "{events:?}");
+        }
+    }
+
+    /// #1793: an error whose words the host doesn't know keeps the bot on its agent. It is reported where the bot had
+    /// another one, with what the words seem to be about, unless it asks for a sign-in.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_error_nothing_explains_is_reported_where_another_agent_was_left() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        for (words, fallbacks, reported) in [
+            ("Internal error: no quota for you", 1, vec!["quota"]),
+            ("Internal error: no quota for you", 0, vec![]),
+            ("Authentication failed", 1, vec![]),
+        ] {
+            let dir = std::env::temp_dir().join(format!("codync-unread-{}", uuid::Uuid::new_v4()));
+            let hub = crate::chat::calls::context::tests::hub();
+            let mut cfg = turbo_cfg("unread", &dir, None, false);
+            cfg.fallbacks = vec![crate::store::Fallback { backend: "codex".into(), ..Default::default() }; fallbacks];
+            let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+            let actor = &mut fixture.actor;
+            actor.turn = Some(1);
+            let error = acp::RpcError { code: acp::INTERNAL_ERROR, message: words.into(), kind: None };
+            let (done_tx, _done) = mpsc::unbounded_channel();
+            assert!(!Box::pin(actor.fall_back(&error.into(), &done_tx)).await, "it stays on its agent");
+            let events = hub.analytics.take_events();
+            let missed = events.iter().map(|e| &e["properties"]).filter(|p| p["cause"] == "unread");
+            let about: Vec<&str> = missed.filter_map(|p| p["agent_reason"].as_str()).collect();
+            assert_eq!(about, reported, "{words}: {events:?}");
         }
     }
 

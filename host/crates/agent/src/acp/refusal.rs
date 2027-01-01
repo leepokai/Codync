@@ -85,8 +85,8 @@ fn limit_kind_in_body(body: &str) -> Option<LimitKind> {
     }
     if body.get(..EXECUTOR_ERROR.len()).is_some_and(|start| start.eq_ignore_ascii_case(EXECUTOR_ERROR)) {
         let lower = body.to_ascii_lowercase();
-        if let Some((_, kind)) = LIMIT_TEXT.iter().find(|(words, _)| lower.contains(words)) {
-            return Some(*kind);
+        if let Some(kind) = limit_named(&lower) {
+            return Some(kind);
         }
         if lower.contains("resource_exhausted") {
             return Some(if lower.contains("quota") {
@@ -172,8 +172,12 @@ pub fn is_limit_notice(text: &str) -> bool {
 /// Whether `text` names a limit anywhere, not only at its start: a refusal that does, yet stays a refusal, may be a
 /// limit notice this module doesn't recognize yet (analytics tells those apart, never sending the text).
 pub fn mentions_limit(text: &str) -> bool {
-    let text = text.to_lowercase();
-    LIMIT_TEXT.iter().any(|(words, _)| text.contains(words))
+    limit_named(&text.to_lowercase()).is_some()
+}
+
+/// The limit `text` (in lowercase) names, wherever it does.
+pub(super) fn limit_named(text: &str) -> Option<LimitKind> {
+    LIMIT_TEXT.iter().find(|(words, _)| text.contains(words)).map(|(_, kind)| *kind)
 }
 
 /// A `session/prompt` answer, with a refusal whose streamed `text` opens with a limit notice returned as the error

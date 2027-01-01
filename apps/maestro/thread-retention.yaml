@@ -20,7 +20,7 @@ onFlowComplete:
       DAYS: "30"
 - runFlow: subflows/start-app.yaml
 - extendedWaitUntil:
-    visible: "(Settings|Skip)"
+    visible: "(Threads(, .*)?|Skip)"
     timeout: 20000
 - runFlow:
     when:

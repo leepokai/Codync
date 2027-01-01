@@ -26,7 +26,7 @@ use codync_mem::compaction::Threshold;
 
 /// A thread's plan ring as the heading says it, "Weekly 42% used", its window named as the apps' Usage names it
 /// ("Session" for the 5-hour one, the model for a model's own week): amber near the limit, coral used up; grey, then
-/// "(out of date)", when its agent's checks fail, as the desktop greys a stale ring.
+/// "(out of date)", when its agent's checks fail, as the apps grey a stale ring.
 fn plan_spans(plan: &Ring) -> Vec<Span<'static>> {
     let t = theme();
     let secondary = t.secondary.patch(t.panel);

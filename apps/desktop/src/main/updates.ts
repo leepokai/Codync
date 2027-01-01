@@ -161,17 +161,17 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
   /** The first start after an install: says so when the release isn't in place, and holds back one that failed. */
   private afterInstall(chosen: boolean) {
     const missed = missedInstall()
-    // Before the wait below, or this copy could close for the release by itself meanwhile.
-    if (missed && !onlyStopped(missed)) prefs.set('updateFailed', missed.version)
     // Only macOS tells whether its installer still runs (`yieldsToInstall`); elsewhere this may be an old copy opened
     // beside it. It says so once the installer has had its time, or at its next start when it closes before that.
     if (missed && !isMac && openedMeanwhile(missed)) return void setTimeout(() => this.afterInstall(chosen), INSTALL_WAIT)
     if (pendingInstall()) prefs.set('updateInstalling', undefined)
     if (chosen) prefs.set('updateRelaunchInFront', false)
     if (!missed) return
+    if (!onlyStopped(missed)) prefs.set('updateFailed', missed.version)
     this.track({ event: 'app_update_failed', stage: 'swap', error: missed.why, manual: chosen })
-    // A check may have found a newer one during the wait.
-    this.set({ availableVersion: this.state.availableVersion ?? missed.version, error: notInstalled(missed.why, chosen) })
+    // Someone may have tried again during the wait: how that goes is what is said from then on.
+    if (this.state.checking || this.state.availableVersion) return
+    this.set({ availableVersion: missed.version, error: this.state.error ?? notInstalled(missed.why, chosen) })
   }
 
   setAutoCheck(on: boolean) {
@@ -254,9 +254,12 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     this.track({ event: 'app_update_failed', stage, error: updateFailure(error), manual: this.asked })
   }
 
-  /** A minute of slack keeps the hourly timer from skipping a due check. */
+  /**
+   * A minute of slack keeps the hourly timer from skipping a due check. None while an installer may still be at work
+   * (`afterInstall`): it would download the release that is going in.
+   */
   private scheduled() {
-    if (!this.state.autoCheck || this.state.checking || this.state.staged) return
+    if (!this.state.autoCheck || this.state.checking || this.state.staged || pendingInstall()) return
     if (this.state.lastCheck && Date.now() - this.state.lastCheck < (macDev ? 1 : 24) * 3600_000 - 60_000) return
     this.userInitiated = false
     reportedByEvent(autoUpdater.checkForUpdates())

@@ -75,8 +75,9 @@ there. A shutdown or a logout can stop ShipIt halfway: launchd gives its job 5 s
 it, when, and whether the app was quitting anyway (`onQuit`). The next start that finds that same version running knows
 that the release isn't in place (`Updates.afterInstall`); a newer version someone installed by hand is no failure. On
 Windows and Linux nothing tells whether the installer still runs, so there an old copy opened within two minutes waits
-two minutes more before it says so, or leaves it to its next start when it closes sooner; it doesn't install the release
-by itself meanwhile. Then:
+two minutes more before it says so, or leaves it to its next start when it closes sooner. Meanwhile it doesn't check for
+a release by itself, and if someone tries again during the wait, it tells how that goes instead: the install before it is
+then only reported. Then:
 
 - **It is reported**: `app_update_failed` with the stage `swap` and a category of why, from the end of ShipIt's log
   (`~/Library/Caches/<app id>.ShipIt/ShipIt_stderr.log`, `installerFailure`). It goes by each error's domain and

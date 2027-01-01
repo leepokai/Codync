@@ -354,15 +354,41 @@ for (const platform of ['win32', 'linux'] as const) {
     assert.deepEqual(next.problem(), { kind: 'notInstalled', chosen: true })
   })
 
-  test(`on ${platform} an old copy that still waits never installs the release by itself, and goes on with a newer one`, async () => {
+  test(`on ${platform} an old copy that still waits says nothing yet and never gets the release by itself, also when a check was due; a newer one goes on`, async () => {
     const f = updaterFixture({ platform, prefs: { updateInstalling: asked } })
-    await f.emit('update-available', release)
-    assert.equal(f.calls.download, 0)
-    await f.emit('update-available', { version: '2.11.4' })
-    assert.equal(f.calls.download, 1)
+    let latest = release
+    f.behavior.check = async () => { f.updater.emit('update-available', latest) }
+    const now = () => [f.problem(), f.calls.download]
+    await f.tick(30_000)
+    assert.deepEqual(now(), [null, 0], 'the installer may still be at work')
     f.advance(120_000)
     await f.tick(120_000)
-    assert.equal(f.updates.state.availableVersion, '2.11.4')
+    const said = [{ kind: 'notInstalled', chosen: false }, 0]
+    assert.deepEqual(now(), said)
+    await f.tick(3600_000)
+    assert.equal(f.calls.check, 1, 'the check that was due')
+    assert.deepEqual(now(), said)
+    f.advance(24 * 3600_000)
+    latest = { version: '2.11.4' }
+    await f.tick(3600_000)
+    assert.deepEqual(now(), [null, 1])
+  })
+
+  test(`on ${platform} someone who tries again during that wait is told how that goes instead, and the update that did not install is still reported`, async () => {
+    // Check for updates during the wait, how far that gets, and what the app says once the wait is over.
+    const told = async (goes: (f: ReturnType<typeof updaterFixture>) => Promise<void>) => {
+      const f = updaterFixture({ platform, prefs: { updateInstalling: asked, updateRelaunchInFront: true } })
+      f.updates.check()
+      await goes(f)
+      f.advance(120_000)
+      await f.tick(120_000)
+      assert.deepEqual(f.tracked.at(-1), failure(true))
+      return [updateAction(f.updates.state).label, f.problem()]
+    }
+    assert.deepEqual(await told(async () => {}), ['Checking…', null])
+    assert.deepEqual(await told((f) => f.emit('update-available', release)), ['Downloading… 0%', null])
+    assert.deepEqual(await told((f) => f.ready(release)), ['Restart to update', null])
+    assert.deepEqual(await told((f) => f.emit('error', new Error('network disconnected'))), [`Update to ${release.version}`, { kind: 'failed', message: 'network disconnected' }])
   })
 }
 

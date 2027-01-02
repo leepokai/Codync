@@ -126,17 +126,27 @@ function committed(tx: IDBTransaction): Promise<void> {
   })
 }
 
-async function openDraftDatabase(database: string, table: string) {
+async function openDraftDatabase(database: string, table: string, onclose: () => void) {
   const opening = indexedDB.open(database, 1)
   opening.onupgradeneeded = () => { opening.result.createObjectStore(table) }
   const db = await request(opening)
-  db.onversionchange = () => db.close()
+  db.onversionchange = () => {
+    db.close()
+    onclose()
+  }
   return db
 }
 
 function objectStoreShelf(database: string, scope: string, table: string) {
-  const db = openDraftDatabase(database, table)
-  const store = async (mode: IDBTransactionMode) => (await db).transaction(table, mode).objectStore(table)
+  let db: Promise<IDBDatabase> | null = null
+  const open = () => {
+    if (db) return db
+    const opening = openDraftDatabase(database, table, () => { if (db === opening) db = null })
+    db = opening
+    void opening.catch(() => { if (db === opening) db = null })
+    return opening
+  }
+  const store = async (mode: IDBTransactionMode) => (await open()).transaction(table, mode).objectStore(table)
   return {
     load: async () => {
       const range = IDBKeyRange.bound([scope], [scope, []])
@@ -164,7 +174,7 @@ export function indexedDbShelf(scope: string): DraftFileShelf | null {
 }
 
 /** The draft-text shelf in this window's IndexedDB, outside localStorage's small shared quota. */
-export function indexedDbTextShelf(scope: string): ComposerDraftShelf | null {
+export function indexedDbTextShelf(scope: string, database = draftTextsDatabase): ComposerDraftShelf | null {
   if (typeof indexedDB === 'undefined') return null
-  return objectStoreShelf(draftTextsDatabase, scope, textTable)
+  return objectStoreShelf(database, scope, textTable)
 }

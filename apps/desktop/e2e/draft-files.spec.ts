@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { api, attach, echoBot } from './sandbox.ts'
+import type { ComposerDraftShelf } from '../src/shared/composer-drafts.ts'
 
 /** Drops a small text file named `name` on the open chat's message box, as a drag from Finder does. */
 const dropFile = (page: Page, name: string) => page.locator('.chat-view .composer').first().evaluate((box, name) => {
@@ -171,23 +172,37 @@ test('draft text moves out of localStorage and keeps saving when its writes fail
   }
 })
 
-test('the open window lets a fresh demo replace its draft stores', async () => {
+test('a draft store closed for a fresh demo opens again for the next save', async () => {
   const { browser, page } = await attach()
+  type ProbeWindow = Window & { probeShelf?: ComposerDraftShelf }
   try {
-    await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name ?? '')))
-      .toEqual(expect.arrayContaining(['codync-draft-files', 'codync-draft-texts']))
-    await page.evaluate(() => {
-      document.body.dataset.draftStores = 'pending'
-      let left = 2
-      for (const name of ['codync-draft-files', 'codync-draft-texts']) {
-        const deleting = indexedDB.deleteDatabase(name)
-        deleting.onerror = () => { document.body.dataset.draftStores = 'error' }
-        deleting.onsuccess = () => { if (--left === 0) document.body.dataset.draftStores = 'deleted' }
+    await page.evaluate(async () => {
+      const modulePath = '/store/draft-files.ts'
+      const { indexedDbTextShelf } = await import(/* @vite-ignore */ modulePath)
+      const database = 'codync-draft-texts-probe'
+      const shelf = indexedDbTextShelf(JSON.stringify(['probe', 'computer']), database)
+      if (!shelf) throw new Error('IndexedDB is unavailable')
+      ;(window as ProbeWindow).probeShelf = shelf
+      await shelf.put('bot', 'before reset')
+      document.body.dataset.draftStore = 'pending'
+      const deleting = indexedDB.deleteDatabase(database)
+      deleting.onerror = () => { document.body.dataset.draftStore = 'error' }
+      deleting.onsuccess = () => { document.body.dataset.draftStore = 'deleted' }
+    })
+    await expect.poll(() => page.evaluate(() => document.body.dataset.draftStore)).toBe('deleted')
+    const saved = await page.evaluate(async () => {
+      const shelf = (window as ProbeWindow).probeShelf
+      if (!shelf) return 'missing'
+      try {
+        await shelf.put('bot', 'after reset')
+        const rows = await shelf.load()
+        return rows.some(([draft, text]) => draft === 'bot' && text === 'after reset') ? 'saved' : 'not saved'
+      } catch {
+        return 'failed'
       }
     })
-    await expect.poll(() => page.evaluate(() => document.body.dataset.draftStores)).toBe('deleted')
+    expect(saved).toBe('saved')
   } finally {
-    await page.reload().catch(() => {})
     await browser.close()
   }
 })

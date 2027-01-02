@@ -78,7 +78,7 @@ struct DrawerSwipe: UIGestureRecognizerRepresentable {
     }
 }
 
-extension View {
+public extension View {
     /// A swipe that starts here is this view's own (a sound's bar), never the drawer's.
     func keepsSwipes() -> some View { background { SwipeKeeper() } }
 }

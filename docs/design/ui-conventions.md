@@ -74,7 +74,7 @@ Other custom iPhone screens use CodyncUI's `Chrome.swift` and `Controls.swift`, 
 | Modal or full-window overlay | `.codyncSheet` (system sheet), `.codyncOverlay` |
 | Header outside the native bot navigation flow | `ModalHeader` (a sheet's system bar on iOS), `ScreenHeader` |
 | Icon action | `IconButton` |
-| Phone app tabs | [`TabRow`](ui-conventions/phone-navigation.md#the-row-of-tabs), three icons of the app's own: Bots (the desktop rail's bot mark, a template asset `bot`), Threads (`checklist`), More (`circle.grid.2x2`); an iPad has the system's bar, along the top. Settings and Computer management are pages of the [Account sheet](ui-conventions/phone-navigation.md#the-account-sheet) |
+| Phone app tabs | [`TabRow`](ui-conventions/phone-navigation.md#the-row-of-tabs), three icons of the app's own, which [a finger slides along](ui-conventions/phone-tab-lens.md): Bots (the desktop rail's bot mark, a template asset `bot`), Threads (`checklist`), More (`circle.grid.2x2`); an iPad has the system's bar, along the top. Settings and Computer management are pages of the [Account sheet](ui-conventions/phone-navigation.md#the-account-sheet) |
 | Phones: picking a page's computer | `ComputerPicker` in its bar, as Usage has |
 | Phones: a list under a page | The [drawer](ui-conventions/phone-navigation.md#the-drawer) |
 | Phones: nothing to show yet | `EmptyState` |

@@ -187,7 +187,8 @@ internal enum class AppTab { Bots, Threads, More }
                     val extensionsDot = NotificationDot.NeedsYou.takeIf { tab != AppTab.More && plain.any(AppState::runWaits) }
                     TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", dot = tabDot(botsDot)),
                         TabItem(AppTab.Threads, "Threads", "checklist", "checklist.bold", tabDot(threadDot)),
-                        TabItem(AppTab.More, "More", "circle.grid.2x2", "circle.grid.2x2.fill", tabDot(extensionsDot))), pick)
+                        TabItem(AppTab.More, "More", "circle.grid.2x2", "circle.grid.2x2.fill", tabDot(extensionsDot))), pick,
+                        slid = { Analytics.capture(AnalyticsEvent.TabsSlid(it)) })
                 }
             }
         }

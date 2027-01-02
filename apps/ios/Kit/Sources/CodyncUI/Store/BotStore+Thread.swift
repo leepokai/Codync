@@ -67,8 +67,9 @@ extension BotStore {
     /// The draft of a new thread, one on each computer, whoever it is with.
     static let newThreadDraft = "thread/new"
 
-    /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.
-    public var startsThreads: Bool { hello?.startThread == true }
+    /// Whether this computer starts a thread the user asks for: taken to until its hello says otherwise (older hosts), so a new
+    /// thread's page is there to write on before the computer answers.
+    public var startsThreads: Bool { hello.map { $0.startThread == true } ?? true }
 
     /// Whether a thread may start here without a bot; false before hello or on older hosts.
     public var startsThreadsWithoutBot: Bool { startsThreads && hello?.threadsWithoutBot == true }

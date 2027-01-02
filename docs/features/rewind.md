@@ -39,7 +39,8 @@ stops a running turn, is described at the end.
    turn-0 messages after a sign-in go), `removed: true, rewound: true` in one
    transaction, each with a new `rev`, and `Hub::rewind_entries` emits them under the emit lock. Clients already hide
    `removed` entries (the `unqueue` tombstone), so sync needs no new event and older apps hide them too; every host
-   read of the chat (`history`, recaps, dreaming, search, Library) skips them.
+   read of the chat (`history`, recaps, dreaming, search, Library) skips them. That transaction also deletes what was
+   [kept whole](context-and-memory/whole-step-texts.md#where-and-how-long) of the steps taken back.
 3. Queued messages after the point leave the actor's queue; an open choice card among them is let go. Messages
    waiting to go out again once a limit resets are withdrawn (`fallback::resend::withdraw`): the resend is let go
    when none of its messages or notices remain, saved and armed again without the removed ones otherwise. A thread's

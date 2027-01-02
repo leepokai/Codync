@@ -1,6 +1,4 @@
 import { test, expect, type Page } from '@playwright/test'
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, jsonLines, openDetails, typeMessage } from './sandbox.ts'
@@ -519,9 +517,10 @@ test('a chat full again right after its summary is still offered a new conversat
   }
 })
 
-/** What a summary leaves out, as the host words it for every agent (`chat::context::keep_list`): Codync's own tags,
- *  named bare, since Codync gives their content again after the summary. */
-const LEAVE_OUT = "Leave out what Codync's codync_instructions, agent_profile, bot_profile, bot_skills, bot_memory and warm_patch tags hold: Codync gives them to you again after the summary."
+/** What a summary keeps, as the host words it for every agent (`chat::context::keep_list`), ending in what it leaves out:
+ *  Codync's own tags, named bare, since Codync gives their content again after the summary. */
+const KEEPS = /^(\/compact )?When your context is summarized:\n- Keep what is still true in an earlier summary as written\./
+const LEAVE_OUT = "\n- Leave out what Codync's codync_instructions, agent_profile, bot_profile, bot_skills, bot_memory and warm_patch tags hold. Codync gives them to you again after the summary."
 
 test("a Claude bot's opening and its /compact leave out Codync's own tags, as written", async () => {
   const { browser, page } = await attach()
@@ -533,10 +532,10 @@ test("a Claude bot's opening and its /compact leave out Codync's own tags, as wr
     await chat.say('USAGE 200974 SIZE 1000000')
     const opened = jsonLines<{ method: string }>(join(chat.cwd, 'requests.jsonl')).filter((r) => r.method === 'session/new')
     expect(opened).toHaveLength(1)
-    expect(JSON.stringify(opened[0]), 'the opening names the tags unescaped').toContain(LEAVE_OUT)
+    expect(JSON.stringify(opened[0]), 'the opening names the tags unescaped').toContain(LEAVE_OUT.trim())
     await expect.poll(() => chat.sent('session/prompt').filter((p) => p.startsWith('/compact')), { timeout: 20_000 }).toHaveLength(1)
     const compact = chat.sent('session/prompt').find((p) => p.startsWith('/compact'))!
-    expect(compact, "Claude's /compact carries the keep-list").toMatch(/^\/compact When your context is summarized, keep word for word/)
+    expect(compact, "Claude's /compact carries what a summary keeps").toMatch(KEEPS)
     expect(compact.endsWith(LEAVE_OUT), compact).toBe(true)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
@@ -544,24 +543,18 @@ test("a Claude bot's opening and its /compact leave out Codync's own tags, as wr
   }
 })
 
-test("a Codex bot's compact_prompt leaves out Codync's own tags", async () => {
-  test.skip(process.platform === 'win32', 'the wrapper recording CODEX_CONFIG is a shell script')
+test("a Codex bot's session says what a summary keeps, as its /compact takes no words", async () => {
   const { browser, page } = await attach()
   let botId: string | undefined
   try {
-    // Codex on the scripted agent: the wrapper keeps the CODEX_CONFIG the host gives a Codex bot's agent.
-    const wrapper = join(mkdtempSync(join(tmpdir(), 'codex-config-')), 'codex')
-    writeFileSync(wrapper, `#!/bin/sh\nprintf '%s' "$CODEX_CONFIG" > codex-config.json\nexec ${fixtureCommand(agent)} codex\n`)
-    chmodSync(wrapper, 0o755)
-    const name = `Codex leaves out e2e ${Date.now()}`
-    const bot = (await api<{ bot: Bot & { cwd: string } }>(page, 'createBot', { name, backend: 'codex', command: wrapper, connectors: [], skills: [], notify: false })).bot
-    botId = bot.id
-    await page.locator('.roster-row', { hasText: name }).click()
-    await typeMessage(page, 'hello')
-    await expect(page.getByRole('log', { name: 'Messages' }).getByText('ok', { exact: true })).toBeVisible({ timeout: 20_000 })
-    const config = JSON.parse(readFileSync(join(bot.cwd, 'codex-config.json'), 'utf8')) as { compact_prompt: string }
-    expect(config.compact_prompt).toMatch(/^When your context is summarized, keep word for word/)
-    expect(config.compact_prompt.endsWith(LEAVE_OUT), config.compact_prompt).toBe(true)
+    const chat = await chatWith(page, `Codex keeps e2e ${Date.now()}`, 'codex')
+    botId = chat.id
+    await chat.say('hello')
+    const [opened] = jsonLines<{ method: string; params: { _meta?: { codync?: { summaryKeeps?: string } } } }>(join(chat.cwd, 'requests.jsonl'))
+      .filter((r) => r.method === 'session/new')
+    const keeps = opened.params._meta?.codync?.summaryKeeps ?? ''
+    expect(keeps).toMatch(KEEPS)
+    expect(keeps.endsWith(LEAVE_OUT), keeps).toBe(true)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

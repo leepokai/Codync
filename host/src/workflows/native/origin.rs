@@ -7,13 +7,15 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use std::{collections::HashMap, path::Path, time::Duration};
 
+const BRANCH_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Only ask git in the actor's own folder or a configured project. A remote
 /// path or an unrelated tool call must never select a repository here.
 pub(crate) async fn branch(store: &Store, cfg: &BotConfig, entry: Option<&str>) -> Option<String> {
     if work::task_remote(store, cfg).is_some() {
         return None;
     }
-    tokio::time::timeout(Duration::from_secs(2), lookup(store, cfg, entry)).await.ok().flatten()
+    tokio::time::timeout(BRANCH_TIMEOUT, lookup(store, cfg, entry)).await.ok().flatten()
 }
 
 async fn lookup(store: &Store, cfg: &BotConfig, entry: Option<&str>) -> Option<String> {
@@ -22,12 +24,14 @@ async fn lookup(store: &Store, cfg: &BotConfig, entry: Option<&str>) -> Option<S
     let cwd = Path::new(&cfg.cwd);
     if let Some(dir) = dir.filter(|d| !d.is_empty() && !d.contains('…')) {
         let candidate = cwd.join(dir);
+        if candidate.components().any(|c| c == std::path::Component::ParentDir) {
+            return head(cwd).await;
+        }
         let project = work::worktree_project(store, cfg);
         for root in std::iter::once(&cfg.cwd).chain(cfg.projects.iter()).chain(project.iter()) {
             // Reject unrelated paths before any filesystem access, then check symlinks.
             if !root.is_empty()
                 && candidate.starts_with(root)
-                && !candidate.components().any(|c| c == std::path::Component::ParentDir)
                 && let Ok(real) = tokio::fs::canonicalize(&candidate).await
                 && let Ok(root) = tokio::fs::canonicalize(root).await
                 && real.starts_with(root)
@@ -43,7 +47,7 @@ async fn lookup(store: &Store, cfg: &BotConfig, entry: Option<&str>) -> Option<S
 }
 
 async fn head(dir: &Path) -> Option<String> {
-    let name = crate::git::run(dir, &["symbolic-ref", "--quiet", "HEAD"], Duration::from_secs(2)).await.ok()?;
+    let name = crate::git::run(dir, &["symbolic-ref", "--quiet", "HEAD"], BRANCH_TIMEOUT).await.ok()?;
     let name = name.strip_prefix("refs/heads/")?;
     (!name.is_empty()).then(|| name.to_owned())
 }

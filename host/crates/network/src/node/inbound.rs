@@ -206,7 +206,7 @@ impl Inner {
                     // the remote outbox until the pair refills, without relaxing duplicate checks.
                     if peer != self.me() && matches!(reason, crate::guard::PairLimit::Busy(_)) {
                         self.deferred_answer.store(true, Ordering::Relaxed);
-                        return Response::Later { reason: reason.to_string() };
+                        return Response::Later { reason: super::PAIR_BUSY.into() };
                     }
                 }
                 return refuse(reason.to_string());
@@ -454,7 +454,7 @@ mod tests {
     #[tokio::test]
     async fn a_final_answer_waits_for_pair_capacity_then_arrives_once() {
         let root = std::env::temp_dir().join(format!("codync-network-answer-{}", wire::random_hex(8)));
-        let (desk, mut inbox, laptop) = desk_and_laptop(&root, &["reviewer".into()]).await;
+        let (desk, mut inbox, laptop) = desk_and_laptop(&root, &["reviewer".into(), "writer".into()]).await;
         let lead = || "lead@desk".parse().expect("address");
         let send = |text: &str| Letter::new("reviewer", lead(), text.to_owned());
         let request = wire::random_hex(12);
@@ -471,8 +471,11 @@ mod tests {
         laptop.inner.drain(desk.id()).await;
         assert!(inbox.try_recv().is_err());
         assert!(laptop.inner.waits_for(desk.id()));
+        let other = Letter::new("writer", lead(), "independent");
+        assert_eq!(laptop.send(other).await.unwrap(), Sent::Delivered);
+        assert_eq!(inbox.try_recv().unwrap().body, "independent");
         // Restore capacity without waiting for the two-minute refill.
-        *locked(&desk.inner.guard) = Default::default();
+        *locked(&desk.inner.guard) = crate::guard::Guard::default();
         laptop.inner.drain(desk.id()).await;
         let got = inbox.try_recv().unwrap();
         assert_eq!(got.id, id);

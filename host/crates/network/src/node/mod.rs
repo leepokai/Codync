@@ -33,6 +33,8 @@ pub use outbox::{LETTER_WAITS, Went};
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);
 const INBOX_SIZE: usize = 256;
+/// A sender that knows this reason can keep draining unrelated letters on the same connection.
+const PAIR_BUSY: &str = "this pair of agents is at its message limit; the final reply will retry";
 /// Letters whose handoff count a reply may need, and requests an answer may come back to, newest kept.
 const HEARD_MAX: usize = 1000;
 
@@ -670,6 +672,39 @@ fn remember<T>(list: &mut VecDeque<T>, item: T, max: usize) {
 
 #[cfg(test)]
 mod start_tests;
+
+#[cfg(test)]
+mod reporting_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_verified_pair_deferrals_are_reported_and_each_sweep_clears_them() {
+        let dir = std::env::temp_dir().join(format!("codync-network-metrics-{}", wire::random_hex(8)));
+        let (node, _inbox) = Node::start(&dir, &Connector::Private).await.unwrap();
+        node.set_agents([testing::agent("lead")]);
+        node.set_default_access(crate::Access::Allow);
+        let peer = iroh::SecretKey::generate().public();
+        let send = |body: String| Letter::new("writer", node.resolve("lead").unwrap(), body);
+        for n in 0..5 {
+            assert!(matches!(node.inner.take(peer, send(n.to_string()).seal(wire::now_ms())).await, Response::Stored));
+        }
+        let request = wire::random_hex(12);
+        let reply = || {
+            send("done".into())
+                .reply_to(request.clone())
+                .meta(serde_json::json!({"codync":"answered"}))
+                .seal(wire::now_ms())
+        };
+        assert!(matches!(node.inner.take(peer, reply()).await, Response::Refused { .. }));
+        assert!(!node.take_deferred_answer());
+        locked(&node.inner.asked).add(&request, peer, "lead", wire::now_ms());
+        assert!(matches!(node.inner.take(peer, reply()).await, Response::Later { .. }));
+        assert!(node.take_deferred_answer());
+        assert!(!node.take_deferred_answer());
+        node.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
 
 #[cfg(test)]
 mod name_tests {

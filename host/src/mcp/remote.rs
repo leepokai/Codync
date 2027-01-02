@@ -226,22 +226,19 @@ impl Remote {
         };
         let body =
             json!({"id": self.connector, "authRevision": revision, "epoch": epoch, "state": state, "status": status});
-        let call = crate::http()
-            .post(format!("http://127.0.0.1:{}/api/connectorHealth", self.port))
-            .json(&body)
-            .timeout(Duration::from_secs(10));
-        if let Err(e) = self.key.send(call).await {
+        if let Err(e) = self.key.post(self.port, "connectorHealth", &body, Duration::from_secs(10)).await {
             eprintln!("couldn't tell the Codync host how the connector answered: {e}");
         }
     }
 
     /// The connector's URL and headers, with a fresh sign-in token (`stale` forces a refresh).
     async fn target(&self, stale: bool, edited: Edited) -> Result<Target> {
-        let call = crate::http()
-            .post(format!("http://127.0.0.1:{}/api/connectorTarget", self.port))
-            .json(&json!({"id": self.connector, "stale": stale}))
-            .timeout(Duration::from_secs(30));
-        let res = self.key.send(call).await.map_err(|e| anyhow::anyhow!("can't reach the Codync host: {e}"))?;
+        let body = json!({"id": self.connector, "stale": stale});
+        let res = self
+            .key
+            .post(self.port, "connectorTarget", &body, Duration::from_secs(30))
+            .await
+            .map_err(|e| anyhow::anyhow!("can't reach the Codync host: {e}"))?;
         let ok = res.status().is_success();
         let target: Value = res.json().await?;
         if !ok {

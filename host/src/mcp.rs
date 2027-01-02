@@ -338,11 +338,7 @@ pub(crate) fn chat_tools() -> Value {
 
 /// The `computer` tools the host offers; none when it can't be reached.
 async fn computer_tools(port: u16, key: &Key, bot: &str) -> Value {
-    let call = crate::http()
-        .post(format!("http://127.0.0.1:{port}/api/computerTools"))
-        .json(&json!({"botId": bot}))
-        .timeout(Duration::from_secs(30));
-    match key.send(call).await {
+    match key.post(port, "computerTools", &json!({"botId": bot}), Duration::from_secs(30)).await {
         Ok(r) if r.status().is_success() => r.json::<Value>().await.unwrap_or_else(|_| json!({"tools": []})),
         _ => json!({"tools": []}),
     }
@@ -568,8 +564,7 @@ pub(crate) async fn host_call(
 ) -> Result<reqwest::Response, Unreached> {
     let gave_up = std::time::Instant::now() + HOST_RESTART;
     loop {
-        let call = crate::http().post(format!("http://127.0.0.1:{port}/api/{method}")).json(body).timeout(timeout);
-        match key.send(call).await {
+        match key.post(port, method, body, timeout).await {
             Err(Unreached::NotListening(_)) if std::time::Instant::now() < gave_up => {
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }

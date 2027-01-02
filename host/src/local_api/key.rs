@@ -2,6 +2,7 @@
 use super::{Unreached, direct};
 use reqwest::{RequestBuilder, Response};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Proves to a host that a call is its user's. It can only be sent, never read: [`Key::send`] asks first whose program
 /// would get the call (`repo-lint`'s `local-key` keeps every other way closed).
@@ -13,26 +14,39 @@ pub(crate) struct Key {
 }
 
 impl Key {
+    /// A key for this computer alone.
+    fn local(text: &str) -> Self {
+        Self { text: text.trim().into(), given: false }
+    }
+
     /// This computer's, which its host writes; none before one ran here, or when this user can't read it: either way there
     /// is no host of theirs to call.
     pub fn own() -> Option<Self> {
         let text = std::fs::read_to_string(crate::service::data_dir().join("token")).ok()?;
-        Some(Self { text: text.trim().into(), given: false }).filter(|key| !key.text.is_empty())
+        Some(Self::local(&text)).filter(|key| !key.text.is_empty())
     }
 
     /// A tool server's: a sandboxed session's own (`sandbox::TOKEN_ENV`; the data folder is hidden there), else this
     /// computer's. Without either it is empty, and the host says so.
     pub fn of_tools() -> Self {
         let session = std::env::var(crate::sandbox::TOKEN_ENV).ok().filter(|text| !text.trim().is_empty());
-        session
-            .map(|text| Self { text: text.trim().into(), given: false })
-            .or_else(Self::own)
-            .unwrap_or_else(|| Self { text: "".into(), given: false })
+        session.map(|text| Self::local(&text)).or_else(Self::own).unwrap_or_else(|| Self::local(""))
     }
 
     /// The one typed with `--token`.
     pub fn given(text: &str) -> Self {
         Self { text: text.into(), given: true }
+    }
+
+    /// Calls `method` of the host on `port` of this computer, once.
+    pub async fn post(
+        &self,
+        port: u16,
+        method: &str,
+        body: &serde_json::Value,
+        limit: Duration,
+    ) -> Result<Response, Unreached> {
+        self.send(crate::http().post(format!("http://127.0.0.1:{port}/api/{method}")).json(body).timeout(limit)).await
     }
 
     /// Makes `call` with this key: on this computer only to a program this user runs, and directly, past any proxy. With a
@@ -71,13 +85,12 @@ impl Key {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     /// This computer's own key, as its file would give it.
     fn own() -> Key {
-        Key { text: "made-up".into(), given: false }
+        Key::local("made-up")
     }
 
     fn call(port: u16) -> RequestBuilder {

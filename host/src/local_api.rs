@@ -6,7 +6,6 @@ mod key;
 pub(crate) use direct::health;
 pub(crate) use key::Key;
 
-use crate::http;
 use anyhow::{Context, Result};
 use std::time::Duration;
 
@@ -71,8 +70,7 @@ pub(crate) async fn local_call_for(
     timeout: Duration,
 ) -> Result<serde_json::Value> {
     let key = Key::own().ok_or(NotRunning)?;
-    let call = http().post(format!("http://127.0.0.1:{port}/api/{method}")).json(&body).timeout(timeout);
-    let res = key.send(call).await.map_err(|e| match e {
+    let res = key.post(port, method, &body, timeout).await.map_err(|e| match e {
         Unreached::NotYours(_) => anyhow::Error::new(e),
         _ => anyhow::Error::new(NotRunning),
     })?;

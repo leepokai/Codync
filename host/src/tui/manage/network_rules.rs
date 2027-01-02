@@ -194,13 +194,15 @@ impl NetworkSheet {
 /// What a rule says when a part of it names nobody now (`missing`, as the host finds it): it has no effect, or its
 /// computer offers no such bot.
 fn missing_note(rule: &Value) -> Option<String> {
-    let (template, bot) = match rule["missing"].as_str()? {
-        "fromComputer" => ("No effect: {computer} isn't in this network.", "fromAgent"),
-        "toAgent" => ("No effect: no bot here is called {bot}.", "toAgent"),
-        "fromAgent" => ("{computer} offers no bot called {bot}.", "fromAgent"),
+    let part = rule["missing"].as_str()?;
+    let template = match part {
+        "fromComputer" => "No effect: {computer} isn't in this network.",
+        "toAgent" => "No effect: no bot here is called {bot}.",
+        "fromAgent" => "{computer} offers no bot called {bot}.",
         _ => return None,
     };
-    Some(fill(&tr(template), &[("computer", &s(rule, "fromComputer")), ("bot", &s(rule, bot))]))
+    // `missing` is the rule's own key, so it also leads to the bot's address.
+    Some(fill(&tr(template), &[("computer", &s(rule, "fromComputer")), ("bot", &s(rule, part))]))
 }
 
 /// What one of `computer`'s agents is called, by its id.

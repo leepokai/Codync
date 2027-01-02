@@ -529,20 +529,20 @@ async fn a_rule_for_a_computer_or_a_bot_that_is_gone_says_so_and_stays() {
         {"fromComputer": "laptop", "fromAgent": "*", "toAgent": "writer", "access": "deny"},
         {"fromComputer": "*", "fromAgent": "*", "toAgent": "*", "access": "auto"},
     ]);
-    let missing = |view: &Value| -> Vec<Value> {
+    let missing = |view: &Value| -> Value {
         view["networks"][0]["rules"].as_array().unwrap().iter().map(|rule| rule["missing"].clone()).collect()
     };
     let view = desk.call("setNetworkRules", json!({"rules": rules})).await;
-    assert_eq!(json!(missing(&view)), json!([null, "fromAgent", null, null]), "the laptop offers no such bot");
+    assert_eq!(missing(&view), json!([null, "fromAgent", null, null]), "the laptop offers no such bot");
 
     desk.call("deleteBot", json!({"botId": writer})).await;
     let view = desk.call("networkView", json!({})).await;
-    assert_eq!(json!(missing(&view)), json!([null, "fromAgent", "toAgent", null]), "the desk's Writer is gone");
+    assert_eq!(missing(&view), json!([null, "fromAgent", "toAgent", null]), "the desk's Writer is gone");
 
     desk.call("networkRemove", json!({"computer": "laptop"})).await;
     let view = desk.call("networkView", json!({})).await;
     let gone = "fromComputer";
-    assert_eq!(json!(missing(&view)), json!([gone, gone, gone, null]), "the laptop is gone");
+    assert_eq!(missing(&view), json!([gone, gone, gone, null]), "the laptop is gone");
     assert_eq!(as_made(&view), rules, "each rule as it was made");
 }
 

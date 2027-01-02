@@ -138,10 +138,12 @@ fn missing(rule: &Rule, computers: &[Peer], book: &Addresses) -> Result<Option<M
     if rule.to_agent != ANY && !book.in_use(&rule.to_agent)? {
         return Ok(Some(Missing::ToAgent));
     }
+    let named = |a: &Agent| a.id.eq_ignore_ascii_case(&rule.from_agent);
     // A computer that offers nothing may just not have been heard from yet.
-    let offers = from.map(|p| &p.agents).filter(|agents| !agents.is_empty());
-    let named = |agents: &Vec<Agent>| agents.iter().any(|a| a.id.eq_ignore_ascii_case(&rule.from_agent));
-    Ok(offers.filter(|agents| rule.from_agent != ANY && !named(agents)).map(|_| Missing::FromAgent))
+    if rule.from_agent != ANY && from.is_some_and(|p| !p.agents.is_empty() && !p.agents.iter().any(named)) {
+        return Ok(Some(Missing::FromAgent));
+    }
+    Ok(None)
 }
 
 /// A network's rules as the apps show them, each with the part of it that names nobody now (`missing`), if one does.

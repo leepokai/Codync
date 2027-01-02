@@ -160,6 +160,22 @@ pub fn remove_dir(folder: &Path) {
     }
 }
 
+/// Starts `program` as another user of this computer, `nobody`; none (and said so) where that takes a password. CI's
+/// computers ask for none.
+#[cfg(unix)]
+pub fn as_another_user(program: &str) -> Option<Command> {
+    let sudo = |program: &str| {
+        let mut sudo = Command::new("sudo");
+        sudo.args(["-n", "-u", "nobody", program]).current_dir("/").stdin(Stdio::piped());
+        sudo
+    };
+    if sudo("true").stderr(Stdio::null()).status().is_ok_and(|status| status.success()) {
+        return Some(sudo(program));
+    }
+    eprintln!("skipped: starting a program as another user takes a password here");
+    None
+}
+
 /// Kills process `pid` at once.
 pub fn kill(pid: &str) {
     let mut command = Command::new(if cfg!(windows) { "taskkill" } else { "kill" });

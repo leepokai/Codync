@@ -12,6 +12,7 @@ Several people may use one computer, each with a host of their own, and a port b
 | Who | When | Goes on with | Otherwise |
 | --- | --- | --- | --- |
 | The host (`api::Peer`) | Once per connection, when a call over it brings a token the host knows | A program of its own user, or the system's | `403`, "This host answers only the programs its own user runs…" (`local_token_rejected`, `reason` `user`) |
+| The proxy that a bot with [a limited network](../../features/codync-sandbox.md#a-bots-network) goes out through (`sandbox::proxy`): what it passes on goes out as its user's | Once per connection, before it reads what the program wants | As the host | `403` (`sandbox_network_blocked`, `reason` `other_user`) |
 | Commands, the status line, bots' tool servers, the terminal UI (`local_api::Key`) | For each new connection, before anything goes over it | A program of this user | "port 19222 is taken by another program (it belongs to another user)…" at once; the terminal UI says that the host on the port isn't yours. The status line prints its own text as ever |
 
 A new call that carries the token goes through `local_api::Key`; `repo-lint`'s `local-key` refuses any other way to send it. `status`, `info` and `update` carry none: they read `/health` through `local_api::health`, which asks the same, so an `update` never takes another user's host for its own.
@@ -50,7 +51,7 @@ On macOS and Linux it is its user's alone (mode 0700). `service::make_data_dir` 
 
 ## Tests
 
-- `host/tests/other_user_e2e.rs` walks it with a second account on Linux and macOS: it runs the other program as `nobody` through `sudo`, which asks for no password on CI's runners, and is skipped where it does. CI runs it on macOS for a release only ([why](../../guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests)).
+- `host/tests/other_user_e2e.rs` walks it with a second account on Linux and macOS, and a unit test of `sandbox::proxy` does for the proxy: they run the other program as `nobody` through `sudo`, which asks for no password on CI's runners, and are skipped where it does. CI runs them on macOS for a release only ([why](../../guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests)).
 - The unit tests in `local_peer.rs` stand in another user's id for the second account, on all three systems.
 
 No test walks Windows with a second account or over SSH: both were tried by hand, on Windows 11 and on Windows Server 2022 and 2025.

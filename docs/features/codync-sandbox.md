@@ -455,12 +455,12 @@ default), `allowlist` or `modelOnly`:
 
 **How it is held.** The kernel lets the agent's tree connect to a few ports of this computer and nothing else
 (`codync_sandbox::Network::Ports`): no other address, no UDP (so no QUIC and no name lookup of its own). One of those ports is
-a proxy in the host (`host/src/sandbox/proxy/`), one per started agent, on a random port of `127.0.0.1`. It takes HTTP
-`CONNECT` and plain HTTP requests, looks the name up itself and connects to the address it checked, so a name can't
-change between the check and the connection; each redirect is a connection of its own, checked again. The agent gets it
-through `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (both cases), npm's and Node's (`NODE_USE_ENV_PROXY`). A proxy the user
-runs themselves (`HTTPS_PROXY` in the agent's environment) carries what Codync's lets through, and looks the name up
-once more itself, so where an allowed name leads is then that proxy's to decide.
+a proxy in the host (`host/src/sandbox/proxy/`), one per started agent, on a random port of `127.0.0.1`, for [its user's
+programs](../architecture/connections/on-one-computer.md#who-asks) alone. It takes HTTP `CONNECT` and plain HTTP requests,
+looks the name up itself and connects to the address it checked, so a name can't change in between; each redirect is a
+connection of its own, checked again. The agent gets it through `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (both cases),
+npm's and Node's (`NODE_USE_ENV_PROXY`). A proxy the user runs themselves (`HTTPS_PROXY` in the agent's environment)
+carries what Codync's lets through, and looks the name up once more, so where an allowed name leads is that one's to decide.
 
 - **Always open**: the agent's model and sign-in domains (`codync_agent::network`, with the address a custom endpoint
   names, such as `ANTHROPIC_BASE_URL`, a Codex provider's `base_url` or an OpenCode provider's or model's `baseURL`, read from

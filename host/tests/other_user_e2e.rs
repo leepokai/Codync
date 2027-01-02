@@ -2,6 +2,7 @@
 //! that program as `nobody`, so only where `sudo` asks for no password (CI's computers don't).
 #![cfg(unix)]
 
+use common::as_another_user;
 use serde_json::{Value, json};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
@@ -24,20 +25,6 @@ while (my @ready = $ready->can_read) {
   print $caller "HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}";
 }
 "#;
-
-/// Starts `program` as another user of this computer; none when that takes a password.
-fn as_another_user(program: &str) -> Option<Command> {
-    let sudo = |program: &str| {
-        let mut sudo = Command::new("sudo");
-        sudo.args(["-n", "-u", "nobody", program]).current_dir("/").stdin(Stdio::piped());
-        sudo
-    };
-    if sudo("true").stderr(Stdio::null()).status().is_ok_and(|status| status.success()) {
-        return Some(sudo(program));
-    }
-    eprintln!("skipped: starting a program as another user takes a password here");
-    None
-}
 
 /// The other user's program on `port`.
 struct Listener {

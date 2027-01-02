@@ -3,7 +3,8 @@
 //! them. It connects for the agent where that is allowed, looks names up itself, and holds a connection to a domain the
 //! user hasn't listed while a card asks them ([`Answers`]).
 //!
-//! One proxy per started agent, on a port of its own; it ends when dropped, and everything it carries with it.
+//! One proxy per started agent, on a port of its own; it ends when dropped, and everything it carries with it. What it
+//! passes on goes out as its user's, so it serves only the programs that user runs.
 
 mod answers;
 mod rules;
@@ -15,11 +16,14 @@ pub(crate) use rules::checked;
 use super::setting::Network;
 use crate::LockExt;
 use crate::hub::Hub;
+use crate::local_peer::made_by_ours;
 use crate::store::BotConfig;
 use answers::Asked;
 use anyhow::{Context as _, Result};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use codync_agent::network::{Endpoint, Reach};
+use futures::FutureExt as _;
+use socket2::SockRef;
 use std::collections::BTreeSet;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -35,6 +39,9 @@ const CONNECTIONS: usize = 256;
 
 /// How long a program has to say what it wants, and a server to answer.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+/// How a refusal starts.
+const REFUSED: &str = "403 Blocked by Codync's sandbox";
 
 /// Why a connection was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
@@ -52,6 +59,8 @@ pub(crate) enum Blocked {
     Private,
     /// The agent's own telemetry, which it works without.
     Telemetry,
+    /// Another user of this computer runs the program.
+    OtherUser,
 }
 
 impl Blocked {
@@ -76,6 +85,7 @@ impl Blocked {
                  bot's Sandbox settings."
             ),
             Self::Telemetry => format!("Codync's sandbox blocked {host}."),
+            Self::OtherUser => "This is the proxy of Codync's sandbox, for the programs its own user runs.".into(),
         }
     }
 }
@@ -223,6 +233,15 @@ impl Gate {
     }
 
     async fn handle(&self, mut client: TcpStream) -> io::Result<()> {
+        if !made_by_ours(&SockRef::from(&client)).await {
+            if gone(&client).now_or_never().is_some() {
+                // It hung up meanwhile, whoever's it was.
+                return Ok(());
+            }
+            // Before it says where to, so without a name: once per agent, however often it calls.
+            self.count(Blocked::OtherUser, "");
+            return wire::refuse(&mut client, REFUSED, &Blocked::OtherUser.why("", 0)).await;
+        }
         let Some(request) = tokio::time::timeout(PATIENCE, wire::request(&mut client)).await?? else {
             return wire::refuse(&mut client, "400 Bad Request", "This is the proxy of Codync's sandbox.").await;
         };
@@ -240,7 +259,7 @@ impl Gate {
             Ok(Ok(server)) => server,
             Ok(Err(why)) => {
                 self.count(why, host);
-                return wire::refuse(&mut client, "403 Blocked by Codync's sandbox", &why.why(host, port)).await;
+                return wire::refuse(&mut client, REFUSED, &why.why(host, port)).await;
             }
             Err(e) => {
                 let why = format!("Codync's sandbox couldn't connect to {host}:{port}: {e}");

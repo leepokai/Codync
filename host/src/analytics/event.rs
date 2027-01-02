@@ -53,6 +53,9 @@ pub enum Event {
     HandoffRestoreFailed,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// A bot's actor broke and another took its place (`turn`: what became of the turn it broke in,
+    /// `analytics::BrokenTurn`).
+    BotActorDied,
     /// A bot waited over 5 s for one step around its agent's work, taking no message meanwhile (`by`, `seconds`)
     /// (`agent::bot::held_up`).
     BotHeldUp,
@@ -1035,6 +1038,7 @@ impl Event {
             Self::OrphanAgentsStopped => "orphan_agents_stopped",
             Self::HandoffRestoreFailed => "handoff_restore_failed",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::BotActorDied => "bot_actor_died",
             Self::BotHeldUp => "bot_held_up",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",

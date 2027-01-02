@@ -253,6 +253,8 @@ pub enum Cut {
     Failed(Reason),
     /// The user applied another permission mode to the running turn, and the agent's session keeps its own.
     NewMode,
+    /// Codync itself broke, and its agent stopped with it (`bot::revive`).
+    Broke,
 }
 
 /// An agent that stopped partway through this turn: what the user calls it, why, and what it did (`so_far`).
@@ -269,6 +271,7 @@ pub fn takeover(failed: &[Failed]) -> Option<String> {
     let cut = match last.cut {
         Cut::Failed(reason) => reason.phrase(),
         Cut::NewMode => "was stopped to apply the permission mode the user just picked",
+        Cut::Broke => "was stopped by an error in Codync",
     };
     let why = format!("{} {cut}", last.agent);
     let done: Vec<String> =

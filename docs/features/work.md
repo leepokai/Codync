@@ -1536,7 +1536,8 @@ as its message in the chat (posted once, by its entry id) and its saved outcome.
 queued again if it waited, and ends `interrupted` if it ran. Thread bots whose bot is gone, or that no
 task names, are deleted. Deleting a bot deletes its box and its threads, and cancels the requests it hadn't answered.
 
-The hourly look (`work/sweep.rs`) catches what no event said. After every dispatcher pass that leaves waiting or
+The hourly look (`work/sweep.rs`) catches what no event said, and a task's end that wouldn't save in five tries over 11
+minutes (`work::finish_later`). After every dispatcher pass that leaves waiting or
 working tasks, or a kept [worktree](#worktrees), in a box, one timer per bot is set for an hour later (reset by the
 next pass, none for an empty box). It also looks each kept worktree over again.
 When it fires, the host takes a dispatcher pass again, and a working task whose thread runs no turn (its actor is

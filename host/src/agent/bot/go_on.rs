@@ -47,6 +47,11 @@ pub(super) enum StoppedTo {
 }
 
 impl Actor {
+    /// Whether the running turn is being stopped, by the user or a rewind, and not to go on ([`StoppedTo`]).
+    pub(super) fn is_stopped(&self) -> bool {
+        (self.stop_requested || self.cancel_deadline.is_some()) && self.stopped_to.is_none()
+    }
+
     /// Has the agent end the running turn, which then goes on ([`Self::ends_as`]). `activity`: what the chat shows
     /// meanwhile.
     pub(super) async fn stop_to(&mut self, what: StoppedTo, activity: &str) {
@@ -123,7 +128,7 @@ impl Actor {
         self.goes_on = self.turn.map(|turn| (turn, cut));
         let prompt = match cut {
             Cut::NewMode => note(NoteKind::NewMode, NEW_MODE_PROMPT),
-            Cut::Failed(_) => note(NoteKind::StartedAgain, STARTED_AGAIN_PROMPT),
+            Cut::Failed(_) | Cut::Broke => note(NoteKind::StartedAgain, STARTED_AGAIN_PROMPT),
         };
         let started = self.start_turn(lane.clone(), &[], &prompt, true, done_tx).await;
         if started.is_ok() && self.turn.is_none() {
@@ -152,9 +157,10 @@ impl Actor {
     /// Says in the chat that the turn stopped for `cut` couldn't go on, as its new session knows nothing of it.
     pub(super) fn tell_lost(&self, cut: Cut) {
         let lost = match cut {
-            Cut::NewMode => NOT_IN_MODE,
-            Cut::Failed(_) => NOT_AGAIN,
+            Cut::NewMode => NOT_IN_MODE.to_owned(),
+            Cut::Failed(_) => NOT_AGAIN.to_owned(),
+            Cut::Broke => super::Broke.to_string(),
         };
-        self.notice(lost, NoticeStyle::Error);
+        self.notice(&lost, NoticeStyle::Error);
     }
 }

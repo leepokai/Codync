@@ -43,10 +43,10 @@ pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
-    AlertSkip, DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed,
-    alert_skipped, cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired,
-    discovery_failed, handshake_failed, host_started, host_update_finished, join_from_phone_answered,
-    login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
+    AlertSkip, BrokenTurn, DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via,
+    alert_pushed, alert_skipped, bot_actor_died, cloud_keeper_checked, cloud_sleep_asked, computer_capability,
+    computer_refused, device_paired, discovery_failed, handshake_failed, host_started, host_update_finished,
+    join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use mode_switch::{MidTurn, ModeApplied, mode_applied_now, mode_switched_in_turn};
@@ -255,7 +255,7 @@ pub(crate) fn database_upgraded(hub: &Hub, from: i64, took: Duration) {
     capture(hub, Event::DatabaseUpgraded, p);
 }
 
-/// Reports handoff state that didn't read at start; never its key or value.
+/// Reports handoff state that didn't read; never its key or value.
 pub(crate) fn handoff_restore_failed(hub: &Hub, failed: &crate::store::Unreadable) {
     tracing::warn!(
         kind = failed.kind,
@@ -674,6 +674,10 @@ pub fn computer_tag(computer_id: &str) -> String {
 
 /// Sends queued events in batches every `FLUSH_EVERY`; turning analytics off drops them.
 pub fn start(hub: &Arc<Hub>) {
+    // A unit test reads what its host queued itself (`Analytics::take_events`).
+    if cfg!(test) {
+        return;
+    }
     let Some(mut rx) = hub.analytics.rx.locked().take() else { return };
     errors::report_panics(hub);
     let hub = hub.clone();

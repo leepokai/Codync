@@ -1,11 +1,11 @@
 import { test, expect, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, jsonLines } from './sandbox.ts'
+import { api, attach, jsonLines, leaveAlone } from './sandbox.ts'
 
 // A change to a bot whose session's cache is warm reaches it as a `<warm_patch>` on its next message instead of a
-// restart, except where the restart keeps the cache, or where no rebase could ever fold the change in, so it applies
-// at once (docs/architecture/agent-prompt-and-cache.md, `Actor::can_rebase`). The scripted agent
+// restart, except where the restart keeps the cache, or where nothing says when that cache goes, so it applies at once
+// (docs/features/context-and-memory/changes-in-a-session.md, `Actor::changes_wait`). The scripted agent
 // answers `initialize` as Claude's adapter does (`claude`: it defers its MCP tools) or as any other agent that can
 // reopen its session (`resuming`: it loads them upfront), and logs every request to `requests.jsonl`
 // (host/tests/fixtures/instructions_agent.py).
@@ -82,8 +82,8 @@ for (const mode of ['claude', 'resuming'] as const) {
       await api(page, 'updateBot', { id: botId, connectors: [connector] })
       const on = await chat.say('with tools')
       // Claude Code restarts into its session and announces the tools itself. An upfront agent keeps its tool list
-      // while warm only where a rebase will fold the connector in; this one's cache TTL is unknown (a custom command),
-      // so none can come and the connector applies now too (the wait itself is covered by the host's tests).
+      // only until its cache goes; nothing says when this one's does (a custom command), so the connector applies now
+      // too (the next test has one that waits).
       expect(chat.opens(), 'restarted into its session').toBe(opened + 1)
       expect(chat.lastOpen()?.method, 'into the same session').toBe('session/load')
       expect(JSON.stringify(chat.lastOpen()?.params.mcpServers), 'with the connector').toContain(`"--connector","${connector}"`)
@@ -99,3 +99,33 @@ for (const mode of ['claude', 'resuming'] as const) {
     }
   })
 }
+
+test('a connector turned on for an upfront bot waits until its cache is gone, told meanwhile, then comes in the same chat', async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  let botId: string | undefined
+  let connector: string | undefined
+  try {
+    connector = (await api<{ connector: { id: string } }>(page, 'installConnector', { name: `Waiting tools e2e ${stamp}`, command: present })).connector.id
+    const chat = await warmChat(page, `Waiting connector e2e ${stamp}`, 'resuming')
+    botId = chat.id
+    // Its turns report an hour-long cache.
+    await chat.say('hello WROTE 1h')
+    await api(page, 'updateBot', { id: botId, connectors: [connector] })
+    const sent = Date.now()
+    const told = await chat.say('with tools WROTE 1h')
+    expect(told).toContain('<warm_patch kind="connectors">')
+    expect(told).toContain('is on; its tools join your tool list later')
+    expect(chat.opens(), 'the cached session goes on as it opened').toBe(1)
+
+    await leaveAlone(botId, sent, 61)
+    await chat.say('an hour later')
+    expect(chat.opens(), 'restarted for it').toBe(2)
+    expect(chat.lastOpen()?.method, 'into the same session, with no summary').toBe('session/load')
+    expect(JSON.stringify(chat.lastOpen()?.params.mcpServers), 'with the connector').toContain(`"--connector","${connector}"`)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    if (connector) await api(page, 'removeConnector', { id: connector }).catch(() => {})
+    await browser.close()
+  }
+})

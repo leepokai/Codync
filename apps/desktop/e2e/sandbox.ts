@@ -80,6 +80,19 @@ export function hostStore<T>(run: (db: DatabaseSync) => T): T {
   }
 }
 
+/** As if nobody had been in `botId`'s chat for `minutes`: once the host has recorded a turn that ended after `sent`, that
+ * end is moved back in its record of the scripted agent's session, `s1` (as host/tests/compaction_e2e.rs does). */
+export async function leaveAlone(botId: string, sent: number, minutes: number) {
+  const key = `compaction.${botId}.s1`
+  const record = () => {
+    const row = hostStore((db) => db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as { v: string } | undefined)
+    return row ? (JSON.parse(row.v) as { lastTurn: number }) : { lastTurn: 0 }
+  }
+  await expect.poll(() => record().lastTurn, { timeout: 10_000 }).toBeGreaterThanOrEqual(sent)
+  const left = JSON.stringify({ ...record(), lastTurn: Date.now() - minutes * 60_000 })
+  hostStore((db) => db.prepare('UPDATE kv SET v = ? WHERE k = ?').run(left, key))
+}
+
 /** Claude Code's status line on the sandbox host, for `loginProfile`'s session or the default login's: what its
  * five-hour (and weekly) windows have used, for an hour more. */
 export async function claudeStatusline(fiveHour: number, weekly?: number, loginProfile?: string | null) {

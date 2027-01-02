@@ -34,9 +34,9 @@ knew. `session_started.knows` says which it was: `copy`, `handover` or `nothing`
 
 ## What it costs
 
-A tenth of the agent's window and at most 20,000 tokens, once for each such session; up to 4,000 estimated tokens when no
-window is known. Half of that when the chat's own recap goes too: a thread that moved down the chain in the middle of
-its work. A fork reads the chat's whole context, most of it from the prompt cache. `handoff_carried` counts them as
+When the agent reports its window, the home recap gets a tenth of it, capped at 20,000 tokens. The host halves that
+budget when the chat also needs its own recap. With no known window, each recap uses a separate budget of 4,000
+estimated tokens, even when both go together. A fork reads the chat's whole context, most of it from the prompt cache. `handoff_carried` counts them as
 `kind: chat`.
 
 It is told once: a compaction may drop it. Each side of a conversation, a group's members too, opens a new session in

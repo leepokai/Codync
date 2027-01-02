@@ -1149,6 +1149,7 @@ mod tests {
         let actor = &mut fixture.actor;
         let say =
             |kind, turn, text| hub.add_entry(&actor.lane, kind, turn, &json!({"text":text,"final":true})).unwrap();
+        let seen = say(EntryKind::User, 0, "already seen");
         let prior = say(EntryKind::User, 1, "earlier");
         let live = say(EntryKind::User, 2, "live input");
         say(EntryKind::Agent, 2, "mid-turn reply");
@@ -1168,8 +1169,12 @@ mod tests {
             .map(|e| e["properties"]["window_known"].as_bool())
             .collect();
         assert_eq!(windows, [Some(false), Some(true)]);
+        let full = section::bookmark(&hub.store, &actor.base, &[seen.clone(), prior.clone()]).unwrap();
+        assert!(recap.contains(&full), "{recap}");
         let key = section::bookmark(&hub.store, &actor.base, &[prior]).unwrap();
-        assert!(recap.contains(&key), "{recap}");
+        let missed = actor.catch_up_text(seen.seq, None).unwrap();
+        assert!(missed.contains(&key) && !missed.contains(&full) && !missed.contains("already seen"));
+        assert!(!delta.contains("search_history"));
         let page =
             crate::chat::memory::tool_call(&hub, "recaps", "search_history", &json!({"from":key})).await.unwrap();
         assert_eq!(page["results"].as_array().unwrap().len(), 1);

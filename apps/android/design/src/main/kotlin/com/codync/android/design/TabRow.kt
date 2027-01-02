@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,13 +22,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,8 +41,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.shapes.Capsule
+import kotlin.math.roundToInt
 
 /** A tab's dot at its icon's corner, no number (docs/design/notification-dots.md): its [color], what TalkBack says ([label],
  *  translated) and what UI tests find it by ([tag]). */
@@ -52,29 +60,55 @@ private val TAB_WIDTH = 86.dp
 private val ICON = 26.dp
 
 /**
- * The tabs as icons alone, on the page's own ground (iOS `TabRow`): a capsule slides under the chosen one. Nothing here grows
- * with the reader's text size, as in a system bar. [select] hears every tap, also one on the tab in front.
+ * The tabs as icons alone, on the page's own ground (iOS `TabRow`): a capsule slides under the chosen one, and goes
+ * along with a finger that slides over them: the tab it lifts from is picked, none on the way. Nothing here grows with the reader's
+ * text size, as in a system bar. [select] hears every tap, also one on the tab in front; [slid] each slide, with whether it picked another.
  */
-@Composable fun <T> TabRow(selection: T, tabs: List<TabItem<T>>, select: (T) -> Unit, modifier: Modifier = Modifier) {
-    val under by animateDpAsState(TAB_WIDTH * tabs.indexOfFirst { it.value == selection }.coerceAtLeast(0), Motion.layout(), label = "Tab selection")
-    Box(modifier) {
+@Composable fun <T> TabRow(selection: T, tabs: List<TabItem<T>>, select: (T) -> Unit, modifier: Modifier = Modifier, slid: (Boolean) -> Unit = {}) {
+    val front = tabs.indexOfFirst { it.value == selection }.coerceAtLeast(0)
+    // How far along the row a finger has the ground.
+    var held by remember { mutableStateOf<Dp?>(null) }
+    val under by animateDpAsState(held ?: (TAB_WIDTH * front), if (held == null) Motion.layout() else Motion.spring(0.12f), label = "Tab selection")
+    val over = held?.let { (it / TAB_WIDTH).roundToInt() } ?: front
+    val lifted by rememberUpdatedState { on: Int ->
+        slid(on != front)
+        if (on != front) select(tabs[on].value)
+    }
+    Box(modifier.keepsSwipes().slides(tabs.size, { held = it }) { lifted(it) }) {
         Box(Modifier.offset { IntOffset(under.roundToPx(), 0) }.size(TAB_WIDTH, TAB_ROW_HEIGHT), contentAlignment = Alignment.Center) {
             Box(Modifier.size(64.dp, 40.dp).clip(Capsule()).background(Palette.fieldStrong))
         }
         // A card and a page can have a tab's name, so flows find a tab by its id.
         Row(Modifier.selectableGroup().semantics { testTagsAsResourceId = true }) {
-            for (tab in tabs) TabPlace(tab, tab.value == selection) { select(tab.value) }
+            tabs.forEachIndexed { at, tab -> TabPlace(tab, tab.value == selection, at == over) { select(tab.value) } }
         }
     }
 }
 
-/** The name is the icon's and the dot says itself: TalkBack reads both as one tab. */
-@Composable private fun TabPlace(tab: TabItem<*>, chosen: Boolean, select: () -> Unit) {
+/** Tells [hold] where a finger sliding over [count] tabs has the ground, null once it is off them, and [lift] the tab it lifts from. */
+@Composable private fun Modifier.slides(count: Int, hold: (Dp?) -> Unit, lift: (Int) -> Unit): Modifier {
+    val fromRight = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return pointerInput(count, fromRight) {
+        var at = 0.dp
+        fun follow(x: Float) {
+            val along = (if (fromRight) size.width - x else x).toDp() - TAB_WIDTH / 2
+            at = along.coerceIn(0.dp, TAB_WIDTH * (count - 1))
+            hold(at)
+        }
+        detectHorizontalDragGestures(onDragStart = { follow(it.x) }, onDragCancel = { hold(null) }, onDragEnd = {
+            lift((at / TAB_WIDTH).roundToInt())
+            hold(null)
+        }) { change, _ -> follow(change.position.x) }
+    }
+}
+
+/** The name is the icon's and the dot says itself: TalkBack reads both as one tab. [lit]: the ground is under it. */
+@Composable private fun TabPlace(tab: TabItem<*>, chosen: Boolean, lit: Boolean, select: () -> Unit) {
     val (source, pressed) = rememberPress()
     Box(Modifier.testTag("tab-${tab.value}".lowercase()).size(TAB_WIDTH, TAB_ROW_HEIGHT)
         .selectable(chosen, source, null, role = Role.Tab, onClick = select).pressScale(pressed), contentAlignment = Alignment.Center) {
         Box {
-            Symbol(if (chosen) tab.chosen else tab.symbol, size = ICON, tint = if (chosen) Palette.text else Palette.secondary,
+            Symbol(if (lit) tab.chosen else tab.symbol, size = ICON, tint = if (lit) Palette.text else Palette.secondary,
                 contentDescription = tr(tab.title))
             TabDotMark(tab.dot, Modifier.align(Alignment.TopEnd).offset(Space.s6, -Space.s4))
         }

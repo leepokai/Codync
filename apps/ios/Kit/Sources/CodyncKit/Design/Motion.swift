@@ -17,6 +17,10 @@ public enum Motion {
     public static let layout = Animation.spring(duration: 0.3, bounce: 0)
     /// The page moving off the drawer and back over it, taken over at the finger's speed.
     public static let drawer = Animation.spring(duration: 0.36, bounce: 0)
+    /// The chosen tab's ground coming up to a finger as a lens, going along with it, and settling once it lifts.
+    public static let lensUp = Animation.spring(duration: 0.28, bounce: 0.25)
+    public static let lensAlong = Animation.interactiveSpring(duration: 0.12)
+    public static let lensBack = Animation.spring(duration: 0.38, bounce: 0.22)
     /// A slightly slower, critically damped spring for a new chat message and its scroll.
     public static let conversation = Animation.spring(duration: 0.42, bounce: 0)
     /// A message going in at the end of a conversation pops in: `.24s cubic-bezier(.23,1,.32,1)` (Grok Bot's).

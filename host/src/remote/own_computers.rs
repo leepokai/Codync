@@ -59,12 +59,12 @@ pub async fn take(hub: &Hub, base: &str, listed: Listed) -> Result<()> {
 
 /// The account's other computers are those with `keys`.
 fn keep(hub: &Hub, keys: &[String]) -> Result<()> {
-    let mut left = kept(hub);
-    if left != keys {
+    let before = kept(hub);
+    if before != keys {
         hub.store.kv_set_json(KV, &keys)?;
         // What only the user's own computers may have here goes with the key, and what is kept of them.
         crate::chat::group::across::prune(hub);
-        left.retain(|key| !keys.contains(key));
+        let left: Vec<String> = before.into_iter().filter(|key| !keys.contains(key)).collect();
         crate::network::offers::forget(hub, &left);
         crate::network::emit(hub);
     }

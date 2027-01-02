@@ -58,7 +58,8 @@ function boundExistingMirrorCaches(storage: MirrorCacheStorage, current: string)
   }
 }
 
-const existingCachesBounded = new WeakSet<object>()
+/** The mirror key sets whose oversized copies were already brought under that set's per-key share. */
+const boundedMirrorKeySets = new WeakMap<object, string>()
 
 function pagesHistory(entry: Entry) {
   return !entry.id.startsWith('local-') && entry.seq > 0 && entry.seq !== Number.MAX_SAFE_INTEGER
@@ -164,8 +165,11 @@ export function writeMirrorCache(
   entries: Map<string, Entry[]>,
   bots: Map<string, Bot>,
 ): MirrorCacheWriteResult {
-  if (!existingCachesBounded.has(storage)) {
-    existingCachesBounded.add(storage)
+  const keySet = mirrorKeys(storage)
+  if (!keySet.includes(key)) keySet.push(key)
+  const keyMarker = JSON.stringify(keySet.sort())
+  if (boundedMirrorKeySets.get(storage) !== keyMarker) {
+    boundedMirrorKeySets.set(storage, keyMarker)
     try {
       boundExistingMirrorCaches(storage, key)
     } catch (error) {

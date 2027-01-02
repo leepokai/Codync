@@ -20,12 +20,12 @@ A write refused by the quota retries with a halved budget, up to eight writes. W
 succeed, the app reports `mirror_cache_save_failed` once for that computer mirror. The event carries only `quota` or
 `other`, never message content.
 
-The first mirror write in a renderer also bounds oversized mirror copies already on the device, including one whose
-computer no longer attaches here. An oversized copy that no longer parses as JSON, or no longer has the cache's bot and
-entry arrays, is removed: the app could not read it even before bounding. Readable copies keep their metadata, bots and
-unsent local messages, and their hosted entries are capped by the same rule.
+When the set of mirror keys changes, a write also bounds oversized mirror copies already on the device, including one
+whose computer no longer attaches here. This shrinks a mirror written while it was alone after another computer attaches.
+An oversized copy that no longer parses as JSON, or no longer has the cache's bot and entry arrays, is removed: the app
+could not read it even before bounding. Readable copies keep their metadata, bots and unsent local messages, and their
+hosted entries are capped by the same rule.
 
-`historyBots` records bots whose cached entries were cut off before the beginning of host history. It lets relaunched
-sessions keep paging older history even when none of that bot's entries fit in the cache. Taking over or resetting a
-host, and refetching history, clears stale marks so a bot whose history is known complete is not offered older pages
-forever.
+`historyBots` records bots that still have host history although no pageable host entry fit in the cache. It lets
+relaunched sessions keep paging older history for them. Taking over or resetting a host, and refetching history,
+clears stale marks so a bot whose history is known complete is not offered older pages forever.

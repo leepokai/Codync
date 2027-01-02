@@ -142,6 +142,21 @@ test('mirror cache keys share the storage budget instead of each taking all of i
 })
 
 
+test('a mirror that joined later shrinks the one written while it was alone', async () => {
+  const storage = memoryStorage()
+  const largeEntries = new Map([[ 'b1', Array.from({ length: 8 }, (_, i) => entry(`large-${i}`, 'b1', 'x'.repeat(300_000))) ]])
+  const bots = new Map([[ 'b1', bot('b1') ]])
+  assert.equal(await writeOutcome(storage, 'codync-mirror-local-first', cacheWithoutEntries, largeEntries, bots), 'saved')
+  const before = storage.data.get('codync-mirror-local-first')!.length
+  assert.ok(before > 1_500_000, `first mirror length ${before}`)
+
+  const smallEntries = new Map([[ 'b2', [entry('small', 'b2', 'x') ]]])
+  const smallBots = new Map([[ 'b2', bot('b2') ]])
+  assert.equal(await writeOutcome(storage, 'codync-mirror-local-second', cacheWithoutEntries, smallEntries, smallBots), 'saved')
+  assert.ok(storage.data.get('codync-mirror-local-first')!.length <= 1_500_000)
+  assert.ok(storage.data.get('codync-mirror-local-second')!.length <= 1_500_000)
+})
+
 test('a computer store saves its mirror through the shared cap', async () => {
   const storage = memoryStorage()
   for (let i = 0; i < 4; i++) storage.data.set(`codync-mirror-local-other-${i}`, '{}')

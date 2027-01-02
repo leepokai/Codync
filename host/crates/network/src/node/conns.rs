@@ -98,11 +98,11 @@ impl Inner {
     /// Closes every kept connection, as this computer woke after it `slept`: the next call to each computer opens a new
     /// one. Tells [`Node::woke`](super::Node::woke).
     pub(super) fn let_go(&self, slept: Duration) {
-        let kept: Vec<Connection> = locked(&self.conns).drain().map(|(_, conn)| conn).collect();
+        let kept = std::mem::take(&mut *locked(&self.conns));
         let live = locked(&self.live_calls);
-        let calls = kept.iter().filter_map(|conn| live.get(&conn.stable_id())).sum();
+        let calls = kept.values().filter_map(|conn| live.get(&conn.stable_id())).sum();
         drop(live);
-        for conn in &kept {
+        for conn in kept.values() {
             conn.close(0u32.into(), b"slept");
         }
         self.woke.send_replace(Some(Woke { slept, connections: kept.len(), calls }));

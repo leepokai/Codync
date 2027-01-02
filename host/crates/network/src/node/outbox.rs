@@ -435,8 +435,7 @@ mod tests {
     }
 
     /// The clocks of a laptop that slept for the hours each of them counted.
-    fn clocks(wall: &Arc<AtomicU64>, awake: &Arc<AtomicU64>) -> impl Fn() -> Clocks + use<> {
-        let (wall, awake) = (wall.clone(), awake.clone());
+    fn clocks(wall: Arc<AtomicU64>, awake: Arc<AtomicU64>) -> impl Fn() -> Clocks {
         let slept = |hours: &AtomicU64| Duration::from_hours(hours.load(Ordering::Relaxed));
         move || {
             let now = Clocks::now();
@@ -453,7 +452,7 @@ mod tests {
         laptop.inner.open(server.id()).expect("a connection").close(0u32.into(), b"timed out");
 
         let naps = Arc::new(AtomicU64::new(0));
-        let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clocks(&naps, &naps)));
+        let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clocks(naps.clone(), naps.clone())));
         tokio::task::yield_now().await;
         naps.store(1, Ordering::Relaxed);
         until("it reaches the server again", || laptop.inner.open(server.id()).is_some()).await;
@@ -477,7 +476,7 @@ mod tests {
         let dial = dialing.lock().await;
 
         let naps = Arc::new(AtomicU64::new(0));
-        let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clocks(&naps, &Arc::default())));
+        let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clocks(naps.clone(), Arc::default())));
         tokio::task::yield_now().await;
         naps.store(1, Ordering::Relaxed);
         // The map, this test and the retry that waits for it hold it.

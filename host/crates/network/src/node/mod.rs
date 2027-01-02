@@ -30,7 +30,7 @@ use tokio::sync::{mpsc, watch};
 
 pub use calls::{AWAY_WITHIN, Call, CallError, Calling, Frame, IncomingCall};
 pub use outbox::{LETTER_WAITS, Went};
-pub use sleep::Woke;
+pub use sleep::{SILENCE, Woke};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);

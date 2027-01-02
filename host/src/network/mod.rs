@@ -19,7 +19,7 @@ pub mod sessions;
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, anyhow, bail};
-use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Node, Peer, Reach, Woke};
+use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Node, Peer, Reach, SILENCE, Woke};
 use serde_json::{Map, json};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -37,8 +37,6 @@ const KV_HANDLES: &str = "network_handles";
 const FRESH_FOR: Duration = Duration::from_mins(1);
 /// How long a listing waits for computers it has never heard from.
 const FIRST_LOOK: Duration = Duration::from_secs(5);
-/// The longest a connection between two computers lasts while nothing comes over it (QUIC's idle timeout).
-const SILENCE: Duration = Duration::from_secs(30);
 
 /// Why what the other computers offer is to be asked again.
 enum Due {
@@ -462,13 +460,11 @@ async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::
 /// (`network_connections_dropped`): as it woke from a sleep shorter than their [`SILENCE`]. Ends when the node goes.
 async fn count_dropped(hub: Arc<Hub>, mut wakes: tokio::sync::watch::Receiver<Option<Woke>>) {
     while wakes.changed().await.is_ok() {
-        let last = *wakes.borrow_and_update();
-        if let Some(Woke { slept, connections: 1.., calls }) = last
-            && slept < SILENCE
-        {
-            let properties = [("seconds".into(), slept.as_secs().into()), ("calls".into(), calls.into())];
-            let event = crate::analytics::Event::NetworkConnectionsDropped;
-            crate::analytics::capture(&hub, event, Map::from_iter(properties));
+        let Some(Woke { slept, connections: 1.., calls }) = *wakes.borrow_and_update() else { continue };
+        if slept < SILENCE {
+            let properties =
+                Map::from_iter([("seconds".into(), slept.as_secs().into()), ("calls".into(), calls.into())]);
+            crate::analytics::capture(&hub, crate::analytics::Event::NetworkConnectionsDropped, properties);
         }
     }
 }

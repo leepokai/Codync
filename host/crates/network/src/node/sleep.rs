@@ -9,6 +9,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// How often it looks.
 pub(super) const LOOK_EVERY: Duration = Duration::from_secs(5);
+/// The longest a connection between two computers lasts while nothing comes over it (QUIC's idle timeout).
+pub const SILENCE: Duration = Duration::from_secs(30);
 
 /// Both clocks at one moment.
 #[derive(Clone, Copy)]
@@ -52,7 +54,7 @@ impl Clocks {
 /// This computer woke from sleep and let the connections it kept to the others go ([`Node::woke`](super::Node::woke)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Woke {
-    /// How long it slept.
+    /// How long it slept: under [`SILENCE`], the connections could have outlived it.
     pub slept: Duration,
     /// The connections it let go.
     pub connections: usize,

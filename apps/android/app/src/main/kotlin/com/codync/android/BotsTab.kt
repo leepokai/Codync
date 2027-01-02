@@ -45,11 +45,11 @@ import com.codync.android.design.*
 }
 
 /** The Bots tab's chats that can show. With none of its own, or once its bot is gone, it goes on with the first of the bots the drawer lists
- *  ([listed], of the [shown] computers): here at once, in the account from then on (iOS `RootView`). None once its computer was removed. */
-@Composable internal fun botsTabChats(app: AccountContext, accounts: AccountStore, states: List<AppState>, listed: List<AppState>, shown: List<String>): List<ShownChat> {
+ *  ([listed], of the [shown] computers, [merged] as that list is): here at once, in the account from then on (iOS `RootView`). None once its computer was removed. */
+@Composable internal fun botsTabChats(app: AccountContext, accounts: AccountStore, states: List<AppState>, listed: List<AppState>, shown: List<String>, merged: List<String>?): List<ShownChat> {
     if (app.removedChat != null) return emptyList()
     val own = app.chats.firstOrNull()
-    val first = if (own == null || states.isGone(own)) listed.firstBot(shown) else null
+    val first = if (own == null || states.isGone(own)) listed.firstBot(shown, merged) else null
     val gone = app.chats.any(states::isGone)
     LaunchedEffect(first, gone) { if (first != null || gone) accounts.leaveGone(first) }
     return (listOfNotNull(first ?: own) + app.chats.drop(1)).filter { states.bot(it) != null }

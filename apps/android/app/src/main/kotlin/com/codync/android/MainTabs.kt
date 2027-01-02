@@ -71,14 +71,14 @@ internal enum class AppTab { Bots, Threads, More }
     val listed = rememberUnchanged(plain.withEachGroupOnce(shownIds))
     val shown = remember(listed, shownIds) { listed.filter { it.computer.id in shownIds } }
     val create = remember(app, plain, newBot, newGroup) { newChats(app, plain, newBot, newGroup) }
-    val chats = botsTabChats(app, accounts, states, listed, shownIds)
+    // The bot list's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
+    var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
+    var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
+    val chats = botsTabChats(app, accounts, states, listed, shownIds, mergedOrder.takeUnless { byComputer })
     val own = chats.firstOrNull()
     val back = chatsBack(chats, tab, onTab, accounts)
     // The computers the bot list leaves out and each one's section order (the list loads it), which Threads follows too.
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
-    // The bot list's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
-    var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
-    var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
     val threads by remember(shown, byComputer, mergedOrder) { derivedStateOf {
         threadRoster(shown, mergedOrder.takeUnless { byComputer }) { sectionOrders[SectionOrders.key(app.contextId, it)].orEmpty() }
     } }

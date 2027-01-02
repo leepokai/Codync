@@ -5,6 +5,7 @@
 //! its keys never reach it. The chat's relays (`mcp local`, `mcp remote`, `mcp project`) record that listing as they
 //! pass it on ([`Recorder`], the host's `mcpListed`); a server the chat hasn't listed yet answers with no tools.
 
+use crate::local_api::Key;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -133,15 +134,15 @@ impl Pages {
 pub struct Recorder {
     listed: Listed,
     port: u16,
-    token: String,
+    key: Key,
     sent: Vec<Part>,
     pages: Pages,
     line: Vec<u8>,
 }
 
 impl Recorder {
-    pub fn new(listed: Listed, port: u16, token: &str) -> Self {
-        Self { listed, port, token: token.to_owned(), sent: Vec::new(), pages: Pages::default(), line: Vec::new() }
+    pub fn new(listed: Listed, port: u16, key: Key) -> Self {
+        Self { listed, port, key, sent: Vec::new(), pages: Pages::default(), line: Vec::new() }
     }
 
     /// Looks at `bytes` of the server's stdout, newline-delimited JSON-RPC.
@@ -171,9 +172,9 @@ impl Recorder {
         let Some(result) = whole else { return };
         self.sent.push(part);
         let body = json!({"listed": self.listed, "part": part, "result": result});
-        let (port, token) = (self.port, self.token.clone());
+        let (port, key) = (self.port, self.key.clone());
         tokio::spawn(async move {
-            if let Err(error) = super::host_call(port, &token, "mcpListed", &body, Duration::from_secs(10)).await {
+            if let Err(error) = super::host_call(port, &key, "mcpListed", &body, Duration::from_secs(10)).await {
                 tracing::warn!(error = format!("{error:#}"), "couldn't record a server's listing");
             }
         });
@@ -182,9 +183,8 @@ impl Recorder {
 
 /// Serves `listed`'s listing as the host keeps it, refusing every call, until the agent closes stdin.
 pub async fn serve(listed: Listed, port: u16) -> Result<()> {
-    let token = super::local_token();
     let body = json!({"listed": listed});
-    let listing = match super::host_call(port, token.trim(), "mcpListing", &body, Duration::from_secs(10)).await {
+    let listing = match super::host_call(port, &Key::of_tools(), "mcpListing", &body, Duration::from_secs(10)).await {
         Ok(res) if res.status().is_success() => res.json::<Value>().await.unwrap_or_default(),
         _ => Value::Null,
     };

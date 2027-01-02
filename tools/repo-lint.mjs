@@ -103,6 +103,11 @@ export const CHECKS = [
     message: 'Run the agent on the bot\'s fallback chain, never by starting it here: a turn of a bot, a thread or a side session through its actor (`Cmd`), a one-shot job through `chat::oneshot::one_shot` with `fallback::jobs::Jobs`. A new exception needs a reason on docs/features/agent-fallback/every-place.md.',
   },
   {
+    name: 'local-key',
+    run: (src) => LOCAL_KEY.flatMap(({ pattern, paths }) => unexcused(src, pattern, paths, 'local-key-ok:')),
+    message: 'A call to a host on this computer goes through what asks the system first whose program has the port: `local_api::Key` (commands, tool servers, the terminal). Nothing else reads the data folder\'s `token` or writes its header. A key of another service, or a command that shows the token, says so with `// local-key-ok: <reason>` on its line or the line above (docs/architecture/connections/on-one-computer.md#who-asks).',
+  },
+  {
     name: 'maestro-transient-text',
     // POSIX classes: git grep's -E has no `\s`.
     // Quoted or not, alone or in a regex (`".*Copied.*"`), with a trailing comment or none.
@@ -506,6 +511,12 @@ const unexcused = (src, pattern, paths, excuse) => {
 }
 /** A sleep line in the e2e code with no `sleep-ok:` reason. */
 const fixedSleep = (src) => unexcused(src, FIXED_SLEEP, E2E_PATHS, 'sleep-ok:')
+
+/** What sends a key with a call, or reads this computer's own, outside the one place that does; tests aside. */
+const LOCAL_KEY = [
+  { pattern: String.raw`\.bearer_auth\(|\.header\("[Aa]uthorization"|read(_to_string)?\(.*join\("token"\)`,
+    paths: ['host/src/*.rs', ':(exclude)host/src/local_api/key.rs', ':(exclude)host/src/*tests.rs'] },
+]
 
 /**
  * The calls that have the system write a date, a time, a number or a size, by client. Left to itself it uses the

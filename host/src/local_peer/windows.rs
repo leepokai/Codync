@@ -2,15 +2,24 @@
 //! a process's token its user. A process's number goes to no other one while a socket it made is open.
 
 use super::{Holder, Link, plain, told};
+use std::ffi::c_void;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_NOT_SUPPORTED, HANDLE, NO_ERROR, WIN32_ERROR};
+use windows_sys::Win32::Foundation::{
+    ERROR_INSUFFICIENT_BUFFER, ERROR_NOT_SUPPORTED, HANDLE, LocalFree, NO_ERROR, WIN32_ERROR,
+};
 use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_ALL};
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
-use windows_sys::Win32::Security::{
-    GetLengthSid, GetTokenInformation, TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TOKEN_USER, TokenIsAppContainer, TokenUser,
+use windows_sys::Win32::Security::Authorization::{
+    BuildTrusteeWithSidW, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetSecurityInfo, SE_KERNEL_OBJECT, SetEntriesInAclW,
+    SetSecurityInfo,
 };
+use windows_sys::Win32::Security::{
+    DACL_SECURITY_INFORMATION, GetLengthSid, GetTokenInformation, TOKEN_ACCESS_MASK, TOKEN_INFORMATION_CLASS,
+    TOKEN_QUERY, TOKEN_USER, TokenIsAppContainer, TokenUser,
+};
+use windows_sys::Win32::Storage::FileSystem::{READ_CONTROL, WRITE_DAC};
 use windows_sys::Win32::System::RemoteDesktop::{WTS_CURRENT_SERVER_HANDLE, WTSEnumerateProcessesW, WTSFreeMemory};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -25,7 +34,68 @@ const SERVICES: u32 = 0;
 
 /// The user this program runs as.
 pub(super) fn own_user() -> io::Result<Sid> {
-    user(&own_token()?)
+    user(&own_token(TOKEN_QUERY)?)
+}
+
+/// Lets all of its user's programs see whose this one is: what an administrator runs over SSH keeps that from those they
+/// run at the computer.
+pub(crate) fn show_user() -> io::Result<()> {
+    let token = own_token(TOKEN_QUERY | READ_CONTROL | WRITE_DAC)?;
+    let user = user(&token)?;
+    // SAFETY: GetCurrentProcess has no preconditions, and its handle is never closed.
+    allow(&user, PROCESS_QUERY_LIMITED_INFORMATION, unsafe { GetCurrentProcess() })?;
+    allow(&user, TOKEN_QUERY, token.as_raw_handle())
+}
+
+/// Lets `user` do `what` with `object`, beside whoever may do something with it already.
+fn allow(user: &Sid, what: u32, object: HANDLE) -> io::Result<()> {
+    let (mut rights, mut description) = (std::ptr::null_mut(), std::ptr::null_mut());
+    // SAFETY: `object` is open for reading its rights, and the two pointers are places for the answer.
+    done(unsafe {
+        let none = std::ptr::null_mut();
+        let (rights, description) = (&raw mut rights, &raw mut description);
+        GetSecurityInfo(
+            object,
+            SE_KERNEL_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            none,
+            none.cast(),
+            rights,
+            none.cast(),
+            description,
+        )
+    })?;
+    let _description = Allocated(description);
+    if rights.is_null() {
+        // Without a list everyone may do everything with it.
+        return Ok(());
+    }
+    let mut more = EXPLICIT_ACCESS_W { grfAccessPermissions: what, grfAccessMode: GRANT_ACCESS, ..Default::default() };
+    // SAFETY: `user` holds a whole SID for as long as `more` is used.
+    unsafe { BuildTrusteeWithSidW(&raw mut more.Trustee, user.as_ptr().cast_mut().cast()) };
+    let mut all = std::ptr::null_mut();
+    // SAFETY: `more` is one entry, `rights` lies in the description, and `all` is a place for the answer.
+    done(unsafe { SetEntriesInAclW(1, &raw const more, rights, &raw mut all) })?;
+    let _all = Allocated(all.cast());
+    let none = std::ptr::null_mut();
+    // SAFETY: `object` is open for changing its rights, and `all` is a whole list of them.
+    done(unsafe {
+        SetSecurityInfo(object, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, none, none, all, std::ptr::null())
+    })
+}
+
+fn done(answer: WIN32_ERROR) -> io::Result<()> {
+    if answer == NO_ERROR { Ok(()) } else { Err(io::Error::from_raw_os_error(answer.cast_signed())) }
+}
+
+/// Memory the system handed over, freed when dropped.
+struct Allocated(*mut c_void);
+
+impl Drop for Allocated {
+    fn drop(&mut self) {
+        // SAFETY: nothing else frees it, and nothing uses it any more.
+        unsafe { LocalFree(self.0) };
+    }
 }
 
 pub(super) fn holder(link: Link, accounts: &[Sid]) -> Holder {
@@ -114,20 +184,20 @@ fn of_process(process: u32, accounts: &[Sid]) -> Holder {
 fn user_of(process: u32) -> io::Result<Sid> {
     // SAFETY: OpenProcess takes any id, and hands over a handle of its own or none.
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process) };
-    user(&token_of(owned(handle)?.as_raw_handle())?)
+    user(&token_of(owned(handle)?.as_raw_handle(), TOKEN_QUERY)?)
 }
 
-/// This program's own token.
-fn own_token() -> io::Result<OwnedHandle> {
+/// This program's own token, open for `access`.
+fn own_token(access: TOKEN_ACCESS_MASK) -> io::Result<OwnedHandle> {
     // SAFETY: GetCurrentProcess has no preconditions, and its handle is never closed.
-    token_of(unsafe { GetCurrentProcess() })
+    token_of(unsafe { GetCurrentProcess() }, access)
 }
 
 /// The token of `process`, whose handle stays the caller's.
-fn token_of(process: HANDLE) -> io::Result<OwnedHandle> {
+fn token_of(process: HANDLE, access: TOKEN_ACCESS_MASK) -> io::Result<OwnedHandle> {
     let mut token = std::ptr::null_mut();
     // SAFETY: `process` is an open handle, `token` a place for the new one.
-    unsafe { OpenProcessToken(process, TOKEN_QUERY, &raw mut token) };
+    unsafe { OpenProcessToken(process, access, &raw mut token) };
     owned(token)
 }
 
@@ -164,7 +234,7 @@ fn user(token: &OwnedHandle) -> io::Result<Sid> {
 /// Whether this program is in an app container, which hides the processes outside it.
 fn confined() -> bool {
     let mut value = [0; 16];
-    let read = own_token().and_then(|token| read(&token, TokenIsAppContainer, &mut value));
+    let read = own_token(TOKEN_QUERY).and_then(|token| read(&token, TokenIsAppContainer, &mut value));
     told("whether this is an app container", read).is_some() && value[0] != 0
 }
 
@@ -187,6 +257,8 @@ fn session(process: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::Security::{ACL, AdjustTokenPrivileges, TOKEN_ADJUST_PRIVILEGES};
+    use windows_sys::Win32::System::Threading::PROCESS_TERMINATE;
 
     /// The number of the system's own process.
     const SYSTEM: u32 = 4;
@@ -198,5 +270,47 @@ mod tests {
         assert_eq!(of_process(SYSTEM, std::slice::from_ref(&own)), Holder::System);
         assert_eq!(of_process(std::process::id(), &[own]), Holder::Ours);
         assert_eq!(of_process(std::process::id(), &[]), Holder::Theirs);
+    }
+
+    #[test]
+    fn a_program_that_kept_its_user_back_can_show_it() {
+        let own = own_user().unwrap();
+        // An administrator's shell hands down the right to open every program.
+        let token = own_token(TOKEN_ADJUST_PRIVILEGES).unwrap();
+        // SAFETY: the token is open for it, and each pointer may be none.
+        unsafe {
+            AdjustTokenPrivileges(
+                token.as_raw_handle(),
+                1,
+                std::ptr::null(),
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        let mut ping = std::process::Command::new("ping");
+        let mut program = ping.args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let handle = program.as_raw_handle();
+        let keep_to = |list: *const ACL| {
+            let none = std::ptr::null_mut();
+            // SAFETY: the handle is open for everything, and `list` is a whole one or none.
+            done(unsafe {
+                SetSecurityInfo(handle, SE_KERNEL_OBJECT, DACL_SECURITY_INFORMATION, none, none, list, none.cast())
+            })
+            .unwrap();
+        };
+        // An empty list: nobody may do anything with it, like an administrator's over SSH from elsewhere.
+        let nobody = ACL { AclRevision: 2, AclSize: 8, ..Default::default() };
+        keep_to(&raw const nobody);
+        assert!(user_of(program.id()).is_err());
+        allow(&own, PROCESS_QUERY_LIMITED_INFORMATION, handle).unwrap();
+        assert_eq!(user_of(program.id()).unwrap(), own);
+        // No list: everyone may do everything, and goes on to.
+        keep_to(std::ptr::null());
+        allow(&own, PROCESS_QUERY_LIMITED_INFORMATION, handle).unwrap();
+        // SAFETY: OpenProcess takes any id, and hands over a handle of its own or none.
+        owned(unsafe { OpenProcess(PROCESS_TERMINATE, 0, program.id()) }).unwrap();
+        program.kill().unwrap();
+        show_user().unwrap();
     }
 }

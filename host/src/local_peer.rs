@@ -1,6 +1,8 @@
-//! Whose program holds the other end of a connection on this computer. Several people may use one computer, each with a
-//! host of their own, and a host may hear from a program another user runs: it asks the system before it answers
-//! (`api::peer`).
+//! Whose program holds the other end of a connection on this computer. Several people may use one computer, and a port
+//! belongs to whoever's program took it first: a command may find another user's host on its port, and a host a caller
+//! another user runs. So each end asks the system first: a command before it calls (`local_api`), the host before it
+//! answers (`api::peer`). It asks about the one connection, not about who listens: a port changes hands between two
+//! looks, a connection a program has taken doesn't.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -15,6 +17,9 @@ use linux as system;
 use macos as system;
 #[cfg(windows)]
 use windows as system;
+
+#[cfg(windows)]
+pub(crate) use windows::show_user;
 
 use socket2::{SockAddr, Socket};
 use std::io;
@@ -90,6 +95,11 @@ impl Link {
             tokio::time::sleep(pause).await;
             pause = (pause * 2).min(Duration::from_millis(100));
         }
+    }
+
+    /// The port at the far end.
+    pub fn port(self) -> u16 {
+        self.far.port()
     }
 }
 

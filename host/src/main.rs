@@ -112,7 +112,7 @@ enum Sub {
     },
     /// Show a one-time pairing QR code for the Codync iOS app (the host must be running).
     Pair {
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         /// Print machine-readable JSON instead of a QR code.
         #[arg(long)]
@@ -120,14 +120,14 @@ enum Sub {
     },
     /// This computer's identity and local API details (for SSH setups).
     Info {
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         #[arg(long)]
         json: bool,
     },
     /// List or revoke the devices allowed to use this computer.
     Devices {
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         #[command(subcommand)]
         action: Option<DevicesAction>,
@@ -135,7 +135,7 @@ enum Sub {
     /// List, approve or deny devices asking to use this computer: account devices, and phones pairing with a
     /// computer in no account.
     Access {
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         #[command(subcommand)]
         action: Option<pair_cli::AccessAction>,
@@ -150,9 +150,9 @@ enum Sub {
     Import(import_cli::ImportArgs),
     /// Write this computer's bots and group chats to a file another computer's import reads.
     Export(import_cli::ExportArgs),
-    /// Install and start the host as a background service (launchd / systemd --user).
+    /// Install and start the host as a background service (launchd / systemd --user). Installed again, it keeps its port.
     Install {
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         /// Address the service listens on, kept through updates: `127.0.0.1` (this computer
         /// and the relay only) or `0.0.0.0` (every interface, the default). Omitted: unchanged.
@@ -187,7 +187,7 @@ enum Sub {
         /// Install this release instead of the latest (never one older than the running host).
         #[arg(long, conflicts_with_all = ["check", "status", "auto"])]
         target: Option<String>,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         #[arg(long)]
         json: bool,
@@ -201,13 +201,13 @@ enum Sub {
     Compat,
     /// Show whether the host is installed and running.
     Status {
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// Claude Code statusLine command: forwards usage limits to the host, then prints
     /// the wrapped command's status line or a short default.
     Statusline {
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         /// The status line command to wrap, as one shell-quoted word (`--command='<command>'`).
         #[arg(long)]
@@ -229,7 +229,7 @@ enum Sub {
         /// Token for `--url` (default: this computer's `~/.codync/token`).
         #[arg(long, env = "CODYNC_TOKEN", hide_env_values = true)]
         token: Option<String>,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// npm on this computer's Node, else on Codync's own (downloaded first): what setup
@@ -278,7 +278,7 @@ enum McpServer {
         /// The bot whose chat hears when it can't start (none from sessions started before hosts sent it).
         #[arg(long)]
         bot: Option<String>,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// A connector or project server as a sandboxed session gets it: the listing the bot's chat got, every call
@@ -291,35 +291,35 @@ enum McpServer {
         bot: Option<String>,
         #[arg(long)]
         name: Option<String>,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// Invite the user to connect services securely.
     Connectors {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// Workflows on this computer, as a script a bot can read and rewrite.
     Workflows {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// Scheduled and event-triggered bot routines.
     Routines {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// Send the user chat messages.
     Chat {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         /// For the lead bot: it may suggest a plan thread (`open_plan`).
         #[arg(long)]
@@ -329,21 +329,21 @@ enum McpServer {
     Team {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// Create bots and change any bot's setup, for a bot that may manage the team.
     Manage {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// Search the bot's own chat history.
     Memory {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// For a Claude Code, Codex or other coding agent's session on this computer that isn't a Codync
@@ -352,7 +352,7 @@ enum McpServer {
     /// It also starts and follows threads on this computer's agents, at the level the user gave.
     /// `codync-host network setup` adds it to the agents installed here.
     Network {
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         /// An outside app's token from Codync's settings (MCP access): its level, bots and folders
         /// apply; without one, the computer's level for its own sessions does.
@@ -363,7 +363,7 @@ enum McpServer {
     Composio {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// A server of a bot's project `.mcp.json`, run in the project folder; the chat hears when it doesn't start.
@@ -372,7 +372,7 @@ enum McpServer {
         bot: String,
         #[arg(long)]
         name: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
         #[arg(long)]
         dir: std::path::PathBuf,
@@ -384,28 +384,28 @@ enum McpServer {
     Remote {
         #[arg(long)]
         connector: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// Work on the user's other computers (`remote`), for a bot.
     RemoteWork {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// The bot's own browser.
     Browser {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
     /// See and operate this computer's desktop.
     Computer {
         #[arg(long)]
         bot: String,
-        #[arg(long, default_value_t = service::DEFAULT_PORT)]
+        #[arg(long, default_value_t = service::port())]
         port: u16,
     },
 }
@@ -524,6 +524,7 @@ async fn host_main() -> Result<()> {
                 }
             }
             service::install(port)?;
+            service::note_port(port)?;
             println!("Codync host installed and started on port {port}. Run `codync-host pair` to connect your phone.");
             Ok(())
         }
@@ -601,18 +602,17 @@ async fn host_main() -> Result<()> {
             Ok(())
         }
         Sub::Status { port } => {
-            let running = http()
-                .get(format!("http://127.0.0.1:{port}/health"))
-                .timeout(Duration::from_secs(2))
-                .send()
-                .await
-                .is_ok_and(|r| r.status().is_success());
+            let health = local_api::health(port).await;
+            let running = health.as_ref().is_ok_and(|(running, _)| *running);
             let bind = service::bind::load().map_or_else(|e| format!("{e:#}"), |addr| addr.to_string());
             println!(
                 "installed: {}\nrunning:   {running}\nport:      {port}\nbind:      {bind}\ndata:      {}",
                 service::installed(),
                 service::data_dir().display()
             );
+            if let Err(taken @ local_api::Unreached::NotYours(_)) = health {
+                println!("{taken}");
+            }
             Ok(())
         }
         Sub::Node => codync_agent::node::add().await,
@@ -681,6 +681,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         Some(addr) => addr,
         None => tokio::task::spawn_blocking(service::bind::load).await??,
     };
+    // Before anyone calls: this user's programs ask whose the host is.
+    #[cfg(windows)]
+    let shown = local_peer::show_user();
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
     // Answers at once, `starting` until the API is ready: a slow start (many bots) isn't a host that doesn't answer.
@@ -692,6 +695,10 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     // Logging isn't up yet, so a failure has nowhere to go: `logging::rotate_loop` looks again at once and tells.
     let _ = tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;
     logging::init();
+    #[cfg(windows)]
+    if let Err(error) = shown {
+        tracing::warn!(error = format!("{error:#}"), "couldn't show this user's other programs whose host this is");
+    }
     // An update swaps the binary without `install`: bring a status line we wrap to the current form.
     if let Some(settings) = statusline_settings()
         && let Err(e) = tokio::task::spawn_blocking(move || service::refresh_statusline(&settings)).await?
@@ -708,6 +715,7 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     })
     .await??;
     write_token_file(&token)?;
+    service::note_port(port)?;
     let login_path = tokio::task::spawn_blocking(backends::hydrate_path).await?;
     // Looked up now, so the first client already reads the real answer.
     git::installed();
@@ -808,16 +816,12 @@ async fn shutdown_signal() {
 /// Reads the identity and token only; never creates them (that's `serve`'s job).
 async fn info(port: u16, as_json: bool) -> Result<()> {
     let dir = service::data_dir();
+    // local-key-ok: shown to this user, whose desktop app on another computer runs this over SSH.
     let (Some(id), Ok(token)) = (identity::Identity::load(&dir)?, std::fs::read_to_string(dir.join("token"))) else {
         eprintln!("start codync-host once first");
         std::process::exit(1);
     };
-    let running = http()
-        .get(format!("http://127.0.0.1:{port}/health"))
-        .timeout(Duration::from_secs(2))
-        .send()
-        .await
-        .is_ok_and(|r| r.status().is_success());
+    let running = local_api::health(port).await.is_ok_and(|(running, _)| running);
     let v = json!({
         "name": service::host_name(),
         "computerId": id.computer_id(),
@@ -860,14 +864,12 @@ async fn statusline(port: u16, wrapped: String) {
     let profile = std::env::var(agent::login_profiles::PROFILE_VAR).ok();
     // Its id is a UUID: anything else isn't one of ours.
     let from = profile.filter(|id| uuid::Uuid::parse_str(id).is_ok()).map(|id| format!("?loginProfile={id}"));
-    if let Ok(token) = std::fs::read_to_string(service::data_dir().join("token")) {
-        let _ = http()
+    if let Some(key) = local_api::Key::own() {
+        let report = http()
             .post(format!("http://127.0.0.1:{port}/ingest/statusline{}", from.unwrap_or_default()))
-            .bearer_auth(token.trim())
             .json(&v)
-            .timeout(Duration::from_secs(1))
-            .send()
-            .await;
+            .timeout(Duration::from_secs(1));
+        let _ = key.send(report).await;
     }
     if !wrapped.trim().is_empty() {
         // The user's own status line gets the same JSON on stdin.

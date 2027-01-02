@@ -4,6 +4,7 @@
 //! a project server never just goes missing.
 
 use crate::agent::server_notice;
+use crate::local_api::Key;
 use crate::mcp::stderr;
 use anyhow::{Context as _, Result};
 use codync_agent::project_mcp::expand;
@@ -53,9 +54,8 @@ pub async fn serve(args: Args) -> Result<()> {
         }
     };
     let answered = Arc::new(AtomicBool::new(false));
-    let token = crate::mcp::local_token();
     let listed = crate::mcp::listed::Listed::Project { bot: args.bot.clone(), name: args.name.clone() };
-    let listing = crate::mcp::listed::Recorder::new(listed, args.port, token.trim());
+    let listing = crate::mcp::listed::Recorder::new(listed, args.port, Key::of_tools());
     let out = tokio::spawn(pump_stdout(child.stdout.take().context("piped stdout")?, answered.clone(), listing));
     let err = tokio::spawn(stderr::tail(child.stderr.take().context("piped stderr")?, true));
     let status = child.wait().await?;
@@ -125,9 +125,9 @@ fn failure(code: Option<i32>, answered: bool, tail: &str) -> Option<String> {
 
 /// Tells the host, which puts it in the chat. A host that can't be reached leaves it in the log.
 async fn report(args: &Args, stage: Stage, error: &str) {
-    let token = crate::mcp::local_token();
     let body = json!({"botId": args.bot, "name": args.name, "stage": stage, "error": error});
-    let sent = crate::mcp::host_call(args.port, token.trim(), "projectMcpFailed", &body, Duration::from_secs(10)).await;
+    let (key, limit) = (Key::of_tools(), Duration::from_secs(10));
+    let sent = crate::mcp::host_call(args.port, &key, "projectMcpFailed", &body, limit).await;
     if let Err(error) = sent {
         tracing::warn!(error = format!("{error:#}"), "couldn't tell the host a project MCP server failed");
     }

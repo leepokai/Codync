@@ -16,9 +16,7 @@ pub(in crate::tui) fn read(name: &str) -> Option<String> {
 
 /// Saves `value` whole: written beside the old one, then renamed over it.
 pub(in crate::tui) fn write(name: &str, value: &str) -> io::Result<()> {
-    let dir = crate::service::data_dir();
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(name);
+    let path = crate::service::make_data_dir()?.join(name);
     let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let result = std::fs::write(&temporary, value).and_then(|()| std::fs::rename(&temporary, &path));
     if result.is_err() {

@@ -74,7 +74,7 @@ Composio is in the featured connectors. Add it and sign in to your Composio acco
 
 If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`. A card that's already asking you to connect Composio takes yours too: once it works, the card reads **Connected** and the bot goes on.
 
-If you used Composio in an old version of Codync, this computer may still have a Composio API key saved. Bots then ask for each app with its own card ([below](/docs/connectors-and-skills#when-a-bot-asks-you)). If Composio no longer accepts that key, you can't complete those cards or remove the apps connected with it, and no app has a place to enter a new one. To clear that key and its apps, and nothing else you saved, run this on that computer, as the user who runs Codync there, while Codync is running. If you installed it [on a port other than 19222](/docs/linux-servers#install), use that port in the command.
+If you used Composio in an old version of Codync, this computer may still have a Composio API key saved. Bots then ask for each app with its own card ([below](/docs/connectors-and-skills#when-a-bot-asks-you)). If Composio no longer accepts that key, you can't complete those cards or remove the apps connected with it, and no app has a place to enter a new one. To clear that key and its apps, and nothing else you saved, run this on that computer, as the user who runs Codync there, while Codync is running. If you installed it [on a port other than 19222](/docs/linux-servers#install), use that port in the command. Where several people use the computer, run `codync-host status` first (with `--port` for another port): it says `running: true` only for your own.
 
 **macOS and Linux:**
 

@@ -161,6 +161,23 @@ try {
     check(names().includes('agent-outside-fallback'), `flags ${start}`)
   }
   rmSync(join(repo, 'host/src/d.rs'))
+  // This computer's own key goes out by one function in the host; another service's says so.
+  for (const [path, line] of [
+    ['host/src/d.rs', 'let call = http().post(url).bearer_auth(token.trim());'],
+    ['host/src/d.rs', 'let call = http().post(url).header("authorization", format!("Bearer {token}"));'],
+    ['host/src/d.rs', 'let token = std::fs::read_to_string(service::data_dir().join("token"))?;'],
+  ]) {
+    write(path, `${line}\n`)
+    check(names().includes('local-key'), `flags ${line}`)
+    write(path, `// local-key-ok: the provider's own.\n${line}\n`)
+    check(!names().includes('local-key'), `lets a line with its reason pass: ${line}`)
+    rmSync(join(repo, path))
+  }
+  for (const own of ['host/src/local_api/key.rs', 'host/src/market/update_tests.rs']) {
+    write(own, 'let call = call.bearer_auth(&self.text);\n')
+    check(!names().includes('local-key'), `leaves ${own} alone`)
+    rmSync(join(repo, own))
+  }
   // The page's spacing steps and corner radii are every client's tokens.
   for (const [[path, text], from, to] of [[scale.page, '| 8 |', '| 9 |'], [scale.theme, '--space-8: 8px', '--space-8: 9px'], [scale.type, '| 8', '| 8 | 12'], [scale.theme, '--radius-s: 10px', '--radius-s: 9px'],
     [scale.swift, 's8: CGFloat = 8', 's8: CGFloat = 9'], [scale.swift, ' s: CGFloat = 10', ' s: CGFloat = 9'], [scale.kotlin, 's8 = 8.dp', 's9 = 9.dp'], [scale.kotlin, 's = 10.dp', 's = 9.dp']]) {

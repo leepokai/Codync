@@ -8,7 +8,7 @@ use std::time::Duration;
 
 #[derive(clap::Args)]
 pub struct CloudArgs {
-    #[arg(long, default_value_t = crate::service::DEFAULT_PORT)]
+    #[arg(long, default_value_t = crate::service::port())]
     port: u16,
     #[arg(long, conflicts_with = "disable")]
     enable: bool,

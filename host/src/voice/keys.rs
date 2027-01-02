@@ -106,7 +106,7 @@ impl Access {
         let req = crate::http().request(method, format!("{}{path}", self.base));
         match (&self.key, p) {
             (None, _) => req,
-            (Some(key), Provider::OpenAi) => req.bearer_auth(key),
+            (Some(key), Provider::OpenAi) => req.bearer_auth(key), // local-key-ok: the provider's.
             (Some(key), Provider::Gemini) => req.header("x-goog-api-key", key),
         }
     }

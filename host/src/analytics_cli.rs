@@ -10,7 +10,7 @@ pub struct AnalyticsArgs {
     /// Whether this computer shares usage analytics.
     #[arg(value_enum)]
     sharing: Sharing,
-    #[arg(long, default_value_t = crate::service::DEFAULT_PORT)]
+    #[arg(long, default_value_t = crate::service::port())]
     port: u16,
 }
 

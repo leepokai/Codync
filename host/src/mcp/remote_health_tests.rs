@@ -47,7 +47,7 @@ async fn a_refused_key_is_reported_once_and_a_working_one_clears_it() {
             }),
         );
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let remote = Remote::new(address.port(), "fixture".into(), "remote".into());
+    let remote = Remote::new(address.port(), Key::given("fixture"), "remote".into());
     let message = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
 
     for _ in 0..2 {

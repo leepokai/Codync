@@ -25,7 +25,7 @@ pub struct ImportArgs {
     /// start, and reports how the move went, a file that was never written too (its export failed).
     #[arg(long, hide = true)]
     moved: bool,
-    #[arg(long, default_value_t = crate::service::DEFAULT_PORT)]
+    #[arg(long, default_value_t = crate::service::port())]
     port: u16,
 }
 
@@ -141,7 +141,7 @@ fn move_result(v: &Value) -> Move<'_> {
 pub struct ExportArgs {
     /// The file to write (.zip).
     file: PathBuf,
-    #[arg(long, default_value_t = crate::service::DEFAULT_PORT)]
+    #[arg(long, default_value_t = crate::service::port())]
     port: u16,
 }
 

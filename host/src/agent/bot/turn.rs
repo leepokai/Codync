@@ -995,6 +995,7 @@ impl Actor {
                 unheard += usize::from(self.end_unheard(&e.data));
             }
         }
+        self.keep_cut_texts();
         // A turn cut off cuts its subagents off too: only one that ran to its end should have heard theirs.
         if !failed {
             self.report_steps_closed(StepsClosed::WithTurn, unheard);

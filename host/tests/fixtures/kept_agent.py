@@ -9,6 +9,7 @@
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
 # "... count" streams "1 ", "2 ", … every 20 ms, with a tool call after every 20th, until `release`; then notes how
 # many in `counted` and says "Done.".
+# "... log" runs a command that prints a long log: the first half at once, all of it once `release` appears.
 # "CHAT <tool> <json>" calls that tool of Codync's chat server through its real helper and says "Answer: " with what
 # came back, which may wait across a host restart.
 # Run with the argument "modes", its sessions list Manual and Bypass permissions (opening in Manual) and each mode
@@ -120,6 +121,17 @@ def turn(rid, text):
         with open("counted", "w") as f:
             f.write(str(n))
         say("Done.")
+    elif text.endswith("log"):
+        def step(update, status, printed):
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": update, "toolCallId": "l1", "title": "cargo test", "kind": "execute", "status": status,
+                "content": [{"type": "content", "content": {"type": "text", "text": printed}}]}}})
+        log = "".join(f"test {n} ... ok\n" for n in range(2000))
+        step("tool_call", "in_progress", log[:len(log) // 2])
+        while not os.path.exists("release"):
+            time.sleep(0.05)
+        step("tool_call_update", "completed", log + "test result: FAILED")
+        say("Finished.")
     elif text.endswith("quota"):
         say("Usage Limit Reached")
         while not os.path.exists("release"):

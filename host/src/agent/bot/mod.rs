@@ -75,6 +75,7 @@ mod silence;
 pub use silence::WentSilent;
 mod start_failure;
 mod steer;
+mod step_texts;
 mod subagents;
 mod tool_entry;
 mod tool_input;
@@ -244,6 +245,7 @@ fn at_rest(
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        step_texts: HashMap::new(),
         scripts: Scripts::default(),
         allowed: HashMap::new(),
         first_call: None,
@@ -711,6 +713,9 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    /// The running calls' arguments and output, whole, by call, for when each ends.
+    #[handoff(derived = "not handed over: a call's end brings its whole output again, its entry has its arguments")]
+    step_texts: HashMap<String, step_texts::Heard>,
     #[handoff(derived = "not handed over: a card that lacks its script then says it doesn't show all of it")]
     scripts: Scripts,
     /// The cards the user allowed this turn, by the call each let through: one that fails says so on its card.
@@ -1091,6 +1096,7 @@ impl Actor {
         let kept = self.leave_running().await;
         if !kept {
             self.forget_row();
+            self.keep_cut_texts();
         }
         self.files.cancel();
         // What its turn held goes with it. Not once the thread runs again already: the user wrote to its thread as this
@@ -1437,6 +1443,7 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            step_texts: std::collections::HashMap::new(),
             scripts: super::Scripts::default(),
             allowed: std::collections::HashMap::new(),
             first_call: None,

@@ -936,6 +936,48 @@ async fn lines_read_again_after_a_crash_find_the_entries_they_made() {
     counted_once(&host, &bot, &folder).await;
 }
 
+/// What the host keeps of its steps' output beside their entries.
+fn whole_outputs(home: &Path) -> Vec<String> {
+    let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's database");
+    let mut kept = db.prepare("SELECT body FROM step_texts WHERE part = 'output'").expect("the table is there");
+    let bodies = kept.query_map([], |r| r.get::<_, Vec<u8>>(0)).expect("it reads");
+    let text = |body: rusqlite::Result<Vec<u8>>| {
+        std::io::read_to_string(flate2::read::ZlibDecoder::new(&*body.expect("a row"))).expect("it unpacks")
+    };
+    bodies.map(text).collect()
+}
+
+/// A command still printing as the host stops: the next host keeps all it printed, beside an entry as short as any, and
+/// it goes with the chat.
+#[tokio::test]
+async fn a_step_a_restart_falls_in_keeps_its_whole_output_until_its_chat_goes() {
+    if common::python_missing() {
+        return;
+    }
+    for crash in [false, true] {
+        let mut host = kept_host().await;
+        let (bot, folder) = kept_bot(&host).await;
+        host.call("send", json!({"botId": bot, "text": "log"})).await;
+        wait_for(&host, &bot, "the command prints", |e| e["kind"] == "tool").await;
+        if crash {
+            host.crash();
+        }
+        host.restart(|_| {}).await;
+        std::fs::write(folder.join("release"), "").expect("let the command end");
+        wait_for(&host, &bot, "the reply ends", says("Finished.")).await;
+        idle(&host, &bot).await;
+
+        let whole = whole_outputs(&host.home);
+        assert_eq!(whole.len(), 1, "crash {crash}");
+        assert!(whole[0].starts_with("test 0 ... ok\n") && whole[0].ends_with("test 1999 ... ok\ntest result: FAILED"));
+        let step = wait_for(&host, &bot, "the step", |e| e["kind"] == "tool").await;
+        assert!(step.to_string().len() < 7000, "{step}");
+
+        host.call("deleteBot", json!({"botId": bot})).await;
+        assert_eq!(whole_outputs(&host.home), Vec::<String>::new(), "crash {crash}");
+    }
+}
+
 /// Ends the "count" reply: every chunk and tool call shows once, in order, all from one agent.
 async fn counted_once(host: &Host, bot: &str, folder: &Path) {
     std::fs::write(folder.join("release"), "").expect("let the agent end");

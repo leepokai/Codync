@@ -235,7 +235,8 @@ impl Store {
     /// transaction, each stamped with the next rev and marked `removed` (what every client already hides, and no
     /// bot, model or list reads) and `rewound`. The entries as updated, oldest first. Of those, entries of a turn before
     /// `from_turn` stay: a message queued while the turn before ran is stored before that turn's later steps and
-    /// reply. The host's own messages of turn 0 (a sign-in's go-on, `market::requests`) and their replies go.
+    /// reply. The host's own messages of turn 0 (a sign-in's go-on, `market::requests`) and their replies go. What was
+    /// kept whole of a step taken back (`step_texts`) is deleted.
     pub fn rewind_entries(&self, bot_id: &str, from_seq: i64, from_turn: i64) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
@@ -254,7 +255,9 @@ impl Store {
                    data = json_set(data, '$.removed', json('true'), '$.rewound', json('true')) WHERE id = ?1",
                 params![id, rev, now_ms()],
             )?;
-            updated.push(tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [&id], row_entry)?);
+            let entry = tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [&id], row_entry)?;
+            tx.execute("DELETE FROM step_texts WHERE entry = ?1", [entry.seq])?;
+            updated.push(entry);
         }
         tx.commit()?;
         Ok(updated)

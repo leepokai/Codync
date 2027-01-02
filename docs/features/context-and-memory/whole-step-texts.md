@@ -1,0 +1,52 @@
+---
+description: Read when changing what Codync keeps of a tool call beyond the start its entry shows (long output, long arguments), what is left out of it, or when it is deleted.
+---
+
+# A step's whole texts
+
+A step's entry goes to every app, so it keeps the first 6,000 bytes of what the call returned (`STEP_TEXT`) and the
+first 400 characters of each argument (`tool_input::kept`). A test's verdict or an error stands at the end of what a
+command printed, and the agent's own copy goes when its conversation is summarized. So the host keeps the whole text
+beside the entry, for the agent to look up by the step's number later. No app and no tool reads it yet.
+
+## What is kept
+
+When a step ends (completed, failed, or cut off with its turn or the host), `Actor::keep_texts` writes what its entry
+had no room for:
+
+| Text | Kept when | Not kept |
+|---|---|---|
+| Output | it is longer than `STEP_TEXT` | a file's change: the file and git have it |
+| Arguments | the entry cut one, as [an approval card](../chat-messages/approval-cards.md) shows them (`tool_input::whole`, 64 KB) | an edit's, and a command its step's title has whole |
+
+- At most 100,000 bytes a text. Past that its start and its end, half each, with how many bytes are missing between
+  them in the text and in `left_out`.
+- An update after the end (work in the background) replaces the text, and a short one removes it.
+- The entry, the history and the sync stay as they were: nothing tells an app that more was kept.
+
+## What is left out
+
+- **What Codync keeps elsewhere.** The result of Codync's own tools (chats, memory, tasks, other bots, routines) and of
+  the `remote` tools is a copy. It would outlive what the user deletes there, or the right to read another computer. An
+  agent asks again instead. Those that act on something outside Codync are kept: `computer`, `browser`, `composio` and
+  a dev server's log. One function decides (`step_texts::copies`), and a server it doesn't name isn't kept.
+- **A script that may have called one of those** (OpenCode's Code Mode), read from its code.
+- **A workflow's log**, which no agent can look up.
+- **Secrets.** A line with a key, a token or a password reads `[withheld]` (`codync_mem::secrets::mask`), a key block
+  as one. An argument with a credential's name reads `••••`. Card numbers stay: one timestamp in ten passes their
+  checksum, and logs are full of them.
+
+## Where, and how long
+
+Table `step_texts` in the host's database, readable by this account alone: the entry's `seq`, which text, when, and the
+text compressed (`store/step_texts.rs`). It never leaves the computer: not to a phone, another computer, the cloud,
+analytics or a diagnostics file.
+
+- **It goes with its entry**, in the same statement (a foreign key): a deleted thread's, a deleted bot's.
+- **A rewind deletes it** in the transaction that takes the step back. A result that comes later isn't kept.
+- **In a chat that is never deleted** (a bot's, a group's, a page's) it goes at the age at which a thread does
+  (`threadKeepDays`, 30 days; 0 keeps it), at host start and once a day ([older threads](../work.md#older-threads)).
+  The entry stays with its start.
+- **New session deletes nothing**, as with the messages before it.
+
+A text that couldn't be written is a host error (`couldn't keep a step's whole text`), without its content.

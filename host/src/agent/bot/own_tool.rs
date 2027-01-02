@@ -178,11 +178,14 @@ fn hermes<'a>(title: &'a str, server: &str) -> Option<&'a str> {
 /// a name no agent wrote before, or code that does more than the call.
 pub fn unread(title: &str, input: &Value, renamed: &Renamed) -> Option<&'static str> {
     let code = input["code"].as_str().unwrap_or_default();
-    SERVERS.into_iter().find(|server| {
-        let name = name_of(renamed, server);
-        let names = [format!("mcp__{name}_"), format!("tools.{name}."), format!("await {name}.")];
-        names.iter().any(|name| title.contains(name.as_str()) || code.contains(name.as_str()))
-    })
+    SERVERS.into_iter().find(|server| names(title, server, renamed) || names(code, server, renamed))
+}
+
+/// Whether `text`, a call's title or its code, names a tool of Codync's `server`.
+pub fn names(text: &str, server: &str, renamed: &Renamed) -> bool {
+    let server = name_of(renamed, server);
+    let names = [format!("mcp__{server}_"), format!("tools.{server}."), format!("await {server}.")];
+    names.iter().any(|name| text.contains(name.as_str()))
 }
 
 #[cfg(test)]

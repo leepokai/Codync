@@ -3,8 +3,13 @@
 //! number that passes Luhn, a Taiwan national ID that passes its checksum. "Password reset flow uses argon2id" or "API key
 //! renewal is due" mention a secret and hold none, so they pass.
 
+use std::borrow::Cow;
+
 mod gitleaks;
 mod personal;
+
+/// What a line [`mask`] took out reads as.
+pub const MASKED: &str = "[withheld]";
 
 /// What `text` holds that looks like a secret, named for the one who wrote it (`github-pat`, `password`), never the
 /// value; `None` when nothing does.
@@ -29,6 +34,41 @@ pub fn added(before: Option<&str>, after: &str) -> Option<&'static str> {
         let before_times = times(&held, value).max(before.map_or(0, |text| text.matches(value.as_str()).count()));
         (times(&found, value) > before_times).then_some(*kind)
     })
+}
+
+/// `text` with each line that holds a key, a token or a password replaced by [`MASKED`], a key block as one: for a log
+/// that is kept whole, where a secret is no reason to drop the rest. A card or national ID number stays: one timestamp
+/// in ten passes a card's checksum, and a log is full of them.
+pub fn mask(text: &str) -> Cow<'_, str> {
+    let keys = gitleaks::findings(text).into_iter().map(|(_, value)| value);
+    let passwords = personal::passwords(text).into_iter().map(str::to_owned);
+    let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |end| end + 1);
+    let line_end = |at: usize| text[at..].find('\n').map_or(text.len(), |end| at + end);
+    let mut lines: Vec<(usize, usize)> = keys
+        .chain(passwords)
+        .filter(|value| !value.is_empty())
+        .flat_map(|value| {
+            let found = text.match_indices(value.as_str());
+            found.map(|(at, value)| (line_start(at), line_end(at + value.len()))).collect::<Vec<_>>()
+        })
+        .collect();
+    if lines.is_empty() {
+        return text.into();
+    }
+    lines.sort_unstable();
+    let mut masked = String::with_capacity(text.len());
+    let mut shown = 0;
+    for (start, end) in lines {
+        // Two secrets on one line, or a value inside a block: the line went with the first.
+        if start < shown {
+            continue;
+        }
+        masked.push_str(&text[shown..start]);
+        masked.push_str(MASKED);
+        shown = end;
+    }
+    masked.push_str(&text[shown..]);
+    masked.into()
 }
 
 #[cfg(test)]
@@ -119,6 +159,18 @@ mod tests {
         let swapped = body.replace("MIIEow", "MIIEpA").replace("Zkp18g", "Zkq29h");
         let after = format!("{header}\n{swapped}\n{footer}\n");
         assert_eq!(added(Some(&held), &after), Some("private-key"));
+    }
+
+    #[test]
+    fn a_log_loses_only_the_lines_that_hold_a_secret() {
+        let github = made_up("ghp_", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+        let [header, body, footer] = pem();
+        let log = format!(
+            "building\ntoken {github}\n1767312000008 tests passed\n{header}\n{body}\n{footer}\nagain {github} \
+             password is hunter22\ndone"
+        );
+        assert_eq!(mask(&log), "building\n[withheld]\n1767312000008 tests passed\n[withheld]\n[withheld]\ndone");
+        assert!(matches!(mask("nothing to hide\n"), Cow::Borrowed(_)));
     }
 
     #[test]

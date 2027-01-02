@@ -121,8 +121,9 @@ export function StatusBar() {
   );
 }
 
-function HomeIndicator() {
-  return <div aria-hidden className="absolute bottom-[8px] left-1/2 z-30 h-[5px] w-[139px] -translate-x-1/2 rounded-full bg-black" />;
+/** The system draws it at the middle of the screen, whatever the app under it moves. */
+export function HomeIndicator() {
+  return <div aria-hidden className="pointer-events-none absolute bottom-[8px] left-1/2 z-30 h-[5px] w-[139px] -translate-x-1/2 rounded-full bg-black" />;
 }
 
 /* ----------------------------------------------------------------- Roster */
@@ -191,7 +192,6 @@ export function Roster({ chats, chosen, open }: { chats: Chat[]; chosen: string;
           );
         })}
       </ul>
-      <HomeIndicator />
     </div>
   );
 }
@@ -542,7 +542,6 @@ export function Thread({
       <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[104px] bg-[linear-gradient(rgba(255,255,255,0),#fff_32px)]" />
       <Composer key={chat.id} chat={chat} send={send} stop={stop} />
       <TabRow />
-      <HomeIndicator />
     </div>
   );
 }

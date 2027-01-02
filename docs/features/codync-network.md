@@ -348,7 +348,7 @@ and nothing new crosses the wire beyond a refusal's reason.
   rule added while a request runs doesn't strand it: only from that computer, only to that agent, and only until
   the answer that says how it ended (`meta`). Each network's rules are its rows of the [access rules](#access-rules),
   which its node gets when it starts and after every change (`Node::set_rules`, so the crate is unchanged);
-  `networkView` shows them as each network's `rules` too, so older apps list them.
+  `networkView` shows them as each network's `rules` too, which every client lists.
 - The master switches stay at the computer: being in a network, and the access rules.
 
 ## Access rules
@@ -427,8 +427,8 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   replaces one network's rows, sets its default, or both. Every change to the table (the bot switch, an app's level or
   revoke, a deleted bot) ends in `access::api::applied`: the nodes' rules, the cloud status's `assistants`, and a
   `network` event, so every open client reads the table again. Phones show the table read-only on the Network page.
-- **Older apps**: the host still sends `assistants` (any cloud row above `deny`), each bot's `reachableByAssistants`
-  and each network's `rules`, and takes `setAssistants`: off puts the
+- **Older apps**: the host still sends `assistants` (any cloud row above `deny`) and each bot's `reachableByAssistants`,
+  and takes `setAssistants`: off puts the
   cloud rows aside (kv `access_rules_aside`, `access/switches.rs`) and leaves `cloud:* → * deny`; on brings them
   back, or adds `cloud:* → * auto` when none let anyone in. Leaving the account, or moving to another, drops what
   waits aside too. An older app shows `read` as Deny.

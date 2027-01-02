@@ -33,23 +33,16 @@ pub(super) struct Heard {
 }
 
 impl Actor {
-    /// Hears what an update of call `id` brings, whole.
-    pub(super) fn hear_texts(&mut self, id: &str, input: Option<Value>, content: Option<&[ToolContent]>) {
-        let output = content.map(output).filter(|output| !output.is_empty());
-        if input.is_none() && output.is_none() {
-            return;
-        }
-        let heard = self.step_texts.entry(id.to_owned()).or_default();
-        heard.input = input.or(heard.input.take());
-        heard.output = output.or(heard.output.take());
-    }
-
-    /// Once call `id` has ended, as its entry `step` says, keeps what was heard of it that isn't there. An update after
-    /// the end (work in the background) replaces what the one before it kept.
-    pub(super) fn keep_texts(&mut self, id: &str, step: &Entry) {
-        if !tool_open(&step.data)
-            && let Some(heard) = self.step_texts.remove(id)
-        {
+    /// Hears what an update of call `id` brings, whole, and once the call has ended, as its entry `step` says, keeps what
+    /// was heard of it that isn't there. An update after the end (work in the background) replaces what the one before it
+    /// kept.
+    pub(super) fn keep_texts(&mut self, id: &str, input: Option<Value>, content: Option<&[ToolContent]>, step: &Entry) {
+        let mut heard = self.step_texts.remove(id).unwrap_or_default();
+        heard.input = input.or(heard.input);
+        heard.output = content.map(output).filter(|output| !output.is_empty()).or(heard.output);
+        if tool_open(&step.data) {
+            self.step_texts.insert(id.to_owned(), heard);
+        } else {
             self.keep_heard(&heard, step);
         }
     }
@@ -65,7 +58,7 @@ impl Actor {
 
     fn keep_heard(&self, heard: &Heard, step: &Entry) {
         // No agent can look up a workflow's log later.
-        if self.lane.workflow_log() || copies(&step.data) || script_copies(heard, &step.data, self.renamed()) {
+        if self.lane.workflow_log() || copies(heard, &step.data, self.renamed()) {
             return;
         }
         if let Err(error) = keep(&self.hub.store, heard, step) {
@@ -89,19 +82,21 @@ fn keep(store: &Store, heard: &Heard, step: &Entry) -> Result<()> {
 /// Whether what step `data` returned is a copy of what Codync keeps elsewhere (a chat, memory, a task) or was read on
 /// another computer. Kept whole, the copy would outlive what is deleted there, or the right to read it: an agent that
 /// needs it asks again.
-fn copies(data: &Value) -> bool {
+fn copies(heard: &Heard, data: &Value, renamed: &Renamed) -> bool {
     let tool = &data["tool"];
+    if !tool.is_object() {
+        return script_copies(heard, data, renamed);
+    }
     // An outside server's tool is drawn `mcp`. So is one of `remote`'s, which has no symbol of its own.
-    let own = tool.is_object() && (tool["icon"] != "mcp" || tool["server"] == "remote");
-    own && !OUTSIDE.iter().any(|server| tool["server"] == *server) && !calls(data, "chat", Some("dev_server_logs"))
+    let own = tool["icon"] != "mcp" || tool["server"] == "remote";
+    let outside =
+        OUTSIDE.iter().any(|server| calls(data, server, None)) || calls(data, "chat", Some("dev_server_logs"));
+    own && !outside
 }
 
 /// [`copies`] for a script that calls tools (OpenCode's Code Mode), which has a label only when it makes one call of
 /// Codync's. One whose code this host never heard may have called any.
 fn script_copies(heard: &Heard, data: &Value, renamed: &Renamed) -> bool {
-    if data["tool"].is_object() {
-        return false;
-    }
     let Some(input) = &heard.input else { return data["input"]["code"].is_string() };
     let Some(code) = input["code"].as_str() else { return false };
     BUILTIN_SERVERS.iter().any(|server| !OUTSIDE.contains(server) && own_tool::names(code, server, renamed))

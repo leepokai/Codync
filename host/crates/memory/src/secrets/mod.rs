@@ -4,6 +4,7 @@
 //! renewal is due" mention a secret and hold none, so they pass.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 mod gitleaks;
 mod personal;
@@ -42,20 +43,18 @@ pub fn added(before: Option<&str>, after: &str) -> Option<&'static str> {
 pub fn mask(text: &str) -> Cow<'_, str> {
     let keys = gitleaks::findings(text).into_iter().map(|(_, value)| value);
     let passwords = personal::passwords(text).into_iter().map(str::to_owned);
+    // Each once, however many lines of the log repeat it.
+    let values: BTreeSet<String> = keys.chain(passwords).filter(|value| !value.is_empty()).collect();
     let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |end| end + 1);
     let line_end = |at: usize| text[at..].find('\n').map_or(text.len(), |end| at + end);
-    let mut lines: Vec<(usize, usize)> = keys
-        .chain(passwords)
-        .filter(|value| !value.is_empty())
-        .flat_map(|value| {
-            let found = text.match_indices(value.as_str());
-            found.map(|(at, value)| (line_start(at), line_end(at + value.len()))).collect::<Vec<_>>()
-        })
+    let lines: BTreeSet<(usize, usize)> = values
+        .iter()
+        .flat_map(|value| text.match_indices(value.as_str()))
+        .map(|(at, value)| (line_start(at), line_end(at + value.len())))
         .collect();
     if lines.is_empty() {
         return text.into();
     }
-    lines.sort_unstable();
     let mut masked = String::with_capacity(text.len());
     let mut shown = 0;
     for (start, end) in lines {

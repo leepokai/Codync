@@ -68,14 +68,15 @@ impl Store {
     }
 
     /// Lets go of the texts of the steps made before `before` in every chat that stays (a bot's, a group's, a page's):
-    /// a thread's go when it does. How many went.
-    pub fn drop_step_texts_before(&self, before: i64) -> Result<usize> {
+    /// a thread's go when it does.
+    pub fn drop_step_texts_before(&self, before: i64) -> Result<()> {
         let sql = format!(
             "DELETE FROM step_texts WHERE at < ?1
                AND (SELECT {} FROM entries WHERE seq = step_texts.entry) IS NOT 1",
             thread_ids("bot_id")
         );
-        Ok(self.db.locked().execute(&sql, [before])?)
+        self.db.locked().execute(&sql, [before])?;
+        Ok(())
     }
 }
 
@@ -84,13 +85,11 @@ impl Store {
     /// What is kept of `part` of the step whose entry is `seq`.
     pub fn step_text(&self, seq: i64, part: StepPart) -> Option<StepText> {
         use rusqlite::OptionalExtension as _;
-        use std::io::Read as _;
         let sql = "SELECT body, left_out FROM step_texts WHERE entry = ?1 AND part = ?2";
         let row = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?));
         let kept = self.db.locked().query_row(sql, params![seq, part.as_str()], row).optional().expect("it reads");
         let (body, left_out) = kept?;
-        let mut text = String::new();
-        flate2::read::ZlibDecoder::new(&*body).read_to_string(&mut text).expect("it unpacks");
+        let text = std::io::read_to_string(flate2::read::ZlibDecoder::new(&*body)).expect("it unpacks");
         Some(StepText { text, left_out: usize::try_from(left_out).expect("a length") })
     }
 }

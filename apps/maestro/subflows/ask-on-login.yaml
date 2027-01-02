@@ -13,18 +13,7 @@ appId: com.pokai.Codync.ios.dev
 - extendedWaitUntil:
     notVisible: "Pick a model to switch to .*"
     timeout: 10000
-# The chat keeps its keyboard after Send. Once the sheet closes, that keyboard can still be visible.
-# Use the sheet's own Close button instead of waiting for the keyboard to disappear.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn: "Close"
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - runFlow: model-panel-close.yaml
+- runFlow: model-panel-close.yaml
 - tapOn: "Ask .*"
 - inputText: ${TEXT}
 - tapOn: "Send"

@@ -33,7 +33,8 @@ group, where its report goes back),
 since, by whom and when: [new words](work/updates.md)), `titleBy` and `stoppedBy` (who did), `askedFrom` (where its report goes), `status, order, after, thread, cutIn, hops, createdAt, startedAt, endedAt, result, report, failure, worktree,
 told` (what the user wrote to its thread since its last report), `said` (what it reported before the user wrote to
 it again). A bot's tasks are one
-JSON list in kv `work.<bot>`; every change to a box is made under one lock (`tasks::change`).
+JSON list in kv `work.<bot>` (a host start drops any other key under `work.`); every change to a box is made under one
+lock (`tasks::change`).
 
 | Status | Meaning |
 | --- | --- |
@@ -98,7 +99,7 @@ in line (`back_in_line`, `work_waits_for_seat`) and goes on where it was (`pause
 limit counts on meanwhile. It never gives way to another either: it has no seat to give. The count can still be over it: a message the user writes
 to a thread that had ended ([talking to a thread](#talking-to-a-thread)), or a card they complete there, works there again at once, and a lowered
 `maxThreads` stops nothing that works. Nothing new starts until fewer than `maxThreads` work, and `work::lines` says the
-count is over and names the message and the lowering. The host counts `work_over_ceiling` when a reopened thread takes a seat past it (`cause:
+count is over and names the message, the card and the lowering. The host counts `work_over_ceiling` when a reopened thread takes a seat past it (`cause:
 reopened`), or should a dispatcher pass ever seat more work past it than it found (`cause: dispatch`, a bug).
 
 A new thread waits for any turn of the bot to end, a routine run's too (it shares its actor); that turn's end looks
@@ -1028,10 +1029,11 @@ agent, login profile, model and its settings, and approvals (the folder is each 
 answers it with `lastPlainThread` (`{setup}`, null when there was none or its agent isn't installed now, its login is
 signed out or gone, or the profile is no longer that agent's: `plain::last`, as `setThreadModel` checks an agent).
 Each app's New thread page asks for it when No bot is picked on a computer and fills it in unless the user picked
-already; with none, the app's own default (Claude Code where it's ready, else the first agent that is, on its first
+already ([on the phones](../design/ui-conventions/new-thread.md)); with none, the app's own default (Claude Code where it's ready, else the first agent that is, on its first
 login, asking in Auto mode). Where no agent has a login the phones offer no thread without a bot, and the desktop starts
-it on the first agent it can run (`plainLogin`), whose thread says what is missing. A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on the bot's
-setup, as before. `work_added` says `lastChoice` for the user's thread without a bot.
+it on the first agent it can run (`plainLogin`), whose thread says what is missing. A host before it doesn't know the call, and the app keeps its default. Threads with a bot start on its
+setup, with what was picked for [the last one on that device](../design/ui-conventions/new-thread.md#what-it-opens-with). `work_added`'s `lastChoice` says whether the user's thread starts as their last one did; with a bot it
+goes by kv `user.lastStart`, kept for this alone.
 
 Its thread is told nothing of Codync's (`plain` on the thread bot, copied from the box): no system prompt or
 `<bot_profile>`, no MCP servers (its own tools only), no memory folders, no message ids, no `<user_message>` or `<codync_note>` tags on
@@ -1247,7 +1249,8 @@ only recalled, never listed.
   millisecond (it takes them all), so the next one, before that `endedAt`, misses none. Each is a `work` row with `botId`; the newest overlap the bots' `work`, so an
   app keeps one row per bot and task. Apps list them at the end of Threads (the terminal: under Recent on a bot's
   Details page, with `botId`), loading the next page as the list scrolls to its end, on a host that sends
-  `hello.threadKeepDays`. A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
+  `hello.threadKeepDays` ([a gap on the phones](work/in-the-apps.md#every-bots-work)).
+  A row in a bot's chat that opens a thread (its question, a plan notice) looks for one past
   the bot's `work` here, page by page with `botId`, before it opens; a thread that is gone says *That thread is no
   longer here*. An ended thread that leaves its bot's `work` while the app is connected stays listed as it
   last read (desktop, iPhone, Android), without moving the next page's cursor. Every `hello` and `threadKeepDays`
@@ -1533,7 +1536,8 @@ as its message in the chat (posted once, by its entry id) and its saved outcome.
 queued again if it waited, and ends `interrupted` if it ran. Thread bots whose bot is gone, or that no
 task names, are deleted. Deleting a bot deletes its box and its threads, and cancels the requests it hadn't answered.
 
-The hourly look (`work/sweep.rs`) catches what no event said. After every dispatcher pass that leaves waiting or
+The hourly look (`work/sweep.rs`) catches what no event said, and a task's end that wouldn't save in five tries over 11
+minutes (`work::finish_later`). After every dispatcher pass that leaves waiting or
 working tasks, or a kept [worktree](#worktrees), in a box, one timer per bot is set for an hour later (reset by the
 next pass, none for an empty box). It also looks each kept worktree over again.
 When it fires, the host takes a dispatcher pass again, and a working task whose thread runs no turn (its actor is

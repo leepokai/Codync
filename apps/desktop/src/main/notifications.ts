@@ -1,9 +1,10 @@
-import { app, ipcMain, Notification, shell } from 'electron'
+import { app, ipcMain, Notification } from 'electron'
 import { alertShows, type DesktopAlert, type DeviceLevel } from '../shared/alerts'
 import type { AnalyticsEvent } from '../shared/analytics'
 import { notificationOutcome, type ErrorReport } from '../shared/error-report'
 import type { WindowCommand } from '../shared/ipc'
 import { identity } from './environment'
+import { openOutside } from './headless'
 import { prefs } from './host-controller'
 
 // Hosts' alerts as system notifications (shared/alerts.ts). Off by default: a phone paired to the
@@ -82,7 +83,7 @@ export function registerNotifications(send: (command: WindowCommand) => void, si
   // The notice goes once the user went to fix it; the next toast Windows refuses brings it back.
   ipcMain.handle('notifications:openSettings', () => {
     clearBlocked()
-    return shell.openExternal('ms-settings:notifications')
+    return openOutside('ms-settings:notifications')
   })
   ipcMain.on('notifications:show', (_e, alert: DesktopAlert) => show(alert, send, sinks))
 }

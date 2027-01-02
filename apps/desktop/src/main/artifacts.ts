@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, ipcMain, protocol, shell, webFrameMain, type WebContents, type WebFrameMain } from 'electron'
+import { openOutside } from './headless'
 import { isPreviewURL, previewing, PREVIEW_SCHEME } from './previews'
 import { ARTIFACT_SCHEME, followsUser, isArtifactURL, isArtifactViewer, viewerCovered, viewerPage } from '../shared/artifacts'
 import pageScript from '../../../ios/Kit/Sources/CodyncUI/Resources/ArtifactPage/artifact-page.js?raw'
@@ -109,5 +110,5 @@ const isViewer = (frame: WebFrameMain | null | undefined) => frame?.parent?.pare
 
 /** A web or mail link opens in the system's app for it; any other scheme (an app's, a file share's) goes nowhere. */
 function openWebLink(url: string) {
-  if (/^(https?|mailto):/.test(url)) void shell.openExternal(url)
+  if (/^(https?|mailto):/.test(url)) void openOutside(url)
 }

@@ -11,8 +11,9 @@ private func item(_ options: [MarketConnector.InstallOption]) -> MarketConnector
     MarketConnector(name: "io.example/server", title: "Example", options: options)
 }
 
-private func installed(auth: String? = nil, registryName: String = "io.example/server") -> InstalledConnector {
-    InstalledConnector(id: "c1", name: "Example", description: "", registryName: registryName, kind: "remote", keys: [], auth: auth)
+private func installed(auth: String? = nil, registryName: String = "io.example/server", needsReconnect: Bool? = nil) -> InstalledConnector {
+    InstalledConnector(id: "c1", name: "Example", description: "", registryName: registryName, kind: "remote", keys: [], auth: auth,
+                       needsReconnect: needsReconnect)
 }
 
 @Test func theSheetStartsOnAWayToRunThisComputerCanRun() {
@@ -60,6 +61,14 @@ private func installed(auth: String? = nil, registryName: String = "io.example/s
     #expect(ConnectAction.setUp.step == .setup)
     #expect(ConnectAction.settle(installed(auth: "signedOut")).step == .signIn)
     #expect(ConnectAction.settle(installed()).step == .install)
+}
+
+@Test func connectSignsInAgainOnceTheServerRefusedTheSignInTheConnectorHolds() {
+    #expect(ConnectAction.settle(installed(auth: "signedIn", needsReconnect: true)).step == .signIn)
+    #expect(ConnectAction.settle(installed(auth: "signedIn", needsReconnect: false)).step == .install)
+    // A refused key has no sign-in page, and an older host says nothing of a refusal.
+    #expect(ConnectAction.settle(installed(auth: "none", needsReconnect: true)).step == .install)
+    #expect(ConnectAction.settle(installed(auth: "signedIn")).step == .install)
 }
 
 @Test func connectWaitsForRequiredKeysExceptToRetryASavedConnector() {

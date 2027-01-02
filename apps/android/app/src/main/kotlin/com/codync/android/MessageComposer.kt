@@ -279,6 +279,14 @@ import kotlinx.coroutines.launch
     steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
     placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, modifier: Modifier = Modifier, send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
+    // A new thread may go to another computer under its box, which then holds what was written for that one.
+    var filledFrom by remember { mutableStateOf(store) }
+    LaunchedEffect(store) {
+        if (filledFrom === store) return@LaunchedEffect
+        filledFrom = store
+        val draft = store.state.value.drafts[draftKey]?.text.orEmpty()
+        if (!text.text.contentEquals(draft)) text.setTextAndPlaceCursorAtEnd(draft)
+    }
     val capsuleCommands = bot?.let { SlashCommands.all(it, state, inThread = true) }.orEmpty()
     CommandEdits(text, draftKey, capsuleCommands) { store.editDraft(draftKey, it) }
     val slash = if (bot != null) text.slashTrigger() else null
@@ -444,7 +452,8 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
     // Only the dictation bar until there are words to show above it. The field stays, unseen: what a keyboard types goes in,
     // and it keeps the focus.
     val barAlone = dictating && text.text.isEmpty()
-    Column(Modifier.padding(Space.s8), verticalArrangement = Arrangement.spacedBy(if (barAlone) 0.dp else Space.s4)) {
+    Column(Modifier.tellsWhenCut { Analytics.capture(AnalyticsEvent.MessageBoxCut) }.padding(Space.s8),
+        verticalArrangement = Arrangement.spacedBy(if (barAlone) 0.dp else Space.s4)) {
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
             val ctrlEnter = e.type == KeyEventType.KeyDown && e.key == Key.Enter && (e.isCtrlPressed || e.isMetaPressed)

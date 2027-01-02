@@ -55,7 +55,7 @@ public enum ConnectAction: Equatable, Sendable {
         switch self {
         case .setUp: .setup
         case .install: .install
-        case let .settle(c): c.needsSignIn ? .signIn : .install
+        case let .settle(c): c.connectSignsIn ? .signIn : .install
         }
     }
 }

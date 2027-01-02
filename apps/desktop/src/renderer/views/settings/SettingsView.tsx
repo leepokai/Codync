@@ -5,6 +5,7 @@ import { appFormat } from '@shared/app-format'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
 import { DEVICE_LEVELS, type DeviceLevel } from '@shared/alerts'
 import { islandLabel } from '@shared/island'
+import { problemText } from '@shared/update-action'
 import { VOICE_SHORTCUTS, VOICE_TAPS, type VoiceShortcut } from '@shared/voice-shortcut'
 import { Button, CardForm, CardSection, ChoicePicker, IconButton, ProgressBar, Switch, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -299,7 +300,7 @@ function GeneralSettings() {
           ['Report an issue', 'https://github.com/leepokai/codync/issues', 'issues'],
           ['Get Codync for mobile', 'https://apps.apple.com/app/id6760984418', 'app_store'],
         ] as const).map(([label, url, kind]) => (
-          <Action key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
+          <Action key={kind} className="whole-row press" onClick={() => openLink(url, kind)}>
             <Text grow>{tr(label)}</Text>
             <Icon name="arrow.up.right.square" size={12} color="var(--tertiary)" />
           </Action>
@@ -394,7 +395,7 @@ function UpdateSettings() {
           ...(updates.error
             ? [
                 <div key="error" className="settings-row settings-appear">
-                  <Text tone="attention" grow="words">{tr(updates.error)}</Text>
+                  <Text tone="attention" grow="words">{tr(problemText(updates.error))}</Text>
                   <Button kind="secondary" onClick={() => window.codync.updates.check()} disabled={updates.checking}>
                     Retry
                   </Button>

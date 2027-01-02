@@ -76,20 +76,16 @@ onFlowComplete:
     visible: ".*Audit the repo.*"
     timeout: 10000
 # New thread, in the Threads header, pushes the new-thread page (a chat nothing was said in yet) and, sent, becomes the
-# thread's chat once it has its thread; Back goes to the list. It opens on No bot (as the desktop's), and the bot chip
-# in the composer's row picks the bot. It ends at once, so one task still works below.
+# thread's chat once it has its thread; Back goes to the list. With no bot of an earlier thread still there it opens on
+# No bot (as the desktop's); who it is with is the first choice over the box. It ends at once, so one task still works below.
 - runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - tapOn: "New thread"
 - assertVisible: "New thread with .*"
 - assertVisible: "No bot"
-# Without a bot, the chip beside it opens the model panel on the agent's models. A thread without a bot runs on one of
+# Without a bot, the last choice opens the model panel on the agent's models. A thread without a bot runs on one of
 # the computer's installed agents, not the flow's stand-in, so the flow sends with its bot (as the desktop's work.spec.ts).
-# The row scrolls sideways where its chips don't fit, and an agent with an effort ("Default · Medium") makes the model
-# chip's middle lie past the row's edge, under Send, where Maestro would tap: tap its start, the part that shows.
-- tapOn:
-    text: "Model"
-    point: "15%,50%"
+- tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
 # Without a bot the thread's own mode: the permission control.
 - assertVisible: "Permissions"

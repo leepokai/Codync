@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -22,8 +23,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.codync.android.core.Computer
+import com.codync.android.core.HostRoute
+import com.codync.android.core.LinkState
+import com.codync.android.core.OlderThreads
 import com.codync.android.design.LocalTabShown
 import com.codync.android.design.OnLeave
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -34,7 +41,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 
-/** What a page lets go of as its tab hides behind another one, where it stays composed ([TabLayer], [OnLeave]). */
+/** What a page lets go of as its tab hides behind another one, where it stays composed ([TabLayer], [OnLeave]), and what it leaves until it shows. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37], application = Application::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -80,5 +87,22 @@ class HiddenTabTest {
         assertEquals("gone behind another tab, where it was let go of already", listOf("first", "second"), after { open = false })
         assertEquals(listOf("first", "second"), after { shown = true; open = true })
         assertEquals(listOf("first", "second", "second"), after { open = false })
+    }
+
+    @Test fun `older threads are asked for only once the thread list's tab shows`() {
+        var shown by mutableStateOf(false)
+        var mac by mutableStateOf(AppState(Computer("mac", "Mac", "mac"), hello = JsonObject(mapOf("threadKeepDays" to JsonPrimitive(30))),
+            actualConnection = LinkState.Ready(HostRoute.Direct)))
+        var asked = listOf("nothing drawn yet")
+        compose.setContent { TabLayer(shown) { unreadOlderThreads(listOf(mac)).let { SideEffect { asked = it } } } }
+        fun after(change: () -> Unit): List<String> {
+            compose.runOnIdle(change)
+            return compose.runOnIdle { asked }
+        }
+        assertEquals("the app opened on another tab", emptyList<String>(), after {})
+        assertEquals(listOf("mac"), after { shown = true })
+        assertEquals("their first page is there", emptyList<String>(), after { mac = mac.copy(olderThreads = OlderThreads(more = false)) })
+        assertEquals("the computer came back while another tab shows", emptyList<String>(), after { shown = false; mac = mac.droppingOlderThreads() })
+        assertEquals(listOf("mac"), after { shown = true })
     }
 }

@@ -1,30 +1,28 @@
-import { Action, TextArea, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import { fill } from '@shared/fill'
 import { byComputer, memberLine, type RemoteBot } from '@shared/groups-across'
 import type { Limit } from '@shared/limits'
 import { isGroup, type Bot } from '@shared/models'
 import { oneLine } from '@shared/one-line'
-import { BotAvatar, GroupAvatar } from '../../components/Avatar'
-import { IconButton, Spinner } from '../../components/Controls'
+import { CardSection, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
-import { VStack } from '../../components/Stack'
+import { Action, TextArea, TextInput } from '../../components/Primitives'
+import { IconSlot } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { ScrollPage } from '../../components/PageFrame'
+import { useTr } from '../../lib/use-language'
 import { asBot } from '../../store/bot-mirror'
 import { useStore } from '../../store/context'
 import { DeleteBotDialog } from './DeleteBotDialog'
 import { errorText } from './drafts'
+import { CandidatesHeading, GroupNameField, GroupPage, MemberRow, MembersSection } from './GroupPage'
 import { GroupLimitsSection } from './Limits'
-import { CloudNote } from './parts'
 import { useGroupBots } from './use-group-bots'
 import './bots.css'
-import { useTr } from '../../lib/use-language'
 
 /**
- * Change a group chat's name, what it's for and who's in it. Bots are added from a
- * search of the ones not in it yet. New groups start in `NewGroupView`.
+ * Change a group chat's name, what it's for and who's in it: the members, and under Add Member a search
+ * and the bots not in it yet. New groups start in `NewGroupView`.
  */
 export function GroupEditorView({ group }: { group: Bot }) {
   const tr = useTr()
@@ -78,94 +76,73 @@ export function GroupEditorView({ group }: { group: Bot }) {
       .finally(() => setSaving(false))
   }
 
+  const member = (bot: Bot, leave: () => void, line?: string) => (
+    <MemberRow key={bot.id} bot={bot} line={line}>
+      <IconButton title={fill(tr('Remove {name}'), { name: bot.name })} icon="xmark" className="group-remove" onClick={leave} />
+    </MemberRow>
+  )
+  /** A bot not in it yet, which a click adds; one of another `computer` is read out with that. */
+  const candidate = (bot: Bot, join: () => void, computer?: string, line?: string) => (
+    <Action key={bot.id} className="whole-row group-choice press" aria-label={fill(tr('Add {name}'), { name: bot.name })} aria-description={computer && fill(tr('On {computer}'), { computer })} onClick={join}>
+      <MemberRow bot={bot} line={line} dimmed>
+        <Icon name="plus.circle" size={18} color="var(--secondary)" />
+      </MemberRow>
+    </Action>
+  )
+
   return (
     <SheetPage>
       <ModalHeader icon="person.2" title={tr(`Group chat`)} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
-      <ScrollPage className="group-scroll">
-        <div className="group-form">
-          <div className="group-identity">
-            <GroupAvatar members={[...picked, ...remote.map(asBot)]} size={84} />
-            <NameField name={name} prompt={defaultName} onChange={setName} />
-            <TextArea className="group-about" rows={1} value={about} placeholder={tr('What this group works on')} onChange={(e) => setAbout(e.target.value)} />
-          </div>
-          <VStack>
-            <div className="group-section-title">{tr('Members')}</div>
-            {picked.map((bot) => (
-              <div key={bot.id} className="member-row fade-in">
-                <BotAvatar bot={bot} size={32} animated={false} />
-                <Text tone="text" truncate grow>{bot.name}</Text>
-                <IconButton title={tr('Remove {name}').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => toggle(bot.id)} />
-              </div>
-            ))}
-            {remote.map((bot) => (
-              <div key={bot.id} className="member-row fade-in">
-                <BotAvatar bot={asBot(bot)} size={32} animated={false} />
-                <VStack gap={2} grow>
-                  <Text tone="text" truncate>{bot.name}</Text>
-                  <Text size="compactSecondary" tone="secondary" truncate>{standing(bot)}</Text>
-                </VStack>
-                <IconButton title={tr('Remove {name}').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => toggleRemote(bot)} />
-              </div>
-            ))}
-            {adding ? (
-              <>
-                <TextInput
-                  className="field-box fade-in group-search"
-                  autoFocus
-                  value={query}
-                  placeholder={tr('Search bots')}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                      if (candidates[0]) toggle(candidates[0].id)
-                      else if (elsewhere[0]) toggleRemote(elsewhere[0])
-                    }
-                    if (e.key === 'Escape') setAdding(false)
-                  }}
-                />
-                {candidates.map((bot) => (
-                  <Action key={bot.id} className="member-row press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
-                    <BotAvatar bot={bot} size={32} animated={false} />
-                    <Text tone="secondary" truncate grow>{bot.name}</Text>
-                    <Icon name="plus.circle" size={18} color="var(--secondary)" />
-                  </Action>
-                ))}
-                {byComputer(elsewhere).map(({ computer, bots }) => (
-                  <VStack key={computer} role="group" aria-label={computer}>
-                    <Text size="footnote" weight="medium" tone="secondary" className="group-computer">{computer}</Text>
-                    <CloudNote bots={bots} />
-                    {bots.map((bot) => (
-                      <Action key={bot.id} className="member-row press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggleRemote(bot)}>
-                        <BotAvatar bot={asBot(bot)} size={32} animated={false} />
-                        <VStack as="span" gap={2} grow>
-                          <Text tone="secondary" truncate>{bot.name}</Text>
-                          {bot.online ? null : <Text size="compactSecondary" tone="tertiary" truncate>{fill(tr('Asked once {computer} is back'), { computer })}</Text>}
-                        </VStack>
-                        <Icon name="plus.circle" size={18} color="var(--secondary)" />
-                      </Action>
-                    ))}
-                  </VStack>
-                ))}
-              </>
-            ) : candidates.length + elsewhere.length ? (
-              <Action className="member-row press" onClick={() => setAdding(true)}>
-                <span className="member-add-icon">
-                  <Icon name="plus" size={16} color="var(--secondary)" />
-                </span>
-                <Text tone="secondary" grow>{tr(`Add Member`)}</Text>
-              </Action>
-            ) : null}
-            <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.`)}</Text>
-          </VStack>
-          {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
-          {error ? <Text size="footnote" tone="danger" className="fade-in">{tr(error)}</Text> : null}
-          {current ? (
-            <Action className="press group-delete" onClick={() => setConfirmDelete(current)}>
-              {tr('Delete group chat')}
+      <GroupPage members={[...picked, ...remote.map(asBot)]}>
+        <CardSection>
+          <GroupNameField name={name} prompt={defaultName} onChange={setName} />
+          <label className="whole-row">
+            <TextArea className="group-field group-about" rows={1} value={about} placeholder={tr('What this group works on')} onChange={(e) => setAbout(e.target.value)} />
+          </label>
+        </CardSection>
+        <MembersSection>
+          {picked.map((bot) => member(bot, () => toggle(bot.id)))}
+          {remote.map((bot) => member(asBot(bot), () => toggleRemote(bot), standing(bot)))}
+          {adding ? [
+            <label key="search" className="whole-row fade-in">
+              <IconSlot width={32} tone="secondary"><Icon name="magnifyingglass" size={16} /></IconSlot>
+              <TextInput
+                className="group-field"
+                autoFocus
+                value={query}
+                placeholder={tr('Search bots')}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    if (candidates[0]) toggle(candidates[0].id)
+                    else if (elsewhere[0]) toggleRemote(elsewhere[0])
+                  }
+                  if (e.key === 'Escape') setAdding(false)
+                }}
+              />
+            </label>,
+            candidates.map((bot) => candidate(bot, () => toggle(bot.id))),
+            byComputer(elsewhere).flatMap(({ computer, bots }) => [
+              <CandidatesHeading key={computer} computer={computer} bots={bots} />,
+              ...bots.map((bot) => candidate(asBot(bot), () => toggleRemote(bot), computer, bot.online ? undefined : fill(tr('Asked once {computer} is back'), { computer }))),
+            ]),
+          ] : candidates.length + elsewhere.length ? (
+            <Action className="whole-row group-choice press" onClick={() => setAdding(true)}>
+              <IconSlot width={32} tone="secondary"><Icon name="plus" size={16} /></IconSlot>
+              <Text tone="text" grow>{tr(`Add Member`)}</Text>
             </Action>
           ) : null}
-        </div>
-      </ScrollPage>
+        </MembersSection>
+        {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
+        {error ? <Text size="footnote" tone="danger" className="fade-in">{tr(error)}</Text> : null}
+        {current ? (
+          <CardSection>
+            <Action className="whole-row group-choice press" onClick={() => setConfirmDelete(current)}>
+              <Text tone="danger">{tr('Delete group chat')}</Text>
+            </Action>
+          </CardSection>
+        ) : null}
+      </GroupPage>
       <DeleteBotDialog
         bot={confirmDelete}
         onDelete={(group) => {
@@ -175,33 +152,5 @@ export function GroupEditorView({ group }: { group: Bot }) {
         onClose={() => setConfirmDelete(null)}
       />
     </SheetPage>
-  )
-}
-
-/** A group's name, whole however long: the field wraps, but what it holds is one line, and Return ends the typing. */
-function NameField({ name, prompt, onChange }: { name: string; prompt: string; onChange: (name: string) => void }) {
-  const tr = useTr()
-  return (
-    <TextArea
-      className="group-name"
-      rows={1}
-      value={name}
-      placeholder={prompt}
-      aria-label={tr('Name')}
-      onChange={(e) => onChange(oneLine(e.target.value))}
-      onPaste={(e) => {
-        const text = e.clipboardData.getData('text/plain')
-        const line = oneLine(text)
-        if (line === text) return
-        // Put in the way typing would, so the caret stays after it and Undo takes it back.
-        e.preventDefault()
-        document.execCommand('insertText', false, line)
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
-        e.preventDefault()
-        e.currentTarget.blur()
-      }}
-    />
   )
 }

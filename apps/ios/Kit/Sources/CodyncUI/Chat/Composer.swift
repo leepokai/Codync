@@ -6,8 +6,7 @@ import UniformTypeIdentifiers
 /// The message box under a chat: send, or stop while the bot (or the group) is working
 /// there. A leading `/` lists commands (a group's: its bots' skills), a `/` after a space mid-text the skills, each command
 /// then standing on a capsule where it acts; in a group, typing `@` lists its bots. Under a task's thread (`workThread`) it takes text, its
-/// skills and agent commands (not `/side`, `/new` or `/plan`), and files where the computer takes them: no dictation or call. A new thread's (`start`) takes text only, with
-/// what the thread runs on in its row.
+/// skills and agent commands (not `/side`, `/new` or `/plan`), and files where the computer takes them: no dictation or call. A new thread's (`start`) takes text only.
 struct Composer: View {
     let botId: String
     /// The message the next send quotes, shown above the field until sent or cancelled.
@@ -22,7 +21,7 @@ struct Composer: View {
     var about: ArtifactBox?
     /// Under a task's thread: Stop while it runs, which asks before it stops the thread.
     var stopThread: (() -> Void)?
-    /// A new thread's box: its own draft, what it runs on in the row, and its send.
+    /// A new thread's box: its own draft and its send.
     var start: ComposerStart?
     /// What stays free under it.
     var bottom = Space.s16
@@ -402,7 +401,6 @@ struct Composer: View {
         if canAttach { addButton }
         Spacer(minLength: 0)
         // A bot's own chat: a group's bots each run on their own; a thread, on its task's agent, fixed.
-        if let start { start.controls }
         if thread == nil, start == nil, let bot, !bot.isGroup { ModelChip(bot: bot) }
         if let bot, let threadTask { ThreadComposerChips(bot: bot, task: threadTask) }
         if thread == nil, start == nil { micButton.layoutPriority(1) }
@@ -432,7 +430,7 @@ struct Composer: View {
                 .frame(width: buttonSize, height: buttonSize)
                 .contentShape(Circle())
         }
-        .buttonStyle(PressScale())
+        .buttonStyle(.borderless)
         .accessibilityLabel(L10n.tr("Collapse"))
         .help(L10n.tr("Collapse"))
     }
@@ -623,17 +621,16 @@ struct Composer: View {
     private func send(_ start: ComposerStart) {
         let text = draft
         starting = Task {
-            if await start.send(text), !Task.isCancelled { draft = "" }
+            if await start.send(text), !Task.isCancelled, draft == text { draft = "" }
             starting = nil
         }
     }
 }
 
-/// A new thread's box (the desktop's composer with `thread.send`): its draft, whether it can go, what the thread runs
-/// on in the box's row, and the send, true once the computer took it.
+/// A new thread's box (the desktop's composer with `thread.send`): its draft, whether it can go, and the send, true once the
+/// computer took it.
 struct ComposerStart {
     var draftKey: String
     var ready: Bool
-    var controls: AnyView
     var send: (String) async -> Bool
 }

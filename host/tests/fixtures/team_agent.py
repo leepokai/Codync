@@ -467,7 +467,8 @@ for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")
     if method == "initialize":
-        caps = {"loadSession": True}
+        # A `no-load` file in the bot's folder: started from then on, it can't take up a session again.
+        caps = {"loadSession": not pathlib.Path("no-load").exists()}
         # `--no-claude`: an agent that isn't Claude Code, whose sessions keep their own tools.
         if "--no-claude" not in sys.argv:
             caps["_meta"] = {"claudeCode": {}}

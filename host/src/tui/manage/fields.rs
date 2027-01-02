@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::super::app::{App, Editor, Entry, Overlay};
 use super::super::l10n::{fill, tr};
 use super::market::{connector_inputs, missing_runtime};
-use super::{Fields, Input, Reply, Submit, ctrl, newline};
+use super::{Fields, Input, Reply, Submit, ctrl, newline, s};
 use crate::analytics::reported::{ConnectStep, ConnectorFrom, Reported};
 
 impl App {
@@ -92,7 +92,7 @@ impl App {
                 self.sheet(
                     "installConnector",
                     json!({"registryName": item["name"], "option": option, "inputs": values}),
-                    Reply::ConnectorInstalled,
+                    Reply::ConnectorInstalled(s(item, "name")),
                 );
             }
             Submit::ConnectorKeys(id) => {

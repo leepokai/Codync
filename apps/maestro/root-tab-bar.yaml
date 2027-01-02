@@ -1,9 +1,10 @@
 # The phones' row of tabs: with a bot's chat, the Bots tab's first page, away under a page over a tab's first one, back
 # after Back, and (iPhone) still away after a swipe-back let go midway. On iPhone the row goes by which page is open, so it
 # comes in with Back's transition instead of after it (#789). The flow guards only away/there, not that timing: Maestro's
-# assertions wait, so a row arriving 0.4 s late passes too; the timing shows only in a screen recording.
+# assertions wait, so a row arriving 0.4 s late passes too; the timing shows only in a screen recording. Started again, the
+# app opens on that chat, the one used last, not on the list's first bot. A link to another tab takes the keyboard along.
 # The phone must already be signed in and paired with the host (a worktree's sandbox,
-# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot there:
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bots there:
 #   node tools/maestro-run.mjs --flows root-tab-bar.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
@@ -24,6 +25,18 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar
+# A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does.
+- swipe:
+    start: 30%, 40%
+    end: 85%, 40%
+    duration: 300
+- extendedWaitUntil:
+    visible:
+      id: "close-drawer"
+    timeout: 10000
+- takeScreenshot: root-tab-bar-swiped-open
+- runFlow: subflows/close-drawer.yaml
+- assertVisible: "Ask ${output.bot.name}"
 - runFlow: subflows/show-threads.yaml
 - tapOn: "New thread"
 - extendedWaitUntil:
@@ -49,3 +62,24 @@ onFlowComplete:
     visible:
       id: "tab-more"
     timeout: 10000
+# Left on Threads, the app starts on Bots again.
+- runFlow: subflows/start-app.yaml
+- extendedWaitUntil:
+    visible: "${output.bot.name}, view details"
+    timeout: 60000
+- assertVisible: "Ask ${output.bot.name}"
+- takeScreenshot: root-tab-bar-started-again
+# A link that leads to another tab while a message is typed takes the keyboard along, and what was typed stays.
+- tapOn: "Ask ${output.bot.name}"
+- runFlow: subflows/keyboard-up.yaml
+- inputText: "Half a sentence"
+- openLink: codync-dev://plugins
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+      selected: true
+    timeout: 30000
+- runFlow: subflows/keyboard-gone.yaml
+- tapOn:
+    id: "tab-bots"
+- assertVisible: "Half a sentence"

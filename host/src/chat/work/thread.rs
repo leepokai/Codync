@@ -373,7 +373,7 @@ pub(super) fn post_once(hub: &Arc<Hub>, thread: &BotConfig, id: &str, mut data: 
 }
 
 /// Posts `data` in `thread`'s chat (`messages::post`) to its running actor. That actor may end between whatever
-/// started or checked it and the hand-over (a crash, a stop racing this): started again, the message is handed on
+/// started or checked it and the hand-over (a stop racing this): started again, the message is handed on
 /// once more rather than lost (`HostError` `actor_gone` before 2.65.0).
 pub(super) fn post(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<Entry> {
     let entry = crate::chat::messages::save(hub, thread, data)?;

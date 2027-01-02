@@ -13,6 +13,7 @@ mod api;
 pub mod calls;
 pub mod cloud;
 mod handles;
+pub mod offers;
 pub(crate) mod saved;
 pub mod sessions;
 
@@ -22,6 +23,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Node, Peer, Reach};
 use serde_json::json;
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -71,6 +73,10 @@ pub struct Network {
     unoffered: Mutex<Vec<String>>,
     /// One change to the saved networks at a time: create, join, leave, rules.
     pub(crate) changing: tokio::sync::Mutex<()>,
+    /// Held while what the other computers offer changes in a node and in the store together ([`offers`]).
+    keeping_offers: Mutex<()>,
+    /// The user's computers of which nothing is known were counted in this run ([`offers::count_unknown`]).
+    counted_unknown: AtomicBool,
     /// Coding agents' sessions on this computer, with their mail.
     pub sessions: sessions::Sessions,
 }
@@ -435,6 +441,8 @@ fn take_in(
         slots.push(slot.clone());
         crate::chat::team::remote::left(hub, &slot)
     };
+    // Before `watch`, which keeps what the node knows.
+    offers::restore(hub, &slot);
     tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
     publish(hub);
     tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), left, inbox));
@@ -452,10 +460,14 @@ async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::
         if let Ok(slot) = hub.network.slot(Some(&network)) {
             crate::remote_work::prune(&hub, &network, Some(&slot));
             crate::chat::group::across::prune(&hub);
-            // The saved networks have one writer at a time.
-            let _one = hub.network.changing.lock().await;
-            cloud::keep(&hub, &slot);
         }
+        // The saved networks have one writer at a time, which may just have left this one.
+        let one = hub.network.changing.lock().await;
+        if let Ok(slot) = hub.network.slot(Some(&network)) {
+            cloud::keep(&hub, &slot);
+            offers::keep(&hub, &slot);
+        }
+        drop(one);
         emit(&hub);
     }
 }

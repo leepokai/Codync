@@ -48,13 +48,15 @@ A host tells the cloud the public keys it has in its networks (`POST /v1/host/ne
 
 Which computer a new group can be made on, and which bots it can have there, is a rule of the apps and not of a host, since only an app knows every computer it reaches. The three apps each have it (`GroupHome`) and run it on the same cases, [group-home.json](../reference/fixtures/group-home.json): the group goes on a computer one of its bots is on, which the app reaches and which can have all the others. No page asks it yet: New group chat makes a group on the computer picked for it.
 
-Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. In several networks, both have to list each other so in the same one: a group's calls go over one network from either side, the one in the bot's address. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started.
+Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. In several networks, both have to list each other so in the same one: a group's calls go over one network from either side, the one in the bot's address.
 
 A computer's own row in its network view also says which of its bots each address is (`agents[].bot`), so two bots of one name are never mixed up. The apps keep that row with their saved list of bots, for while the computer is away. To the computer that gets the group, an app can write another computer's bot as `reviewer@desk.home`, with the network; the host keeps the short form where that is enough.
 
 ### Joining
 
 A new member is named by its address, in a new group (`createBot`) or an existing one (`updateBot`), and the owner looks it up in what the other computers told it. Computers tell each other their bots only when one asks another, but an app that reaches a computer knows a bot just made or renamed there at once. So before the owner refuses a bot it never heard of, it asks all the others and waits up to 5 seconds for their answers, the whole 5 while one of them is away. Any other refusal comes at once: a computer the owner doesn't know (one that joins a network tells the others itself), or a bot it did hear of on one that isn't the user's own. A bot the group has already isn't looked up again.
+
+What each computer in a network offered last is kept (`host/src/network/offers.rs`) until it leaves the network or the account, so one that is away is listed with its bots after a restart too.
 
 The owner asks the member's computer (`group_join`), which puts an Allow card in the chat of the bot that is asked. The owner shows "waiting for desk" and gives that member no turn until then. Allowed, the member's computer keeps that (group, owner's key, bot) and makes the group's row. The owner asks again every 5 seconds for 10 minutes, then each minute, also after a restart, and the group says when the bot takes part. The question it asks again goes without `ask`, so it puts up no second card. Declining, or no answer within a day, takes the member out again, which the group says too. The answers carry the bot's id there, its name and what it is for, so a bot that was renamed stays the same member. The level the bot works at there isn't a setting of its own: it is what that computer's access rules already give the owner's computer, read again at every turn.
 
@@ -118,7 +120,6 @@ A file a bot shares with `send_file` in its turn goes to the group as a message 
 - **After the switch is on again on the group's computer, or Codync was updated there**, new messages can take 5 minutes to come on the others. Older pages and a bot's search ask it at once.
 - **The 60 turns an hour are counted in memory**: a restart of the member's host starts the count again. A turn counts before it starts, so one that then fails to start uses one up.
 - **A bot just made on another computer may be missing** from the group editor and a new group's form: they list what the owner heard last (`groupBots`), asked again behind them at most once a minute. No app puts a missing one in a group yet, though the owner [would find it](#joining).
-- **A restart of the owner's host forgets the others' bots.** Those of a computer that is away are in no form until it is back, and no group takes one in meanwhile.
 - **A bot renamed on its computer keeps its old name in the group** until its computer is asked again: when the group is renamed, or a turn is refused.
 - **Once a bot is taken out, the access rule for its computer no longer holds the owner's bots that read what it said.** Its messages keep the level its computer gave them.
 - **A bot that was declined, then allowed, then taken out reads as declined** while that first card is kept. Asking again puts up a new card either way.
@@ -145,7 +146,7 @@ The same on the desktop, iPhone, Android and in the terminal UI:
 
 ## Analytics
 
-On the owner: `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `removed`, `unknown`) and `group_remote_turn` (`answered`, `passed`, `failed`, `away`, `limited`, `refused`, `stopped`, `late`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`, each time that changes). Never names or words.
+On the owner: `network_bots_unknown`, `group_remote_member` (`added`, `allowed`, `declined`, `failed`, `removed`, `unknown`) and `group_remote_turn` (`answered`, `passed`, `failed`, `away`, `limited`, `refused`, `stopped`, `late`). On the member's computer: `group_remote_turn_served`, `group_remote_post` (`from`: `user`, `bot`; `outcome`: `delivered`, `queued`, `deleted`, `refused`) and `group_remote_read` (`ok`, `owner_away`, `failed`, each time that changes). Never names or words.
 
 ## Where the code is
 

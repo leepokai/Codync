@@ -72,6 +72,7 @@ pub async fn asking_others(
 /// apps' group editor. One whose computer is away can be added all the same: it is asked once it is back.
 pub async fn candidates(hub: &Hub) -> Value {
     let computers = hub.network.directory().await.into_iter();
+    crate::network::offers::count_unknown(hub);
     let bots = computers.filter(|peer| own_computers::is_own(hub, &peer.id.to_string())).flat_map(|peer| {
         let bots = peer.agents.into_iter().filter(|agent| agent.kind == AgentKind::Codync);
         bots.map(move |bot| {

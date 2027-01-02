@@ -1104,11 +1104,17 @@ async fn a_computer_in_two_networks_keeps_them_apart() {
     let link = desk.wait_for(&desk_lead, |e| e["data"]["conversation"].is_object()).await;
     assert_eq!(desk.row(&link).await["conversation"]["peer"]["id"], "tester@server.work");
 
-    // Leaving work forgets it here; home stays.
+    // Leaving work forgets it here, with what its computers offered; home stays.
+    let db = rusqlite::Connection::open(desk.home.join("codync.db")).expect("open the host's store");
+    let row = format!("network_offers.{}", work["network"].as_str().expect("the network has an id"));
+    let kept =
+        || db.query_row("SELECT COUNT(*) FROM kv WHERE k = ?1", [&row], |r| r.get::<_, i64>(0)).expect("read it");
+    common::eventually("what the server offers is kept", Duration::from_secs(10), async || kept() == 1).await;
     let left = desk.call("networkLeave", json!({"network": "work"})).await;
     let names: Vec<&str> = left["networks"].as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["home"]);
     assert!(!desk.home.join(work["network"].as_str().unwrap()).exists());
+    assert_eq!(kept(), 0);
 }
 
 #[tokio::test]

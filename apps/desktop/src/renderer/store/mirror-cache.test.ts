@@ -17,7 +17,8 @@ registerHooks({ resolve(specifier, context, nextResolve) {
   return nextLoad(url, context)
 } })
 
-const { cappedCacheEntries, writeMirrorCache } = await import('./mirror-cache.ts')
+const mirrorCache = () => import('./mirror-cache.ts')
+type WriteMirrorCache = (typeof import('./mirror-cache.ts'))['writeMirrorCache']
 
 const entry = (id: string, botId: string, text = '', status?: string): Entry => ({
   id, seq: 0, botId, rev: 0, kind: 'user', turn: 0,
@@ -27,7 +28,8 @@ const entry = (id: string, botId: string, text = '', status?: string): Entry => 
 const bot = (id: string, ownedBy?: { group: string }) => ({ id, name: id, ownedBy } as Bot)
 const jsonSize = (entries: Entry[]) => entries.reduce((size, e) => size + JSON.stringify(e).length, 0) + Math.max(0, entries.length - 1)
 
-test('the cache keeps a contiguous newest tail of every bot, giving small entries room past an oversized one', () => {
+test('the cache keeps a contiguous newest tail of every bot, giving small entries room past an oversized one', async () => {
+  const { cappedCacheEntries } = await mirrorCache()
   const hugeOld = entry('huge-old', 'b1', 'h'.repeat(700))
   const hugeNew = entry('huge-new', 'b1', 'h'.repeat(700))
   const smallOld = entry('small-old', 'b2', 's'.repeat(20))
@@ -45,7 +47,8 @@ test('the cache keeps a contiguous newest tail of every bot, giving small entrie
 })
 
 
-test('when only one bot fits, the bot with the newest entry keeps it', () => {
+test('when only one bot fits, the bot with the newest entry keeps it', async () => {
+  const { cappedCacheEntries } = await mirrorCache()
   const older = { ...entry('older', 'b1', 'x'), seq: 1 }
   const newer = { ...entry('newer', 'b2', 'x'), seq: 2 }
   const entries = new Map([[ 'b1', [older] ], [ 'b2', [newer] ]])
@@ -53,7 +56,8 @@ test('when only one bot fits, the bot with the newest entry keeps it', () => {
   assert.deepEqual(cappedCacheEntries(entries, bots, jsonSize([newer])).map((e) => e.id), ['newer'])
 })
 
-test("another computer's group entries stay out while its unsent local messages are kept past the budget", () => {
+test("another computer's group entries stay out while its unsent local messages are kept past the budget", async () => {
+  const { cappedCacheEntries } = await mirrorCache()
   const hostEntry = entry('host', 'b1', 'sent')
   const failed = entry('local-unsent', 'b1', 'copy this before clearing', 'failed')
   const entries = new Map([[ 'b1', [hostEntry, failed] ]])
@@ -78,19 +82,19 @@ function memoryStorage(rejectOver = Number.POSITIVE_INFINITY) {
 }
 
 
-const writeOutcome = (...args: Parameters<typeof writeMirrorCache>) => writeMirrorCache(...args).outcome
+const writeOutcome = async (...args: Parameters<WriteMirrorCache>) => (await mirrorCache()).writeMirrorCache(...args).outcome
 
 const cacheWithoutEntries = { stamp: 'stamp', hostId: 'host', rev: 8, bots: [], botThreadStatus: true, olderThreads: [] }
 
 
-test('the first mirror write drops an oversized cache copy no app can read', () => {
+test('the first mirror write drops an oversized cache copy no app can read', async () => {
   const storage = memoryStorage()
   storage.data.set('codync-mirror-local-stale', `not json${'x'.repeat(2_000_000)}`)
-  assert.equal(writeOutcome(storage, 'codync-mirror-local-test', cacheWithoutEntries, new Map(), new Map()), 'saved')
+  assert.equal(await writeOutcome(storage, 'codync-mirror-local-test', cacheWithoutEntries, new Map(), new Map()), 'saved')
   assert.equal(storage.data.has('codync-mirror-local-stale'), false)
 })
 
-test('the first mirror write bounds an oversized cache no active computer saves anymore', () => {
+test('the first mirror write bounds an oversized cache no active computer saves anymore', async () => {
   const storage = memoryStorage()
   const staleEntries = Array.from({ length: 20 }, (_, i) => entry(`stale-${i}`, 'old-bot', 'x'.repeat(100_000)))
   const failed = entry('local-unsent', 'old-bot', 'not yet on the computer', 'failed')
@@ -101,7 +105,7 @@ test('the first mirror write bounds an oversized cache no active computer saves 
     entries: [...staleEntries, failed],
   }))
   const before = storage.data.get('codync-mirror-local-stale')!.length
-  assert.equal(writeOutcome(storage, 'codync-mirror-local-test', cacheWithoutEntries, new Map(), new Map()), 'saved')
+  assert.equal(await writeOutcome(storage, 'codync-mirror-local-test', cacheWithoutEntries, new Map(), new Map()), 'saved')
   const saved = storage.data.get('codync-mirror-local-stale')!
   assert.ok(saved.length < 1_500_000, `stale mirror length ${saved.length}, before ${before}`)
   const parsed = JSON.parse(saved) as { entries: Entry[]; rev: number }
@@ -109,14 +113,14 @@ test('the first mirror write bounds an oversized cache no active computer saves 
   assert.ok(parsed.entries.some((e) => e.id === 'local-unsent'))
 })
 
-test('a cache write refused by the storage quota retries smaller and keeps unsent local messages', () => {
+test('a cache write refused by the storage quota retries smaller and keeps unsent local messages', async () => {
   const storage = memoryStorage(1_400)
   const entries = new Map([[ 'b1', [
     ...Array.from({ length: 8 }, (_, i) => entry(`host-${i}`, 'b1', 'x'.repeat(300))),
     entry('local-unsent', 'b1', 'do not lose me', 'failed'),
   ] ]])
   const bots = new Map([[ 'b1', bot('b1') ]])
-  assert.equal(writeOutcome(storage, 'codync-mirror-local-test', cacheWithoutEntries, entries, bots), 'saved')
+  assert.equal(await writeOutcome(storage, 'codync-mirror-local-test', cacheWithoutEntries, entries, bots), 'saved')
   const saved = storage.data.get('codync-mirror-local-test')!
   assert.ok(saved.length <= 1_400)
   const parsed = JSON.parse(saved) as { entries: Entry[] }
@@ -124,14 +128,14 @@ test('a cache write refused by the storage quota retries smaller and keeps unsen
   assert.ok(parsed.entries.some((e) => e.id === 'local-unsent'))
 })
 
-test('mirror cache keys share the storage budget instead of each taking all of it', () => {
+test('mirror cache keys share the storage budget instead of each taking all of it', async () => {
   const entries = new Map([[ 'b1', Array.from({ length: 30 }, (_, i) => entry(`host-${i}`, 'b1', 'x'.repeat(50_000))) ]])
   const bots = new Map([[ 'b1', bot('b1') ]])
   const alone = memoryStorage()
-  assert.equal(writeOutcome(alone, 'codync-mirror-local-test', cacheWithoutEntries, entries, bots), 'saved')
+  assert.equal(await writeOutcome(alone, 'codync-mirror-local-test', cacheWithoutEntries, entries, bots), 'saved')
   const shared = memoryStorage()
   for (let i = 0; i < 4; i++) shared.data.set(`codync-mirror-local-other-${i}`, '{}')
-  assert.equal(writeOutcome(shared, 'codync-mirror-local-test', cacheWithoutEntries, entries, bots), 'saved')
+  assert.equal(await writeOutcome(shared, 'codync-mirror-local-test', cacheWithoutEntries, entries, bots), 'saved')
   assert.ok(shared.data.get('codync-mirror-local-test')!.length < alone.data.get('codync-mirror-local-test')!.length)
 })
 

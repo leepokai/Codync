@@ -258,6 +258,8 @@ pub enum Event {
     AgentSwitchedByUser,
     /// An agent taking over a bot's chat was told what came before (`agent::fallback::carry`).
     HandoffCarried,
+    /// Recorded work recovered for a resumed request.
+    HandoffRecovery,
     /// A bot's agent stopped to give back what it held (`agent::bot::lifecycle`).
     AgentRetired,
     /// A bot's idle agent stayed because something it started runs detached (`agent::bot::lifecycle`), once per
@@ -1153,6 +1155,7 @@ impl Event {
             Self::NetworkWait => "network_wait",
             Self::AgentSwitchedByUser => "agent_switched_by_user",
             Self::HandoffCarried => "handoff_carried",
+            Self::HandoffRecovery => "handoff_recovery",
             Self::AgentRetired => "agent_retired",
             Self::AgentIdleHeld => "agent_idle_held",
             Self::ProjectFolderWithheld => "project_folder_withheld",

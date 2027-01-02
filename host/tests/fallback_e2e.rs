@@ -561,21 +561,22 @@ async fn a_recap_for_an_agent_whose_window_is_known_reaches_back_to_the_users_ea
     // messages longer than a chat line carries.
     std::fs::write(folder.join("primary.window"), "").unwrap();
     std::fs::write(folder.join("primary.work"), "").unwrap();
-    for n in 0..8 {
+    for n in 0..16 {
         host.reply(&bot, &format!("Step {n} of the migration{}", ", then the next table".repeat(70))).await;
     }
     std::fs::remove_file(folder.join("primary.work")).unwrap();
     std::fs::write(folder.join("primary.limit"), "").unwrap();
     host.reply(&bot, "Fix the login tests").await;
 
-    // The fallback never said how wide its window is: it gets the latest messages, as ever.
+    // The unknown window fits the latest exchange and some earlier inputs, but not all sixteen.
     let standin = last_prompt(&host, &bot, "standin");
-    assert!(standin.contains("<handoff>") && standin.contains("Step 7 of the migration"), "{standin}");
+    assert!(standin.contains("<handoff>") && standin.contains("Step 15 of the migration"), "{standin}");
     assert!(
-        !standin.contains("Step 0 of the migration") && !standin.contains("What the user said before"),
+        !standin.contains("Step 0 of the migration") && standin.contains("Earlier inputs with their original speakers"),
         "{standin}"
     );
     assert!(standin.contains("Not every earlier message is repeated here"), "{standin}");
+    assert!(standin.contains("Some words are missing"), "{standin}");
     // The ledger is of the turns before; what the agent did in this one before it stopped is in the takeover alone.
     let ledger = &standin[standin.find("<ledger>").unwrap()..standin.find("</ledger>").unwrap()];
     assert!(ledger.contains("Files changed, newest first:\n- primary.txt (modified)\n"), "{ledger}");
@@ -593,7 +594,7 @@ async fn a_recap_for_an_agent_whose_window_is_known_reaches_back_to_the_users_ea
     host.call("switchBack", json!({"botId": bot})).await;
     host.reply(&bot, "Thanks").await;
     let last = last_prompt(&host, &bot, "primary");
-    let earlier = last.find("What the user said before the latest messages").expect(&last);
+    let earlier = last.find("Earlier inputs with their original speakers").expect(&last);
     let step = last.find("\"Step 0 of the migration").expect(&last);
     assert!(earlier < step && step < last.find("The latest messages").unwrap(), "{last}");
     assert!(last.contains("- Bot: \"standin answered\""), "{last}");

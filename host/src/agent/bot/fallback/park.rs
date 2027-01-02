@@ -227,6 +227,7 @@ mod tests {
     use crate::store::{EntryKind, Lane};
     use serde_json::json;
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn dropping_sessions_removes_only_this_bots_positions_including_removed_logins() {
         use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};

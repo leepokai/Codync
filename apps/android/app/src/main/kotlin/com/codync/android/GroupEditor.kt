@@ -71,7 +71,7 @@ import com.codync.android.design.*
                 store.saveGroup(draft) { dismiss() }
             }
         }
-        GroupPage(faces) {
+        GroupPage({ GroupAvatar(faces.map { it.avatarFace() }, 84.dp) }) {
             CardSection {
                 row { GroupNameField(draft.name, defaultName) { draft = draft.copy(name = it) } }
                 row {

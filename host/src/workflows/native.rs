@@ -51,6 +51,7 @@ pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
     let outcome = match (&result, change) {
         (Err(_), _) => Some("storage"),
         (Ok(Some(_)), TaskChange::Started { .. }) => Some("started"),
+        (Ok(Some(_)), TaskChange::Workflow { steps, .. }) => progress_outcome(steps),
         (Ok(Some(_)), TaskChange::Ended(end)) => Some(end.as_str()),
         _ => None,
     };
@@ -174,6 +175,24 @@ pub(crate) fn include(store: &Store, page: &mut Value) -> Result<()> {
     Ok(())
 }
 
+fn progress_outcome(steps: &[Value]) -> Option<&'static str> {
+    steps.iter().find(|row| row["type"] == "workflow_agent" && row["state"] == "progress").map(|row| {
+        if step_status(row["state"].as_str(), true) == "running" { "progress_handled" } else { "progress_interrupted" }
+    })
+}
+
+fn step_status(state: Option<&str>, live: bool) -> &'static str {
+    match state {
+        Some("done" | "completed") => "done",
+        Some("failed" | "error") => "failed",
+        Some("stopped" | "cancelled" | "canceled") => "stopped",
+        Some("lost" | "interrupted") => "lost",
+        // Progress snapshots are open-ended. Only a terminal update or run end closes the step.
+        _ if live => "running",
+        _ => "lost",
+    }
+}
+
 pub(crate) fn view(store: &Store, id: &str) -> Result<Value> {
     let mut data = detail(store, id)?;
     let run = &mut data["run"];
@@ -194,13 +213,7 @@ pub(crate) fn view(store: &Store, id: &str) -> Result<Value> {
         let index = row["index"].as_u64().context("missing observed step index")?;
         let step = format!("{key}:{index}");
         let phase = row["phaseTitle"].as_str().or_else(|| phases.get(&row["phaseIndex"].as_u64()?).copied());
-        let status = match row["state"].as_str() {
-            Some("done") => "done",
-            Some("failed" | "error") => "failed",
-            Some("stopped" | "cancelled") => "stopped",
-            Some("start" | "running") if run["endedAt"].is_null() => "running",
-            _ => "lost",
-        };
+        let status = step_status(row["state"].as_str(), run["endedAt"].is_null());
         let name = row["model"].as_str().map_or_else(|| "Claude Code".into(), |m| format!("Claude Code · {m}"));
         let ended =
             row["endedAt"].as_i64().or_else(|| row["startedAt"].as_i64()?.checked_add(row["durationMs"].as_i64()?));
@@ -218,6 +231,28 @@ pub(crate) fn view(store: &Store, id: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn terminal_steps_stay_terminal_while_other_agents_run() {
+        for live in [true, false] {
+            for (state, expected) in [
+                ("done", "done"),
+                ("completed", "done"),
+                ("failed", "failed"),
+                ("error", "failed"),
+                ("stopped", "stopped"),
+                ("cancelled", "stopped"),
+                ("canceled", "stopped"),
+                ("lost", "lost"),
+                ("interrupted", "lost"),
+            ] {
+                assert_eq!(step_status(Some(state), live), expected);
+            }
+        }
+        for state in [None, Some("progress"), Some("running"), Some("future")] {
+            assert_eq!(step_status(state, false), "lost");
+        }
+    }
+
     #[test]
     fn native_progress_is_read_only_scoped_and_closed_after_restart() {
         let db = Store::open(Path::new(":memory:")).unwrap();
@@ -237,12 +272,15 @@ mod tests {
         recover(&db, &[("a", "task")].into()).unwrap();
         assert_eq!(detail(&db, &id).unwrap()["run"]["status"], "running");
         assert_eq!(detail(&db, &other).unwrap()["run"]["status"], "lost");
-        for state in ["start", "done"] {
+        for state in ["start", "progress", "future", "done"] {
             let change = TaskChange::Workflow {
                 activity: None,
                 steps: vec![json!({"index":1,"type":"workflow_agent","state":state,"startedAt":1000,"durationMs":87})],
             };
             save(&db, "a", "task", &change).unwrap();
+            if state != "done" {
+                assert_eq!(view(&db, &id).unwrap()["run"]["steps"][0]["status"], "running", "{state}");
+            }
         }
         save(&db, "a", "task", &TaskChange::Ended(TaskEnd::Completed)).unwrap();
         recover(&db, &std::collections::HashSet::new()).unwrap();

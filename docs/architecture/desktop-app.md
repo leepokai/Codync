@@ -62,6 +62,8 @@ are kept in IndexedDB the same way ([draft lifetime](../guides/composer.md#draft
 cleared when the host identity changes or the bot is deleted. iOS and the TUI keep drafts the
 same way; the shared desktop behavior covers macOS and Linux.
 
+The desktop mirror cache is bounded in `localStorage`; see [mirror cache](desktop-app/mirror-cache.md).
+
 When several computers are selected, the sidebar groups bots by computer, with connection
 status and update notices in each section. Drag a heading or press Alt+Up/Down on the
 heading to reorder sections: as on the iPhone, a dragged heading lifts (a copy follows the

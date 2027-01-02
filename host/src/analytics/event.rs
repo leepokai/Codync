@@ -14,6 +14,8 @@ pub enum Event {
     ComposerPageupScrolledChat,
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
+    /// A desktop mirror cache still could not be written after it shrank (`reported::Reported`).
+    MirrorCacheSaveFailed,
     /// ⌘V attached files to a desktop message box (`reported::Reported`).
     ComposerFilesPasted,
     HostStarted,
@@ -1024,6 +1026,7 @@ impl Event {
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
+            Self::MirrorCacheSaveFailed => "mirror_cache_save_failed",
             Self::ComposerFilesPasted => "composer_files_pasted",
             Self::HostStarted => "host_started",
             Self::AppQuit => "app_quit",

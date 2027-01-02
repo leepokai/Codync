@@ -37,6 +37,12 @@ const create = (item: string) => async (page: Page) => {
   await button(page, 'New').click()
   await menuItem(page, item).click()
 }
+/** New group chat with `bots` picked. */
+const newGroup = (...bots: string[]) => async (page: Page) => {
+  await create('New group chat')(page)
+  for (const name of bots) await page.locator('.group-choice', { hasText: name }).click()
+  await expect(page.locator('.group-choice[aria-pressed="true"]')).toHaveCount(bots.length)
+}
 /** One tab of the Extensions page. */
 const marketplace = (tab: string) => async (page: Page) => {
   await rail('marketplace')(page)
@@ -198,7 +204,9 @@ export const screens: Record<string, (page: Page) => Promise<void>> = {
     await button(page, 'Search').click()
   },
   'new-bot': create('New bot'),
-  'new-group': create('New group chat'),
+  'new-group': newGroup(),
+  'new-group-picked': newGroup('Pacer', 'Tester'),
+  'new-group-offline': newGroup('Builder'),
   'import-bots': create('Import bots…'),
   'edit-bot': botMenu('Quill', 'Edit Profile…'),
   'edit-group': botMenu('Ship room', 'Edit Profile…'),

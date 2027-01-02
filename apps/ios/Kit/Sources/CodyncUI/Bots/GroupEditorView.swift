@@ -97,7 +97,7 @@ public struct GroupEditorView: View {
                     candidate(bot) { toggle(bot.id) }
                 }
                 ForEach(GroupCandidate.byComputer(elsewhere), id: \.computer) { computer, bots in
-                    CandidatesHeading(computer: computer, bots: bots)
+                    CandidatesHeading(computer: computer, cloud: bots.contains(where: \.cloud))
                     ForEach(bots) { one in
                         candidate(one.bot.face, line: one.online ? nil : RemoteMember.State.asking.line(on: computer)) {
                             toggle(one.bot)
@@ -180,7 +180,7 @@ public struct GroupEditorView: View {
         Task {
             do {
                 var draft = GroupDraft(name: finalName, description: about, members: members,
-                                       remote: model.hello?.groupsAcross == true ? remote : nil)
+                                       remote: model.hello?.groupsAcross == true ? remote.map(\.id) : nil)
                 draft.id = groupId
                 draft.pinned = model.bots[groupId]?.pinned
                 draft.limits = limits

@@ -11,7 +11,7 @@ const load = async (path) => (await runnerImport(join(root, path), { root, confi
 
 /** Every method a phone reads with, once per thing it can ask it about. */
 const questions = ({ bots, browsers, threads, tasks, plans, files, notes, hooks, connectors, skills, offered, workflows, runs }) => [
-  ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'rewindPoint', 'routineSchedule', 'screenStatus', 'skills', 'startCall', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
+  ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'groupBots', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'rewindPoint', 'routineSchedule', 'screenStatus', 'skills', 'startCall', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
   ...['claude', 'codex'].flatMap((backend) => ['agentInstall', 'agentMcp', 'agentModels'].map((method) => [method, { backend }])),
   ...bots.filter((bot) => bot.kind !== 'group').flatMap(({ id }) => [['botSandbox', { botId: id }], ['library', { botId: id }], ['memory', { botId: id }], ['routines', { botId: id }]]),
   ...bots.map(({ id }) => ['history', { botId: id }]),

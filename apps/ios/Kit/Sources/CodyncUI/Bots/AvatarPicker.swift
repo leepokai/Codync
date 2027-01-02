@@ -35,8 +35,8 @@ struct AvatarPicker: View {
     }
 }
 
-extension View {
-    /// The accent ring around a chosen shape, color or group member.
+private extension View {
+    /// The accent ring around a chosen shape or color.
     func choiceRing(_ chosen: Bool) -> some View {
         padding(4).background(Circle().strokeBorder(chosen ? Palette.accent : .clear, lineWidth: 2))
     }

@@ -68,8 +68,8 @@ struct GroupNameField: View {
 
 /// The bots a group has or can take in, over how they answer.
 struct MembersSection<Rows: View>: View {
-    /// What there is to say of the ones picked.
-    var note: String?
+    /// What there is to say of the ones picked, and of those that can't be.
+    var notes: [String] = []
     @ViewBuilder let rows: Rows
 
     var body: some View {
@@ -79,7 +79,7 @@ struct MembersSection<Rows: View>: View {
             SectionHeading("Members")
         } footer: {
             VStack(alignment: .leading, spacing: Space.s8) {
-                if let note { Text(note) }
+                ForEach(notes, id: \.self) { Text($0) }
                 Text(L10n.tr("The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up."))
             }
             .font(.caption)

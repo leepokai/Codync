@@ -37,8 +37,11 @@ import com.codync.android.design.*
 
 private enum class Root { Loading, AwaitingAccount, Welcome, CloudStart, Choose, Pairing, Tabs }
 
-/** A new bot or group chat, on the computer it's made on. */
-private data class NewTarget(val group: Boolean, val computerId: String)
+/** A new bot, on the computer it's made on so far, or a new group chat, whose bots decide that. */
+private sealed interface NewTarget {
+    data class NewBot(val computerId: String) : NewTarget
+    data object NewGroup : NewTarget
+}
 
 /** An editor sheet's draft and the computer its bot lives on. */
 private data class Editing<T>(val computerId: String, val draft: T)
@@ -179,7 +182,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
                         }
                     }
                     Root.Tabs -> MainTabs(app, states, accounts, account = openAccount, manage = { showComputers = true },
-                        newBot = { creating = NewTarget(group = false, computerId = it) }, newGroup = { creating = NewTarget(group = true, computerId = it) },
+                        newBot = { creating = NewTarget.NewBot(it) }, newGroup = { creating = NewTarget.NewGroup },
                         edit = edit, extensions = extensions, onExtensions = { extensions = it }, tab = tab, onTab = { tab = it }, drawer = drawer) { chat, tabs ->
                         // A conversation, talking to the computer the bot lives on.
                         accounts.store(chat.computer.id)?.let { store -> ChatScreen(chat, store, { bot -> edit(chat.computer.id, bot) }, tabs) }
@@ -216,13 +219,14 @@ private data class Editing<T>(val computerId: String, val draft: T)
             UsageSheet(app, states, accounts)
         }
         CodyncSheet(creating?.takeIf { !app.loading }, { creating = null }) { target ->
-            OnComputer(target.computerId, computers, accounts) { state, store ->
-                // Not keyed on the computer: a new bot keeps its name and face when it moves to another.
-                key(app.contextId, app.generation) {
-                    if (target.group) NewGroupView(state, store)
+            val available = availableComputers(app, states)
+            // Not keyed on the computer: a new bot keeps its name and face when it moves to another.
+            key(app.contextId, app.generation) {
+                when (target) {
+                    NewTarget.NewGroup -> NewGroupView(available.mapNotNull { state -> accounts.store(state.computer.id)?.let { state to it } })
                     // A new bot can move to another computer until it's created (iOS `NewBotView`'s Computer row).
-                    else NewBotView(state, store, availableComputers(app, states).map { it.computer.id to computerChoice(it) }) {
-                        creating = NewTarget(group = false, computerId = it)
+                    is NewTarget.NewBot -> OnComputer(target.computerId, computers, accounts) { state, store ->
+                        NewBotView(state, store, available.map { it.computer.id to computerChoice(it) }) { creating = NewTarget.NewBot(it) }
                     }
                 }
             }

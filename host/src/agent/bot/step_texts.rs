@@ -54,8 +54,12 @@ impl Actor {
 
     /// The arguments kept of a step this host hears of for the first time: the host before it heard them.
     fn heard_before(&self, step: &Entry) -> Heard {
-        let input = self.hub.store.step_text(step.seq, StepPart::Input);
-        Heard { input: input.and_then(|input| serde_json::from_str(&input.text).ok()), output: None }
+        let input = self.hub.store.step_text(step.seq, StepPart::Input).and_then(|kept| {
+            serde_json::from_str(&kept.text)
+                .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read a step's arguments"))
+                .ok()
+        });
+        Heard { input, output: None }
     }
 
     /// The steps still running are cut off, or go on with the next host: keeps what was heard of each so far.
@@ -133,13 +137,15 @@ fn arguments(input: &Value, data: &Value) -> Option<StepText> {
     if data["toolKind"] == "edit" {
         return None;
     }
-    let mut whole = tool_input::whole(input).0.filter(|whole| *whole != data["input"])?;
+    let whole = tool_input::whole(input).0.filter(|whole| *whole != data["input"])?;
     let title = data["title"].as_str().unwrap_or_default();
     if whole["command"].as_str().is_some_and(|command| title.contains(command)) {
         return None;
     }
-    hide_secrets(&mut whole);
-    Some(StepText { text: whole.to_string(), left_out: 0 })
+    // First: arguments too long for a card are cut, and half a secret is none any rule knows.
+    let mut hidden = input.clone();
+    hide_secrets(&mut hidden);
+    Some(StepText { text: tool_input::whole(&hidden).0?.to_string(), left_out: 0 })
 }
 
 fn hide_secrets(value: &mut Value) {
@@ -158,14 +164,29 @@ fn hide_secrets(value: &mut Value) {
 /// `text` as it is kept: no line with a secret, and past [`MOST`] its start and its end, half each.
 fn within(text: &str) -> StepText {
     if text.len() <= MOST {
-        return StepText { text: secrets::mask(text).into_owned(), left_out: 0 };
+        let hidden = secrets::mask(text);
+        if hidden.len() <= MOST {
+            return StepText { text: hidden.into_owned(), left_out: 0 };
+        }
+        let (start, end) = hidden.split_at(hidden.floor_char_boundary(MOST / 2));
+        return ends(start, 0, end);
     }
     let cut = text.floor_char_boundary(MOST / 2)..text.ceil_char_boundary(text.len() - MOST / 2);
-    let start = secrets::mask_part(&text[..text.floor_char_boundary(cut.start + KEY_BLOCK)], 0..cut.start);
     let from = text.ceil_char_boundary(cut.end - KEY_BLOCK);
-    let end = secrets::mask_part(&text[from..], cut.end - from..text.len() - from);
-    let left_out = cut.len();
-    StepText { text: format!("{start}\n… {left_out} bytes weren't kept …\n{end}"), left_out }
+    let [start, end] = secrets::mask_parts([
+        (&text[..text.floor_char_boundary(cut.start + KEY_BLOCK)], 0..cut.start),
+        (&text[from..], cut.end - from..text.len() - from),
+    ]);
+    ends(&start, cut.len(), &end)
+}
+
+/// A long text's `start` and `end`, its secrets hidden and `between` bytes of its middle left out already. Each is held
+/// to half of [`MOST`] here: what hides a line is longer than a short password is.
+fn ends(start: &str, between: usize, end: &str) -> StepText {
+    let first = &start[..start.floor_char_boundary(MOST / 2)];
+    let last = &end[end.ceil_char_boundary(end.len().saturating_sub(MOST / 2))..];
+    let left_out = between + start.len() - first.len() + end.len() - last.len();
+    StepText { text: format!("{first}\n… {left_out} bytes weren't kept …\n{last}"), left_out }
 }
 
 #[cfg(all(test, unix))]

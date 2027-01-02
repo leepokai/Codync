@@ -173,6 +173,38 @@ fn hidden_lines_bring_in_nothing_from_past_the_cut() {
     }
 }
 
+/// What hides a line is longer than a short password is.
+#[test]
+fn a_short_password_on_every_line_takes_no_text_past_the_most() {
+    let kept = [MOST / 10, MOST].map(|lines| within(&format!("password is 1a2b\n{}the end", "1a2b\n".repeat(lines))));
+    let sizes = kept.each_ref().map(|kept| kept.text.len());
+    assert!(sizes.iter().all(|size| *size < MOST + 100), "{sizes:?}");
+    for kept in kept {
+        let missing = format!("\n… {} bytes weren't kept …\n", kept.left_out);
+        let (start, end) = kept.text.split_once(&missing).expect("a cut");
+        assert!(start.starts_with("[withheld]\n") && end.ends_with("\nthe end") && !kept.text.contains("1a2b"));
+    }
+}
+
+/// Only its label tells a password from a word, and a long log says it once.
+#[test]
+fn a_password_one_end_names_is_hidden_at_the_other() {
+    let middle = "a\n".repeat(MOST);
+    for (start, end) in [("password is hunter22", "signed in: hunter22"), ("sign in: hunter22", "password is hunter22")]
+    {
+        let kept = within(&format!("{start}\n{middle}{end}\nthe end")).text;
+        assert!(!kept.contains("hunter22") && kept.ends_with("\n[withheld]\nthe end"), "{start} … {end}");
+    }
+}
+
+/// Arguments too long for a card are cut, and half a key is no secret any rule knows.
+#[test]
+fn a_key_in_arguments_too_long_to_keep_goes_whole() {
+    let body = format!("{}\n{}{}", "a".repeat(1500), key_block(), "b\n".repeat(tool_input::MAX_CARD));
+    let kept = arguments(&json!({"body": body}), &json!({"title": "mcp__github__create_issue"})).expect("kept").text;
+    assert!(!kept.contains("MIIEow") && kept.contains("[withheld]"), "{kept}");
+}
+
 #[tokio::test]
 async fn what_codync_keeps_elsewhere_or_read_on_another_computer_is_not_kept_again() {
     for (title, keeps) in [

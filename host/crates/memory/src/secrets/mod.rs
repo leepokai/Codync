@@ -3,15 +3,17 @@
 //! number that passes Luhn, a Taiwan national ID that passes its checksum. "Password reset flow uses argon2id" or "API key
 //! renewal is due" mention a secret and hold none, so they pass.
 
+use regex::Regex;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::sync::LazyLock;
 
 mod gitleaks;
 mod personal;
 
 /// What a line [`mask`] took out reads as.
-pub const MASKED: &str = "[withheld]";
+const MASKED: &str = "[withheld]";
 
 /// What `text` holds that looks like a secret, named for the one who wrote it (`github-pat`, `password`), never the
 /// value; `None` when nothing does.
@@ -38,17 +40,45 @@ pub fn added(before: Option<&str>, after: &str) -> Option<&'static str> {
     })
 }
 
-/// `text` with each line that holds a key, a token or a password replaced by [`MASKED`], a key block as one: for a log
+/// `text` with each line that holds a key, a token or a password replaced by `[withheld]`, a key block as one: for a log
 /// that is kept whole, where a secret is no reason to drop the rest. A card or national ID number stays: one timestamp
 /// in ten passes a card's checksum, and a log is full of them.
 pub fn mask(text: &str) -> Cow<'_, str> {
-    mask_part(text, 0..text.len())
+    let [masked] = mask_parts([(text, 0..text.len())]);
+    masked
 }
 
-/// The `part` of `text` as [`mask`] leaves it: a secret that only begins or ends in the part is seen by what is around
-/// it, as half of one is none any rule knows.
-pub fn mask_part(text: &str, part: Range<usize>) -> Cow<'_, str> {
-    let mut hidden = secret_lines(text);
+/// A part of each text as [`mask`] leaves it: a secret that only begins or ends in the part is seen by what is around
+/// it, as half of one is none any rule knows, and one that a single text names is hidden in all.
+pub fn mask_parts<const N: usize>(parts: [(&str, Range<usize>); N]) -> [Cow<'_, str>; N] {
+    // Each once, however many lines of a log repeat it.
+    let secrets: BTreeSet<String> = parts.iter().flat_map(|(text, _)| values(text)).collect();
+    parts.map(|(text, part)| hide(text, part, &secrets))
+}
+
+/// The keys, tokens and passwords in `text`.
+fn values(text: &str) -> impl Iterator<Item = String> {
+    let keys = gitleaks::findings(text).into_iter().map(|(_, value)| value);
+    let passwords = personal::passwords(text).into_iter();
+    keys.chain(passwords.chain(key_blocks(text)).map(str::to_owned)).filter(|value| !value.is_empty())
+}
+
+/// The key blocks in `text`, each from the header right before its footer. gitleaks' rule reads on to the next
+/// `KEY-----`: after a header that stands alone (a search for one) that is the header of the block to hide.
+fn key_blocks(text: &str) -> impl Iterator<Item = &str> {
+    static FOOTER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new("-----END [A-Z0-9 _-]{0,100}PRIVATE KEY(?: BLOCK)?-----").expect("the footer's pattern compiles")
+    });
+    let blocks = FOOTER.find_iter(text).filter_map(|footer| {
+        let header = text[..footer.start()].rfind("-----BEGIN ")?;
+        Some(&text[header..footer.end()])
+    });
+    blocks.filter(|block| gitleaks::find(block).is_some())
+}
+
+/// The `part` of `text` with each line that holds one of `secrets` replaced by [`MASKED`].
+fn hide<'a>(text: &'a str, part: Range<usize>, secrets: &BTreeSet<String>) -> Cow<'a, str> {
+    let mut hidden = lines_with(text, secrets);
     hidden.retain(|lines| lines.start < part.end && lines.end > part.start);
     if hidden.is_empty() {
         return Cow::Borrowed(&text[part]);
@@ -64,18 +94,14 @@ pub fn mask_part(text: &str, part: Range<usize>) -> Cow<'_, str> {
     masked.into()
 }
 
-/// The lines of `text` that hold a key, a token or a password, each stretch of them apart from the next.
-fn secret_lines(text: &str) -> Vec<Range<usize>> {
-    let keys = gitleaks::findings(text).into_iter().map(|(_, value)| value);
-    let passwords = personal::passwords(text).into_iter().map(str::to_owned);
-    // Each once, however many lines of the log repeat it.
-    let values: BTreeSet<String> = keys.chain(passwords).filter(|value| !value.is_empty()).collect();
+/// The lines of `text` that hold one of `secrets`, each stretch of them apart from the next.
+fn lines_with(text: &str, secrets: &BTreeSet<String>) -> Vec<Range<usize>> {
     let line_start = |at: usize| text[..at].rfind('\n').map_or(0, |end| end + 1);
     let line_end = |at: usize| text[at..].find('\n').map_or(text.len(), |end| at + end);
-    let lines: BTreeSet<(usize, usize)> = values
+    let lines: BTreeSet<(usize, usize)> = secrets
         .iter()
-        .flat_map(|value| text.match_indices(value.as_str()))
-        .map(|(at, value)| (line_start(at), line_end(at + value.len())))
+        .flat_map(|secret| text.match_indices(secret.as_str()))
+        .map(|(at, secret)| (line_start(at), line_end(at + secret.len())))
         .collect();
     let mut stretches: Vec<Range<usize>> = Vec::new();
     for (start, end) in lines {
@@ -203,6 +229,15 @@ mod tests {
             let log = format!("building\n{before}{header}\n{body}\n{footer}{after}\ndone");
             assert_eq!(mask(&log), "building\n[withheld]\ndone", "{before}…{after}");
         }
+    }
+
+    /// gitleaks' rule ends a block at the next `KEY-----`: after a header that stands alone, the next block's own.
+    #[test]
+    fn a_key_block_goes_whole_after_a_header_that_stands_alone() {
+        let [header, body, footer] = pem();
+        let between = "src/keys.rs: 12 places read a key, none of them writes one\n".repeat(2);
+        let log = format!("building\ngrep '{header}' src\n{between}{header}\n{body}\n{footer}\ndone");
+        assert_eq!(mask(&log), "building\n[withheld]\ndone");
     }
 
     #[test]

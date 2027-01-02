@@ -20,8 +20,8 @@ had no room for:
 | Output | it is longer than `STEP_TEXT` | a file's change: the file and git have it |
 | Arguments | the entry cut one, as [an approval card](../chat-messages/approval-cards.md) shows them (`tool_input::whole`, 64 KB) | an edit's, and a command its step's title has whole |
 
-- At most 100,000 bytes a text. Past that its start and its end, half each, with how many bytes are missing between
-  them in the text and in `left_out`.
+- At most 100,000 bytes a text, counted with its secrets hidden. Past that its start and its end, half each, with how
+  many bytes are missing between them in the text and in `left_out`.
 - An update after the end (work in the background) replaces the text, and a short one removes it.
 - **A restart in the middle of a step.** The agent goes on, and doesn't say again what it told the host before. So the
   arguments are written as they come, and what a step printed so far as the host stops. A crash leaves no time for that:
@@ -40,9 +40,10 @@ had no room for:
 - **A script that may have called one of those** (OpenCode's Code Mode), read from its code.
 - **A workflow's log**, which no agent can look up.
 - **Secrets.** A line with a key, a token or a password reads `[withheld]` (`codync_mem::secrets::mask`), a key block
-  as one, with what shares its lines. Around a cut, a secret is looked for 16 KB further, as half of one is none any
-  rule knows. An argument with a credential's name reads `••••`. Card numbers stay: one timestamp in ten passes their
-  checksum, and logs are full of them.
+  as one, with what shares its lines. Half a secret is none any rule knows, so around the cut of an output one is looked
+  for 16 KB further, and in arguments before they are cut. A password that one end of a long output names is hidden at
+  the other too; one named only in what isn't kept isn't known. An argument with a credential's name reads `••••`. Card
+  numbers stay: one timestamp in ten passes their checksum, and logs are full of them.
 
 ## Where, and how long
 

@@ -170,3 +170,24 @@ test('draft text moves out of localStorage and keeps saving when its writes fail
     await browser.close()
   }
 })
+
+test('the open window lets a fresh demo replace its draft stores', async () => {
+  const { browser, page } = await attach()
+  try {
+    await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).map((db) => db.name ?? '')))
+      .toEqual(expect.arrayContaining(['codync-draft-files', 'codync-draft-texts']))
+    await page.evaluate(() => {
+      document.body.dataset.draftStores = 'pending'
+      let left = 2
+      for (const name of ['codync-draft-files', 'codync-draft-texts']) {
+        const deleting = indexedDB.deleteDatabase(name)
+        deleting.onerror = () => { document.body.dataset.draftStores = 'error' }
+        deleting.onsuccess = () => { if (--left === 0) document.body.dataset.draftStores = 'deleted' }
+      }
+    })
+    await expect.poll(() => page.evaluate(() => document.body.dataset.draftStores)).toBe('deleted')
+  } finally {
+    await page.reload().catch(() => {})
+    await browser.close()
+  }
+})

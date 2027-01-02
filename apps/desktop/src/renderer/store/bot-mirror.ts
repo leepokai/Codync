@@ -201,13 +201,19 @@ export class BotMirror extends Observable {
     this.computer = computer
     const scope = JSON.stringify([contextId, computer.id])
     let draftSaveFailed = false
+    let draftRestoreFailed = false
     this.composerDrafts = new ComposerDrafts(localStorage, `codync-drafts-v1-${scope}`, () => {
       if (!draftSaveFailed) {
         draftSaveFailed = true
         analytics.track({ event: 'draft_text_save_failed' })
       }
       this.setError(trNow("Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it."))
-    }, indexedDbTextShelf(scope))
+    }, indexedDbTextShelf(scope), () => {
+      if (!draftRestoreFailed) {
+        draftRestoreFailed = true
+        analytics.track({ event: 'draft_text_restore_failed' })
+      }
+    })
     this.draftFiles = new DraftFiles(indexedDbShelf(scope),
       (files) => analytics.track({ event: 'draft_files_restore_failed', files }),
       () => this.setError(trNow("Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.")))

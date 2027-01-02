@@ -146,3 +146,91 @@ test('a bot removed before saved drafts arrive stays removed from the shelf', as
   assert.equal(drafts.get('bot'), '')
   assert.deepEqual([...shelf.data.keys()], ['other'])
 })
+
+test('writes queued before retirement do not overwrite a reopened draft', async () => {
+  const disk = storage()
+  const data = new Map<string, string>()
+  let loads = 0
+  let releaseFirst = () => {}
+  const firstLoad = new Promise<void>((resolve) => { releaseFirst = resolve })
+  const shelf = {
+    data,
+    load: async () => {
+      if (++loads === 1) await firstLoad
+      return [...data]
+    },
+    put: async (draft: string, text: string) => { data.set(draft, text) },
+    delete: async (draft: string) => { data.delete(draft) },
+  }
+  const previous = new ComposerDrafts(disk, 'drafts', undefined, shelf)
+  previous.set('bot', 'old text')
+  previous.retire()
+  const current = new ComposerDrafts(disk, 'drafts', undefined, shelf)
+  current.set('bot', 'new text')
+  await flush()
+  releaseFirst()
+  await flush()
+  assert.equal(data.get('bot'), 'new text')
+})
+
+test('a draft cleared before its legacy record can move does not come back', async () => {
+  const disk = storage()
+  disk.setItem('drafts', JSON.stringify([['bot', 'legacy']]))
+  const data = new Map<string, string>()
+  let broken = true
+  const shelf = {
+    data,
+    load: async () => {
+      if (broken) throw new Error('cannot read')
+      return [...data]
+    },
+    put: async (draft: string, text: string) => { data.set(draft, text) },
+    delete: async (draft: string) => { data.delete(draft) },
+  }
+  const first = new ComposerDrafts(disk, 'drafts', undefined, shelf)
+  await first.ready
+  first.set('bot', '')
+  await flush()
+  assert.equal(data.get('bot'), '')
+  broken = false
+  const reopened = new ComposerDrafts(disk, 'drafts', undefined, shelf)
+  await reopened.ready
+  assert.equal(reopened.get('bot'), '')
+  assert.equal(disk.getItem('drafts'), null)
+})
+
+test('a shelf read failure is not counted as a save failure', async () => {
+  let saves = 0
+  let restores = 0
+  const shelf = {
+    load: async (): Promise<Array<[string, unknown]>> => { throw new Error('cannot read') },
+    put: async () => {},
+    delete: async () => {},
+  }
+  const drafts = new ComposerDrafts(storage(), 'drafts', () => saves++, shelf, () => restores++)
+  await drafts.ready
+  assert.equal(saves, 0)
+  assert.equal(restores, 1)
+})
+
+test('a draft typed before retirement is still kept', async () => {
+  const data = new Map<string, string>()
+  let loads = 0
+  let releaseFirst = () => {}
+  const firstLoad = new Promise<void>((resolve) => { releaseFirst = resolve })
+  const shelf = {
+    data,
+    load: async () => {
+      if (++loads === 1) await firstLoad
+      return [...data]
+    },
+    put: async (draft: string, text: string) => { data.set(draft, text) },
+    delete: async (draft: string) => { data.delete(draft) },
+  }
+  const drafts = new ComposerDrafts(storage(), 'drafts', undefined, shelf)
+  drafts.set('bot', 'typed before closing')
+  drafts.retire()
+  releaseFirst()
+  await flush()
+  assert.equal(data.get('bot'), 'typed before closing')
+})

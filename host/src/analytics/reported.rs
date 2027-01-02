@@ -62,6 +62,8 @@ pub enum Reported {
         /// How many of its files were left out (0: the whole store of kept files couldn't be read).
         files: u32,
     },
+    /// Saved draft texts couldn't be read at start, once per computer and run; never the texts.
+    DraftTextRestoreFailed,
     /// A draft's text couldn't be kept on this device, once per computer and run; never the text.
     DraftTextSaveFailed,
     /// ⌘V attached files to a desktop message box, with the phones' fields. `text` only on a paste with text too:
@@ -1828,6 +1830,7 @@ mod tests {
             (json!({"event": "host_login_start_failed", "app": "desktop", "on": false}), Event::HostLoginStartFailed),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
+            (json!({"event": "draft_text_restore_failed", "app": "desktop"}), Event::DraftTextRestoreFailed),
             (json!({"event": "draft_text_save_failed", "app": "desktop"}), Event::DraftTextSaveFailed),
             (
                 json!({"event": "composer_files_pasted", "app": "desktop", "from": "field", "files": 1,

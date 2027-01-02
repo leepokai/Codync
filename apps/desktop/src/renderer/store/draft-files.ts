@@ -126,10 +126,12 @@ function committed(tx: IDBTransaction): Promise<void> {
   })
 }
 
-function openDraftDatabase(database: string, table: string) {
+async function openDraftDatabase(database: string, table: string) {
   const opening = indexedDB.open(database, 1)
   opening.onupgradeneeded = () => { opening.result.createObjectStore(table) }
-  return request(opening)
+  const db = await request(opening)
+  db.onversionchange = () => db.close()
+  return db
 }
 
 function objectStoreShelf(database: string, scope: string, table: string) {

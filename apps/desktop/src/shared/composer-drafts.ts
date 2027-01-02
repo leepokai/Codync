@@ -13,6 +13,16 @@ export interface ComposerDraftShelf {
   delete(draft: string): Promise<void>
 }
 
+const queues = new Map<string, Promise<void>>()
+
+function queued<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const run = (queues.get(key) ?? Promise.resolve()).then(work)
+  const idle = run.then(() => {}, () => {})
+  queues.set(key, idle)
+  void idle.then(() => { if (queues.get(key) === idle) queues.delete(key) })
+  return run
+}
+
 /** Text belongs to a chat, independent of a mounted editor or transcript cache. */
 export class ComposerDrafts {
   private values = new Map<string, string>()
@@ -22,28 +32,30 @@ export class ComposerDrafts {
   /** Drafts edited or emptied before the saved ones arrived: those stay as the edit left them. */
   private touched = new Set<string>()
   private legacyRows: Array<[string, string]> = []
-  private legacySaved = false
+  private legacyPending = false
 
   private storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
   private key: string
   private onSaveError?: () => void
+  private onRestoreError?: () => void
   private shelf: ComposerDraftShelf | null
   readonly ready: Promise<void>
-  private writes: Promise<void>
 
   constructor(
     storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
     key: string,
     onSaveError?: () => void,
     shelf: ComposerDraftShelf | null = null,
+    onRestoreError?: () => void,
   ) {
     this.storage = storage
     this.key = key
     this.onSaveError = onSaveError
+    this.onRestoreError = onRestoreError
     this.shelf = shelf
     try {
       const raw = storage.getItem(key)
-      this.legacySaved = raw !== null
+      this.legacyPending = raw !== null
       const saved: unknown = JSON.parse(raw ?? 'null')
       if (Array.isArray(saved)) {
         for (const row of saved) {
@@ -58,8 +70,7 @@ export class ComposerDrafts {
       }
     // eslint-disable-next-line no-restricted-syntax -- a damaged or unavailable store must not prevent typing
     } catch {}
-    this.ready = shelf ? this.restore(shelf) : Promise.resolve()
-    this.writes = this.ready
+    this.ready = shelf ? queued(key, () => this.restore(shelf)) : Promise.resolve()
   }
 
   private async restore(shelf: ComposerDraftShelf) {
@@ -67,20 +78,22 @@ export class ComposerDrafts {
     try {
       rows = await shelf.load()
     } catch {
-      this.onSaveError?.()
+      this.onRestoreError?.()
       return
     }
     if (this.retired) return
     const savedDrafts = new Set<string>()
     for (const [draft, saved] of rows) {
-      if (typeof saved !== 'string' || !saved) continue
       savedDrafts.add(draft)
-      if (!this.touched.has(draft)) this.values.set(draft, saved)
+      if (this.touched.has(draft)) continue
+      if (typeof saved === 'string' && saved) this.values.set(draft, saved)
+      else this.values.delete(draft)
     }
     this.notify()
-    if (!this.legacySaved) return
+    if (!this.legacyPending) return
     try {
       for (const [draft, legacy] of this.legacyRows) {
+        if (this.retired) return
         if (this.touched.has(draft) || savedDrafts.has(draft)) continue
         await shelf.put(draft, legacy)
       }
@@ -88,7 +101,11 @@ export class ComposerDrafts {
       this.onSaveError?.()
       return
     }
-    try { this.storage.removeItem(this.key) } catch { this.onSaveError?.() }
+    if (this.retired) return
+    try {
+      this.storage.removeItem(this.key)
+      this.legacyPending = false
+    } catch { this.onSaveError?.() }
   }
 
   subscribe = (listener: () => void) => {
@@ -154,9 +171,11 @@ export class ComposerDrafts {
     const shelf = this.shelf
     if (shelf) {
       const text = this.values.get(draft)
-      this.writes = this.writes.then(async () => {
-        if (text === undefined) await shelf.delete(draft)
-        else await shelf.put(draft, text)
+      void queued(this.key, async () => {
+        if (text === undefined) {
+          if (this.legacyPending) await shelf.put(draft, '')
+          else await shelf.delete(draft)
+        } else await shelf.put(draft, text)
       }).catch(() => { this.onSaveError?.() })
     } else {
       try { this.storage.setItem(this.key, JSON.stringify([...this.values])) } catch { this.onSaveError?.() }

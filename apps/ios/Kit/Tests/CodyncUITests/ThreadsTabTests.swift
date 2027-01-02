@@ -105,6 +105,33 @@ private func task(_ id: String, _ status: String = "done", thread: Bool = true, 
         #expect(phone.page == "t1")
     }
 
+    @Test func aNewThreadHasItsPageBeforeTheComputerAnswers() async throws {
+        let phone = Phone()
+        defer { phone.close() }
+        await phone.connect(task("t1"))
+        phone.relaunch()
+        let roster = [try #require(phone.accounts.item(phone.computer.id, botId: "b1"))]
+        #expect(phone.store.hello == nil)
+        #expect(phone.accounts.threadBots(in: roster).map(\.ref.botId) == ["b1"])
+        // One that can't start threads says so.
+        await phone.remote.setHello(#"{"hostId":"h1","name":"Mac","version":"3.0.0","os":"macos","backends":[],"rev":0}"#)
+        #expect(await until { phone.store.hello != nil })
+        #expect(phone.accounts.threadBots(in: roster).isEmpty)
+    }
+
+    /// It stays as it was last seen while it shows, and the launch after that knows.
+    @Test func aThreadDroppedWhileThePhoneWasAwayMakesWayAtTheNextLaunch() async throws {
+        let phone = Phone()
+        defer { phone.close() }
+        await phone.connect(task("t1"), task("t2"))
+        try phone.show("t1")
+        phone.relaunch()
+        await phone.connect(task("t2"))
+        #expect(phone.page == "t1")
+        phone.relaunch()
+        #expect(phone.page == "awaited")
+    }
+
     @Test func aThreadThatIsGoneMakesWayForANewOne() async throws {
         let phone = Phone(last: .task("gone"))
         defer { phone.close() }

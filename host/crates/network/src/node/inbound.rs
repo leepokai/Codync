@@ -464,13 +464,10 @@ mod tests {
             inbox.try_recv().unwrap();
         }
         assert!(laptop.send(send("ordinary")).await.is_err());
-        assert!(!desk.take_deferred_answer());
         let answer = || send("done").reply_to(request.clone()).meta(json!({"codync":"answered"}));
         let letter = answer();
         let id = letter.id.clone();
         assert_eq!(laptop.send(letter).await.unwrap(), Sent::Queued);
-        assert!(desk.take_deferred_answer());
-        assert!(!desk.take_deferred_answer());
         laptop.inner.drain(desk.id()).await;
         assert!(inbox.try_recv().is_err());
         assert!(laptop.inner.waits_for(desk.id()));

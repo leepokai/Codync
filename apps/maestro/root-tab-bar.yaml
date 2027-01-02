@@ -24,15 +24,19 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar
-# A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does.
-- swipe:
-    start: 30%, 40%
-    end: 85%, 40%
-    duration: 300
-- extendedWaitUntil:
-    visible:
-      id: "close-drawer"
-    timeout: 10000
+# A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does. On a busy emulator its
+# first move can come so late that it is a hold: then once more.
+- retry:
+    maxRetries: 2
+    commands:
+      - swipe:
+          start: 30%, 40%
+          end: 85%, 40%
+          duration: 300
+      - extendedWaitUntil:
+          visible:
+            id: "close-drawer"
+          timeout: 10000
 - takeScreenshot: root-tab-bar-swiped-open
 - runFlow: subflows/close-drawer.yaml
 - assertVisible: "Ask ${output.bot.name}"

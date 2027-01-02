@@ -9,7 +9,8 @@ use crate::analytics::{self, NetworkStage};
 use crate::hub::Hub;
 use crate::remote::own_computers;
 use anyhow::Result;
-use codync_network::PeerOffer;
+use codync_network::{Peer, PeerOffer};
+use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 
 /// kv: what the members of the network with this id offer.
@@ -65,17 +66,14 @@ pub fn drop_network(hub: &Hub, network: &str) -> Result<()> {
     hub.store.kv_delete(&row(network))
 }
 
-/// Counts, once in a run of this host, that the user was shown none of the bots of a computer of theirs, as it is away
-/// and nothing is known of it: what keeping the offers prevents.
-pub fn count_unknown(hub: &Hub) {
-    let unknown = |slot: &Slot| {
-        let known = slot.node.peer_offers();
-        let away = slot.node.directory().into_iter().filter(|peer| !peer.me && !peer.online);
-        away.filter(|peer| known.iter().all(|offer| offer.id != peer.id))
-            .filter(|peer| own_computers::is_own(hub, &peer.id.to_string()))
-            .count()
-    };
-    let computers: usize = hub.network.slots().iter().map(unknown).sum();
+/// Counts, once in a run of this host, that the user was shown none of the bots of a computer of theirs among `listed`,
+/// as it is away and nothing is known of it: what keeping the offers prevents.
+pub fn count_unknown(hub: &Hub, listed: &[Peer]) {
+    let known: HashSet<_> =
+        hub.network.slots().iter().flat_map(|slot| slot.node.peer_offers()).map(|offer| offer.id).collect();
+    let unknown =
+        |peer: &&Peer| !peer.online && !known.contains(&peer.id) && own_computers::is_own(hub, &peer.id.to_string());
+    let computers = listed.iter().filter(unknown).count();
     if computers > 0 && !hub.network.counted_unknown.swap(true, Ordering::Relaxed) {
         analytics::network_bots_unknown(hub, computers);
     }
@@ -195,10 +193,11 @@ mod tests {
     #[tokio::test]
     async fn a_computer_nothing_is_known_of_is_counted_once_a_run() {
         let home = Home::restarted().await;
-        count_unknown(&home.hub);
+        let list = || count_unknown(&home.hub, &home.node().directory());
+        list();
         home.node().set_peer_offers(vec![]);
-        count_unknown(&home.hub);
-        count_unknown(&home.hub);
+        list();
+        list();
         let sent = analytics::tests::drained(&home.hub);
         let counted: Vec<_> = sent.iter().filter(|event| event["event"] == "network_bots_unknown").collect();
         assert_eq!(counted.len(), 1, "{sent:?}");

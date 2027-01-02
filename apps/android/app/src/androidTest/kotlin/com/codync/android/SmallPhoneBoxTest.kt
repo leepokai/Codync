@@ -135,7 +135,7 @@ class SmallPhoneBoxTest {
                         if (artifact == null) GLASS_HEADER_HEIGHT else SCREEN_HEADER_HEIGHT
                     Box(Modifier.size(360.dp, height).consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.ime))) {
                         when {
-                            thread != null -> ThreadChat(bot, thread.id, state, store, tabs = null, openDetails = null, openArtifact = {},
+                            thread != null -> ThreadChat(bot, thread.id, state, store, tabs = ChatOnTabs({}), openDetails = null, openArtifact = {},
                                 openThread = {}, back = {})
                             artifact != null -> ArtifactViewer(OpenArtifact(bot.id, artifact.id, artifact.title, artifact.entryId), bot, state, store) {}
                             else -> ChatScreen(state, store, {})

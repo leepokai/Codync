@@ -212,6 +212,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case drawerUsed(DrawerList, DrawerOpening, DrawerEnd)
     /// A finger slid along the row of tabs: whether another tab was picked as it lifted, and how the iPhone drew the lens.
     case tabsSlid(picked: Bool, lens: TabLens)
+    /// The model panel was opened from a message box at rest, where the model's button doesn't show: by what.
+    case messageBoxModelOpened(MessageBoxModel)
+    /// What was opened from a message box that was written in closed: whether the writing went on.
+    case messageBoxReturned(writing: Bool)
     /// A new thread was asked for: where.
     case newThreadOpened(NewThreadPlace)
     /// The thread the Threads tab was to show isn't on its computer any more: where it came from.
@@ -390,6 +394,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum DrawerEnd: String, Sendable { case row, new, closed, left }
     /// `settings`: Reduce Transparency is on; `compiling`, `failed`: no shader yet, or none at all.
     public enum TabLens: String, Sendable { case drawn, settings, compiling, failed }
+    /// `fallback`: the ↪ on its row; `action`: VoiceOver's action on the box.
+    public enum MessageBoxModel: String, Sendable { case fallback, action }
     /// `drawer`: the + over the thread list; `tab`: a second tap on the Threads tab.
     public enum NewThreadPlace: String, Sendable { case drawer, tab }
     /// `launch`: the one shown last; `notification`: a tapped one's.
@@ -691,6 +697,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .computerHeadingTapped: "computer_heading_tapped"
         case .drawerUsed: "drawer_used"
         case .tabsSlid: "tabs_slid"
+        case .messageBoxModelOpened: "message_box_model_opened"
+        case .messageBoxReturned: "message_box_returned"
         case .newThreadOpened: "new_thread_opened"
         case .threadGone: "thread_gone"
         case .moreSearched: "more_searched"
@@ -729,6 +737,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .drawerUsed(list, by, ended):
             return ["list": .string(list.rawValue), "by": .string(by.rawValue), "ended": .string(ended.rawValue)]
+        case let .messageBoxModelOpened(by): return ["by": .string(by.rawValue)]
+        case let .messageBoxReturned(writing): return ["writing": .bool(writing)]
         case let .tabsSlid(picked, lens): return ["picked": .bool(picked), "lens": .string(lens.rawValue)]
         case let .newThreadOpened(by): return ["by": .string(by.rawValue)]
         case let .threadGone(from): return ["from": .string(from.rawValue)]

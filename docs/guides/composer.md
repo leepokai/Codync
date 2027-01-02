@@ -10,12 +10,18 @@ the client.
 
 ## Contents
 
+- [The box](#the-box)
 - [Text and keyboard](#text-and-keyboard)
 - [Attachments](#attachments)
 - [Queued messages](#queued-messages)
 - [On a small phone](#on-a-small-phone)
 - [Draft lifetime](#draft-lifetime)
 - [Verification](#verification)
+
+## The box
+
+The desktop's and the terminal's box always has its two rows: the field, and under it the buttons. A phone's has one at rest and
+two while it is written in, and what was opened from it holds it as it is: [the box on the phones](composer/phone-box.md).
 
 ## Text and keyboard
 
@@ -34,12 +40,6 @@ the client.
   [every desktop text field](../design/ui-conventions.md#text-fields-right-click-menu-desktop).
 - The call, send, stop and interrupt actions share one button. Its symbol and
   colors transition without replacing the button or losing keyboard focus.
-  On the phones Call is wider than the others, so a chat's box, a group's too, keeps
-  Call's room whichever shows: the microphone and its engine menu stay where they are
-  when a reply ends, and a tap meant for them never starts a call. That menu takes a tap
-  up to the end of the capsule it shares with the microphone. The boxes that never call
-  (a thread's, a new thread's, an artifact's) keep no such room, and the desktop's four
-  are one size.
 - **A press meant for Stop never starts a call.** The button turns into Call under the finger when a reply ends, so
   Call takes a press only once it has been there for 500 ms, and only one that began on it: a press that began on Stop
   does nothing when it is let go, however long it was held, also when it slid off the button and back. The same after Send and Interrupt, so the second tap of a
@@ -247,7 +247,7 @@ size.
 `ComposerRowTests.swift` on the iPhone and `ComposerRowTest.kt` on Android (instrumented) lay out the real box and change
 its button from Stop to Call, Send and back: the microphone and its engine menu must not move, and an artifact's box must
 keep no room for Call. Android's also taps the capsule's end, over a layer that takes taps as the chat behind the box
-does, and the menu must open.
+does, and the menu must open. Both check the box's one and two rows, and that a new thread's never gets a second.
 
 The guard's own tests move its clock (`call-guard.test.ts`, `CallGuardTests.swift`, `CallGuardTest.kt`). On the real box,
 `StopBecomesCallTest.kt` (Android, instrumented) and the desktop's `e2e/stop-becomes-call.spec.ts` hold the button down

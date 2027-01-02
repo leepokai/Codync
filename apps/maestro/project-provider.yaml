@@ -56,6 +56,7 @@ tags:
 - assertVisible: "Linked"
 - takeScreenshot: project-provider-linked
 - tapOn: "Close details"
+- runFlow: subflows/open-box.yaml
 - tapOn: "Model"
 - runFlow: subflows/model-panel-shown.yaml
 - runFlow:
@@ -72,8 +73,8 @@ tags:
 # Case-sensitive (Maestro matches text ignoring case): the field's own label, "Search or enter a model ID", would match.
 - tapOn: "(?-i).*Model ID"
 - runFlow: subflows/model-panel-close.yaml
-- assertVisible: "company/coder"
 - tapOn: "Ask .*"
+- assertVisible: "company/coder"
 - inputText: "And now"
 - tapOn: "Send"
 - extendedWaitUntil:

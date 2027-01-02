@@ -1,17 +1,23 @@
 package com.codync.android
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -125,6 +131,8 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     val starting = startThreadKey(choice.botId) in box.busy
     val ready = (bot != null || plain != null && agent.login.backend.isNotEmpty()) && !starting
     var choosingModel by remember { mutableStateOf(false) }
+    val opening = remember { BoxOpening() }
+    OpensForBox(choosingModel, opening) { choosingModel = true }
     var failure by remember { mutableStateOf<String?>(null) }
     var composerHeight by remember { mutableIntStateOf(0) }
     var callHeight by remember { mutableIntStateOf(0) }
@@ -138,15 +146,20 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(top + GLASS_HEADER_HEIGHT)
                 .overTabs(tabs.room)) {
                 tabs.requests()
-                BoxPillRow {
-                    NewThreadWho(bot, offered, plains, choice, !starting, ::choose)
-                    if (bot != null || plain != null) {
-                        NewThreadWhere(plains, bot?.bot, box, store, choice, !starting, ::choose)
-                        NewThreadModel(box, store, shown, !starting) { choosingModel = true }
-                    }
+                // Also while words wait: nobody sends them without seeing the folder.
+                AnimatedVisibility(opening.isOpen || hasWords, enter = fadeIn(Motion.fade()) + expandVertically(Motion.layoutSize),
+                    exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
+                    CompositionLocalProvider(LocalBoxOpening provides opening) { BoxPillRow {
+                        NewThreadWho(bot, offered, plains, choice, !starting, ::choose)
+                        if (bot != null || plain != null) NewThreadWhere(plains, bot?.bot, box, store, choice, !starting, ::choose)
+                    } }
                 }
-                ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, accessory = {}, placeholder = tr("What should it work on?"), ready = ready,
-                    modifier = Modifier.weight(1f, fill = false), typing = typing, typed = typed) { message, _ ->
+                ThreadComposer(box, store, NEW_THREAD_DRAFT, takesFiles = false, placeholder = tr("What should it work on?"), ready = ready,
+                    modifier = Modifier.weight(1f, fill = false), typing = typing, typed = typed, opening = opening,
+                    accessory = { written -> if (bot != null || plain != null) Box(Modifier.weight(1f, fill = false).waits(written)) {
+                        NewThreadModel(box, store, shown, !starting) { choosingModel = true }
+                    } },
+                    running = BoxModel(modelChipName(box, store, shown.login, shown.model) ?: tr("Default"))) { message, _ ->
                     failure = null
                     val setup = if (choice.botId == null) ThreadSetup.plain(agent.login, choice.cwd ?: box.plainThreadFolder, agent.model.id, agent.model.options, approval)
                         else bot?.bot?.setup(choice, box.placesThreads)

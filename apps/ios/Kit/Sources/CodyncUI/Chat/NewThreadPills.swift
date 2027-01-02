@@ -90,6 +90,7 @@ struct NewThreadWhere: View {
             }
             .environment(box)
         }
+        .holdsBox(browsing)
     }
 
     private var fallback: String? { bot?.threadFolder ?? box.plainThreadFolder }
@@ -178,7 +179,7 @@ struct NewThreadWhere: View {
     }
 }
 
-/// What a new thread runs on: its agent's logo and the model, which open the model panel.
+/// What a new thread runs on, in its box's row as a chat's (`ModelChip`): its agent's logo and the model, which open the model panel.
 struct NewThreadModel<Panel: View>: View {
     let box: BotStore
     let shown: ThreadPick
@@ -186,13 +187,14 @@ struct NewThreadModel<Panel: View>: View {
     @State private var choosing = false
 
     var body: some View {
-        BoxPill { choosing = true } label: {
-            AgentIcon(registry: box.agentRegistry(shown.login.backend), size: 16)
-            Text(box.chipName(shown))
+        Button { choosing = true } label: {
+            RunChipLabel(registry: box.agentRegistry(shown.login.backend), account: box.accountName(shown.login), model: box.chipName(shown), run: nil)
         }
+        .buttonStyle(PressScale())
         .readsModelName(of: shown, from: box)
         .accessibilityLabel(L10n.tr("Model"))
         .accessibilityValue(box.chipName(shown))
         .codyncSheet(isPresented: $choosing) { panel().environment(box) }
+        .opensForBox($choosing)
     }
 }

@@ -24,6 +24,8 @@ public struct NewThreadView: View {
     @State private var sending = false
     /// Whether the intro has room, once that is known.
     @State private var introFits: Bool?
+    /// Whether the box is written in: its choices stand over it then.
+    @State private var opening = BoxOpening()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(bots: [RosterItem], plains: [BotStore], typing: Binding<Bool>) {
@@ -128,18 +130,25 @@ public struct NewThreadView: View {
     /// Its choices over the chat's composer, and why it didn't go.
     @ViewBuilder private var footer: some View {
         if let choice, let box {
-            VStack(alignment: .leading, spacing: Space.s8) {
+            VStack(alignment: .leading, spacing: 0) {
                 BoxPillRow {
                     NewThreadWho(bot: bot?.bot, bots: offered, plains: plains, choice: choice, choose: choose)
                     if choice.botId == nil || bot != nil {
                         NewThreadWhere(plains: plains, bot: bot?.bot, box: box, choice: choice, choose: choose)
-                        NewThreadModel(box: box, shown: botRunsOn ?? agent) { modelPanel(on: box) }
                     }
                 }
                 .disabled(sending)
+                .padding(.bottom, Space.s8)
+                // Kept while it doesn't show: what a pill opened stays open.
+                .frame(height: opening.showsChoices ? nil : 0, alignment: .bottom)
+                .allowsHitTesting(opening.showsChoices)
+                .accessibilityHidden(!opening.showsChoices)
+                .animation(Motion.fade) { $0.opacity(opening.showsChoices ? 1 : 0) }
                 Composer(botId: choice.botId ?? "", replyingTo: .constant(nil),
                          start: ComposerStart(draftKey: BotStore.newThreadDraft, ready: bot != nil || (plain != nil && !agent.login.backend.isEmpty),
-                                              takesKeyboard: $typing, send: send),
+                                              takesKeyboard: $typing, modelName: box.chipName(botRunsOn ?? agent),
+                                              modelButton: AnyView(NewThreadModel(box: box, shown: botRunsOn ?? agent) { modelPanel(on: box) }),
+                                              opening: opening, send: send),
                          bottom: Space.s8)
                     .environment(box)
                 if let error {
@@ -148,9 +157,10 @@ public struct NewThreadView: View {
                         .foregroundStyle(Palette.danger)
                         .textSelection(.enabled)
                         .padding(.horizontal, Space.s24)
-                        .padding(.bottom, Space.s8)
+                        .padding(.vertical, Space.s8)
                 }
             }
+            .environment(\.boxOpening, opening)
         }
     }
 

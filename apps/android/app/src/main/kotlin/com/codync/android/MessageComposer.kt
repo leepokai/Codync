@@ -9,17 +9,18 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -31,10 +32,13 @@ import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,7 +48,9 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +65,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -71,16 +77,20 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
-import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 
 /**
@@ -222,6 +232,14 @@ import kotlinx.coroutines.launch
     // The camera card (+ → Camera) in the box's place; another chat's box never opens on it.
     var camera by remember(draftKey) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
+    val opening = remember(draftKey) { BoxOpening() }
+    FollowsWriting(opening, focused, focus)
+    val shape = ComposerShape.of(opening.isOpen || about != null, empty = typed.isEmpty(), dictating = dictation.busy)
+    HoldsBox(dictation.needsKey, opening)
+    val running = if (bot.kind == "group") null else BoxModel(modelChipName(state, store, bot.chatPick.login, bot.chatPick.model) ?: tr("Default"),
+        recovered = bot.agentStep.takeIf { about == null }?.headBack)
+    CompositionLocalProvider(LocalBoxOpening provides opening) {
     BoxUnderLists(modifier) {
     QueuedMessages(queued, state, store, Modifier.padding(horizontal = Space.s16), edit = { store.recallQueued(it, draftKey) })
     CommandListSlot(commands, state, ::run)
@@ -230,9 +248,7 @@ import kotlinx.coroutines.launch
         MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = Space.s16))
     }
     BoxOrCamera(camera, store, draftKey, { camera = false }) {
-    // It grows and shrinks at its top: the row at its end stays under a finger.
-    Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).boxGlass(about)
-        .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize, Alignment.BottomStart)) {
+    BoxGlass(shape, flash, about) {
         // Each quote keeps its own bar through the transition, so a cancelled one fades out with its text.
         AnimatedContent(replyTo?.text?.takeIf { about == null }, transitionSpec = { fadeIn(Motion.fade()) togetherWith fadeOut(Motion.fade()) },
             label = "Reply") { quote ->
@@ -242,15 +258,17 @@ import kotlinx.coroutines.launch
             }
         }
         DraftFiles(files, store, draftKey)
-        ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing, calls = calls.takeIf { about == null },
-            marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
+        ComposerInput(text, placeholder, trailing, canSend, shape, opening, { focused = it }, enabled = !queuing, running = running, calls = calls.takeIf { about == null },
+            marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) }, field = Modifier.contentReceiver(receiver), focus = focus,
             fold = about?.let { { fold(ArtifactBoxToggle.Button) } },
-            dictating = dictation.busy, bar = { DictationBar(dictation, 34.dp) },
+            // At rest the words have the + before them, and the microphone and the call button after.
+            beside = PaddingValues(start = ComposerRow.button, end = ComposerRow.button + Space.s8 + ComposerRow.call),
+            dictating = dictation.busy, bar = { DictationBar(dictation, ComposerRow.button) },
             leading = { AddFilesButton(store, draftKey, enabled = !queuing, camera = { dictation.stop(); focusManager.clearFocus(); camera = true },
-                plan = fillPlan, planHeldBack = bot.planUnavailable != null) }, accessory = {
+                plan = fillPlan, planHeldBack = bot.planUnavailable != null) }, accessory = { written ->
             // A bot's own chat: a group's bots each run on their own.
-            if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }
-            DictationButton(dictation, store, dictationService, 34.dp, { current() }) { change -> show(change(current())) }
+            if (bot.kind != "group") Box(Modifier.weight(1f, fill = false).waits(written)) { ModelChip(bot, state, store) }
+            DictationButton(dictation, store, dictationService, ComposerRow.button, Modifier.waits(written), { current() }) { change -> show(change(current())) }
         }) {
             when (trailing) {
                 ComposerButton.Interrupt -> onInterrupt?.invoke()
@@ -260,6 +278,7 @@ import kotlinx.coroutines.launch
                 ComposerButton.Send -> send()
             }
         }
+    }
     }
     }
     }
@@ -273,13 +292,15 @@ import kotlinx.coroutines.launch
  * while the thread is [working], an empty box's button is Stop ([stop]). Send waits while the box isn't [ready]; [send]
  * empties the box when it calls its second argument. [bot]: the thread's bot, whose skills and agent commands a `/` lists and
  * the box draws as capsules, as the chat's box does (not `/side`, `/new` or `/plan`, the bot's own chat's); a new thread's box has none.
- * [typing]: the box is to take the keyboard, once; [typed] hears that it did.
+ * [typing]: the box is to take the keyboard, once; [typed] hears that it did. [opening]: a new thread's page has its choices
+ * over the box as that says. [running]: what it runs on, said at rest.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun ThreadComposer(state: AppState, store: AppStore, draftKey: String, takesFiles: Boolean, queued: List<Entry> = emptyList(),
-    steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {}, accessory: @Composable RowScope.() -> Unit,
-    placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null, modifier: Modifier = Modifier, typing: Boolean = false,
-    typed: () -> Unit = {}, send: (String, clear: () -> Unit) -> Unit) {
+    steer: (Entry) -> Unit = {}, remove: (Entry) -> Unit = {}, edit: ((Entry) -> Unit)? = null, working: Boolean = false, stop: () -> Unit = {},
+    accessory: @Composable RowScope.(written: () -> Float) -> Unit = {}, placeholder: String = tr("Message this thread"), ready: Boolean = true, bot: Bot? = null,
+    modifier: Modifier = Modifier, typing: Boolean = false, typed: () -> Unit = {}, opening: BoxOpening = remember(draftKey) { BoxOpening() }, running: BoxModel? = null,
+    send: (String, clear: () -> Unit) -> Unit) {
     val text = rememberTextFieldState(initialText = state.drafts[draftKey]?.text.orEmpty())
     val focus = remember { FocusRequester() }
     LaunchedEffect(typing) {
@@ -305,20 +326,24 @@ import kotlinx.coroutines.launch
     val files = state.drafts[draftKey]?.files.orEmpty()
     val importing = "attachments" in state.busy
     val canSend = (text.text.isNotBlank() || files.isNotEmpty()) && !importing && ready && state.actualConnection is LinkState.Ready
+    CompositionLocalProvider(LocalBoxOpening provides opening) {
     BoxUnderLists(modifier) {
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = Space.s16), steer, remove, edit)
         CommandListSlot(commands, state) { text.fillCommand(it.name) }
         val flash = recallFlash(state.lastRecall, draftKey) { text.setTextAndPlaceCursorAtEnd(state.drafts[draftKey]?.text.orEmpty()) }
         var camera by remember(draftKey) { mutableStateOf(false) }
         val focusManager = LocalFocusManager.current
+        var focused by remember { mutableStateOf(false) }
+        FollowsWriting(opening, focused, focus)
+        val shape = ComposerShape.of(opening.isOpen)
         BoxOrCamera(camera, store, draftKey, { camera = false }) {
-        Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).glass(RoundedRectangle(Radius.xl))
-            .recallOutline(flash, Radius.xl).animateContentSize(Motion.layoutSize, Alignment.BottomStart)) {
+        BoxGlass(shape, flash) {
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) ComposerButton.Stop else ComposerButton.Send
-            ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
-                overMessages = draftKey != NEW_THREAD_DRAFT,
-                field = Modifier.focusRequester(focus).semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
+            ComposerInput(text, placeholder, trailing, canSend, shape, opening, { focused = it }, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
+                overMessages = draftKey != NEW_THREAD_DRAFT, focus = focus, running = running,
+                field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
+                beside = PaddingValues(start = if (takesFiles) ComposerRow.button else 0.dp, end = ComposerRow.button),
                 leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true, camera = { focusManager.clearFocus(); camera = true }) },
                 accessory = accessory) {
                 if (trailing == ComposerButton.Stop) stop()
@@ -327,6 +352,18 @@ import kotlinx.coroutines.launch
         }
         }
     }
+    }
+}
+
+/**
+ * A message box's glass around what it quotes, its files, its words and its row. It grows and shrinks at its top: the row at
+ * its end stays under a finger. [flash]: a queued message came back here; [about]: over an artifact's page.
+ */
+@Composable private fun BoxGlass(shape: ComposerShape, flash: Animatable<Float, *>, about: ArtifactBox? = null, content: @Composable ColumnScope.() -> Unit) {
+    // One row ends in half circles, around its round buttons.
+    val corner by animateDpAsState(if (shape == ComposerShape.Over) Radius.xl else ComposerRow.height / 2, Motion.layout(), label = "Corner")
+    Column(Modifier.fillMaxWidth().padding(start = Space.s16, end = Space.s16, top = Space.s6, bottom = Space.s16).boxGlass(about, corner)
+        .recallOutline(flash, corner).animateContentSize(Motion.layoutSize, Alignment.BottomStart), content = content)
 }
 
 /** What is dropped or pasted into a box's field: content files go to draft [draftKey]; nothing is taken while [busy]. */
@@ -384,7 +421,7 @@ import kotlinx.coroutines.launch
         } })
         // Where the chat opens no plan thread it says so under its title, and why when chosen.
         plan?.let { add(MenuItem("Plan", icon = "list.bullet.clipboard", detail = PlanUnavailable.ITEM_DETAIL.takeIf { planHeldBack }, action = it)) }
-    } }, Modifier.size(34.dp).clip(Capsule()).background(Palette.bubbleAgent), enabled = enabled, label = "Add files") {
+    } }, Modifier.size(ComposerRow.button).clip(Capsule()).background(Palette.bubbleAgent), enabled = enabled, label = "Add files") {
         Symbol("plus", size = 20.dp, tint = Palette.text)
     }
 }
@@ -448,22 +485,28 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
     }
 
 /**
- * A composer's two layers, as on the desktop: its text on top, and under it [leading] (the +), [accessory] (what the bot
- * runs on, the microphone) and the one [trailing] button, which runs [act]. [field]: what the text takes besides typing
- * (focus, pasted files). [marks]: the command words of a text to draw as capsules ([CommandCapsules]), their logos by [agentRegistry].
+ * A composer's text and its row, as [shape] has them ([ComposerRows]): [leading] (the +), [accessory] (what the bot runs on,
+ * the microphone; how far the box is written in, for what waits for that) and the one [trailing] button, which runs [act].
+ * [beside]: what the buttons take of the one row. At rest the words are one line, cut at its end, and [running] says what they go to.
+ * [field]: what the text takes besides typing (pasted files), and [focuses] hears when it has the keyboard, which [focus] asks for.
+ * [marks]: the command words of a text to draw as capsules ([CommandCapsules]), their logos by [agentRegistry].
  * [fold]: over an artifact's page, folds the box away, by a button beside the text. [overMessages]: they are read and dragged
  * while one is typed, so the keyboard stays up for that. [calls]: a chat's box, whose button is the call button at times,
  * behind this guard.
  */
-@Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: ComposerButton, canSend: Boolean, enabled: Boolean = true, calls: CallGuard? = null,
-    marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier, fold: (() -> Unit)? = null,
-    overMessages: Boolean = fold == null, dictating: Boolean = false, bar: @Composable () -> Unit = {},
-    leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.() -> Unit = {}, act: () -> Unit) {
-    // Only the dictation bar until there are words to show above it. The field stays, unseen: what a keyboard types goes in,
-    // and it keeps the focus.
-    val barAlone = dictating && text.text.isEmpty()
-    Column(Modifier.tellsWhenCut { Analytics.capture(AnalyticsEvent.MessageBoxCut) }.padding(Space.s8),
-        verticalArrangement = Arrangement.spacedBy(if (barAlone) 0.dp else Space.s4)) {
+@Composable private fun ComposerInput(text: TextFieldState, placeholder: String, trailing: ComposerButton, canSend: Boolean, shape: ComposerShape, opening: BoxOpening,
+    focuses: (Boolean) -> Unit, beside: PaddingValues, enabled: Boolean = true, calls: CallGuard? = null,
+    marks: (String) -> List<CommandMark> = { emptyList() }, agentRegistry: (String) -> String = { it }, field: Modifier = Modifier,
+    focus: FocusRequester, fold: (() -> Unit)? = null, overMessages: Boolean = fold == null, running: BoxModel? = null,
+    dictating: Boolean = false, bar: @Composable () -> Unit = {},
+    leading: @Composable () -> Unit = {}, accessory: @Composable RowScope.(written: () -> Float) -> Unit = {}, act: () -> Unit) {
+    val written = animateFloatAsState(if (shape == ComposerShape.Over) 1f else 0f, Motion.layout(), label = "Written in")
+    val rests = !opening.isOpen && fold == null && !dictating
+    val recovered = running?.recovered?.takeIf { rests }
+    val runsOn = running?.let { "${tr("Model")}: ${it.name}" }?.takeIf { rests }
+    val sides = if (recovered == null) beside else PaddingValues(start = beside.calculateStartPadding(LayoutDirection.Ltr),
+        end = beside.calculateEndPadding(LayoutDirection.Ltr) + Space.s8 + ComposerRow.button)
+    ComposerRows(shape, { written.value }, sides, write = { focus.requestFocus() }, Modifier.tellsWhenCut { Analytics.capture(AnalyticsEvent.MessageBoxCut) }, words = {
         // A hardware keyboard's Enter is a new line; Ctrl/Meta+Enter (⌘↩ on iOS) sends, and never stops or calls.
         val sendKey = Modifier.onPreviewKeyEvent { e ->
             val ctrlEnter = e.type == KeyEventType.KeyDown && e.key == Key.Enter && (e.isCtrlPressed || e.isMetaPressed)
@@ -471,41 +514,48 @@ private fun TextFieldState.fillCommand(name: String) = slashTrigger()?.let { fil
             ctrlEnter
         }
         val capsuleLayer = remember(text) { CommandCapsules(text) }
-        // The row under the words first: where there is no room for all of them, they scroll.
-        Row(if (barAlone) Modifier.height(0.dp).alpha(0f).clearAndSetSemantics { } else Modifier.weight(1f, fill = false)) {
-            BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(start = Space.s10, end = Space.s10, top = Space.s8)
-                .canDoWith(Type.body.line()).then(field).then(sendKey).keepsSwipesWhileTyping()
+        Row {
+            BasicTextField(state = text, enabled = enabled, modifier = Modifier.weight(1f).padding(horizontal = Space.s10, vertical = ComposerRow.over)
+                .canDoWith(Type.body.line()).focusRequester(focus).onFocusChanged { focuses(it.isFocused) }.then(field).then(sendKey).keepsSwipesWhileTyping()
+                // TalkBack's way to the model at rest, where its button doesn't show.
+                .semantics { if (runsOn != null) customActions = listOf(CustomAccessibilityAction(runsOn) { opening.askModel(MessageBoxModel.Action); true }) }
                 .then(if (overMessages) Modifier.keepsKeyboard() else Modifier.keepsKeyboardWhileScrolled { capsuleLayer.scroll.maxValue > 0 }),
                 textStyle = Type.body.copy(color = Palette.text).readsItsOwnWay, cursorBrush = SolidColor(Palette.accent),
-                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = if (rests) 1 else 8), onTextLayout = { capsuleLayer.layout = it }, scrollState = capsuleLayer.scroll,
                 outputTransformation = capsuleLayer.look(marks),
                 // The text takes the box's whole width, so one read from the right starts at its right edge.
-                decorator = { input -> Box(capsuleLayer.drawn(marks, Palette.field), propagateMinConstraints = true) {
-                    // Over an artifact's page the quietest ink doesn't read.
+                decorator = { input -> Box(propagateMinConstraints = true) {
+                    // Over an artifact's page the quietest ink doesn't read. At rest it stands in the middle.
                     if (text.text.isEmpty()) Text(placeholder, style = Type.body, color = if (fold == null) Palette.tertiary else Palette.secondary,
+                        textAlign = if (rests) TextAlign.Center else TextAlign.Start, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    // A field can't cut its words at a line's end.
+                    else if (rests) Text(text.text.lines().joinToString(" "), Modifier.clearAndSetSemantics { }, style = Type.body.copy(color = Palette.text).readsItsOwnWay,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    input()
-                    with(capsuleLayer) { Icons(marks, agentRegistry) }
+                    Box(Modifier.alpha(if (rests) 0f else 1f).then(capsuleLayer.drawn(marks, Palette.field)), propagateMinConstraints = true) {
+                        input()
+                        with(capsuleLayer) { Icons(marks, agentRegistry) }
+                    }
                 } })
             fold?.let { IconButton("Collapse", "chevron.down", action = it) }
         }
+    }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
             Crossfade(dictating, Modifier.weight(1f), Motion.morph(), label = "Dictation") { shown ->
                 if (shown) bar()
                 else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s8)) {
                     leading()
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.End), content = accessory)
+                        horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.End)) {
+                        recovered?.let { RestingFallback(it) { opening.askModel(MessageBoxModel.Fallback) } }
+                        accessory { written.value }
+                    }
                 }
             }
             // Whichever shows, the call button's room is kept, so what lies beside it never moves under a finger.
-            TrailingButton(trailing, canSend, calls, if (calls != null && !dictating) Modifier.width(CALL_WIDTH).wrapContentWidth(Alignment.End) else Modifier, act)
+            TrailingButton(trailing, canSend, calls, if (calls != null && !dictating) Modifier.width(ComposerRow.call).wrapContentWidth(Alignment.End) else Modifier, act)
         }
     }
 }
-
-/** How wide the call button is; the others are circles. */
-private val CALL_WIDTH = 46.dp
 
 /** One button that morphs between call, send, stop and interrupt: its symbol swaps, its fill crossfades and the capsule narrows. */
 @Composable private fun TrailingButton(state: ComposerButton, canSend: Boolean, calls: CallGuard?, modifier: Modifier, action: () -> Unit) {
@@ -520,11 +570,11 @@ private val CALL_WIDTH = 46.dp
         state == ComposerButton.Send && !canSend -> Palette.tertiary
         else -> Palette.onAccent
     }, Motion.morph(), label = "Ink")
-    val width by animateDpAsState(if (state == ComposerButton.Call) CALL_WIDTH else 34.dp, Motion.morph(), label = "Width")
+    val width by animateDpAsState(if (state == ComposerButton.Call) ComposerRow.call else ComposerRow.button, Motion.morph(), label = "Width")
     val (source, pressed) = rememberPress()
     calls?.Watch(state, source)
     val label = tr(when (state) { ComposerButton.Interrupt -> "Interrupt"; ComposerButton.Stop -> "Stop"; ComposerButton.Call -> "Call"; ComposerButton.Send -> "Send" })
-    Box(modifier.pressScale(pressed).size(width, 34.dp).clip(Capsule()).background(fill)
+    Box(modifier.pressScale(pressed).size(width, ComposerRow.button).clip(Capsule()).background(fill)
         .clickable(source, null, enabled = enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = label },
         contentAlignment = Alignment.Center) {

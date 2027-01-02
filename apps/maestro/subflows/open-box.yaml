@@ -1,0 +1,5 @@
+# Taps the message box of the chat or thread that shows. At rest the box is one row; tapped it has two, and the second has
+# the model it runs on and the dictation engine; over a new thread's come who it is with and where it works (docs/guides/composer/phone-box.md).
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn: "((Ask|Queue a message for) .*|Message this thread|Message · @ to pick.*|What should it work on\\?)"

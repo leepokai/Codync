@@ -63,6 +63,7 @@ import java.io.IOException
     val step = bot.agentStep
     ModelChipLabel(agentRegistry(state, running.login.backend), modelChipName(state, store, running.login, running.model), enabled = online, fallback = step != null,
         back = step?.headBack == true, waits = bot.modeWaits?.let { modeWaitsLine(it, state.modelLists[modelListKey(running.login.backend, running.login.loginProfile)]) }) { open = true }
+    OpensForBox(open) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
             bot.restOf(if (state.picksChatModel) pick.login else draft.login)?.let { add(tr(it.line(appFormat().clock(it.until))) to Palette.secondary) }

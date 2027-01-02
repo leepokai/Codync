@@ -19,6 +19,10 @@ onFlowComplete:
 - tapOn:
     text: ${output.bot.name}
     waitToSettleTimeoutMs: 300
+# The box, which holds the model once it is tapped, says what a message would do while the bot works.
+- tapOn:
+    text: "Queue a message for .*"
+    waitToSettleTimeoutMs: 300
 - tapOn:
     text: "Model"
     waitToSettleTimeoutMs: 300

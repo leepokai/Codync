@@ -67,6 +67,7 @@ struct ThreadModelChip: View {
                        notes: notes, status: status, resting: bot?.resting ?? [], readOnly: task.isPlan,
                        scopeBotId: task.thread ?? botId)
         }
+        .opensForBox($open)
         // A switch made elsewhere (a fallback, Switch back, another device) shows here unless one is being picked.
         .onChange(of: saved) { base, fresh in
             if fresh == sent { sent = nil }

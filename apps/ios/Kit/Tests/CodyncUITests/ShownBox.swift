@@ -11,6 +11,7 @@ import UIKit
     private let suite: String
     private let window: UIWindow
     private var rev: Int64 = 0
+    private(set) var height: CGFloat = 0
 
     init(bot status: String, screen: CGSize = CGSize(width: 390, height: 640)) async throws {
         let (storage, suite) = context()
@@ -59,6 +60,28 @@ import UIKit
         show(Composer(botId: "b1", replyingTo: .constant(nil), queued: queued, onCall: inCall ? nil : {}).dynamicTypeSize(text))
     }
 
+    /// A new thread's, with a panel opened from it over it or not.
+    func showNewThread(opening: BoxOpening = BoxOpening(), panel: Bool = false) {
+        let start = ComposerStart(draftKey: "b1", ready: true, takesKeyboard: .constant(false), opening: opening) { _ in }
+        show(Composer(botId: "b1", replyingTo: .constant(nil), start: start).holdsBox(panel, opening))
+    }
+
+    /// The words' field, from the screen's left to its right.
+    var words: ClosedRange<CGFloat>? {
+        window.layoutIfNeeded()
+        return window.firstTextView.map { field in
+            let place = field.convert(field.bounds, to: window)
+            return place.minX...place.maxX
+        }
+    }
+
+    var typed: String? { window.firstTextView?.text }
+    var writes: Bool { window.firstTextView?.isFirstResponder == true }
+
+    func takesKeyboard(_ takes: Bool) {
+        _ = takes ? window.firstTextView?.becomeFirstResponder() : window.firstTextView?.resignFirstResponder()
+    }
+
     func showArtifact(draft: String) {
         let artifact = Artifact(id: "a1", botId: "b1", title: "Weekly report", size: 1, sha256: "", createdAt: 1, updatedAt: 1,
                                 entryId: "e9")
@@ -68,7 +91,8 @@ import UIKit
 
     /// At the end of a page, as in the app. In the same place each time, so a box shown again is the one that was there, changed.
     private func show(_ box: some View) {
-        let view = AnyView(Color.clear.safeAreaInset(edge: .bottom, spacing: 0) { box }.environment(store))
+        let measured = box.onGeometryChange(for: CGFloat.self) { $0.size.height.rounded() } action: { [weak self] in self?.height = $0 }
+        let view = AnyView(Color.clear.safeAreaInset(edge: .bottom, spacing: 0) { measured }.environment(store))
         if let shown = window.rootViewController as? UIHostingController<AnyView> {
             shown.rootView = view
         } else {

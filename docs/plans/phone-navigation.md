@@ -35,7 +35,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: The drawer and its gesture are ours on both phones. Why: iOS has no drawer, and Android's is a Material part, which this app doesn't use.
 - 2026-12-31: The drawer's header is laid out by us from system glass buttons. Why: a system toolbar 331 to 354 points wide drops the title, or folds Search and New into a menu.
 - 2026-12-31: A swipe is judged by where it would come to rest, never by a limit on its speed. Why: a limit missed gentle flicks in the prototype.
-- 2027-01-01: The model button stays in view, so the message box keeps its two rows: at rest, while the user types and over the keyboard. Why: the model is changed in the middle of a conversation, and a box that showed it only after a tap would put it one step away. The box of one row, which this plan had before, is not built.
+- 2027-01-02: The message box is one row at rest and has its two rows only while it is written in; a new thread's model is in that second row as in a chat, and its two other choices, who and where, come over the box and stay while words wait. Why: most of the time a page is read, and a calmer page is worth more than the model button always in view: the model is one tap away, and a fallback's ↪ stays on the row. The price: the model, the effort, a mode that waits and the arrow for the dictation engine show only once the box is open. This takes back the decision of 2027-01-01 to keep two rows for the model button.
 - 2026-12-31: The parts go tab bar first, drawer after. Why: each step leaves a whole app, and the drawer then has one bar to move instead of the system's.
 - 2027-01-01: The desktop's ＋ over its thread list opens a new thread as the last one started there was too, and each device keeps its own. Why: one button works by one rule on every client, and the choice names a computer, so no one host could keep it for all of them.
 
@@ -55,9 +55,10 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | A thread's top right as it was before #1915 | built | #1945 |
 | Threads the same way as Bots, on the iPhone: the last thread, its list in the drawer with ＋ over it | building | |
 | The same on Android | building | |
-| A new thread's three choices over the box: who, where (computer, folder, worktree), what | built | #1970 |
+| A new thread's choices: who and where (computer, folder, worktree) over the box, what in it | built | #1970 |
 | The tabs give way while the user types or reads back | building | |
 | A call goes on across tabs, chats and threads, its bar at the top of every page | building | |
+| The message box is one row until it is written in | building | |
 | The list as a standing sidebar where the window is wide enough; what all this replaces is taken out | open | |
 
 ## Open decisions

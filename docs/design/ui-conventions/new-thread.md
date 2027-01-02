@@ -1,5 +1,5 @@
 ---
-description: Read when changing the page a thread starts from on iPhone or Android (how it looks, the three choices over its box, what it opens with and what it sends), or what the desktop's opens with.
+description: Read when changing the page a thread starts from on iPhone or Android (how it looks, its choices over and in its box, what it opens with and what it sends), or what the desktop's opens with.
 ---
 
 # A new thread on the phones
@@ -11,20 +11,23 @@ was said in yet, under the drawer's button alone.
   with &lt;bot or agent&gt;** (title2, semibold). It shows whole, 8 clear of the bar and of the pills, or not at all:
   where a small phone's keyboard, a long message or large text leaves it less room, it fades out until the room is
   back. VoiceOver and TalkBack then find its words in the page's bar, since without a bot no pill says the agent's name.
-- **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands).
-- **Over the composer** three glass pills (`BoxPillRow`), which scroll sideways where they don't fit. They stay there
-  while the user types and over the keyboard.
+- **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands),
+  [one row at rest and two while it is written in](../../guides/composer/phone-box.md). The second has the model beside Send: a
+  chat's own button, which shortens a long name as that does.
+- **Over the composer** two glass pills (`BoxPillRow`), who and where, which scroll sideways where they don't fit. They come as the box
+  is written in and go with the keyboard, but stay while words wait in it, so nobody sends without seeing the folder. The model
+  is hidden then, as in a chat. With the box empty and at rest the middle of the page says who it is with.
 
 Code: `NewThreadView` and `NewThreadPills` on iPhone, `NewThread.kt` and `NewThreadPills.kt` on Android; the rules both
 follow are in `NewThreadChoice` (CodyncKit, Android's `core`).
 
 ## The three choices
 
-| Pill | What its menu has |
+| Choice | What its menu has |
 | --- | --- |
 | **Choose a bot**: who it is with | The bots that can start one, under their computer's name once they are on several. Then **No bot**, where a computer has `threadsWithoutBot`. |
 | **Workspace**: where it works. A folder's symbol (the network's, for one on another computer), the folder, and a branch when it gets a worktree | Without a bot, first the computers that can start one, where there is another than its own (which may have gone away). The folders: with a bot its projects, its default first, and its own; without one **Own folder**, a folder of its own (on an older host the home folder). **Browse other folders**: the `FolderPicker`, with the computer's recent folders and, with a bot, its other computers. In a git project of the bot, or in a folder on another computer, **Here** or **New worktree** (`hello.threadPlace`). In such a project **Side by side** stands first where that is the bot's worktree mode. |
-| **Model**: what it runs on | The model panel. Without a bot, every agent ready on that computer, and the mode. With one, the models of the agent and login its threads start on (with Thread settings on, its threads' agent); the bot's own setup stays. |
+| **Model**, in the box: what it runs on | The model panel. Without a bot, every agent ready on that computer, and the mode. With one, the models of the agent and login its threads start on (with Thread settings on, its threads' agent); the bot's own setup stays. |
 
 With a bot the permissions are picked on the desktop only. Known limit: the iPhone's menu shows three lines of **Side by
 side**'s explanation, so its end is cut at the largest text size before the accessibility ones.

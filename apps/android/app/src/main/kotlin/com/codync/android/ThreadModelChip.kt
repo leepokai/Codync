@@ -87,6 +87,7 @@ import java.io.IOException
     val compaction = option(owner?.compaction?.let { task.compaction ?: it }, "compaction") { it?.let(ThreadOption::Summarize) }
     // A plan thread is Read only, and an older host changes none of them here.
     val edits = state.threadOptions && !readOnly
+    OpensForBox(open) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
             add(tr("Changing the model starts a new agent session. Chat history is kept.") to Palette.secondary)

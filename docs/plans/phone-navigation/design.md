@@ -78,11 +78,11 @@ It moves with the page when the drawer opens. It gives way (70 down, fading) whi
 
 ## The message box
 
-As it was: two rows, 84 high, the words (up to eight lines in view, fewer where the box would reach the header) over ＋, the model, dictation and Call or Send. It is the same at rest, while the user types and over the keyboard, so the model can be changed at any time. 80 from the bottom (28 when the tabs gave way), 16 at the sides, 8 over the keyboard. Its top stands 164 from the bottom of the screen; it was 135, without tabs under it.
+At rest one row, 48 high: ＋, the words or in the middle what it is for, dictation and Call, Send or Stop. Written in it has two, 86 high, the words (up to eight lines in view, fewer where the box would reach the header) over the same row, now with the model. A new thread's box does the same, and who and where come over it. 80 from the bottom (28 when the tabs gave way), 16 at the sides, 8 over the keyboard. At rest its top stands 128 from the bottom of the screen; it was 135, without tabs under it. How it opens, folds and is held: [the box on the phones](../../guides/composer/phone-box.md).
 
 ## Threads
 
-A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box stand who it is with (a bot, or an agent without one), where it works (computer, folder, worktree) and what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread. How it is built: [a new thread](../../design/ui-conventions/new-thread.md).
+A thread's title is in the middle when it fits there, else between the buttons, and on an iPhone without room for it there [on a line under them](../../features/work/in-the-apps.md#a-threads-page). Over a new thread's box, once it is written in, stand who it is with (a bot, or an agent without one) and where it works (computer, folder, worktree), and in it what it runs on (model, mode), each as last time, so a thread can be sent without choosing. Sent, the page becomes that thread. How it is built: [a new thread](../../design/ui-conventions/new-thread.md).
 
 ## More
 

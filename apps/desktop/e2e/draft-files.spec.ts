@@ -39,6 +39,44 @@ const reopen = async (page: Page, stamp: number, saved: string[]) => {
   await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
 }
 
+/** The draft text IndexedDB holds for `draft`, waiting for the write as reopening the app would need it. */
+const savedText = (page: Page, draft: string) => page.evaluate((draft) => new Promise<string | null>((resolve, reject) => {
+  const opening = indexedDB.open('codync-draft-files')
+  opening.onerror = () => reject(opening.error)
+  opening.onsuccess = () => {
+    const db = opening.result
+    const store = db.transaction('draft-texts').objectStore('draft-texts')
+    const keys = store.getAllKeys()
+    const values = store.getAll()
+    let left = 2
+    const done = () => {
+      if (--left) return
+      db.close()
+      const index = (keys.result as unknown[][]).findIndex((key) => key[1] === draft)
+      resolve(index < 0 ? null : String(values.result[index]))
+    }
+    keys.onerror = () => reject(keys.error)
+    values.onerror = () => reject(values.error)
+    keys.onsuccess = values.onsuccess = done
+  }
+}), draft)
+
+/** Fills this window's localStorage until even one more character is refused, then reports that it is full. */
+const fillLocalStorage = (page: Page) => page.evaluate(() => {
+  for (let i = 0; i < 20; i++) {
+    try { localStorage.setItem(`e2e-fill-${i}`, 'x'.repeat(512 * 1024)) } catch { break }
+  }
+  try {
+    localStorage.setItem('e2e-fill-probe', 'x')
+    localStorage.removeItem('e2e-fill-probe')
+    return false
+  } catch { return true }
+})
+
+const clearFilledStorage = (page: Page) => page.evaluate(() => {
+  for (let i = 0; i < 20; i++) localStorage.removeItem(`e2e-fill-${i}`)
+})
+
 /**
  * A chat's draft keeps its files, not only its text: switching chats and reopening the app bring the chip back, a
  * removed chip stays gone, and a sent message carries the file and leaves nothing behind in the box.
@@ -93,6 +131,47 @@ test('a chat draft keeps its files across chats and reopening until sent or remo
     await expect(chip(kept)).toHaveCount(0)
   } finally {
     for (const botId of ids) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('draft text moves out of localStorage and survives its full quota', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const name = `Draft text ${stamp}`
+  let botId = ''
+  try {
+    botId = (await echoBot(page, name)).id
+    const { computerId } = await api<{ computerId: string }>(page, 'hello', {})
+    const scope = JSON.stringify(['local', computerId])
+    const legacyKey = `codync-drafts-v1-${scope}`
+    const legacy = `legacy ${stamp}`
+    const typed = `after quota ${stamp}`
+    await page.evaluate(([key, draft, text]) => {
+      localStorage.setItem(key, JSON.stringify([[draft, text]]))
+    }, [legacyKey, botId, legacy] as const)
+
+    await page.reload()
+    await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
+    await openChat(page, name)
+    const input = page.locator('.chat-view .composer-field .composer-input')
+    await expect(input).toHaveAttribute('data-value', legacy)
+    await expect.poll(() => savedText(page, botId), 'the legacy draft moved').toBe(legacy)
+    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), legacyKey)).toBe(null)
+
+    expect(await fillLocalStorage(page), 'localStorage refuses even a small write').toBe(true)
+    await input.fill(typed)
+    await expect.poll(() => savedText(page, botId), 'the draft is saved outside localStorage').toBe(typed)
+    await expect(page.getByText("Couldn't save the draft on this device.")).toHaveCount(0)
+
+    await page.reload()
+    await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
+    await openChat(page, name)
+    await expect(input).toHaveAttribute('data-value', typed)
+  } finally {
+    await clearFilledStorage(page).catch(() => {})
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

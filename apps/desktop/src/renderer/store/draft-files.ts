@@ -1,3 +1,4 @@
+import type { ComposerDraftShelf } from '@shared/composer-drafts'
 import type { OutgoingFile } from './outgoing-files'
 
 /** Where one computer's draft files are kept: a record of files per draft. */
@@ -106,7 +107,8 @@ export class DraftFiles {
 
 /** The IndexedDB database every shelf of this window is in. */
 export const draftFilesDatabase = 'codync-draft-files'
-const table = 'drafts'
+const fileTable = 'drafts'
+const textTable = 'draft-texts'
 
 function request<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -123,29 +125,47 @@ function committed(tx: IDBTransaction): Promise<void> {
   })
 }
 
-/** The shelf in this window's IndexedDB, one per account context and computer (`scope`); null where there is none. */
-export function indexedDbShelf(scope: string): DraftFileShelf | null {
-  if (typeof indexedDB === 'undefined') return null
-  const opening = indexedDB.open(draftFilesDatabase, 1)
-  opening.onupgradeneeded = () => { opening.result.createObjectStore(table) }
-  const db = request(opening)
+function openDraftDatabase() {
+  const opening = indexedDB.open(draftFilesDatabase, 2)
+  opening.onupgradeneeded = () => {
+    const db = opening.result
+    if (!db.objectStoreNames.contains(fileTable)) db.createObjectStore(fileTable)
+    if (!db.objectStoreNames.contains(textTable)) db.createObjectStore(textTable)
+  }
+  return request(opening)
+}
+
+function objectStoreShelf(scope: string, table: string) {
+  const db = openDraftDatabase()
   const store = async (mode: IDBTransactionMode) => (await db).transaction(table, mode).objectStore(table)
   return {
     load: async () => {
       const range = IDBKeyRange.bound([scope], [scope, []])
       const s = await store('readonly')
       const [keys, values] = await Promise.all([request(s.getAllKeys(range)), request(s.getAll(range))])
-      return keys.map((k, i) => [String((k as unknown[])[1]), values[i]])
+      return keys.map((k, i) => [String((k as unknown[])[1]), values[i]] as [string, unknown])
     },
-    put: async (draft, files) => {
+    put: async (draft: string, value: unknown) => {
       const s = await store('readwrite')
-      s.put(files, [scope, draft])
+      s.put(value, [scope, draft])
       await committed(s.transaction)
     },
-    delete: async (draft) => {
+    delete: async (draft: string) => {
       const s = await store('readwrite')
       s.delete([scope, draft])
       await committed(s.transaction)
     },
   }
+}
+
+/** The file shelf in this window's IndexedDB, one per account context and computer (`scope`); null where there is none. */
+export function indexedDbShelf(scope: string): DraftFileShelf | null {
+  if (typeof indexedDB === 'undefined') return null
+  return objectStoreShelf(scope, fileTable)
+}
+
+/** The draft-text shelf in the same IndexedDB database, outside localStorage's small shared quota. */
+export function indexedDbTextShelf(scope: string): ComposerDraftShelf | null {
+  if (typeof indexedDB === 'undefined') return null
+  return objectStoreShelf(scope, textTable)
 }

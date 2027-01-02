@@ -91,7 +91,7 @@ export default function Privacy() {
 
         <Section id="delete-account" title="Delete your Codync account">
           <p className="mb-2">
-            Delete it in the app: on iPhone and Android, tap the account button on the Bots tab, then <strong>Delete account</strong>; in the desktop app, open the account menu and choose <strong>Delete account</strong>. Without the app, email{" "}
+            Delete it in the app: on iPhone and Android, tap your picture at the top of the bot list, then <strong>Delete account</strong>; in the desktop app, open the account menu and choose <strong>Delete account</strong>. Without the app, email{" "}
             <a href={`mailto:${EMAIL}?subject=Delete%20my%20Codync%20account`} className="text-white underline">{EMAIL}</a>{" "}
             from the address you sign in with, with the subject &ldquo;Delete my Codync account&rdquo;: we delete it, and the usage analytics linked to it, within 30 days and reply when it&apos;s done. The steps are also on <Link href="/delete-account" className="text-white underline">Delete your account</Link>.
           </p>

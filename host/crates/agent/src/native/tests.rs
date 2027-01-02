@@ -667,10 +667,12 @@ fn workflow_updates_keep_phase_and_agent_changes_but_never_previews() {
     for state in ["start", "done"] {
         let out=reader.read(json!({"type":"system","subtype":"task_progress","task_id":"w1","description":"Check: Read",
             "workflow_progress":[{"type":"workflow_phase","index":1,"title":"Check"},
-            {"type":"workflow_agent","index":1,"phaseIndex":1,"label":"Read","state":state,"model":"example","startedAt":99,
+            {"type":"workflow_agent","index":1,"phaseIndex":1,"label":"Read","state":state,"model":"example","startedAt":99,"cached":true,"lastProgressAt":105,
              "promptPreview":"private","outputPreview":"private","unexpected":"private"}]}));
         let update = to_acp::update(&out.events[0]).unwrap();
         assert_eq!(update["workflowProgress"][1]["state"], state);
+        assert_eq!(update["workflowProgress"][1]["lastProgressAt"], 105);
+        assert_eq!(update["workflowProgress"][1]["cached"], true);
         assert_eq!(update["workflowProgress"][0]["title"], "Check");
         assert!(!update.to_string().contains("private"));
     }

@@ -18,6 +18,7 @@ struct ConnectorDetailSheet: View {
     @State private var values: [String: String] = [:]
     @State private var settingUp = false
     @State private var busy: Busy?
+    @State private var running: Task<Void, Never>?
     @State private var disconnecting = false
     @State private var error: String?
     /// A Connect here failed: a connector it saved keeps its Runs and Setup and isn't called Connected.
@@ -153,9 +154,10 @@ struct ConnectorDetailSheet: View {
                     .buttonStyle(.secondary)
                     .disabled(busy != nil)
             } else {
+                // While its sign-in waits for the browser, Connect opens the page again, for whoever came back without finishing.
                 Button(L10n.tr("Connect")) { connect() }
                     .buttonStyle(.primary)
-                    .disabled(busy != nil || blocked)
+                    .disabled((busy != nil && busy != .signIn) || blocked)
             }
         }
         .frame(maxWidth: .infinity)
@@ -218,7 +220,7 @@ struct ConnectorDetailSheet: View {
     /// Signs `c` in when it waits for that, then hands it to the chat's request or checks it starts.
     /// `false`: the sign-in was cancelled, and the sheet stays as it is.
     private func settle(_ c: InstalledConnector) async throws -> Bool {
-        if c.needsSignIn {
+        if c.connectSignsIn {
             busy = .signIn
             guard try await step(.signIn, { try await signInFlow.signIn(c.id) }) else { return false }
         }
@@ -236,9 +238,13 @@ struct ConnectorDetailSheet: View {
     }
 
     private func run(_ work: @escaping @MainActor () async throws -> Bool) {
-        busy = .connect
-        error = nil
-        Task {
+        let earlier = running
+        running = Task {
+            earlier?.cancel()
+            await earlier?.value
+            busy = .connect
+            error = nil
+            defer { busy = nil }
             do {
                 if try await work() {
                     Analytics.shared.capture(.connectorConnectFinished(from, outcome: .connected))
@@ -251,12 +257,13 @@ struct ConnectorDetailSheet: View {
                     Analytics.shared.capture(.connectorConnectFinished(from, outcome: .cancelled))
                 }
             } catch {
+                // Cancelled: the next Connect took its place, and says how it ends.
+                guard !Task.isCancelled else { return }
                 let failure = (error as? StepFailed)?.step ?? .other
                 Analytics.shared.capture(.connectorConnectFinished(from, outcome: .failed(failure)))
                 withAnimation(Motion.layout) { failed = true }
                 self.error = ((error as? StepFailed)?.cause ?? error).localizedDescription
             }
-            busy = nil
         }
     }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Backend, Entry } from '@shared/models'
 import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -10,7 +10,7 @@ import { ComposioConnectSheet } from './ComposioViews'
 import { ConnectorDetailSheet } from './ConnectorDetail'
 import { FolderTrustCard } from './FolderTrustCard'
 import {
-  errorText, market, needsSignIn,
+  connectSignsIn, errorText, market,
   type ComposioApp, type ConnectionRequest, type MarketConnector,
 } from './market-models'
 import { AppLogo, Field, FormSheet, ServiceLogo } from './pieces'
@@ -34,6 +34,9 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
   const [value, setValue] = useState('')
   const [username, setUsername] = useState('')
   const [busy, setBusy] = useState(false)
+  // Its sign-in waits for the browser: Connect opens the page again, for whoever came back without finishing.
+  const [signingIn, setSigningIn] = useState(false)
+  const attempts = useRef(0)
   const [error, setError] = useState<string | null>(null)
   const isLogin = request.kind === 'login'
   const isSecret = request.kind === 'secret'
@@ -42,6 +45,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
   const connect = async () => {
     const client = store.client
     if (!client) return
+    const attempt = ++attempts.current
     setBusy(true)
     setError(null)
     try {
@@ -61,16 +65,23 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
       } else if (request.connectorId) {
         const id = request.connectorId
         const connector = (await market.connectors(client)).find((c) => c.id === id)
-        // Cancelled: the card stays pending.
-        const signedIn = !(connector && needsSignIn(connector)) || (await pluginsFor(store).signIn(id))
-        if (signedIn) await market.finishConnectionRequest(client, entry.id, { connectorId: id })
+        const waits = connector !== undefined && connectSignsIn(connector)
+        setSigningIn(waits)
+        // Cancelled, or started over: the card stays pending.
+        if (!waits || (await pluginsFor(store).signIn(id))) {
+          setSigningIn(false)
+          await market.finishConnectionRequest(client, entry.id, { connectorId: id })
+        }
       } else if (request.registryName) {
         setItem(await market.connectorInfo(client, request.registryName))
       }
     } catch (e) {
-      setError(errorText(e))
+      if (attempt === attempts.current) setError(errorText(e))
     }
+    // The next Connect took its place, and is still at work.
+    if (attempt !== attempts.current) return
     setBusy(false)
+    setSigningIn(false)
   }
 
   const pending = request.status === 'pending'
@@ -88,7 +99,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
         {pending ? (
           <HStack gap={6} className="request-card-trailing">
             {busy ? <Spinner /> : null}
-            <Button disabled={busy || ((isSecret || isLogin) && !value)} onClick={() => void connect()}>
+            <Button disabled={(busy && !signingIn) || ((isSecret || isLogin) && !value)} onClick={() => void connect()}>
               {tr(isAgent ? 'Sign in' : isLogin ? 'Save' : 'Connect')}
             </Button>
           </HStack>

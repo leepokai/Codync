@@ -540,6 +540,41 @@ pub(super) mod tests {
         assert_eq!(copilot.windows, windows, "what it read stands");
     }
 
+    /// #1873: Codex named a reset days away, then gave the usage back the next day.
+    #[tokio::test]
+    async fn a_limit_reset_early_brings_the_agent_and_the_turn_that_waited_for_it_back() {
+        use crate::agent::fallback::{Reason, resend, rest};
+        const HOUR: i64 = 3_600_000;
+        fn weekly(percent: f64, resets_in: i64) -> BoxFuture<'static, Outcome> {
+            let resets = crate::store::now_ms() + resets_in;
+            Box::pin(async move { Outcome::Read(vec![Window::new("primary", "Weekly", percent, Some(resets))]) })
+        }
+        const fn codex(read: for<'a> fn(&'a Hub) -> BoxFuture<'a, Outcome>) -> Reader {
+            Reader { id: "codex", source: "Codex CLI", found_without_cli: None, read, read_profile: None }
+        }
+        static USED_UP: Reader = codex(|_| weekly(100.0, 120 * HOUR));
+        static GIVEN_BACK: Reader = codex(|_| weekly(10.0, 167 * HOUR));
+        // As the poll does.
+        async fn checked(hub: &std::sync::Arc<Hub>, reader: &'static Reader) {
+            super::super::read(hub, vec![reader], super::super::Asked::ByTimer).await;
+            rest::retime(&hub.store, &hub.usage.locked(), crate::store::now_ms());
+        }
+
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "codex", None)).unwrap();
+        let (hit, named) = (crate::store::now_ms() - 60_000, crate::store::now_ms() + 120 * HOUR);
+        rest::record(&hub.store, "codex", Reason::UsageLimit, hit, Some(named)).expect("it rests");
+        let turn = serde_json::json!({"at": named, "entries": ["e1"], "notices": []});
+        hub.store.kv_set_json("fallback.resend.b1", &turn).expect("it waits");
+
+        checked(&hub, &USED_UP).await;
+        let rests = || rest::get(&hub.store, "codex", crate::store::now_ms()).is_some();
+        assert!(rests() && resend::waits(&hub.store, "b1"), "the limit still holds");
+        checked(&hub, &GIVEN_BACK).await;
+        assert!(!rests(), "the bot stays on its fallback until the reset Codex had named");
+        assert!(!resend::waits(&hub.store, "b1"), "the turn that waited for it goes out now");
+    }
+
     /// A reader whose id is no harness's is unreachable: no bot's `backend` finds it, and its CLI is never seen.
     #[test]
     fn every_reader_is_a_harness() {

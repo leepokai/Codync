@@ -53,6 +53,9 @@ pub enum Event {
     HandoffRestoreFailed,
     /// A live bot (not a thread) had no actor when a change reached it, so it got one then (`Hub::reconfigure`).
     BotActorMissing,
+    /// A bot's actor broke and another took its place (`turn`: what became of the turn it broke in,
+    /// `analytics::BrokenTurn`).
+    BotActorDied,
     /// A bot waited over 5 s for one step around its agent's work, taking no message meanwhile (`by`, `seconds`)
     /// (`agent::bot::held_up`).
     BotHeldUp,
@@ -238,6 +241,9 @@ pub enum Event {
     AgentReturned,
     /// An agent failed again within ten minutes of being gone back to, so its rest doubled (`rest::record`).
     FallbackFlapped,
+    /// A check showed that the usage limit a login rested for was reset before its time, so its rest ended
+    /// (`rest::Check`): `agent`, and how many waiting turns went out (`resent`).
+    LimitResetEarly,
     /// A model's own limit moved a turn to the next model on the same login (`from`, `to`: model families).
     ModelFellBack,
     /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
@@ -588,7 +594,8 @@ pub enum Event {
     FolderTrustGranted,
     /// The user said Not now on that card (`agent`, `place`).
     FolderTrustDeclined,
-    /// A request card closed with no answer (`kind`, `reason`: `age`, `connector_removed`).
+    /// A request card closed with no answer (`kind`; `reason`: `market::requests::over::Why`; for `age`, `connected`:
+    /// whether its connector worked for the bot all the same).
     ConnectionRequestExpired,
     /// A request card's answer didn't complete it (`connectorRequestFinish`; `kind`, `source`: `chat`, `thread` or
     /// `group`, `error`). Bug: through 2.67.0 `actor_gone` for every card in a thread whose work had ended.
@@ -981,6 +988,8 @@ pub enum Event {
     ModeSwitchedInTurn,
     /// *Stop and apply now*: a turn stopped to go on in the mode picked (`outcome`, `analytics::ModeApplied`).
     ModeAppliedNow,
+    /// Nothing had come from a turn's agent for so long that a card said so (`outcome`, `analytics::SilenceEnd`).
+    TurnWentSilent,
     /// A session opened on its agent's default model, the bot's stored one being refused and no longer listed; the
     /// stored model was cleared.
     BotModelDropped,
@@ -1032,6 +1041,7 @@ impl Event {
             Self::OrphanAgentsStopped => "orphan_agents_stopped",
             Self::HandoffRestoreFailed => "handoff_restore_failed",
             Self::BotActorMissing => "bot_actor_missing",
+            Self::BotActorDied => "bot_actor_died",
             Self::BotHeldUp => "bot_held_up",
             Self::BotAgentReverted => "bot_agent_reverted",
             Self::OnboardingCompleted => "onboarding_completed",
@@ -1137,6 +1147,7 @@ impl Event {
             Self::ChatModelPicked => "chat_model_picked",
             Self::AgentReturned => "agent_returned",
             Self::FallbackFlapped => "fallback_flapped",
+            Self::LimitResetEarly => "limit_reset_early",
             Self::ModelFellBack => "model_fell_back",
             Self::Resend => "resend",
             Self::NetworkWait => "network_wait",
@@ -1473,6 +1484,7 @@ impl Event {
             Self::ApprovalsSyncFailed => "approvals_sync_failed",
             Self::ModeSwitchedInTurn => "mode_switched_in_turn",
             Self::ModeAppliedNow => "mode_applied_now",
+            Self::TurnWentSilent => "turn_went_silent",
             Self::BotModelDropped => "bot_model_dropped",
             Self::QueuedMessageRestored => "queued_message_restored",
             Self::CardKept => "card_kept",

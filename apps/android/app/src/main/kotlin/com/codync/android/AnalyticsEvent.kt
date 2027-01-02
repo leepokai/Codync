@@ -258,6 +258,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ConnectorDetailOpened(val from: ConnectorFrom, val state: ConnectorState) : AnalyticsEvent("connector_detail_opened") {
         override val properties get() = mapOf("from" to from.json, "state" to state.json)
     }
+    /** A connector's sign-in was to open its page, and nothing opened (#1900). */
+    data class ConnectorSignInUnopened(val reason: SignInUnopened) : AnalyticsEvent("connector_sign_in_unopened") {
+        override val properties get() = mapOf("reason" to reason.json)
+    }
     /** Connect tapped on a connector's detail sheet: [step] says what the tap did. */
     data class ConnectorConnectTapped(val from: ConnectorFrom, val step: ConnectStep) : AnalyticsEvent("connector_connect_tapped") {
         override val properties get() = mapOf("from" to from.json, "step" to step.json)
@@ -837,6 +841,9 @@ internal sealed class ConnectOutcome(override val wire: String) : CatalogValue {
     data object Cancelled : ConnectOutcome("cancelled")
     data class Failed(val step: ConnectFailure) : ConnectOutcome("failed")
 }
+
+/** Why a connector's sign-in opened no page: another one was still under way, or nothing on the phone opens links. */
+internal enum class SignInUnopened(override val wire: String) : CatalogValue { NotStarted("not_started"), NoBrowser("no_browser") }
 
 /** Which step of a Connect failed. */
 internal enum class ConnectFailure(override val wire: String) : CatalogValue { Install("install"), SignIn("sign_in"), Verify("verify"), Other("other") }

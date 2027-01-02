@@ -783,6 +783,22 @@ pub(in crate::tui) fn test_app() -> App {
     App::new(Client::new("http://127.0.0.1:1", None), tx, String::new())
 }
 
+/// Hears every answer still on its way to `app`: a played host (`Client::played`) answers as soon as its task runs.
+#[cfg(test)]
+pub(in crate::tui) async fn settle(app: &mut App, rx: &mut tokio::sync::mpsc::UnboundedReceiver<Msg>) {
+    let mut quiet = 0;
+    while quiet < 3 {
+        tokio::task::yield_now().await;
+        match rx.try_recv() {
+            Ok(m) => {
+                app.on_msg(m);
+                quiet = 0;
+            }
+            Err(_) => quiet += 1,
+        }
+    }
+}
+
 /// A host that hands each request it gets to `requests`, answering them all alike: its address and `requests`.
 #[cfg(test)]
 pub(in crate::tui) async fn recording_host() -> (String, tokio::sync::mpsc::UnboundedReceiver<String>) {

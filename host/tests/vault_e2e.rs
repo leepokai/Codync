@@ -2,16 +2,12 @@
 
 use common::host::Host;
 use serde_json::json;
-use std::time::Duration;
 
 /// The rule behind every other test staying out of the credential store: nothing opens it before a secret exists.
 #[tokio::test]
 async fn a_new_computer_makes_no_key_until_a_secret_is_saved() {
     let host = Host::start().await;
-    common::eventually("the host made its lead bot", Duration::from_secs(30), async || {
-        host.snapshot().await["bots"].as_array().unwrap().iter().any(|b| b["lead"] == true)
-    })
-    .await;
+    host.lead().await;
     let bot = host.call("createBot", json!({"name": "Plain", "backend": "custom", "command": "unused"})).await;
     assert_eq!(bot["bot"]["connectors"], json!([]));
     assert!(!host.home.join("vault.key").exists(), "a host with nothing saved opened its vault");

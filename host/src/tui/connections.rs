@@ -1,7 +1,7 @@
 //! Connection requests remain actionable in a terminal. Secrets stay in masked setup fields.
 use super::app::{After, App, Editor, Entry, Overlay};
 use super::l10n::{fill, tr};
-use super::manage::{Fields, Input, Submit, choice_label, missing_runtime};
+use super::manage::{Fields, Input, Submit, choice_label, connect_signs_in, missing_runtime};
 use serde_json::{Value, json};
 
 const LINK_COPIED: &str = "Sign-in link copied. Finish in the browser, then Enter checks. Ctrl+X cancels.";
@@ -238,7 +238,7 @@ impl App {
                 }
                 f.inputs.clear();
                 f.cursor = 0;
-                if connector["auth"] == "signedOut" {
+                if connect_signs_in(&connector) {
                     c.step = Step::Authorize;
                     f.choices = vec!["Sign in".into(), "Check again".into()];
                     f.choice = 0;
@@ -421,6 +421,18 @@ mod tests {
         assert_eq!(calls[2]["body"]["showsCode"], true);
         assert_eq!(calls[3]["body"]["connectorId"], "connector");
         assert!(app.overlays.is_empty());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_the_server_refused_is_offered_again_not_only_checked() {
+        let (mut app, _rx, calls, server) = fixture().await;
+        open(&mut app, &json!({"kind":"connection","status":"pending","connectorId":"connector"}));
+        let refused = json!({"items":[{"id":"connector","auth":"signedIn","needsReconnect":true}]});
+        app.connection_reply("request", Step::Installed, Ok(refused));
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("fields") };
+        assert_eq!((f.choices.join(", "), f.choice), ("Sign in, Check again".to_owned(), 0));
+        assert!(calls.locked().is_empty(), "it isn't checked first");
         server.abort();
     }
 

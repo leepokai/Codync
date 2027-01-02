@@ -271,10 +271,17 @@ impl Installed {
     }
 }
 
-/// A connector or skill installed on the computer is on for every bot; each bot can turn it off.
+/// A connector or skill installed on the computer is on for every bot; each bot can turn it off. A connector added by
+/// hand answers the bots that wait for it; one from the registry does when the app that installs it has checked it.
 pub fn enable_new(hub: &Arc<crate::hub::Hub>, kind: Installed, before: &[String]) -> Result<()> {
     let new: Vec<String> = kind.ids(&hub.store)?.into_iter().filter(|id| !before.contains(id)).collect();
-    turn_on(hub, kind, &new, None)
+    turn_on(hub, kind, &new, None)?;
+    if matches!(kind, Installed::Connectors) {
+        for c in connectors(&hub.store)?.iter().filter(|c| new.contains(&c.id) && c.registry_name.is_none()) {
+            requests::connected(hub, &c.id, requests::Check::Due);
+        }
+    }
+    Ok(())
 }
 
 /// Turns `ids` on for `bot`, or for every bot. One call at a time reads and writes the bots' lists, so two

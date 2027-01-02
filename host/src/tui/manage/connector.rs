@@ -105,6 +105,12 @@ pub fn reconnect(c: &Value) -> Option<Reconnect> {
     })
 }
 
+/// Whether Connect signs connector `c` in rather than checking it: it never signed in, or its server refused the
+/// sign-in it holds, which checking it again can't mend.
+pub fn connect_signs_in(c: &Value) -> bool {
+    c["auth"] == "signedOut" || reconnect(c) == Some(Reconnect::SignIn)
+}
+
 /// The Connection section for the page's connector, `loading` while its details are on their way.
 pub fn connection(c: &Value, loading: bool) -> Connection {
     if c["needsReconnect"] == true {

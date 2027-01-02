@@ -108,6 +108,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"extensions","step":"sign_in"}""", json(AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.SignIn)))
         assertEquals("connector_connect_finished", AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Chat, ConnectOutcome.Connected).name)
         assertEquals("""{"from":"extensions","outcome":"cancelled"}""", json(AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Extensions, ConnectOutcome.Cancelled)))
+        assertEquals("connector_sign_in_unopened", AnalyticsEvent.ConnectorSignInUnopened(SignInUnopened.NotStarted).name)
+        assertEquals("""{"reason":"no_browser"}""", json(AnalyticsEvent.ConnectorSignInUnopened(SignInUnopened.NoBrowser)))
         // `error` is only there when the Connect failed.
         assertEquals("""{"from":"extensions","outcome":"failed","error":"sign_in"}""",
             json(AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Extensions, ConnectOutcome.Failed(ConnectFailure.SignIn))))

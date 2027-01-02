@@ -212,6 +212,12 @@ fn what_fills_a_place_of_the_app_is_translated_too() {
 }
 
 #[test]
+fn why_a_silent_agents_turn_failed_reads_translated() {
+    let failed = format!("The agent failed: {}", crate::agent::bot::WentSilent);
+    assert_eq!(hant(&failed), "Agent 執行失敗：很久沒有任何動靜");
+}
+
+#[test]
 fn additional_languages_resolve_regions_and_load_catalogs() {
     for (language, table) in [
         (AppLanguage::Ja, &*super::JA),
@@ -435,6 +441,7 @@ fn fallback_lines_read_in_traditional_chinese() {
         Reason::SignedOut,
         Reason::ProviderAuth,
         Reason::NotStarting,
+        Reason::Silent,
     ];
     for rest in rests.map(Some).into_iter().chain([None]) {
         let key = using_phrase(rest);

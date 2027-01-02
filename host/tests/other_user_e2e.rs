@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 /// Listens on a free port, which it prints first, then the first line of each call it gets; ends with its stdin.
@@ -32,24 +33,24 @@ while (my @ready = $ready->can_read) {
 struct Listener {
     child: Child,
     port: String,
-    calls: BufReader<ChildStdout>,
+    calls: Receiver<String>,
 }
 
 impl Listener {
     fn start() -> Option<Self> {
         let mut perl = as_another_user("perl")?;
         let mut child = perl.args(["-e", LISTENER]).stdout(Stdio::piped()).spawn().expect("perl starts");
-        let calls = BufReader::new(child.stdout.take().expect("its output is piped"));
+        let output = BufReader::new(child.stdout.take().expect("its output is piped"));
+        let (heard, calls) = channel();
+        std::thread::spawn(move || output.lines().map_while(Result::ok).try_for_each(|line| heard.send(line)));
         let mut listener = Self { child, port: String::new(), calls };
         listener.port = listener.next_line();
         Some(listener)
     }
 
     /// What the next caller asked for; empty for one that only connected.
-    fn next_line(&mut self) -> String {
-        let mut line = String::new();
-        assert_ne!(self.calls.read_line(&mut line).expect("its output"), 0, "it still listens");
-        line.trim().to_owned()
+    fn next_line(&self) -> String {
+        self.calls.recv_timeout(Duration::from_secs(30)).expect("a caller within 30 s").trim().to_owned()
     }
 }
 
@@ -92,7 +93,7 @@ fn run(home: &Path, args: &[&str], input: impl FnOnce(&mut ChildStdin, &mut Chil
 
 #[test]
 fn a_command_tells_when_another_users_program_has_the_port() {
-    let Some(mut other) = Listener::start() else { return };
+    let Some(other) = Listener::start() else { return };
     let (home, port) = (home(), other.port.clone());
     for args in [&["devices"][..], &["send", "--bot", "Mika", "hi"]] {
         let out = run(&home, &[args, &["--port", &port]].concat(), |_, _| {});
@@ -111,7 +112,7 @@ fn a_command_tells_when_another_users_program_has_the_port() {
 
 #[test]
 fn a_user_who_never_ran_a_host_is_told_too() {
-    let Some(mut other) = Listener::start() else { return };
+    let Some(other) = Listener::start() else { return };
     let (home, port) = (new_home(), other.port.clone());
     for args in [&["devices"][..], &["pair"], &["send", "--bot", "Mika", "hi"]] {
         let out = run(&home, &[args, &["--port", &port]].concat(), |_, _| {});
@@ -130,7 +131,7 @@ fn a_user_who_never_ran_a_host_is_told_too() {
 
 #[test]
 fn the_terminal_ui_tells_a_new_user_that_the_port_is_taken() {
-    let Some(mut other) = Listener::start() else { return };
+    let Some(other) = Listener::start() else { return };
     let home = new_home();
     let size = PtySize { rows: 40, cols: 160, pixel_width: 0, pixel_height: 0 };
     let pty = native_pty_system().openpty(size).expect("a terminal");
@@ -141,7 +142,7 @@ fn the_terminal_ui_tells_a_new_user_that_the_port_is_taken() {
     let mut child = pty.slave.spawn_command(tui).expect("the terminal UI starts");
     drop(pty.slave);
     let mut output = pty.master.try_clone_reader().expect("its output");
-    let (shown, screen) = std::sync::mpsc::channel();
+    let (shown, screen) = channel();
     std::thread::spawn(move || {
         let mut part = [0; 4096];
         while let Ok(read @ 1..) = output.read(&mut part) {
@@ -188,7 +189,7 @@ async fn a_command_finds_its_own_users_host_on_a_port_of_its_own() {
 
 #[test]
 fn the_status_line_shows_as_ever_beside_another_users_program() {
-    let Some(mut other) = Listener::start() else { return };
+    let Some(other) = Listener::start() else { return };
     let home = home();
     let session = json!({"model": {"display_name": "Opus"}}).to_string();
     let out = run(&home, &["statusline", "--port", &other.port], |stdin, _| {
@@ -202,7 +203,7 @@ fn the_status_line_shows_as_ever_beside_another_users_program() {
 
 #[test]
 fn a_bots_tools_tell_when_another_users_program_has_the_port() {
-    let Some(mut other) = Listener::start() else { return };
+    let Some(other) = Listener::start() else { return };
     let home = home();
     let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "react", "arguments": {}}});
     let mut reply = String::new();

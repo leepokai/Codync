@@ -16,7 +16,7 @@ pub(crate) use rules::checked;
 use super::setting::Network;
 use crate::LockExt;
 use crate::hub::Hub;
-use crate::local_peer::made_by_ours;
+use crate::local_peer::{gone, made_by_ours};
 use crate::store::BotConfig;
 use answers::Asked;
 use anyhow::{Context as _, Result};
@@ -378,14 +378,6 @@ impl Gate {
             tracing::info!(bot = %self.bot, host, ?why, "the sandbox blocked a connection");
             crate::analytics::sandbox_network_blocked(&self.hub, &self.agent, why);
         }
-    }
-}
-
-/// Ends when the program at the other end of `client` closes it; what it sends before its answer is left to read.
-async fn gone(client: &TcpStream) {
-    let mut byte = [0];
-    if let Ok(1..) = client.peek(&mut byte).await {
-        std::future::pending::<()>().await;
     }
 }
 

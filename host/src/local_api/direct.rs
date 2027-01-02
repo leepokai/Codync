@@ -1,7 +1,7 @@
 //! Requests to a program of this user on this computer, over connections of their own: the system says first whose program
 //! took the connection (`local_peer`), and only then does anything go over it.
 use super::Unreached;
-use crate::local_peer::{Holder, Link};
+use crate::local_peer::{Holder, Link, gone};
 use axum::http::{Request, Uri};
 use futures::future::BoxFuture;
 use hyper_util::client::legacy::Client;
@@ -122,14 +122,9 @@ async fn connect(address: SocketAddr) -> Result<TcpStream, Unreached> {
     let stream = TcpStream::connect(address).await.map_err(failed)?;
     let link = Link::new(stream.local_addr().map_err(failed)?, stream.peer_addr().map_err(failed)?);
     // A program that ends before it took the connection closes it: nobody listens any more.
-    let closed = async {
-        if stream.peek(&mut [0]).await.is_ok_and(|read| read > 0) {
-            std::future::pending::<()>().await;
-        }
-    };
     let taken = tokio::select! {
         biased;
-        () = closed => Err(nobody(address.port())),
+        () = gone(&stream) => Err(nobody(address.port())),
         taken = taken(link) => taken,
     };
     match taken {

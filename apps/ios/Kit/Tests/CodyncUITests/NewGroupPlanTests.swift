@@ -95,16 +95,20 @@ import UIKit
         let all = await [Reached("mini", others: [("book", true), ("desk", true)]), Reached("book", others: [("mini", true), ("desk", true)])]
         defer { all.forEach { $0.retire() } }
         let ids = all.map(\.store.computer.id)
-        let scout = try JSONDecoder().decode(GroupCandidate.self, from: Data(#"{"id":"scout@desk","name":"Scout","computer":"desk","online":true}"#.utf8))
-        func offer(_ said: [GroupCandidate] = [scout]) -> NewGroupOffer { NewGroupOffer(stores: all.map(\.store), asked: [ids[0]: said]) }
-        #expect(offer().asks == ids, "either can say who is there")
+        func offer(mini: [String] = ["Scout"], book: [String] = []) throws -> NewGroupOffer {
+            let named = { (name: String) in try JSONDecoder().decode(GroupCandidate.self, from: Data(#"{"id":"\#(name)@desk","name":"\#(name)","computer":"desk","online":true}"#.utf8)) }
+            return try NewGroupOffer(stores: all.map(\.store), asked: [ids[0]: mini.map(named), ids[1]: book.map(named)])
+        }
+        #expect(try offer().asks == ids, "either can say who is there")
         let desk = try #require(offer().places.last?.bots.first?.id)
-        #expect(offer([]).choices([desk]).isEmpty, "nobody said it")
+        #expect(try offer(mini: []).choices([desk]).isEmpty, "nobody said it")
+        #expect(try offer(book: ["Editor"]).places.last?.bots.map(\.face.name) == ["Scout"])
 
         await all[0].sleep()
-        #expect(offer().places.map(\.computer.name) == ["mini", "book", "desk"])
-        #expect(offer().choices([desk]).map(\.id) == [desk])
-        #expect(offer().asks == [ids[1]], "who is away can't be asked")
+        #expect(try offer().places.map(\.computer.name) == ["mini", "book", "desk"])
+        #expect(try offer().choices([desk]).map(\.id) == [desk])
+        #expect(try offer().asks == [ids[1]], "who is away can't be asked")
+        #expect(try offer(book: ["Editor"]).places.last?.bots.map(\.face.name) == ["Editor"], "what mini said can be old")
     }
 
     /// Its name gets a line under it then. The larger sizes keep no room for that one (`GroupRowTests`).

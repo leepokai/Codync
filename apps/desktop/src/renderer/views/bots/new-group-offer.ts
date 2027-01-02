@@ -41,12 +41,12 @@ export class NewGroupOffer {
     // One that never connected shows no bots of its own yet, so nobody could be listed twice.
     const others = otherComputers(reached.filter(({ computer, bots }) => computer.networks || bots.length).map((one) => one.computer))
     this.homes = new GroupHomes([...reached, ...others].map((one) => one.computer))
-    this.asks = stores.filter((store) => store.connection.kind === 'online' && others.some(({ knownTo }) => knownTo.some((by) => by.id === store.computer.id)))
+    this.asks = stores.filter((store) => store.connection.kind === 'online' && others.some(({ knownTo }) => knownTo.has(store.computer.id)))
     this.places = [
       ...reached.map(({ store, computer, bots }) => place(computer, store.cloudHosting !== null, computer.live, bots.map((bot) => [bot.id, bot]))),
       ...others.map(({ computer, knownTo }) => {
-        // As the first that knows them said, also once that one is away.
-        const said = knownTo.map((by) => stores.find((store) => store.computer.id === by.id)!.groupBots.filter((bot) => bot.computer === by.address))
+        // As the first that knows them said: one that is there now, or else one that is away, whose word can be old.
+        const said = [...this.asks, ...stores].map((store) => store.groupBots.filter((bot) => bot.computer === knownTo.get(store.computer.id)))
         const bots = said.find((all) => all.length) ?? []
         return place(computer, bots.some((bot) => bot.cloud), bots.some((bot) => bot.online), bots.map((bot) => [bot.id.slice(0, bot.id.indexOf('@')), asBot(bot)]), true)
       }),

@@ -37,14 +37,15 @@ struct NewGroupOffer {
         // One that never connected shows no bots of its own yet, so nobody could be listed twice.
         let others = GroupHomes.Computer.others(zip(stores, reached).filter { !$0.roster.isEmpty || $1.networks != nil }.map(\.1))
         homes = GroupHomes(reached + others.map(\.computer))
-        asks = reached.filter { one in one.live && others.contains { $0.knownTo.contains { $0.id == one.id } } }.map(\.id)
+        let now = reached.filter { one in one.live && others.contains { $0.knownTo[one.id] != nil } }.map(\.id)
+        asks = now
         places = zip(stores, reached).map { store, computer in
             let bots = store.roster.filter { !$0.isGroup }
             return Place(computer: computer, cloud: store.cloudHosting != nil, online: computer.live,
                          bots: bots.map { Choice(pick: .init(computer: computer.id, bot: $0.id, name: $0.name), face: $0) })
         } + others.map { other in
-            // As the first that knows them said, also once that one is away.
-            let said = other.knownTo.map { by in (asked[by.id] ?? []).filter { $0.bot.computer == by.address } }
+            // As the first that knows them said: one that is there now, or else one that is away, whose word can be old.
+            let said = (now + reached.map(\.id)).map { by in (asked[by] ?? []).filter { $0.bot.computer == other.knownTo[by] } }
             let bots = said.first { !$0.isEmpty } ?? []
             return Place(computer: other.computer, cloud: bots.contains(where: \.cloud), online: bots.contains(where: \.online), bots: bots.map { one in
                 let name = String(one.id.prefix { $0 != "@" })

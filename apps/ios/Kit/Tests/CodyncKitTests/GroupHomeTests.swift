@@ -136,8 +136,7 @@ private func other(_ name: String, own: Bool = true, kind: String = "codync") ->
     let others = GroupHomes.Computer.others([mini, book])
     #expect(others.map(\.computer.name) == ["desk"])
     #expect(others.map(\.computer.live) == [false])
-    #expect(others.flatMap(\.knownTo).map(\.id) == ["1", "2"])
-    #expect(others.flatMap(\.knownTo).map(\.address) == ["desk", "desk"])
+    #expect(others.map(\.knownTo) == [["1": "desk", "2": "desk"]])
 }
 
 @Test func aComputerOnlyAnotherOneKnowsIsStillThereWhileThatOneIsAway() {
@@ -148,12 +147,12 @@ private func other(_ name: String, own: Bool = true, kind: String = "codync") ->
 /// Who has to be asked follows from it: nobody tells mini of another computer's first bot.
 @Test func oneThatHadNoBotYetWhenMiniLastHeardOfItIsFoundToo() {
     let others = GroupHomes.Computer.others([reached("1", [("home", "mini", [other("desk", kind: "claude-code")])])])
-    #expect(others.map(\.computer.name) == ["desk"] && others.flatMap(\.knownTo).map(\.id) == ["1"])
+    #expect(others.map(\.computer.name) == ["desk"] && others.map(\.knownTo) == [["1": "desk"]])
 }
 
 @Test func oneOfSeveralNetworksIsPartOfWhatAComputerCallsAnother() {
     let mini = reached("1", [("home", "mini", [other("desk")]), ("work", "mini", [other("server")])])
-    #expect(GroupHomes.Computer.others([mini]).flatMap(\.knownTo).map(\.address) == ["desk.home", "server.work"])
+    #expect(GroupHomes.Computer.others([mini]).map { $0.knownTo["1"] } == ["desk.home", "server.work"])
 }
 
 @Test func noneIsListedWhileOneTheAppReachesNeverSaidItsNetworks() {

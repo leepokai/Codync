@@ -132,9 +132,8 @@ export class GroupHomes {
 /** A computer of the user's that only the networks of the ones the app reaches know. */
 export interface OtherComputer {
   computer: GroupComputer
-  /** Who names it, and what each calls it (`desk`, or `desk.home` in one of several networks): any of them can say who its
-   * bots are. */
-  knownTo: { id: string; address: string }[]
+  /** What each that names it calls it (`desk`, or `desk.home` in one of several networks): any of them can say who its bots are. */
+  knownTo: Map<string, string>
 }
 
 /** The ones the networks of the `reached` computers name beside them. None while one of `reached` never said its own name
@@ -149,10 +148,10 @@ export function otherComputers(reached: GroupComputer[]): OtherComputer[] {
       if (row.me || !row.own || !at || own.has(at)) return []
       return [{
         computer: { id: at, name: row.name, live: false, takes: true, networks: [{ key: network.key, name: network.name, computer: row.name, computers: [] }] },
-        knownTo: [{ id: by.id, address: by.networks!.length > 1 ? `${row.name}.${network.name}` : row.name }],
+        knownTo: new Map([[by.id, by.networks!.length > 1 ? `${row.name}.${network.name}` : row.name]]),
       }]
     })))
   const others = new Map<string, OtherComputer>()
-  for (const { computer, knownTo } of named) others.set(computer.id, { computer, knownTo: [...(others.get(computer.id)?.knownTo ?? []), ...knownTo] })
+  for (const { computer, knownTo } of named) others.set(computer.id, { computer, knownTo: new Map([...(others.get(computer.id)?.knownTo ?? []), ...knownTo]) })
   return [...others.values()]
 }

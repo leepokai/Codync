@@ -185,3 +185,11 @@ test('the bots of a computer only others know stay, and stay picked, while the o
     await expect.poll(() => asked(page)).toEqual([{ on: 'book', name: 'Scout, Editor', members: ['book-scout'], remoteMembers: [{ id: 'editor@studio.home' }] }])
   }, { studio: true })
 })
+
+test('who is on a computer only others know is said by one that is there, before one that is away', async () => {
+  await newGroup(async (form, page) => {
+    await move(page, 'Book', { names: ['Editor', 'Drafter'] })
+    await move(page, 'Mini', { asleep: true })
+    await expect(bot(form, 'Drafter', 'studio')).toBeVisible()
+  }, { studio: true })
+})

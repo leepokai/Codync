@@ -537,8 +537,7 @@ pub enum Carried {
 }
 
 /// `handoff_carried`: `agent` took over a bot's chat and was told `bytes` of it first (never the text).
-/// `login_profile`: it runs on a login profile (never which). `window_known`: a recap sized to the agent's window;
-/// a catch-up never is.
+/// `login_profile`: it runs on a login profile (never which). `window_known`: a recap or catch-up sized to the agent's window.
 pub fn handoff_carried(hub: &Hub, agent: &str, login_profile: bool, kind: Carried, bytes: usize, window_known: bool) {
     let p = json!({"agent": agent, "kind": kind, "bytes": bytes, "window_known": window_known});
     let p = on_login_profile(p, login_profile);

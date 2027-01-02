@@ -28,6 +28,21 @@ use tokio::sync::mpsc;
 const PROFILE_AGAIN: &str = "Your context was summarized. This is your profile and memory again; it replaces any earlier bot profile in this conversation.";
 
 impl Actor {
+    /// Replaying a failed attempt must not revise an already delivered message:
+    /// the parked session uses its revision to detect edits.
+    pub(super) fn mark_inputs_sent(&self, entry_ids: &[String]) {
+        for id in entry_ids {
+            // Bot-message notices belong to `chat::team`; writing them here would race its final status.
+            if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
+                if e.data["status"] != "sent" {
+                    e.data["status"] = json!(crate::chat::team::RequestStatus::Sent);
+                    self.hub.set_entry(id, &e.data);
+                }
+                self.answer_heard(&e);
+            }
+        }
+    }
+
     /// This session's frozen instructions (reads memory files when re-rendering).
     pub(super) async fn snapshot(&self, session: &str) -> Result<Snapshot> {
         let (hub, cfg, session) = (self.hub.clone(), self.cfg.clone(), session.to_owned());
@@ -302,14 +317,7 @@ impl Actor {
                 // A resumed turn (hidden) carries on in the one that was cut off.
                 self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User)
             });
-        for id in entry_ids {
-            // Bot-message notices belong to `chat::team`; writing them here would race its final status.
-            if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
-                e.data["status"] = json!(crate::chat::team::RequestStatus::Sent);
-                self.hub.set_entry(id, &e.data);
-                self.answer_heard(&e);
-            }
-        }
+        self.mark_inputs_sent(entry_ids);
         self.lane = lane.clone();
         self.turn = Some(turn);
         // Only the user's own words feed memory: not another bot's, a room's or a routine's.

@@ -33,8 +33,28 @@ fn load(store: &Store, bot: &str) -> Option<Turn> {
 }
 
 /// The logins bot `bot`'s turn of `entries` failed on before a restart; none for another turn.
-pub(super) fn kept(store: &Store, bot: &str, entries: &[String]) -> Vec<String> {
-    load(store, bot).filter(|k| !entries.is_empty() && k.entries == entries).map(|k| k.tried).unwrap_or_default()
+pub(super) fn kept(store: &Store, bot: &str, entries: &[String]) -> Option<Turn> {
+    load(store, bot).filter(|k| !entries.is_empty() && k.entries == entries)
+}
+
+impl Turn {
+    pub(super) fn recover(&self, hub: &crate::hub::Hub, lane: &crate::store::Lane) -> Option<String> {
+        if self.unsent {
+            return None;
+        }
+        let result = super::carry::interrupted(&hub.store, lane, self.entries.first()?, self.entries.last()?);
+        let outcome = match &result {
+            Ok(_) => "recovered",
+            Err(super::carry::Recovery::Empty) => "empty",
+            Err(_) => "failed",
+        };
+        let properties = serde_json::Map::from_iter([
+            ("outcome".to_owned(), outcome.into()),
+            ("reason".to_owned(), serde_json::json!(result.as_ref().err())),
+        ]);
+        crate::analytics::capture(hub, crate::analytics::Event::HandoffRecovery, properties);
+        result.ok()
+    }
 }
 
 /// Whether the turn bot `bot` was running as its host stopped had gone out to no agent.
@@ -95,9 +115,67 @@ mod tests {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         let kept_for = serde_json::json!({"entries": ["e1"], "tried": ["claude", "codex"], "text": "go"});
         store.kv_set_json(&key("b"), &kept_for).expect("saved");
-        assert_eq!(kept(&store, "b", &["e1".into()]), ["claude", "codex"]);
-        assert!(kept(&store, "b", &["e2".into()]).is_empty(), "another turn starts from the top");
-        assert!(kept(&store, "b", &[]).is_empty(), "a hidden turn");
-        assert!(kept(&store, "other", &["e1".into()]).is_empty(), "another bot's");
+        assert_eq!(kept(&store, "b", &["e1".into()]).unwrap().tried, ["claude", "codex"]);
+        assert!(kept(&store, "b", &["e2".into()]).is_none(), "another turn starts from the top");
+        assert!(kept(&store, "b", &[]).is_none(), "a hidden turn");
+        assert!(kept(&store, "other", &["e1".into()]).is_none(), "another bot's");
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use crate::store::{EntryKind, Lane};
+    use serde_json::json;
+
+    #[test]
+    fn an_interrupted_action_requires_a_sent_request_in_the_same_turn_and_lane() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let store = &hub.store;
+        let lane = Lane::main("a");
+        let other = Lane::main("b");
+        let request = store.insert_entry(&lane, EntryKind::User, 7, &json!({"text":"submit"})).unwrap();
+        let mut prior: Turn =
+            serde_json::from_value(json!({"entries":[request.id],"tried":[],"text":"submit"})).unwrap();
+        assert!(prior.recover(&hub, &lane).is_none());
+        for (source, turn, title) in [(&lane, 7, "create draft"), (&lane, 8, "wrong turn"), (&other, 7, "wrong lane")] {
+            store
+                .insert_entry(
+                    source,
+                    EntryKind::Tool,
+                    turn,
+                    &json!({"toolKind":"execute","title":title,"status":"running"}),
+                )
+                .unwrap();
+        }
+        let text = prior.recover(&hub, &lane).unwrap();
+        assert!(text.contains("outcome is unknown") && text.matches("create draft").count() == 1);
+        assert!(!text.contains("wrong"));
+        assert!(prior.recover(&hub, &other).is_none());
+        prior.unsent = true;
+        assert!(prior.recover(&hub, &lane).is_none());
+        prior.unsent = false;
+        store.kv_set(&super::super::section::fresh_key("a"), &request.seq.to_string()).unwrap();
+        assert!(prior.recover(&hub, &lane).is_none());
+        let events = crate::analytics::tests::drained(&hub);
+        let outcomes: Vec<_> = events
+            .iter()
+            .filter(|event| event["event"] == "handoff_recovery")
+            .map(|event| {
+                let fields = &event["properties"];
+                let payload = fields.to_string();
+                assert!(!payload.contains("submit") && !payload.contains("create draft"));
+                (fields["outcome"].as_str(), fields["reason"].as_str())
+            })
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                (Some("empty"), Some("empty")),
+                (Some("recovered"), None),
+                (Some("failed"), Some("unavailable")),
+                (Some("failed"), Some("unavailable")),
+            ]
+        );
     }
 }

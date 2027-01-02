@@ -6,10 +6,10 @@
 //! it. And a reading that isn't a check (Claude Code's status line): it repeats what its session last heard, which may be
 //! from before the limit.
 
-use super::{Reason, Rest, USED_UP, all, key, login, model, save};
+use super::{Reason, Rest, USED_UP, all, holds_login, key, login, model, save};
 use crate::store::Store;
 use crate::usage::{Usage, Window};
-use codync_agent::models_chain::{Family, is_scoped};
+use codync_agent::models_chain::Family;
 use serde::{Deserialize, Serialize};
 
 /// Used less than this, a window has room again. Not just less than `USED_UP`: one that slides (OpenCode Go's 5-hour
@@ -44,8 +44,7 @@ impl Check<'_> {
         let mut ended = Vec::new();
         for (login, rest) in all(store).filter(|(login, _)| self.is_of(login)) {
             // One model's window counts when the login rests until it resets: no other model was left to try.
-            let own = rest.family.and_then(Family::scoped_window);
-            let holds = |w: &Window| !is_scoped(&w.id) || Some(w.id.as_str()) == own;
+            let holds = |w: &Window| holds_login(rest.family, &w.id);
             if self.ends(store, &key(&login), rest, holds, now) {
                 ended.push(login);
             }
@@ -95,8 +94,7 @@ impl Check<'_> {
 /// Whether every window that holds `family` back on `backend`'s login (`login_profile`'s, or the default one's) had room
 /// when it was last read, and there is one.
 pub fn has_room(usage: &Usage, backend: &str, login_profile: Option<&str>, family: Option<Family>) -> bool {
-    let own = family.and_then(Family::scoped_window);
-    let holds = |w: &&Window| w.text.is_none() && (!is_scoped(&w.id) || Some(w.id.as_str()) == own);
+    let holds = |w: &&Window| w.text.is_none() && holds_login(family, &w.id);
     let mut windows = usage.windows(backend, login_profile).unwrap_or_default().iter().filter(holds).peekable();
     windows.peek().is_some() && windows.all(|w| w.percent < ROOM)
 }
@@ -185,9 +183,13 @@ mod tests {
         let login_used_up = [window("seven_day", 100.0), window("seven_day_opus", 0.0)];
         assert_eq!(check(&store, "claude", 2 * DAY, &login_used_up, &before), ["claude"]);
         assert_eq!(model_resting(&store, "claude", "opus", 2 * DAY), None);
+    }
 
+    #[test]
+    fn only_sonnets_reset_releases_a_login_waiting_for_sonnet() {
         // Sonnet has no model after it to go on with, so its week rests the login.
         for reset in [Some(NAMED), Some(NAMED - 60_000), None] {
+            let store = store();
             super::super::record_for(&store, "claude", Reason::UsageLimit, HIT, Some(NAMED), Some(Family::Sonnet))
                 .expect("rests");
             let opus = window("seven_day_opus", 100.0);
@@ -198,6 +200,19 @@ mod tests {
             let sonnet_back = [opus, window("seven_day_sonnet", 0.0)];
             assert_eq!(check(&store, "claude", 2 * DAY, &sonnet_back, &[]), ["claude"]);
         }
+    }
+
+    #[test]
+    fn the_login_waits_until_sonnets_reset_even_if_opus_resets_later() {
+        let store = store();
+        super::super::record_for(&store, "claude", Reason::UsageLimit, HIT, None, Some(Family::Sonnet)).expect("rests");
+        let mut usage = Usage::default();
+        usage.land_for_test(
+            "claude",
+            vec![window("seven_day_opus", 100.0), Window::new("seven_day_sonnet", "Weekly", 100.0, Some(NAMED - DAY))],
+        );
+        super::super::retime(&store, &usage, HIT + 1);
+        assert_eq!(get(&store, "claude", HIT + 1).map(|r| r.until), Some(NAMED - DAY));
     }
 
     #[tokio::test]

@@ -160,6 +160,11 @@ pub fn ended_between(store: &Store, after: i64, now: i64) -> Vec<String> {
     logins
 }
 
+/// A login shares its limits across models, except for the weekly window of each model family.
+fn holds_login(family: Option<Family>, id: &str) -> bool {
+    !models_chain::is_scoped(id) || Some(id) == family.and_then(Family::scoped_window)
+}
+
 /// When the usage limit of `backend`'s login (`login_profile`'s, or the default one's) resets, from the windows it
 /// last reported (`usage`): the latest reset of a window that is used up. Only the whole login's windows count, and
 /// `family`'s own one (the model the login would run): another model's weekly limit doesn't hold the login back.
@@ -172,11 +177,9 @@ pub fn reset_time(
     now: i64,
 ) -> Option<i64> {
     let windows = usage.windows(backend, login_profile)?;
-    let own = family.and_then(Family::scoped_window);
-    let holds = |id: &str| !models_chain::is_scoped(id) || Some(id) == own;
     windows
         .iter()
-        .filter(|w| w.percent >= USED_UP && holds(&w.id))
+        .filter(|w| w.percent >= USED_UP && holds_login(family, &w.id))
         .filter_map(|w| w.resets_at)
         .filter(|t| *t > now)
         .max()

@@ -772,7 +772,7 @@ async fn a_chat_that_waits_for_its_work_is_compacted_beside_it_once_a_wait() {
     host.reply(&bot, "WAIT for them").await;
     waits_for_an_hour(&host, &bot).await;
     let asked = asked_to_compact(&host, &bot).await;
-    assert!(asked.contains("keep each job you still run in the background, with its id"), "{asked}");
+    assert!(asked.contains("Keep each job still running in the background: its id, what it is for"), "{asked}");
     assert_eq!(common::bot(&host.snapshot().await, &bot)["activity"], "Summarizing the earlier conversation…");
     let sent = host.call("send", json!({"botId": bot, "text": "how far are they?"})).await;
     assert_eq!(sent["entry"]["data"]["status"], "queued", "a message waits for the summary");

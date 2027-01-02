@@ -322,8 +322,8 @@ struct Composer: View {
                     .font(.body)
                     .textFieldStyle(.plain)
                     .focused($focused)
-                    // An artifact's page is read once the message about it is written.
-                    .keepsKeyboard(about == nil)
+                    // An artifact's page is read once the message about it is written, and a new thread's has nothing to read.
+                    .keepsKeyboard(about == nil && start == nil)
                     .environment(\.layoutDirection, ReadingDirection.of(input.text))
                     // The field's own Paste (edit menu, ⌘V) attaches copied images, as + → Paste does.
                     .pastesImages(pasteTarget)
@@ -435,7 +435,7 @@ struct Composer: View {
                 .frame(width: buttonSize, height: buttonSize)
                 .contentShape(Circle())
         }
-        .buttonStyle(PressScale())
+        .buttonStyle(.borderless)
         .accessibilityLabel(L10n.tr("Collapse"))
         .help(L10n.tr("Collapse"))
     }

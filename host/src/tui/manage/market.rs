@@ -382,11 +382,13 @@ pub(super) fn connector_inputs(f: &mut Fields, host: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::app::{App, Editor, Overlay};
+    use super::super::super::app::{App, Editor, Overlay, settle};
     use super::super::super::net::Client;
     use super::super::{Market, Reply, Tab};
+    use crate::LockExt;
     use crossterm::event::{KeyCode, KeyEvent};
     use serde_json::{Value, json};
+    use std::sync::{Arc, Mutex};
 
     fn registry(range: std::ops::Range<usize>, next: Option<&str>) -> Value {
         let items: Vec<Value> = range.map(|i| json!({"name": format!("c{i}"), "title": format!("C{i}")})).collect();
@@ -504,15 +506,94 @@ mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("its sheet is open") };
         assert!(f.saving, "↵ connects");
+    }
 
-        // A failed Connect keeps the form open with why; the next one that goes through closes it, saying Connected.
-        app.on_sheet_reply(Reply::ConnectorInstalled, Err("npx failed".into()));
+    /// Presses ↵ on a registry connector's form, `times` over, each time hearing out a host that answers the install
+    /// with `installed` and whose checks end as `checks` say. Gives the app and the connector's calls, in order.
+    async fn connect(
+        installed: Result<Value, String>,
+        checks: Vec<Result<Value, String>>,
+        times: usize,
+    ) -> (App, Vec<String>) {
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let (seen, checks) = (calls.clone(), Mutex::new(checks.into_iter()));
+        let client = Client::played(move |method, body| {
+            if matches!(method, "installConnector" | "connectorVerify" | "connectorSignIn") {
+                let of = body["id"].as_str().or(body["registryName"].as_str()).unwrap_or_default();
+                seen.locked().push(format!("{method} {of}"));
+            }
+            match method {
+                "installConnector" => installed.clone().map(|c| json!({"connector": c})),
+                "connectorVerify" => checks.locked().next().expect("a check more than expected"),
+                "connectorSignIn" => Ok(json!({"url": "https://notion.example/authorize", "callback": "host"})),
+                _ => Ok(json!({})),
+            }
+        });
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(client, tx, String::new());
+        app.open_market();
+        settle(&mut app, &mut rx).await;
+        let item = json!({"name": "io.example/notion", "title": "Notion", "options": [{"id": "remote:0", "kind": "remote", "inputs": []}]});
+        answer(&mut app, "", None, Ok(json!({"items": [item], "nextCursor": null})));
+        move_to(&mut app, 1);
+        for _ in 0..=times {
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            settle(&mut app, &mut rx).await;
+        }
+        let calls = calls.locked().clone();
+        (app, calls)
+    }
+
+    /// As on the apps. The check is what completes the cards of the bots that wait for the connector
+    /// (`market::requests::connected`): Connect only installed it here, and said Connected.
+    #[tokio::test]
+    async fn connect_checks_the_connector_it_added_before_it_says_connected() {
+        let added = Ok(json!({"id": "notion", "auth": "none"}));
+        let stopped = || Err("The connector stopped while it was being set up.".to_owned());
+        let (app, calls) = connect(added.clone(), vec![stopped()], 1).await;
+        assert_eq!(calls, ["installConnector io.example/notion", "connectorVerify notion"]);
         let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("the form stays open") };
-        assert_eq!((f.saving, f.error.as_deref()), (false, Some("npx failed")));
-        app.on_key(KeyEvent::from(KeyCode::Enter));
-        app.on_sheet_reply(Reply::ConnectorInstalled, Ok(json!({"id": "c1"})));
+        assert_eq!((f.saving, f.error.clone()), (false, stopped().err()), "it says why");
+
+        let (app, calls) = connect(added, vec![stopped(), Ok(json!({"status": "ready"}))], 2).await;
+        assert_eq!(calls.len(), 4, "the next ↵ tries again: {calls:?}");
         assert!(matches!(app.overlays.last(), Some(Overlay::Market(_))), "the form closes onto the marketplace");
         assert_eq!(app.hint.as_ref().map(|(text, _)| text.as_str()), Some("Connected"));
+    }
+
+    #[tokio::test]
+    async fn a_connector_that_couldnt_be_added_keeps_its_form_open_with_why() {
+        let (app, calls) = connect(Err("npx failed".into()), vec![], 1).await;
+        assert_eq!(calls, ["installConnector io.example/notion"]);
+        let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("the form stays open") };
+        assert_eq!((f.saving, f.error.as_deref()), (false, Some("npx failed")));
+    }
+
+    /// A check takes up to 90 seconds: Esc leaves its form, and what is typed into another one by then stays.
+    #[tokio::test]
+    async fn the_end_of_a_connect_leaves_another_connectors_form_alone() {
+        for end in [Ok(json!({"status": "ready"})), Err("The connector stopped.".to_owned())] {
+            let mut app = open();
+            let item =
+                json!({"name": "other", "title": "Other", "options": [{"id": "npm", "kind": "npm", "inputs": []}]});
+            answer(&mut app, "", None, Ok(json!({"items": [item], "nextCursor": null})));
+            move_to(&mut app, 1);
+            app.on_key(KeyEvent::from(KeyCode::Enter));
+            let says = end.clone().map_or_else(|why| why, |_| "Connected".to_owned());
+            app.on_sheet_reply(Reply::ConnectorChecked("io.example/notion".into()), end);
+            let Some(Overlay::Fields(f)) = app.overlays.last() else { panic!("the other form stays open") };
+            assert_eq!((f.title.as_str(), f.error.as_deref()), ("Other", None));
+            assert_eq!(app.hint.as_ref().map(|(text, _)| text.as_str()), Some(says.as_str()));
+        }
+    }
+
+    #[tokio::test]
+    async fn connect_opens_the_sign_in_page_of_a_connector_that_waits_for_one() {
+        let (app, calls) = connect(Ok(json!({"id": "notion", "auth": "signedOut"})), vec![], 1).await;
+        assert_eq!(calls, ["installConnector io.example/notion", "connectorSignIn notion"], "as the form says it will");
+        assert!(matches!(app.overlays.last(), Some(Overlay::Market(_))), "the form closes onto the marketplace");
+        let hint = &app.hint.as_ref().expect("what to do next").0;
+        assert!(hint.starts_with("Sign-in link copied"), "{hint}");
     }
 
     #[tokio::test]

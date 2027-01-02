@@ -1,16 +1,14 @@
 //! What rests once an agent of a chain couldn't answer: its login, or one model on it. One rule for a bot's turn
 //! (`agent::bot::fallback`) and a one-shot job (`agent::fallback::jobs`).
 
-use super::{Reason, login, reason, rest};
+use super::rest::{self, USED_UP};
+use super::{Reason, login, reason};
 use crate::LockExt;
 use crate::agent::login_profiles::Login;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use codync_agent::acp::provider_auth::on_a_providers_account;
 use codync_agent::models_chain::{self, Family};
-
-/// A usage window this full is used up (`models_chain::model_limited`'s).
-const USED_UP: f64 = 99.5;
 
 /// An agent that just failed: `on`, the bot as it ran, a step of `chain`.
 pub struct Failing<'a> {
@@ -58,7 +56,7 @@ impl Failing<'_> {
         let profile = self.profile();
         let usage_resets = rest::reset_time(&self.hub.usage.locked(), backend, profile.as_deref(), family, now);
         let resets = reason::resets_at(error, now).or(usage_resets);
-        let rest = rest::record(&self.hub.store, &key, reason, now, resets)?;
+        let rest = rest::record_for(&self.hub.store, &key, reason, now, resets, family)?;
         super::tell_bots(self.hub, &key);
         if rest.flapped {
             crate::analytics::fallback_flapped(self.hub, backend, reason);
@@ -76,23 +74,25 @@ impl Failing<'_> {
     }
 
     /// Whether the failure for `reason` is the model's alone, so the login goes on with another of its models rather
-    /// than resting as a whole. A sign-in, credits, a start or a mode are the login's; a model the agent lacks or whose
-    /// provider refused it, the model's. A limit is the model's when its provider has an account of its own on this
-    /// login (OpenCode, `on_a_providers_account`: its credit too), or when the login's usage says so (Claude Code: that
-    /// model's own window used up, the login's not), the login's when the login's own window is used up. When its usage
-    /// doesn't say (most agents count no window per model), the model's while the chain has another model on this login
-    /// to try, as some providers count usage per model: a limit of the whole login then fails there too and rests the
-    /// login.
+    /// than resting as a whole. A sign-in, credits, a start, a silence or a mode are the login's; a model the agent
+    /// lacks or whose provider refused it, the model's. A limit is the model's when its provider has an account of its
+    /// own on this login (OpenCode, `on_a_providers_account`: its credit and its silence too), or when the login's
+    /// usage says so (Claude Code: that model's own window used up, the login's not), the login's when the login's own
+    /// window is used up. When its usage doesn't say (most agents count no window per model), the model's while the
+    /// chain has another model on this login to try, as some providers count usage per model: a limit of the whole
+    /// login then fails there too and rests the login.
     fn model_scoped(&self, reason: Reason, now: i64, passed: impl Fn(&str) -> bool) -> bool {
         match reason {
             Reason::ModelMissing | Reason::OptionRefused | Reason::ProviderAuth => return true,
-            Reason::UsageLimit | Reason::OutOfCredits | Reason::RateLimited | Reason::Overloaded
+            Reason::UsageLimit | Reason::OutOfCredits | Reason::RateLimited | Reason::Overloaded | Reason::Silent
                 if on_a_providers_account(&self.on.backend, self.on.model.as_deref()) =>
             {
                 return true;
             }
             Reason::UsageLimit | Reason::RateLimited | Reason::Overloaded => {}
-            Reason::OutOfCredits | Reason::SignedOut | Reason::NotStarting | Reason::ModeMissing => return false,
+            Reason::OutOfCredits | Reason::SignedOut | Reason::NotStarting | Reason::Silent | Reason::ModeMissing => {
+                return false;
+            }
         }
         let family = self.family();
         let profile = self.profile();

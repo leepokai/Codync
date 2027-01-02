@@ -63,8 +63,8 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
   diff.
 - **However the connection ends, the agent stays** ([why](../plans/host-handoff-state.md#decided)): a
   `Detach`, or a host that crashed, hung until the watchdog aborted it, or was killed. Only `Kill` stops it at once.
-  A host that lets an agent go without detaching sends `Kill`: `Acp`'s link does as it is dropped (a panic in a bot's
-  actor too), unless the shim already said the agent ended.
+  A host that lets an agent go without detaching sends `Kill`: `Acp`'s link does as it is dropped, and a bot whose
+  [actor broke](conversation-runtime/broken-actor.md) does, unless the shim already said the agent ended.
 - A write to a host that fails as it closes reads what the host sent last first: a `Kill` still unread stops the
   agent, an `Ack` still unread counts.
 - A shim with no host waits `UNATTENDED` (10 minutes) for one to attach again, then stops its agent (and the next

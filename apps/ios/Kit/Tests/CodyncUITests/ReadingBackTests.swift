@@ -78,13 +78,11 @@ private struct PageView: View {
 
     var body: some View {
         ConversationList(rows: (0..<40).map { i in ConversationRow("message-\(i)") { Text("Message \(i)").frame(height: 60) } },
-                         following: $page.following, readsBack: $page.readsBack)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+                         following: $page.following, readsBack: $page.readsBack, keyboardIsUp: page.hasKeyboard)
+            .pageEnd(onTabs: true, spacing: 0, readsBack: $page.readsBack) {
                 Color.clear.frame(height: 48).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { page.box = $0 }
-                    .overTabs(readsBack: $page.readsBack)
             }
-            .environment(\.tabRowRoom, 38)
-            .environment(\.keyboardIsUp, page.hasKeyboard)
+            .environment(\.tabRowTop, 72)
     }
 }
 

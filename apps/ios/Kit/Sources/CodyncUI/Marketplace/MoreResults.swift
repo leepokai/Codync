@@ -8,22 +8,21 @@ public struct MoreResults: View {
     private let query: String
     private let opened: (AnalyticsEvent.MoreSearch) -> Void
     private let openWorkflow: (WorkflowSummary) -> Void
-    @Binding private var found: Bool
+    @Binding private var closing: AnalyticsEvent
     @Environment(BotStore.self) private var model
-    @State private var connectors = ConnectorCatalog<MarketConnector>()
-    /// The words the registry answered for: before that, nothing found may only mean it wasn't asked yet.
-    @State private var answered: String?
-    @State private var skills: [MarketSkill] = []
-    @State private var error: String?
-    @State private var agent: AgentTarget?
+    @State private var answers = MoreAnswers()
+    /// Counts the taps on Try again.
+    @State private var attempt = 0
+    @State private var agent: Backend?
     @State private var skill: SkillRef?
     @State private var connector: MarketConnector?
 
-    /// `found`: whether anything matches. `opened` hears what kind of thing a tap opened, `openWorkflow` pushes a workflow.
-    public init(query: String, found: Binding<Bool>, opened: @escaping (AnalyticsEvent.MoreSearch) -> Void,
+    /// `closing`: what to record if the search is closed now, nothing opened from it. `opened` hears what kind of thing a tap
+    /// opened, `openWorkflow` pushes a workflow.
+    public init(query: String, closing: Binding<AnalyticsEvent>, opened: @escaping (AnalyticsEvent.MoreSearch) -> Void,
                 openWorkflow: @escaping (WorkflowSummary) -> Void) {
         self.query = query
-        _found = found
+        _closing = closing
         self.opened = opened
         self.openWorkflow = openWorkflow
     }
@@ -31,8 +30,10 @@ public struct MoreResults: View {
     public var body: some View {
         let workflows = WorkflowSummary.matching(model.workflows, query)
         let agents = model.marketAgents(matching: query)
-        let foundSkills = skills.matching(query)
-        let anything = !(workflows.isEmpty && agents.isEmpty && foundSkills.isEmpty && connectors.items.isEmpty)
+        let skills = answers.skills.matching(query)
+        let connectors = answers.connectors(for: query)
+        let anything = !(workflows.isEmpty && agents.isEmpty && skills.isEmpty && connectors.isEmpty)
+        let online = model.connection == .online
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ListStart()
@@ -42,47 +43,50 @@ public struct MoreResults: View {
                 section("Agents", agents) { backend in
                     row(backend.name, L10n.tr(backend.marketStatus(model.agentSetups.latest(.install, for: backend.id)))) {
                         AgentIcon(registry: backend.registry ?? backend.id, size: 18)
-                    } open: { opened(.agent); agent = AgentTarget(backend: backend) }
+                    } open: { opened(.agent); agent = backend }
                 }
-                section("Skills", foundSkills) { found in
-                    row(found.name, found.description) { Image(systemName: "book.pages").font(.system(size: 16)) } open: { opened(.skill); skill = SkillRef(found) }
+                section("Skills", skills) { item in
+                    row(item.name, item.description) { Image(systemName: "book.pages").font(.system(size: 16)) } open: { opened(.skill); skill = SkillRef(item) }
                 }
-                section("Connectors", connectors.items.items) { found in
-                    row(found.title, found.description ?? found.name) {
-                        ServiceLogo(website: found.website, name: found.title, registryName: found.name, size: 32)
-                    } open: { opened(.connector); connector = found }
+                section("Connectors", connectors) { item in
+                    row(item.title, item.description ?? item.name) {
+                        ServiceLogo(website: item.website, name: item.title, registryName: item.name, size: 32)
+                    } open: { opened(.connector); connector = item }
                 }
-                if answered != query {
-                    Spinner().frame(maxWidth: .infinity).padding(.vertical, Space.s16)
-                } else if let error = error ?? connectors.error {
-                    Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger).padding(.vertical, Space.s16)
-                } else if !anything {
-                    EmptyState(title: "No results", systemImage: "magnifyingglass")
-                } else if let cursor = connectors.cursor {
-                    LoadMoreRow(cursor: cursor, failed: false) { await connectors.loadMore(fetch: fetch) }
-                }
+                end(anything: anything)
             }
             .padding(.horizontal, Space.s20)
             .padding(.bottom, Space.s16)
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .onChange(of: anything, initial: true) { found = anything }
-        .task {
-            do { skills = try await model.marketSkills() } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
-        }
-        .task(id: query) {
-            guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-            await connectors.load(search: query, fetch: fetch)
-            if !Task.isCancelled { answered = query }
-        }
-        .codyncSheet(item: $agent) { AgentSheet(initial: $0.backend, opensInstall: $0.opensInstall) }
+        .onChange(of: answers.closing(query, found: anything, online: online), initial: true) { closing = $1 }
+        .task(id: Ask(online: online, attempt: attempt)) { await answers.loadSkills(fetch: model.marketSkills) }
+        .task(id: Ask(words: query, online: online, attempt: attempt)) { await answers.search(query, fetch: model.marketConnectors) }
+        .codyncSheet(item: $agent) { AgentSheet(initial: $0) }
         .codyncSheet(item: $skill) { SkillSheet(skill: $0) }
         .codyncSheet(item: $connector) { ConnectorDetailSheet(item: $0, from: .search) {} }
     }
 
-    private func fetch(search: String, cursor: String?) async throws -> (items: [MarketConnector], next: String?) {
-        try await model.marketConnectors(search: search, cursor: cursor)
+    /// Under the results: what is still asked, what couldn't be answered, the registry's next page, or that there is nothing.
+    @ViewBuilder private func end(anything: Bool) -> some View {
+        if answers.waits(for: query) {
+            Spinner().frame(maxWidth: .infinity).padding(.vertical, Space.s16)
+        } else {
+            if let error = answers.error {
+                HStack(spacing: Space.s8) {
+                    Text(L10n.tr(error)).font(.footnote).foregroundStyle(Palette.danger).frame(maxWidth: .infinity, alignment: .leading)
+                    IconButton("Try again", systemImage: "arrow.clockwise") { attempt += 1 }
+                }
+                .padding(.vertical, Space.s8)
+            }
+            if let cursor = answers.next {
+                // A page that fails says so above, with its Try again.
+                LoadMoreRow(cursor: cursor, failed: false) { await answers.loadMore(fetch: model.marketConnectors) }
+            } else if !anything, answers.error == nil {
+                EmptyState(title: "No results", systemImage: "magnifyingglass")
+            }
+        }
     }
 
     @ViewBuilder private func section<Item: Identifiable>(_ title: String, _ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {
@@ -114,4 +118,11 @@ public struct MoreResults: View {
             .contentShape(Rectangle())
         }
     }
+}
+
+/// What the computer is asked again for: other words, a link that came or went, a tap on Try again.
+private struct Ask: Hashable {
+    var words = ""
+    let online: Bool
+    let attempt: Int
 }

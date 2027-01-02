@@ -14,7 +14,11 @@ Click a connector in your library (on a phone, tap it; in the terminal, press �
 
 ### Search on your phone
 
-The box at the bottom of the **More** tab searches a computer's workflows, agents and skills and the whole MCP Registry at once. Tap a result to open it: a workflow on its own page, the others on their page, where you can add them. With several computers, the button at the top right picks whose.
+The search box at the bottom of the **More** tab finds a computer's workflows and what **Extensions** lists for it: agents, Anthropic's skills and connectors from the MCP Registry. Tap a result to open it: a workflow on its own page, the others on theirs, where you can add what the computer doesn't have yet. With several computers, the button at the top right picks which one is searched. The × in the box closes the search and brings the cards back; on Android, so does Back once the keyboard is away.
+
+Connectors come a moment after the rest, because the registry is asked once you stop typing. If something can't be loaded, the search says why, sometimes in technical words, next to **Try again**. If the computer couldn't be reached, the search also tries again by itself once the computer is back.
+
+The search doesn't look through your library. To find a skill you or a bot wrote, or a connector you added yourself, open **Extensions**, then **Connectors & skills**.
 
 ### Reconnect a connector
 
@@ -22,7 +26,7 @@ If a connector's sign-in ends, or its service refuses the key you saved (for exa
 
 ## Add a connector from the registry
 
-Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
+Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. On a phone, if the computer couldn't be reached when you opened Extensions, its connectors and skills don't load by themselves once it's back: go back to the cards and open Extensions again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
 
 1. Pick a connector, or press **Add** on its row. Its page opens: the logo, the name, what it lets a bot do, and a **Connection** card that says **Not connected**, **Connected**, **Not signed in** or **Needs** a runtime.
 2. Press **Connect**. If it can run more than one way, or needs keys, those appear first: choose under **Runs** (hosted by the service, or on your computer as a package) and fill in any **Setup** fields, such as an API key. Keys are saved on that computer only. Then press **Connect** again.
@@ -42,6 +46,9 @@ Some hosted connectors ask you to sign in with your account on that service. The
 
 - On the iPhone, it opens in the system sign-in sheet; on Android, in your browser. A few services accept a sign-in only from the computer; for those, the phone says so, and you sign in from the desktop app or the terminal on the computer instead.
 - In the desktop app, it opens in your browser on the computer.
+- In the terminal, it opens in the browser too, and its link is copied. If no page opens, paste the link into a browser on that computer.
+
+If you left that page without finishing, press **Connect** again and it opens anew.
 
 The tokens stay on the computer and are refreshed when they expire. If the service can't be reached for a refresh, the connector stays signed in and Codync tries again on its next use; you only need to sign in again when the service ends the sign-in. When a service offers it, Codync asks for offline access as you sign in, so the sign-in can be renewed instead of ending after an hour. Until someone signs in, bots don't get the connector, and your library shows a **Reconnect** button for it.
 
@@ -65,7 +72,7 @@ Everything you enter is saved on that computer only. A command or URL can't reus
 
 Composio is in the featured connectors. Add it and sign in to your Composio account; no API key is needed. Your bots can then find and connect apps such as Gmail or Slack through Composio's own tools. If a bot needs an app before you've added Composio, it asks you to connect Composio with a card in the chat.
 
-If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`. A card that's already asking you to connect Composio only takes the one from the featured connectors: ask the bot again and it uses yours, and the old card expires after 24 hours.
+If you'd rather use a Composio consumer key, add `https://connect.composio.dev/mcp` as a custom connector with the header `x-consumer-api-key: ck_…`. A card that's already asking you to connect Composio takes yours too: once it works, the card reads **Connected** and the bot goes on.
 
 If you used Composio in an old version of Codync, this computer may still have a Composio API key saved. Bots then ask for each app with its own card ([below](/docs/connectors-and-skills#when-a-bot-asks-you)). If Composio no longer accepts that key, you can't complete those cards or remove the apps connected with it, and no app has a place to enter a new one. To clear that key and its apps, and nothing else you saved, run this on that computer, as the user who runs Codync there, while Codync is running. If you installed it [on a port other than 19222](/docs/linux-servers#install), use that port in the command.
 
@@ -89,11 +96,11 @@ The answer says `configured` is `false`. After that, bots ask for Composio itsel
 
 A bot can search the registry and ask you to connect something. The request shows up as a card in the chat:
 
-- **Connect a connector:** press **Connect**. The connector's page opens as if you'd picked it in Extensions; press **Connect** there. When it's done, the connector is turned on for that bot and the bot is told.
+- **Connect a connector:** press **Connect**. The connector's page opens as if you'd picked it in Extensions; press **Connect** there. When it's done, the connector is turned on for that bot and the bot is told. If you left a sign-in page without finishing, press **Connect** again to open it anew. It also opens when the service no longer accepts your earlier sign-in. If the service refused a key you saved, **Connect** only checks that key again: enter a new one with [**Reconnect**](/docs/connectors-and-skills#reconnect-a-connector) in Extensions. You can also set the connector up somewhere else, such as in Extensions, on another device or on another bot's card: once it works and is on for that bot, the card reads **Connected** and the bot goes on.
 - **Connect an app:** apps such as Gmail or Slack connect through Composio, so the card asks for **Composio** if it isn't set up on this computer, or not turned on for the bot. Press **Connect** and sign in to Composio once. The bot then connects the app itself and gives you the app's sign-in page if it needs one (see [Apps through Composio](/docs/connectors-and-skills#apps-through-composio)). If you added Composio with a consumer key and Composio no longer accepts it, the card has a field for a new key. On a computer that still has a Composio API key saved from an old version of Codync, the card shows the app's name and logo instead, and **Connect** signs in to that app.
 - **Provide a secret:** the card names the connector and the field the bot needs. Type the value (or a 1Password `op://` reference) and press **Connect**. The value goes to that connector, is saved on the computer, and never appears in the conversation or reaches the bot.
 
-The cards themselves hold no credentials. You can answer them in the phone apps, the desktop app, or the terminal UI (pick the card and press ↵). A card in a thread works the same way: once it's done, the thread carries on, even if its work had already ended. A request can be answered for 24 hours; after that, ask the bot for a new one. If you remove a connector, the requests that were waiting for it, including one to install it, close and read **Cancelled**. If you want it after all, ask the bot for a new request.
+The cards themselves hold no credentials. You can answer them in the phone apps, the desktop app, or the terminal UI (pick the card and press ↵). A card in a thread works the same way: once it's done, the thread carries on, even if its work had already ended. In the terminal, what the bot says after a completed card in its chat or a group stands above the older messages, so scroll up to read it; the iPhone and desktop apps show it at the end. A request can be answered for 24 hours; after that, ask the bot for a new one. If you don't want to connect something, tell the bot, and it can take its request back. When it asks for the same thing again, the older card closes. If the bot leaves the group it asked in, its card there closes within ten minutes. If you remove a connector, the requests that were waiting for it, including one to install it, close and read **Cancelled**. If you want it after all, ask the bot for a new request.
 
 ## Where credentials are kept
 

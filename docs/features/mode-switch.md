@@ -54,7 +54,7 @@ Limits:
 
 ## Stop and apply now
 
-`applyModeNow {botId, taskId?}` → `Cmd::ApplyMode` (`host/src/agent/bot/apply_mode.rs`). It does something only while a mode waits, and not during a compaction, which runs nothing a mode is about.
+`applyModeNow {botId, taskId?}` → `Cmd::ApplyMode` (`host/src/agent/bot/apply_mode.rs`; `go_on.rs` stops the turn and goes on with it, as for [an agent started again](chat-messages/silent-turns.md#the-ways-out)). It does something only while a mode waits, and not during a compaction, which runs nothing a mode is about.
 
 1. The agent's turn is cancelled as by Stop, its open cards with it. The turn stays open in the chat: no "Stopped.", and a thread's task goes on. If the host ends in between, the next one resumes the turn in the new mode.
 2. Once the agent ended it, the same turn goes on in the same session in the new mode, told that the user changed the mode and didn't ask it to stop (`<codync_note kind="new_mode">`). Turbo's process starts again first and reopens the session. What it did before the stop is kept for an agent of the chain that takes the turn over later.

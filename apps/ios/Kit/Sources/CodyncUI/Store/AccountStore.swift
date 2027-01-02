@@ -52,7 +52,7 @@ public final class AccountStore {
                 cancelVoiceCallRequests()
                 keepLast()
             }
-            if let id = selection?.computerId { storage.lastComputerId = id }
+            if let id = selection?.computerId { UsageWidgets.select(id, in: storage) }
         }
     }
 
@@ -73,6 +73,8 @@ public final class AccountStore {
     var newThread: NewThreadChoice? {
         didSet { if !retired { storage.newThread = newThread } }
     }
+    /// The voice call this phone is on, whatever page is in front.
+    var call: Call?
 
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
     public var onConnected: (@MainActor (BotStore) -> Void)?
@@ -170,7 +172,7 @@ public final class AccountStore {
     /// The computers among `shown` that wait for an update, their own or this app's. The chat on `own` says its own in the
     /// message box's place, and that this app has to update is said once.
     public func outdated(of shown: Set<ComputerID>, beside own: ComputerID? = nil) -> [BotStore] {
-        let said = own.flatMap { stores[$0]?.mismatch }.map(\.isForApp) ?? false
+        let said = own.flatMap { stores[$0]?.mismatch?.isForApp } ?? false
         return computers.compactMap { shown.contains($0.id) && $0.id != own ? stores[$0.id] : nil }.filter { store in
             guard let mismatch = store.mismatch else { return false }
             return !(said && mismatch.isForApp)
@@ -510,6 +512,7 @@ public final class AccountStore {
 
     /// Account switched or signed out: nothing from here writes into storage or calls back anymore.
     public func retire() {
+        endCall()
         retired = true
         computerOrder.retire()
         cloudMachine?.retire()
@@ -553,6 +556,7 @@ public final class AccountStore {
     }
 
     private func close(_ id: ComputerID) {
+        if call?.bot.computerId == id { endCall() }
         stores.removeValue(forKey: id)?.retire()
     }
 
@@ -567,7 +571,7 @@ public final class AccountStore {
 
     func save(_ computer: Computer) {
         // Another computer to go on with; one that comes back brings its chat.
-        if let gone = selection?.computerId, selectionIsRemoved, gone != computer.id { selection = nil }
+        if selectionIsRemoved, selection?.computerId != computer.id { selection = nil }
         saved.removeAll { $0.id == computer.id }
         saved.insert(computer, at: 0)
         persist()
@@ -594,6 +598,7 @@ public final class AccountStore {
     private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
         guard !retired else { return }
         closeThread { $0.computerId == computerId && $0.botId == botId }
+        if let call, call.bot.computerId == computerId, call.bot.botId == botId { endCall() }
         guard let open = selection, open.computerId == computerId, open.botId == botId else { return }
         selection = nil
         if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }

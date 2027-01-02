@@ -78,7 +78,7 @@ pub(super) fn tokens(source: &str) -> impl Iterator<Item = Result<Part<'_>>> {
     })
 }
 
-pub(in crate::workflows) fn parts(source: &str) -> Result<(&str, &str)> {
+pub fn parts(source: &str) -> Result<(&str, &str)> {
     let mut input = tokens(source);
     for expected in ["export", "const", "meta", "=", "{"] {
         ensure!(input.next().context(INVALID)??.text == expected, INVALID);

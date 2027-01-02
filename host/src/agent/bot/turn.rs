@@ -2,10 +2,12 @@
 
 use super::background_work::Left;
 use super::fallback::History;
+use super::go_on::SessionLost;
 use super::held::Held;
 use super::held_up::watched;
 use super::opening::Opened;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Reacted, Seg, SegKind};
+use crate::agent::fallback::carry::Cut;
 use crate::analytics::{self, AlertSkip, HeldUpBy, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::team::{Hold, conclusion};
@@ -293,10 +295,13 @@ impl Actor {
         self.enforce_turn_turbo_boundary().await;
         self.check_main_chat_unheld();
         let goes_on = self.goes_on.take();
-        let turn = goes_on.or_else(|| Some(self.hub.store.entry(entry_ids.last()?)?.turn)).unwrap_or_else(|| {
-            // A resumed turn (hidden) carries on in the one that was cut off.
-            self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User)
-        });
+        let turn = goes_on
+            .map(|(turn, _)| turn)
+            .or_else(|| Some(self.hub.store.entry(entry_ids.last()?)?.turn))
+            .unwrap_or_else(|| {
+                // A resumed turn (hidden) carries on in the one that was cut off.
+                self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User)
+            });
         for id in entry_ids {
             // Bot-message notices belong to `chat::team`; writing them here would race its final status.
             if let Some(mut e) = self.hub.store.entry(id).filter(|e| e.kind == EntryKind::User.as_str()) {
@@ -358,27 +363,13 @@ impl Actor {
         };
         let text = rebuilt.as_deref().unwrap_or(text);
         let (written, users) = self.written_to_thread(entry_ids);
+        // The user had the agent started again: its new session gets the turn's messages (`go_on`), if it has any.
+        if self.session_fresh && matches!(goes_on, Some((_, Cut::Failed(_)))) && self.kept_turn().is_some() {
+            return Err(SessionLost.into());
+        }
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
-            if goes_on.is_some() {
-                self.tell_lost();
-            }
-            self.rebase_dropped();
-            self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
-            self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
-            self.turn = None;
-            self.end_host_turn(false);
-            self.set_inflight(false);
-            self.hub.end_turn(&self.cfg.id);
-            self.hub.set_runtime(&self.id(), |r| {
-                r.status = BotStatus::Idle;
-                r.activity = String::new();
-                r.started_at = None;
-                r.lane = None;
-                r.message = None;
-                r.session = None;
-                r.mode_waits = None;
-            });
+            self.cut_off_for_good(goes_on.map(|(_, cut)| cut));
             return Ok(());
         }
         // Session-start chatter (banners, command lists) isn't part of the reply.
@@ -474,6 +465,7 @@ impl Actor {
             conclusion::reading(&self.hub, &self.cfg.id, &std::mem::take(&mut self.records), running.as_slice());
         }
         self.prompt_sent = Some(sent);
+        self.silence.starts_over();
         self.page_turn_began();
         self.keep_row().await;
         if std::mem::take(&mut self.relay.handing_off) {
@@ -627,6 +619,7 @@ impl Actor {
         self.stopped_for_message = false;
         self.cancel_deadline = None;
         self.heard = Instant::now();
+        self.silence = super::silence::Silence::new();
         self.exit_tail = None;
         self.agent_error = None;
         self.joined_failure = None;
@@ -751,7 +744,7 @@ impl Actor {
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
                 if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();
-                    self.failure_notice(e, &(format!("The agent failed: {e}") + &detail), "error");
+                    self.failure_notice(e, &(failed_as(e).0 + &detail), "error");
                 }
             }
             // Stopped by Send now: the message going out next is what the user sees, not a line drawn under it (a
@@ -795,7 +788,7 @@ impl Actor {
                 Some("This step took too long".into())
             } else {
                 failed_step.then(|| match &done {
-                    Err(e) => format!("The agent failed: {e}"),
+                    Err(e) => failed_as(e).0,
                     Ok(_) => cut_short(&stop_reason).unwrap_or("The agent didn't finish.").into(),
                 })
             };
@@ -815,7 +808,7 @@ impl Actor {
             if stopped {
                 Outcome::Stopped
             } else if let Some(error) = done.as_ref().err() {
-                Outcome::Failed(Failure::Agent, format!("its agent failed: {error}"))
+                Outcome::Failed(Failure::Agent, failed_as(error).1)
             } else if stop_reason != "end_turn" {
                 Outcome::Failed(Failure::EndedEarly, format!("it ended early ({stop_reason})"))
             } else if left.is_some() {
@@ -978,6 +971,7 @@ impl Actor {
     pub(super) fn close_attempt(&mut self, failed: bool) {
         self.files.cancel();
         self.close_seg();
+        self.silence_over(analytics::SilenceEnd::Ended);
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
         self.expire_network_cards();
@@ -1167,6 +1161,14 @@ enum WaitingCard {
     Alerted,
     /// A request card, which sends none: what it asks, in Codync's `ours` words or its bot's.
     Silent { asks: String, ours: bool },
+}
+
+/// What the chat says of a turn that failed for `error`, and why its task did.
+fn failed_as(error: &anyhow::Error) -> (String, String) {
+    if error.is::<super::Broke>() {
+        return (error.to_string(), work::BROKE.to_owned());
+    }
+    (format!("The agent failed: {error}"), format!("its agent failed: {error}"))
 }
 
 /// What Codync says of a turn its agent ended before it was done.

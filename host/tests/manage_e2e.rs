@@ -31,6 +31,7 @@ async fn manage(host: &Host, lead: &str, tool: &str, args: &Value, option: &str,
 #[tokio::test]
 async fn a_lead_creates_a_bot_the_user_allowed_and_not_one_change_they_denied() {
     let host = Host::start().await;
+    host.lead().await;
     let lead = host.fixture_bot("Lead", "team_agent.py", "").await;
     host.call("updateBot", json!({"id": lead, "manageTeam": true})).await;
 

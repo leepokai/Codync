@@ -80,3 +80,25 @@ onFlowComplete:
     visible:
       id: "tab-more"
     timeout: 30000
+# Its bot deleted on another device while that conversation is open over the thread, both go: a new thread has their place,
+# and the row of tabs is back. (On Android a conversation opens on the Bots tab.)
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: ".*${output.bot.name}.*Answered.*"
+      - extendedWaitUntil:
+          visible: "${output.title}, ${output.asker}"
+          timeout: 20000
+      - assertNotVisible:
+          id: "tab-more"
+      - runScript:
+          file: thread-asker.js
+          env:
+            CLEANUP: "true"
+      - extendedWaitUntil:
+          visible:
+            id: "tab-more"
+          timeout: 20000
+      - assertNotVisible: "${output.title}, ${output.asker}"
+      - takeScreenshot: thread-asker-gone

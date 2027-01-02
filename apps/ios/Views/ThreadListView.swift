@@ -18,9 +18,6 @@ struct ThreadListView: View {
     /// What the search finds threads by; nil while it is closed.
     @State private var query: String?
 
-    /// How many seconds nobody touches the open list before it catches up with what came and moved meanwhile.
-    private static let rest: TimeInterval = 10
-
     var body: some View {
         let sections = held.inPlace(sections, as: arrangement)
         let found = found
@@ -49,11 +46,7 @@ struct ThreadListView: View {
         }
         .onChange(of: arrangement) { hold() }
         .onChange(of: query == nil) { _, closed in app.drawer.fillsScreen = !closed }
-        .task(id: app.drawer.shows(.threads)) {
-            while app.drawer.shows(.threads), await Touches.rested(for: Self.rest) {
-                withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { hold() }
-            }
-        }
+        .catchesUp(while: app.drawer.shows(.threads)) { hold() }
         // Older threads, first page of each computer that lists them, again whenever a computer starts them over.
         .task(id: shownStores.map { "\($0.computer.id)/\($0.olderThreadsGeneration)/\($0.listsOlderThreads)" }) {
             shownStores.forEach { $0.loadFirstOlderThreads() }

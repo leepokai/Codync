@@ -706,6 +706,7 @@ async fn a_usage_pause_leaves_the_user_a_notice() {
     f.shutdown().await;
 }
 
+mod broken_actor;
 #[path = "quota_tests.rs"]
 mod quotas;
 

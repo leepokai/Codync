@@ -429,11 +429,11 @@ pub fn retry(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use serde_json::{Value, json};
 
-    fn working(id: &str, started: i64, kind: &str) -> Task {
+    pub fn working(id: &str, started: i64, kind: &str) -> Task {
         serde_json::from_value(json!({
             "id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": 0,
             "startedAt": started, "source": {"kind": kind}, "thread": format!("t-{id}"),
@@ -442,7 +442,7 @@ mod tests {
     }
 
     /// A bot on Claude Code at 91% of its five-hour window that slows down there, with `box_` in its box.
-    fn near_the_limit(max_threads: u8, box_: &[Task]) -> (Arc<Hub>, BotConfig) {
+    pub fn near_the_limit(max_threads: u8, box_: &[Task]) -> (Arc<Hub>, BotConfig) {
         let hub = crate::chat::calls::context::tests::hub();
         let resets = now_ms() / 1000 + 3600;
         let five_hour = json!({"used_percentage": 91, "resets_at": resets});

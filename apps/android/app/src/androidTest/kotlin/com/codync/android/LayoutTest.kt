@@ -184,10 +184,6 @@ class LayoutTest {
             val shown = state.copy(workflows = listOf(WorkflowSummary("weekly", "Weekly release")), workflow = live.workflow)
             Hosted { CodyncApp(app, mapOf(computer.id to shown), accounts) }
         }
-        fun back() {
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            compose.mainClock.advanceTimeBy(1_000)
-        }
         compose.onNode(tab("More")).performClick()
         compose.onNodeWithTag("card-extensions").assertIsDisplayed()
         val box = compose.onNode(hasSetTextAction())
@@ -209,6 +205,30 @@ class LayoutTest {
         back()
         compose.onNodeWithContentDescription("Close search").assertDoesNotExist()
         compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+    }
+
+    @Test fun aLinksPageHasTheCardsUnderItWhereASearchWasLeftOpen() = compose.withPreviewAccounts(computer) { accounts ->
+        val context = mutableStateOf(app)
+        compose.setContent { Hosted { CodyncApp(context.value, mapOf(computer.id to state), accounts) } }
+        compose.onNode(tab("More")).performClick()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+        // As above: the clock is stepped by hand, once the tab shows.
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasSetTextAction()).performTextInput("r")
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("card-extensions").assertDoesNotExist()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Marketplace) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Credentials").assertIsDisplayed()
+        back()
+        compose.onNodeWithText("Credentials").assertDoesNotExist()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+    }
+
+    /** The system's Back, while the clock is stepped by hand. */
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(1_000)
     }
 
     @Test fun theTabsStayUnderTheirChatAndGiveWayToAPageOverItAndToTheKeyboard() = compose.withPreviewAccounts(computer) { accounts ->
@@ -372,6 +392,76 @@ class LayoutTest {
         wordsWent()
         startAnother()
         holds("")
+    }
+
+    @Test fun aCallGoesOnWithItsBarOnEveryPageAndItsBotLeadsBackToTheirChat() = compose.withPreviewAccounts(computer) { accounts ->
+        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+        val busy = starting.copy(bots = starting.bots.map { if (it.id == "bot-1") it.copy(work = listOf(waits)) else it })
+        val shown = mutableStateOf(busy)
+        val removed = mutableStateOf<ShownChat?>(null)
+        compose.runOnUiThread { accounts.showChats(emptyList()) }
+        compose.setContent {
+            // Which page shows is the account's.
+            val live by accounts.state.collectAsState()
+            Hosted {
+                CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage,
+                    removedChat = removed.value), mapOf(computer.id to shown.value), accounts)
+            }
+        }
+        val bar = compose.onNodeWithContentDescription("End call")
+        val face = compose.onNodeWithTag("call-bot")
+        val callButton = compose.onNodeWithContentDescription("Call")
+        callButton.assertIsDisplayed()
+        // The line of the bar never stands still: step the clock by hand.
+        compose.mainClock.autoAdvance = false
+        fun settle() = compose.mainClock.advanceTimeBy(1_000)
+        fun turnTo(page: String) {
+            compose.onNode(tab(page)).performClick()
+            settle()
+        }
+        fun ring(voice: VoiceCallViewState?) {
+            compose.runOnUiThread { shown.value = busy.copy(voice = voice) }
+            settle()
+        }
+        ring(VoiceCallViewState("call-1", "bot-1", VoiceState(VoicePhase.Listening)))
+        bar.assertIsDisplayed()
+        // In its bot's own chat already.
+        face.assertIsNotEnabled()
+        callButton.assertDoesNotExist()
+        turnTo("More")
+        bar.assertIsDisplayed()
+        val first = compose.onNodeWithText("Workflows").fetchSemanticsNode().boundsInRoot
+        assertTrue("the cards start under the bar", bar.fetchSemanticsNode().boundsInRoot.bottom <= first.top)
+        turnTo("Threads")
+        compose.onNodeWithText("New thread with Bot 1").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+        settle()
+        compose.onNodeWithTag("thread-title").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        // Another bot's chat, which offers a call of its own.
+        compose.runOnUiThread { requireNotNull(accounts.store(computer.id)).openBot("bot-3") }
+        settle()
+        compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        bar.assertIsDisplayed()
+        callButton.assertIsDisplayed()
+        // In place of a chat whose computer was removed meanwhile.
+        fun remove(chat: ShownChat?) {
+            compose.runOnUiThread { removed.value = chat }
+            settle()
+        }
+        remove(ShownChat("removed-computer-0001", "bot-9"))
+        compose.onNodeWithText("This computer was removed").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        remove(null)
+        turnTo("More")
+        face.performClick()
+        settle()
+        compose.onNode(tab("Bots")).assertIsSelected()
+        compose.onNode(chatTitle and hasText("Bot 1")).assertIsDisplayed()
+        ring(null)
+        bar.assertDoesNotExist()
+        callButton.assertIsDisplayed()
     }
 
     @Test fun aConversationGoesBackToTheThreadItWasOpenedFrom() = compose.withPreviewAccounts(computer) { accounts ->

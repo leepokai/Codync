@@ -24,7 +24,7 @@ private struct ScrolledChatView: View {
                 Text("Message \(i)").frame(height: i == chat.count - 1 ? chat.newest : 60)
             }
         }, following: $chat.following, readsBack: $chat.readsBack)
-            .environment(\.tabRowRoom, 38)
+            .environment(\.tabRowTop, 72)
     }
 }
 

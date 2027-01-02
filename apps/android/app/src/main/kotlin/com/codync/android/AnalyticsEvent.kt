@@ -37,6 +37,8 @@ internal sealed class AnalyticsEvent(val name: String) {
             fun of(context: Context) = AppOpened(NotificationAccess.of(context), runCatching { CodyncWidgets.installed(context) }.getOrNull())
         }
     }
+    data object WidgetUpdatesCoalesced : AnalyticsEvent("widget_updates_coalesced")
+
     data class OnboardingStepViewed(val step: OnboardingStep) : AnalyticsEvent("onboarding_step_viewed") {
         override val properties get() = mapOf("step" to step.json)
     }
@@ -214,6 +216,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class VoiceCallStarted(val engine: VoiceEngineKind) : AnalyticsEvent("voice_call_started") {
         override val properties get() = mapOf("engine" to engine.json)
     }
+    /** A call went on while another page than its bot's chat was in front, once per call. */
+    data object VoiceCallLeftChat : AnalyticsEvent("voice_call_left_chat")
     /** How one engine of a call fared ([com.codync.android.core.CallQuality]). */
     data class VoiceCallQuality(val engine: VoiceEngineKind, val report: com.codync.android.core.CallQuality.Report) : AnalyticsEvent("voice_call_quality") {
         override val properties get() = mapOf("engine" to engine.json, "reconnects" to JsonPrimitive(report.reconnects),
@@ -255,6 +259,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     /** A connector's detail sheet opened, and what it showed then; nothing connects until Connect. */
     data class ConnectorDetailOpened(val from: ConnectorFrom, val state: ConnectorState) : AnalyticsEvent("connector_detail_opened") {
         override val properties get() = mapOf("from" to from.json, "state" to state.json)
+    }
+    /** A connector's sign-in was to open its page, and nothing opened (#1900). */
+    data class ConnectorSignInUnopened(val reason: SignInUnopened) : AnalyticsEvent("connector_sign_in_unopened") {
+        override val properties get() = mapOf("reason" to reason.json)
     }
     /** Connect tapped on a connector's detail sheet: [step] says what the tap did. */
     data class ConnectorConnectTapped(val from: ConnectorFrom, val step: ConnectStep) : AnalyticsEvent("connector_connect_tapped") {
@@ -400,6 +408,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class KeyboardStayed(val by: KeyboardGesture) : AnalyticsEvent("keyboard_stayed") {
         override val properties get() = mapOf("by" to JsonPrimitive(by.wire))
     }
+    /** For a second a message box had less room than its line and its buttons take, so some of them were cut ([tellsWhenCut]). */
+    data object MessageBoxCut : AnalyticsEvent("message_box_cut")
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -488,9 +498,9 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("from" to from.json)
     }
     /** A search on the More tab ended (iOS `moreSearched`): a result was opened from it, or it was closed with
-     *  words in it and nothing opened. Never the words. */
-    data class MoreSearched(val outcome: MoreSearch) : AnalyticsEvent("more_searched") {
-        override val properties get() = mapOf("outcome" to outcome.json)
+     *  words in it and nothing opened; [error] only with [MoreSearch.Failed]. Never the words. */
+    data class MoreSearched(val outcome: MoreSearch, val error: MoreSearchError? = null) : AnalyticsEvent("more_searched") {
+        override val properties get() = mapOf("outcome" to outcome.json) + listOfNotNull(error?.let { "error" to it.json })
     }
     /** The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not
      *  (iOS `memoryBothOnAnswered`). */
@@ -522,10 +532,14 @@ internal enum class NewThreadPlace(override val wire: String) : CatalogValue { D
 internal enum class AwaitedThread(override val wire: String) : CatalogValue { Launch("launch"), Notification("notification") }
 
 /** How a search on the More tab ended (`more_searched`'s `outcome`): the kind of result opened, or closed over
- *  results or over none. */
+ *  results, over none, or while something couldn't be answered. */
 internal enum class MoreSearch(override val wire: String) : CatalogValue {
-    Workflow("workflow"), Agent("agent"), Skill("skill"), Connector("connector"), Left("left"), Nothing("nothing")
+    Workflow("workflow"), Agent("agent"), Skill("skill"), Connector("connector"), Left("left"), Nothing("nothing"), Failed("failed")
 }
+
+/** Why it failed (`more_searched`'s `error`): the computer couldn't be reached, or it could and got no skills or
+ *  connectors to list. */
+internal enum class MoreSearchError(override val wire: String) : CatalogValue { Unreachable("unreachable"), Catalog("catalog") }
 
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
@@ -861,6 +875,9 @@ internal sealed class ConnectOutcome(override val wire: String) : CatalogValue {
     data object Cancelled : ConnectOutcome("cancelled")
     data class Failed(val step: ConnectFailure) : ConnectOutcome("failed")
 }
+
+/** Why a connector's sign-in opened no page: another one was still under way, or nothing on the phone opens links. */
+internal enum class SignInUnopened(override val wire: String) : CatalogValue { NotStarted("not_started"), NoBrowser("no_browser") }
 
 /** Which step of a Connect failed. */
 internal enum class ConnectFailure(override val wire: String) : CatalogValue { Install("install"), SignIn("sign_in"), Verify("verify"), Other("other") }

@@ -231,7 +231,7 @@ final class Dictation {
         events = nil
         if phase == .listening {
             engine.stopMicrophone()
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            CallAudioSession.releaseDictation()
         }
         phase = .idle
         level = 0
@@ -344,15 +344,13 @@ final class Dictation {
     /// The call's audio session (a recording tap on a `.record` session fails on some routes) and `engine`'s microphone.
     /// False, with everything let go, when the microphone can't be used.
     fileprivate static func openMic(_ engine: AVAudioEngine, heard: @escaping @Sendable (Data, Float) -> Void) -> Bool {
-        let audio = AVAudioSession.sharedInstance()
         do {
-            try audio.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers])
-            try audio.setActive(true)
+            try CallAudioSession.activateDictation()
             try PhoneMicrophone.start(on: engine, heard)
             return true
         } catch {
             engine.stopMicrophone()
-            try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+            CallAudioSession.releaseDictation()
             return false
         }
     }

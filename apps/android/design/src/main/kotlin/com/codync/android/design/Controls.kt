@@ -76,7 +76,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Constraints
@@ -439,36 +438,36 @@ val LocalCardStyle = staticCompositionLocalOf { CardStyle.Filled }
     }
 }
 
-/** The keyboard of a field that takes a search, a name or a path: it leaves each word as typed (iOS `plainTextInput`). */
-fun plainKeyboard(action: ImeAction = ImeAction.Default) =
-    KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = action)
-
 /** `TextField(...).textFieldStyle(.plain)`: no chrome, its text in the [style]'s ink if it has one, a placeholder in the secondary ink. */
 @Composable fun PlainTextField(text: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, minLines: Int = 1, maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     imeAction: ImeAction = ImeAction.Default, enabled: Boolean = true, keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction),
     actions: KeyboardActions = KeyboardActions.Default, visualTransformation: VisualTransformation = VisualTransformation.None) {
-    var lines by remember { mutableIntStateOf(0) }
-    BasicTextField(text, onChange, modifier.keepsSwipesWhileTyping().keepsKeyboardWhileScrolled { lines > maxLines }, enabled = enabled, singleLine = singleLine,
-        minLines = minLines, maxLines = maxLines, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }), cursorBrush = SolidColor(Palette.accent),
-        keyboardOptions = keyboard, keyboardActions = actions, visualTransformation = visualTransformation, onTextLayout = { lines = it.lineCount },
-        decorationBox = plainDecoration(text.isEmpty(), prompt, style, singleLine))
+    AsTyped(keyboard) {
+        var lines by remember { mutableIntStateOf(0) }
+        BasicTextField(text, onChange, modifier.keepsSwipesWhileTyping().keepsKeyboardWhileScrolled { lines > maxLines }, enabled = enabled, singleLine = singleLine,
+            minLines = minLines, maxLines = maxLines, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }), cursorBrush = SolidColor(Palette.accent),
+            keyboardOptions = keyboard, keyboardActions = actions, visualTransformation = visualTransformation, onTextLayout = { lines = it.lineCount },
+            decorationBox = plainDecoration(text.isEmpty(), prompt, style, maxLines))
+    }
 }
 
 /** [PlainTextField] over a [TextFieldValue], for a field that starts with its cursor somewhere (a name to edit: at its end). */
 @Composable fun PlainTextField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, modifier: Modifier = Modifier, prompt: String = "",
     singleLine: Boolean = false, style: TextStyle = Type.body, imeAction: ImeAction = ImeAction.Default,
     keyboard: KeyboardOptions = KeyboardOptions(imeAction = imeAction), actions: KeyboardActions = KeyboardActions.Default) {
-    BasicTextField(value, onChange, modifier.keepsSwipesWhileTyping(), singleLine = singleLine, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }),
-        cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
-        decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, singleLine))
+    AsTyped(keyboard) {
+        BasicTextField(value, onChange, modifier.keepsSwipesWhileTyping(), singleLine = singleLine, textStyle = style.copy(color = style.color.takeOrElse { Palette.text }),
+            cursorBrush = SolidColor(Palette.accent), keyboardOptions = keyboard, keyboardActions = actions,
+            decorationBox = plainDecoration(value.text.isEmpty(), prompt, style, if (singleLine) 1 else Int.MAX_VALUE))
+    }
 }
 
-private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, singleLine: Boolean): @Composable (@Composable () -> Unit) -> Unit = { field ->
+private fun plainDecoration(empty: Boolean, prompt: String, style: TextStyle, maxLines: Int): @Composable (@Composable () -> Unit) -> Unit = { field ->
     val centered = style.textAlign == TextAlign.Center
     // A centered field spans its width, so its placeholder and empty cursor sit in the middle too.
     Box(contentAlignment = Alignment.CenterStart, propagateMinConstraints = centered) {
-        if (empty) Text(tr(prompt), style = style, color = Palette.tertiary, maxLines = if (singleLine) 1 else Int.MAX_VALUE)
+        if (empty) Text(tr(prompt), style = style, color = Palette.tertiary, maxLines = maxLines)
         field()
     }
 }

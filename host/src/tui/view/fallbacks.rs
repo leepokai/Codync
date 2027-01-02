@@ -145,8 +145,9 @@ pub(in crate::tui) fn thread_step_title(app: &App, task: &WorkTask) -> Option<St
 pub(in crate::tui) fn using_phrase(rest: Option<Reason>) -> Cow<'static, str> {
     match rest {
         Some(Reason::UsageLimit) => Cow::Borrowed("Using {to}: {own} reached its usage limit, resets {time}"),
-        // A provider's refusal is its model's, not the agent's: every client says only that it can't answer.
-        None | Some(Reason::ProviderAuth) => Cow::Borrowed("Using {to} while {own} can't answer"),
+        // A provider's refusal is its model's, not the agent's, and what kept an agent silent isn't known: every client
+        // says only that it can't answer.
+        None | Some(Reason::ProviderAuth | Reason::Silent) => Cow::Borrowed("Using {to} while {own} can't answer"),
         Some(rest) => Cow::Owned(format!("Using {{to}} while {{own}} {}", rest.phrase())),
     }
 }

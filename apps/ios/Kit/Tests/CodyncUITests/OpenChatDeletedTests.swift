@@ -79,15 +79,13 @@ import Testing
     #expect(await until { elsewhere == [true] })
 }
 
-@MainActor @Test func theBotsTabComesBackToItsLastChatUnlessThatBotIsGone() async throws {
-    let suite = "OpenChatDeleted.\(UUID().uuidString)"
+@MainActor @Test func theBotsTabComesBackToItsLastChatUnlessThatBotIsGone() async {
+    let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-    let storage = SharedStore.Context(accountID: nil, suite: suite)
-    let key = Curve25519.Signing.PrivateKey().publicKey.rawRepresentation
-    let computer = Computer(id: RelayCrypto.computerId(signKey: key), name: "Mac", signKey: key.base64URL)
+    let computer = randomComputer("Mac")
     storage.computers = [computer]
     let launch = { remote in AccountStore(storage: storage, cloud: nil) { BotStore(computer: $0, storage: storage) { _ in remote } } }
-    let last = BotReference(accountId: nil, computerId: computer.id, botId: "b1")
+    let last = BotReference(accountId: storage.accountID, computerId: computer.id, botId: "b1")
     let before = FakeRemote(.ready(.direct))
     let first = launch(before)
     #expect(await until { await before.subscribed })
@@ -114,7 +112,7 @@ import Testing
 }
 
 /// A phone with one computer on `remote`, and what it keeps from launch to launch.
-@MainActor private func phone(_ remote: FakeRemote) throws -> (accounts: AccountStore, storage: SharedStore.Context, suite: String, computer: ComputerID) {
+@MainActor private func phone(_ remote: FakeRemote) -> (accounts: AccountStore, storage: SharedStore.Context, suite: String, computer: ComputerID) {
     let (storage, suite) = context()
     let computer = randomComputer("Mac")
     storage.computers = [computer]
@@ -122,9 +120,9 @@ import Testing
     return (accounts, storage, suite, computer.id)
 }
 
-@MainActor @Test func aBotThisPhoneDoesntHaveIsGoneOnceItsComputerCantBeReachedUnlessItWasAskedFor() async throws {
+@MainActor @Test func aBotThisPhoneDoesntHaveIsGoneOnceItsComputerCantBeReachedUnlessItWasAskedFor() async {
     let remote = FakeRemote(.hostOffline(lastSeen: nil))
-    let (accounts, _, suite, computer) = try phone(remote)
+    let (accounts, _, suite, computer) = phone(remote)
     defer { accounts.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let chat = BotReference(accountId: accounts.accountId, computerId: computer, botId: "b1")
     accounts.selection = chat
@@ -140,8 +138,8 @@ import Testing
     #expect(await until { accounts.selectionIsGone })
 }
 
-@MainActor @Test func theChatOfARemovedComputerSaysSoUntilAnotherIsChosenOrAdded() async throws {
-    let (accounts, storage, suite, computer) = try phone(FakeRemote(.ready(.direct)))
+@MainActor @Test func theChatOfARemovedComputerSaysSoUntilAnotherIsChosenOrAdded() async {
+    let (accounts, storage, suite, computer) = phone(FakeRemote(.ready(.direct)))
     defer { accounts.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     let chat = BotReference(accountId: accounts.accountId, computerId: computer, botId: "b1")
     accounts.show(chat)
@@ -159,9 +157,9 @@ import Testing
     #expect(accounts.selection == nil && !accounts.selectionIsRemoved)
 }
 
-@MainActor @Test func aConversationBetweenBotsIsntTheChatTheNextLaunchOpens() async throws {
+@MainActor @Test func aConversationBetweenBotsIsntTheChatTheNextLaunchOpens() async {
     let remote = FakeRemote(.ready(.direct))
-    let (accounts, storage, suite, computer) = try phone(remote)
+    let (accounts, storage, suite, computer) = phone(remote)
     defer { accounts.retire(); UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
     #expect(await until { await remote.subscribed })
     await remote.emit(#"{"type":"hello","hostId":"h1","rev":2}"#)

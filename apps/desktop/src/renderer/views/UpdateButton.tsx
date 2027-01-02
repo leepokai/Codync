@@ -1,7 +1,7 @@
 import { Action } from '../components/Primitives'
 import { useEffect, useState } from 'react'
 import type { UpdateState } from '@shared/ipc'
-import { updateAction } from '@shared/update-action'
+import { updateAction, updateTip } from '@shared/update-action'
 import { Button, ProgressRing, Spinner } from '../components/Controls'
 import { Icon } from '../components/Icon'
 import { useTr } from '../lib/use-language'
@@ -28,19 +28,18 @@ export function UpdateButton({ updates, kind = 'secondary' }: { updates: UpdateS
 
 /**
  * The sidebar's Update: one tap downloads the release while Codync stays usable (a ring fills as
- * it downloads), then restarts into it.
+ * it downloads), then restarts into it. One that didn't install says so on hover.
  */
 export function UpdateBadge({ size }: { size: number }) {
   const tr = useTr()
   const updates = useUpdates()
   if (!updates?.supported || !updates.availableVersion) return null
-  const action = updateAction(updates)
   return (
     <Action
       className="update-badge"
       style={{ width: size, height: size }}
-      title={tr(action.label)}
-      aria-label={tr(action.label)}
+      title={tr(updateTip(updates))}
+      aria-label={tr(updateAction(updates).label)}
       aria-busy={updates.installing || updates.downloadPercent !== null}
       disabled={updates.installing}
       onClick={() => window.codync.updates.install()}

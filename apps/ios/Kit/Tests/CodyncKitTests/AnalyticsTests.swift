@@ -126,6 +126,7 @@ import Testing
     // Only what kind of thing the search led to, never the words.
     #expect(AnalyticsEvent.moreSearched(.skill).name == "more_searched")
     #expect(try json(.moreSearched(.skill)) == #"{"outcome":"skill"}"#)
+    #expect(try json(.moreSearched(.failed, error: .unreachable)) == #"{"error":"unreachable","outcome":"failed"}"#)
     #expect(try json(.connectorDetailOpened(.search, state: .notConnected)) == #"{"from":"search","state":"not_connected"}"#)
     #expect(AnalyticsEvent.imagePreviewAction(.zoom, from: .viewer).name == "image_preview_action")
     #expect(try json(.connectorDetailOpened(.chat, state: .needsRuntime)) == #"{"from":"chat","state":"needs_runtime"}"#)
@@ -138,6 +139,8 @@ import Testing
     #expect(AnalyticsEvent.connectorConnectTapped(.chat, step: .setup).name == "connector_connect_tapped")
     #expect(AnalyticsEvent.connectorConnectFinished(.chat, outcome: .cancelled).name == "connector_connect_finished")
     #expect(try json(.voiceCallStarted(.onDevice)) == #"{"engine":"on_device"}"#)
+    #expect(AnalyticsEvent.voiceCallLeftChat.name == "voice_call_left_chat")
+    #expect(try json(.voiceCallLeftChat) == "{}")
     #expect(try json(.voiceCallQuality(.gemini, readyMs: 1200, reconnects: 1, stuck: .none, failure: .connection))
         == #"{"engine":"gemini","failure":"connection","ready_ms":1200,"reconnects":1,"stuck":"none"}"#)
     // An engine that was never ready leaves `ready_ms` out.

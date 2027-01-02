@@ -3,8 +3,8 @@ import CodyncKit
 import SwiftUI
 
 /// Voice chat settings: which voice carries calls (Apple's on this device, or OpenAI / Gemini on the
-/// user's own key kept by the computer), the mode, models and voice. Opened from a call's gear and
-/// from the computer's row in settings; the computer is the `BotStore` in the environment.
+/// user's own key kept by the computer), the mode, models and voice. Opened from a call's gear, from the
+/// computer's row in settings and by a dictation without a key; the computer is the `BotStore` in the environment.
 public struct VoiceChatSettingsView: View {
     @AppStorage(VoiceSettings.engineKey) private var engine = "device"
     @AppStorage(VoiceSettings.dictationEngineKey) private var dictationEngine = "device"
@@ -12,6 +12,7 @@ public struct VoiceChatSettingsView: View {
     @AppStorage(OnDeviceEngine.languageKey) private var language = ""
     /// The languages to pick from, and the one of them the saved language is heard as; nil until they're looked up.
     @State private var languages: (options: [(id: String, label: String)], picked: String)?
+    @Environment(AccountStore.self) private var accounts
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init() {}
@@ -56,6 +57,8 @@ public struct VoiceChatSettingsView: View {
         .background(Palette.background)
         .task { languages = await OnDeviceSpeech.languages(saved: language) }
         .tracked(.screenViewed(.voiceSettings))
+        // Closed, wherever it was opened: what was picked here takes over the call under way.
+        .onDisappear { accounts.call?.switchEngine() }
     }
 
     /// Dictation on another provider than calls still needs that provider's key and speech-to-text model.

@@ -101,7 +101,7 @@ private struct WithTabRow: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.tabRowTop, width == .regular ? 0 : TabRow.top(over: kept))
-            .environment(\.keyboardIsUp, keyboardIsUp)
+            .onChange(of: keyboardIsUp) { app.keyboardIsUp = keyboardIsUp }
             .overlay {
                 let gone = width == .regular || away || app.readsBack || keyboardIsUp
                 ZStack {

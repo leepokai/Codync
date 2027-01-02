@@ -44,7 +44,8 @@ the corner on the desktop.
   "Collapse" hides while the [dictation bar](../voice-call/dictation-bar.md) is all the box shows.
 - It keeps a draft of its own (`<bot>/artifact/<id>`), apart from the chat's, with its files and which of its text was
   pasted, also while it is folded: an artifact left with one opens with the box open, without the keyboard.
-- Both are the app's own glass in the app's theme, whatever the page's
+- On iPhone the folded button uses the system's circular glass style. Collapse uses a borderless button
+  inside the box. The box, and both controls on Android and desktop, use the app's own glass
   ([glass over a page](../../design/visual-language/glass-over-a-page.md)).
 
 ## Desktop: focus and keys

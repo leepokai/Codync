@@ -203,10 +203,16 @@ public enum SheetStack: Sendable {
                     }
                 }
                 .environment(\.dismissModal, DismissModalAction { isPresented = false })
+                .environment(\.inSheet, true)
             }
         }
         .closesBehind($isPresented)
     }
+}
+
+extension EnvironmentValues {
+    /// Set on what a sheet shows, every page pushed in it too. The page under the sheet stays in sight.
+    @Entry var inSheet = false
 }
 
 /// A sheet's content with its grabber, hidden while a page in it takes taps where the grabber is (`takesGrabberTaps`).

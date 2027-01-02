@@ -14,6 +14,8 @@ export class Plugins extends Observable {
   }
 
   private loaded: Promise<void> | null = null
+  /** Each connector's latest sign-in: an earlier one that still waits for the browser gives way to it. */
+  private readonly signIns = new Map<string, symbol>()
 
   /** Reads what's installed once, for a view that only shows it (a `/` command's chip); tried again after a failed read. */
   load() {
@@ -69,16 +71,18 @@ export class Plugins extends Observable {
   }
 
   /**
-   * Waits while the user signs in in the computer's browser (the host catches the return).
+   * Waits while the user signs in in the computer's browser (the host catches the return), as long as this sign-in is
+   * the `latest`: whether it still is.
    * A connector with a saved token reads `none` until then, so only `signedIn` ends the wait, and one still signed in
    * but refused waits for the new sign-in to clear that.
    */
-  async waitForSignIn(id: string) {
-    for (let i = 0; i < 150; i++) {
+  private async waitForSignIn(id: string, latest: () => boolean) {
+    for (let i = 0; i < 150 && latest(); i++) {
       await sleep(2000)
       await this.refresh()
-      if (signInFinished(this.installedConnectors.find((c) => c.id === id))) return
+      if (signInFinished(this.installedConnectors.find((c) => c.id === id))) break
     }
+    return latest()
   }
 
   /** The page of installed connector `c`, on this computer's listing and host. */
@@ -112,9 +116,11 @@ export class Plugins extends Observable {
    * browser returns `codync://oauth?…` and the code goes to the host; with `host` the browser
    * returns to the host directly and we wait for the connector to flip to signed in.
    * A sign-in with a code (GitHub) shows the code first, then waits the same way.
-   * False when the user cancels, so the caller stops there too.
+   * False when the user cancels, or starts over while this one still waits, so the caller stops there too.
    */
   async signIn(id: string) {
+    const attempt = Symbol(id)
+    this.signIns.set(id, attempt)
     const plan = await market.connectorSignIn(await this.store.ready(), id)
     if (!URL.canParse(plan.url)) return false
     if (plan.code) {
@@ -123,8 +129,7 @@ export class Plugins extends Observable {
     }
     if (plan.callback !== 'app') {
       void window.codync.app.openExternal(plan.url)
-      await this.waitForSignIn(id)
-      return true
+      return this.waitForSignIn(id, () => this.signIns.get(id) === attempt)
     }
     let back: string
     try {

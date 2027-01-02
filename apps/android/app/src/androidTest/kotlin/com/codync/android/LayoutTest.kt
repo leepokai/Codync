@@ -161,6 +161,61 @@ class LayoutTest {
         compose.onNodeWithText("Workflows").assertIsDisplayed()
     }
 
+    @Test fun theMoreTabsSearchKeepsItsKeyboardAndBackClosesItBeforeTheTab() = compose.withPreviewAccounts(computer) { accounts ->
+        val store = requireNotNull(accounts.store(computer.id))
+        compose.setContent {
+            // The workflow that is open is the store's.
+            val live by store.state.collectAsState()
+            val shown = state.copy(workflows = listOf(WorkflowSummary("weekly", "Weekly release")), workflow = live.workflow)
+            Hosted { CodyncApp(app, mapOf(computer.id to shown), accounts) }
+        }
+        compose.onNode(tab("More")).performClick()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+        val box = compose.onNode(hasSetTextAction())
+        val result = compose.onNodeWithText("Weekly release")
+        // The results wait for the registry under a spinner, which never stands still: step the clock by hand.
+        compose.mainClock.autoAdvance = false
+        box.performTextInput("r")
+        compose.mainClock.advanceTimeBy(1_000)
+        result.assertIsDisplayed()
+        compose.onNodeWithTag("card-extensions").assertDoesNotExist()
+        // The keyboard is the focused field's; the emulator's own may stay away.
+        box.assertIsFocused()
+        // Back goes from the workflow to the results that had it, then closes the search, and only then would leave the tab.
+        result.performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        box.assertDoesNotExist()
+        back()
+        result.assertIsDisplayed()
+        back()
+        compose.onNodeWithContentDescription("Close search").assertDoesNotExist()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+    }
+
+    @Test fun aLinksPageHasTheCardsUnderItWhereASearchWasLeftOpen() = compose.withPreviewAccounts(computer) { accounts ->
+        val context = mutableStateOf(app)
+        compose.setContent { Hosted { CodyncApp(context.value, mapOf(computer.id to state), accounts) } }
+        compose.onNode(tab("More")).performClick()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+        // As above: the clock is stepped by hand, once the tab shows.
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasSetTextAction()).performTextInput("r")
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("card-extensions").assertDoesNotExist()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Marketplace) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Credentials").assertIsDisplayed()
+        back()
+        compose.onNodeWithText("Credentials").assertDoesNotExist()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+    }
+
+    /** The system's Back, while the clock is stepped by hand. */
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(1_000)
+    }
+
     @Test fun theTabsStayUnderTheirChatAndGiveWayToAPageOverItAndToTheKeyboard() = compose.withPreviewAccounts(computer) { accounts ->
         val own = listOf(ShownChat(computer.id, "bot-1"))
         val chats = mutableStateOf(own)

@@ -12,13 +12,21 @@ The header names the computer everything installs on. **Credentials** sits on th
 
 Click a connector in your library (on a phone, tap it; in the terminal, press ↵ on it) to open its page. It shows whether the connector is working, where it came from (the MCP Registry, a URL you added, a command on your computer, or Composio), how it signs in (with a sign-in page, with saved keys, or not at all; key values stay hidden), the tools it offers, and the last error it ran into. **Remove** is at the bottom.
 
+### Search on your phone
+
+The search box at the bottom of the **More** tab finds a computer's workflows and what **Extensions** lists for it: agents, Anthropic's skills and connectors from the MCP Registry. Tap a result to open it: a workflow on its own page, the others on theirs, where you can add what the computer doesn't have yet. With several computers, the button at the top right picks which one is searched. The × in the box closes the search and brings the cards back; on Android, so does Back once the keyboard is away.
+
+Connectors come a moment after the rest, because the registry is asked once you stop typing. If something can't be loaded, the search says why, sometimes in technical words, next to **Try again**. If the computer couldn't be reached, the search also tries again by itself once the computer is back.
+
+The search doesn't look through your library. To find a skill you or a bot wrote, or a connector you added yourself, open **Extensions**, then **Connectors & skills**.
+
 ### Reconnect a connector
 
 If a connector's sign-in ends, or its service refuses the key you saved (for example, the key was revoked or expired), the connector says **Reconnect so bots can use it** in your library and on its page, instead of looking fine. Choose **Reconnect**: a connector you signed in to opens its sign-in page again, and one that uses a key asks for the new value, then checks that it works. A connector with nothing to sign in to shows **Check again** instead. In a narrow desktop window, a row with **Reconnect** has little room and can cut the connector's name short; click the row to see the whole name on its page.
 
 ## Add a connector from the registry
 
-Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
+Extensions opens on one section at a time: **Agents**, **Login profiles**, **Connectors**, or **Skills**. On the desktop they are a row of chips under the search field; on a wide phone they are a side list, and on a narrow phone tabs along the top. Each section is one list you scroll. The **Connectors** list starts with the first connectors from the official MCP Registry, and more load as you scroll down to the end; if that fails, **Try again** at the end of the list asks again. On a phone, if the computer couldn't be reached when you opened Extensions, its connectors and skills don't load by themselves once it's back: go back to the cards and open Extensions again. Search by service name. In the terminal, Tab switches sections, and moving down the Connectors list loads more as you near its end.
 
 1. Pick a connector, or press **Add** on its row. Its page opens: the logo, the name, what it lets a bot do, and a **Connection** card that says **Not connected**, **Connected**, **Not signed in** or **Needs** a runtime.
 2. Press **Connect**. If it can run more than one way, or needs keys, those appear first: choose under **Runs** (hosted by the service, or on your computer as a package) and fill in any **Setup** fields, such as an API key. Keys are saved on that computer only. Then press **Connect** again.

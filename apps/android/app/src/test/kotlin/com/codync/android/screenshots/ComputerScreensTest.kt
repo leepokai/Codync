@@ -16,6 +16,7 @@ class ComputerScreensTest : Screens() {
     /** The computer not shown has the run that waits: the badge's dot says so, and its menu says which. */
     @Test fun `extensions-elsewhere`() = screen { elsewhere() }
     @Test fun `extensions-menu`() = screen { elsewhere(); tap("Computer: Mac mini, MacBook Pro: Needs you") }
+    @Test fun `extensions-search`() = screen { tap("tab-more"); keyboard(); type("release") }
     @Test fun browsers() = screen { tap("tab-more"); tap("Browser") }
     @Test fun network() = screen(1500) { tap("tab-more"); tap("Network") }
     @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { tap("tab-more"); tap("Network"); tap("Older sessions: 1") }

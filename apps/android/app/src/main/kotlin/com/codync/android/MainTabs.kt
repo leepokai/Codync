@@ -132,6 +132,8 @@ private const val BOT_LIST = "Bot list"
     // The chat has what waits for access over its box; every other page over the row.
     val waiting = app.access.isNotEmpty() && (tab != AppTab.Bots || own == null)
     var waitingHeight by remember { mutableStateOf(0.dp) }
+    // Over the cards' search box, where that shows.
+    val searching = tab == AppTab.More && extensions.page == ExtensionsPage.Cards && extensions.shown(plain, app) != null
     // A list's last row scrolls clear of the row, of the fade over it and of what waits there.
     val barSpace = room + Space.s32 + if (waiting) waitingHeight + Space.s8 else 0.dp
     // Every bot the drawer lists: the button that opens it speaks for those whose chat the Bots tab doesn't have.
@@ -172,10 +174,11 @@ private const val BOT_LIST = "Bot list"
             // Over the layer in front, which is raised itself.
             Box(Modifier.fillMaxSize().zIndex(2f)) {
                 AnimatedVisibility(!covering, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.fade()), fadeOut(Motion.fade())) {
-                    // The Bots tab's pages bring their own.
-                    if (tab != AppTab.Bots) TabRowGround(gap)
+                    // The pages of the other two bring their own.
+                    if (tab == AppTab.Threads) TabRowGround(gap)
                 }
-                AccessBanners(app, accounts, waiting && !covering, Modifier.align(Alignment.BottomCenter).padding(bottom = room + Space.s8)) {
+                AccessBanners(app, accounts, waiting && !covering, Modifier.align(Alignment.BottomCenter)
+                    .then(if (searching) Modifier.overKeyboard(room).padding(bottom = SEARCH_ROOM) else Modifier).padding(bottom = room + Space.s8)) {
                     waitingHeight = with(density) { it.toDp() }
                 }
                 AnimatedVisibility(!covering && !typing, Modifier.align(Alignment.BottomCenter).padding(bottom = gap),

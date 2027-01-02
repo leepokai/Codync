@@ -29,14 +29,8 @@ public struct MarketplaceView: View {
 
     var query: String { search.trimmingCharacters(in: .whitespaces) }
 
-    var agents: [Backend] {
-        let all = (model.hello?.backends ?? []).filter { $0.available || $0.installed == true || $0.curated == true }
-        return query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) }
-    }
-
-    var shownSkills: [MarketSkill] {
-        query.isEmpty ? skills : skills.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.description.localizedCaseInsensitiveContains(query) }
-    }
+    var agents: [Backend] { model.marketAgents(matching: query) }
+    var shownSkills: [MarketSkill] { skills.matching(query) }
 
     private var installedCount: Int { model.installedConnectors.count + model.installedSkills.count }
 
@@ -189,6 +183,21 @@ public struct MarketplaceView: View {
     func report(_ error: Error) {
         if error is CancellationError || Task.isCancelled { return }
         self.error = error.localizedDescription
+    }
+}
+
+extension BotStore {
+    /// The agents this page lists for this computer: those whose name holds `query`, all without one.
+    func marketAgents(matching query: String) -> [Backend] {
+        let all = (hello?.backends ?? []).filter { $0.available || $0.installed == true || $0.curated == true }
+        return query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+}
+
+extension [MarketSkill] {
+    /// The skills whose name or description holds `query`, all without one.
+    func matching(_ query: String) -> [MarketSkill] {
+        query.isEmpty ? self : filter { $0.name.localizedCaseInsensitiveContains(query) || $0.description.localizedCaseInsensitiveContains(query) }
     }
 }
 

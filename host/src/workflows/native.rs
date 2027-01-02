@@ -236,24 +236,37 @@ mod tests {
     use super::*;
     #[test]
     fn terminal_steps_stay_terminal_while_other_agents_run() {
-        for live in [true, false] {
-            for (state, expected) in [
-                ("done", "done"),
-                ("completed", "done"),
-                ("failed", "failed"),
-                ("error", "failed"),
-                ("stopped", "stopped"),
-                ("cancelled", "stopped"),
-                ("canceled", "stopped"),
-                ("lost", "lost"),
-                ("interrupted", "lost"),
-            ] {
-                assert_eq!(step_status(Some(state), live), expected);
-            }
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        db.save_bot(&serde_json::from_value(json!({"id":"a","name":"a","cwd":"/","backend":"claude"})).unwrap())
+            .unwrap();
+        let start = TaskChange::Started {
+            kind: TaskKind::Workflow,
+            name: "Example".into(),
+            description: None,
+            tool_call: None,
+        };
+        let id = save(&db, "a", "task", &start).unwrap().unwrap();
+        for (state, expected) in [
+            ("done", "done"),
+            ("completed", "done"),
+            ("failed", "failed"),
+            ("error", "failed"),
+            ("stopped", "stopped"),
+            ("cancelled", "stopped"),
+            ("canceled", "stopped"),
+            ("lost", "lost"),
+            ("interrupted", "lost"),
+            ("progress", "running"),
+        ] {
+            let change = TaskChange::Workflow {
+                activity: None,
+                steps: vec![json!({"index":1,"type":"workflow_agent","state":state})],
+            };
+            save(&db, "a", "task", &change).unwrap();
+            assert_eq!(view(&db, &id).unwrap()["run"]["steps"][0]["status"], expected, "{state}");
         }
-        for state in [None, Some("progress"), Some("running"), Some("future")] {
-            assert_eq!(step_status(state, false), "lost");
-        }
+        save(&db, "a", "task", &TaskChange::Ended(TaskEnd::Completed)).unwrap();
+        assert_eq!(view(&db, &id).unwrap()["run"]["steps"][0]["status"], "lost");
     }
 
     #[test]

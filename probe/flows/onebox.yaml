@@ -1,0 +1,19 @@
+appId: com.pokai.Codync.ios.dev
+---
+- extendedWaitUntil: { visible: { id: open-drawer }, timeout: 60000 }
+- tapOn: { id: open-drawer }
+- waitForAnimationToEnd: { timeout: 3000 }
+- tapOn: "Relay.*"
+- extendedWaitUntil: { visible: "(Ask|Queue a message for) .*", timeout: 70000 }
+- waitForAnimationToEnd: { timeout: 4000 }
+- takeScreenshot: chat-rest
+- tapOn: "(Ask|Queue a message for) .*"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: chat-open
+- inputText: "Look at the failing test in the parser, then tell me what you would change and why"
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: chat-typed
+- tapOn: { point: "50%,8%" }
+- swipe: { start: "50%,22%", end: "50%,40%", duration: 300 }
+- waitForAnimationToEnd: { timeout: 3000 }
+- takeScreenshot: chat-words

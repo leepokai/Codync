@@ -101,7 +101,7 @@ impl Host {
             loop {
                 let status = self.call("networkStatus", json!({})).await;
                 if status["joined"] == true {
-                    return status["networks"][0]["rules"].clone();
+                    return as_made(&status);
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
@@ -540,13 +540,19 @@ async fn a_rule_for_a_computer_or_a_bot_that_is_gone_says_so_and_stays() {
     assert_eq!(json!(missing(&view)), json!([null, "fromAgent", "toAgent", null]), "the desk's Writer is gone");
 
     desk.call("networkRemove", json!({"computer": "laptop"})).await;
-    let mut view = desk.call("networkView", json!({})).await;
+    let view = desk.call("networkView", json!({})).await;
     let gone = "fromComputer";
     assert_eq!(json!(missing(&view)), json!([gone, gone, gone, null]), "the laptop is gone");
-    for rule in view["networks"][0]["rules"].as_array_mut().unwrap() {
-        rule.as_object_mut().unwrap().remove("missing");
+    assert_eq!(as_made(&view), rules, "each rule as it was made");
+}
+
+/// The rules of the view's first network as the user made them, without what it says of one that names nobody now.
+fn as_made(view: &Value) -> Value {
+    let mut rules = view["networks"][0]["rules"].clone();
+    for rule in rules.as_array_mut().expect("rules is a list") {
+        rule.as_object_mut().expect("each rule is an object").remove("missing");
     }
-    assert_eq!(view["networks"][0]["rules"], rules, "each rule as it was made");
+    rules
 }
 
 /// The session modes a bot's agent lists from its next session on, the first the one it opens in.
@@ -974,7 +980,7 @@ async fn a_networks_default_is_set_kept_and_put_back() {
     let group = |view: &Value| {
         view["accessRules"].as_array().unwrap().iter().find(|g| g["kind"] == "computer").expect("its group").clone()
     };
-    assert_eq!(view["networks"][0]["rules"], rules, "no rule is added or moved");
+    assert_eq!(as_made(&view), rules, "no rule is added or moved");
     assert_eq!((&group(&view)["defaultAccess"], &group(&view)["defaultLevel"]), (&json!("deny"), &json!("auto")));
     assert!(desk.refused("setNetworkRules", json!({"defaultAccess": "read"})).await.contains("defaultAccess"));
     desk.refused("setNetworkRules", json!({})).await;
@@ -988,7 +994,7 @@ async fn a_networks_default_is_set_kept_and_put_back() {
     assert_eq!(view["networks"][0]["defaultAccess"], "deny", "kept");
 
     let view = desk.call("setNetworkRules", json!({"defaultAccess": "auto"})).await;
-    assert_eq!((&view["networks"][0]["defaultAccess"], &view["networks"][0]["rules"]), (&json!("auto"), &rules));
+    assert_eq!((&view["networks"][0]["defaultAccess"], &as_made(&view)), (&json!("auto"), &rules));
     // A rule that names the sender still comes first, and an older client's save leaves the default.
     desk.call("setNetworkRules", json!({"defaultAccess": "ask"})).await;
     let view = desk.call("setNetworkRules", json!({"rules": rules})).await;

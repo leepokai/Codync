@@ -1,13 +1,16 @@
 //! The `network*` API methods: what the apps show of this computer's networks, and the changes
 //! made at the computer (loopback only, like pairing a device).
 
+use super::addresses::Addresses;
 use super::saved::{self, Saved};
 use super::sessions::{Listed, Live, Session};
 use super::{Slot, default_name, start_node, take_in};
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
-use codync_network::{Access, Agent, AgentKind, Connector, Node, Role, Rule};
+use codync_network::rules::ANY;
+use codync_network::{Access, Agent, AgentKind, Connector, Node, Peer, Role, Rule};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -114,11 +117,57 @@ fn agent(hub: &Hub, mine: bool, agent: &Agent) -> Value {
     row
 }
 
+/// The part of a network's rule that names nobody now, in the rule's own words.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "camelCase")]
+enum Missing {
+    /// The network has no computer of that name, and never gives the name out again: the rule has no effect.
+    FromComputer,
+    /// No bot or session here goes by that address: the rule has no effect.
+    ToAgent,
+    /// Its computer offers no such agent. One kept off the network still writes, so the rule may hold it all the same.
+    FromAgent,
+}
+
+/// The part of `rule` that names nobody now, `computers` being the network's.
+fn missing(rule: &Rule, computers: &[Peer], book: &Addresses) -> Result<Option<Missing>> {
+    let from = computers.iter().find(|p| p.name.eq_ignore_ascii_case(&rule.from_computer));
+    if rule.from_computer != ANY && from.is_none() {
+        return Ok(Some(Missing::FromComputer));
+    }
+    if rule.to_agent != ANY && !book.in_use(&rule.to_agent)? {
+        return Ok(Some(Missing::ToAgent));
+    }
+    // A computer that offers nothing may just not have been heard from yet.
+    let offers = from.map(|p| &p.agents).filter(|agents| !agents.is_empty());
+    let named = |agents: &Vec<Agent>| agents.iter().any(|a| a.id.eq_ignore_ascii_case(&rule.from_agent));
+    Ok(offers.filter(|agents| rule.from_agent != ANY && !named(agents)).map(|_| Missing::FromAgent))
+}
+
+/// A network's rules as the apps show them, each with the part of it that names nobody now (`missing`), if one does.
+fn rules(hub: &Hub, rules: &[Rule], computers: &[Peer]) -> Vec<Value> {
+    let found = Addresses::read(&hub.store)
+        .and_then(|book| rules.iter().map(|rule| missing(rule, computers, &book)).collect::<Result<Vec<_>>>())
+        .unwrap_or_else(|error| {
+            tracing::warn!(error = format!("{error:#}"), "couldn't look up whom the network's rules name");
+            vec![None; rules.len()]
+        });
+    let shown = |(rule, missing): (&Rule, Option<Missing>)| {
+        let mut row = json!(rule);
+        if let Some(part) = missing {
+            row["missing"] = json!(part);
+        }
+        row
+    };
+    rules.iter().zip(found).map(shown).collect()
+}
+
 fn network(hub: &Hub, slot: &Slot) -> Value {
     let node = &slot.node;
     let mine = node.role();
-    let computers: Vec<Value> = node
-        .directory()
+    let directory = node.directory();
+    let rules = rules(hub, &node.rules(), &directory);
+    let computers: Vec<Value> = directory
         .into_iter()
         .map(|p| {
             let agents: Vec<Value> = p.agents.iter().map(|a| agent(hub, p.me, a)).collect();
@@ -134,7 +183,7 @@ fn network(hub: &Hub, slot: &Slot) -> Value {
         "id": slot.id, "key": node.network_id(), "name": slot.name, "computer": node.name(), "role": mine,
         "canInvite": mine.is_some_and(Role::invites), "canRecover": mine.is_some_and(|r| r != Role::Owner),
         "connector": slot.connector,
-        "computers": computers, "rules": node.rules(), "defaultAccess": node.default_access(),
+        "computers": computers, "rules": rules, "defaultAccess": node.default_access(),
     })
 }
 

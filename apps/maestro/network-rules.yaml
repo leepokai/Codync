@@ -25,6 +25,8 @@ onFlowComplete:
 - assertVisible: "Ask: any bot on any computer → any bot here"
 - assertVisible: "Auto: any bot on any computer → any bot here"
 - assertNotVisible: "Deny: .*"
+# One whose computer isn't in the network says under it that it has no effect.
+- assertVisible: "(?s).*No effect: maestro-gone isn't in this network\\..*"
 # What a computer no rule matches gets is the last row; changed, it says the level it comes with.
 # iOS reads a row as one element, Android each text apart.
 - runFlow:

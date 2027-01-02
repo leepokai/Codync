@@ -163,6 +163,22 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var fromAgent: String
         public var toAgent: String
         public var access: Access
+        /// The part of it that names nobody now, as the computer finds it (`fromComputer`, `fromAgent`, `toAgent`); nil while
+        /// every part names someone, and from hosts before 2.68.0.
+        public var missing: String?
+
+        /// What it says of that part, translated: with its computer or its bot here gone it has no effect; a bot its
+        /// computer doesn't offer may still write. Nil for a part this app doesn't know.
+        public var note: String? {
+            let template: String? = switch missing {
+            case "fromComputer": "No effect: {computer} isn't in this network."
+            case "toAgent": "No effect: no bot here is called {bot}."
+            case "fromAgent": "{computer} offers no bot called {bot}."
+            default: nil
+            }
+            let bot = missing == "toAgent" ? toAgent : fromAgent
+            return template.map { L10n.fill(L10n.tr($0), ["computer": fromComputer, "bot": bot]) }
+        }
 
         public enum Access: String, Codable, Hashable, Sendable {
             /// The most trusted first; `auto` and `ask` are ceilings on how the bot works for the sender.

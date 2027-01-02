@@ -43,9 +43,13 @@ public struct NetworkPage: View {
                     if network.rules?.isEmpty == false || fallback != nil {
                         CardSection("Who may message bots here", footer: network.rulesFooter(listed: fallback != nil)) {
                             ForEach(Array((network.rules ?? []).enumerated()), id: \.offset) { _, rule in
-                                Text(network.text(of: rule)).font(.subheadline).foregroundStyle(Palette.text)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(.vertical, Space.s4)
+                                VStack(alignment: .leading, spacing: Space.s2) {
+                                    Text(network.text(of: rule)).font(.subheadline).foregroundStyle(Palette.text)
+                                    if let note = rule.note { Text(note).font(.caption).foregroundStyle(Palette.secondary) }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, Space.s4)
+                                .accessibilityElement(children: .combine)
                             }
                             if let fallback {
                                 AccessRuleRow(

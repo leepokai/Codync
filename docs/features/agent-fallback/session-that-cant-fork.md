@@ -36,7 +36,7 @@ A successful fork already has the home conversation. When a fork fails, the new 
 
 ## Recovery after a restart
 
-The host checks every message in a sent batch against the current chat and reset boundary. A missing, cancelled, queued, failed, removed or side message makes the batch ineligible for action recovery. For an eligible batch, the last input identifies the turn. Read from the first input so actions before a later joined message still count. An unfinished action needs a receipt check before any retry. The existing `handoff_recovery` event records a failed check as `unavailable` without message content.
+The host checks every message in a sent batch against the current chat and reset boundary. A missing, cancelled, queued, failed, removed or side message makes the batch ineligible for action recovery. For an eligible batch, the last input identifies the turn. Read from the first input so actions before a later joined message still count. An unfinished action needs a receipt check before any retry. With both endpoints valid, an invalid intermediate message records `handoff_recovery` with `skipped` and `invalid_batch_member`. An invalid endpoint records `failed` and `unavailable`. Neither includes message content.
 
 ## What it costs
 

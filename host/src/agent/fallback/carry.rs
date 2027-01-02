@@ -269,6 +269,7 @@ pub enum Recovery {
     Empty,
     Store,
     Unavailable,
+    InvalidBatchMember,
 }
 
 /// Recover only the same live request on the same lane. Exclude withdrawn input
@@ -292,10 +293,15 @@ pub fn interrupted(store: &crate::store::Store, lane: &crate::store::Lane, ids: 
     };
     let (first, rest) = ids.split_first().ok_or(Recovery::Unavailable)?;
     let request = visible(first)?;
-    let mut turn = request.turn;
-    for id in rest {
-        turn = visible(id)?.turn;
-    }
+    let turn = if let Some((last, middle)) = rest.split_last() {
+        let end = visible(last)?;
+        for id in middle {
+            visible(id).map_err(|_| Recovery::InvalidBatchMember)?;
+        }
+        end.turn
+    } else {
+        request.turn
+    };
     let mut tools = store
         .tools_after(lane, request.seq, None, ledger::READS)
         .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "could not recover interrupted work"))

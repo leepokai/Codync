@@ -46,6 +46,7 @@ impl Turn {
         let outcome = match &result {
             Ok(_) => "recovered",
             Err(super::carry::Recovery::Empty) => "empty",
+            Err(super::carry::Recovery::InvalidBatchMember) => "skipped",
             Err(_) => "failed",
         };
         let properties = serde_json::Map::from_iter([
@@ -127,6 +128,27 @@ mod recovery_tests {
     use super::*;
     use crate::store::{EntryKind, Lane};
     use serde_json::json;
+
+    #[test]
+    fn a_skipped_batch_reports_only_the_category_of_the_missing_context() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let lane = Lane::main("a");
+        let send = |data| hub.store.insert_entry(&lane, EntryKind::User, 1, &data).unwrap().id;
+        let ids = [
+            send(json!({"text":"first"})),
+            send(json!({"text":"private note","status":"cancelled"})),
+            send(json!({"text":"last"})),
+        ];
+        let prior: Turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"resume"})).unwrap();
+        assert!(prior.recover(&hub, &lane).is_none());
+        let events = crate::analytics::tests::drained(&hub);
+        let event = events.iter().find(|e| e["event"] == "handoff_recovery").unwrap();
+        let fields = &event["properties"];
+        assert_eq!(fields["outcome"], "skipped");
+        assert_eq!(fields["reason"], "invalid_batch_member");
+        let payload = fields.to_string();
+        assert!(!payload.contains("private note") && !ids.iter().any(|id| payload.contains(id)));
+    }
 
     #[test]
     fn an_interrupted_action_requires_a_sent_request_in_the_same_turn_and_lane() {

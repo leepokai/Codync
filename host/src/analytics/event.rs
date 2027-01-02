@@ -422,6 +422,7 @@ pub enum Event {
     WorkflowScriptSubmitted,
     /// Creation of a workflow file (outcome only).
     WorkflowFileCreated,
+    WorkflowDraftClosed,
     WorkflowFileMoved,
     WorkflowSharedRun,
     WorkflowProjectReviewed,
@@ -1240,6 +1241,7 @@ impl Event {
             Self::WorkflowFileReviewed => "workflow_file_reviewed",
             Self::WorkflowProjectReviewed => "workflow_project_reviewed",
             Self::WorkflowFileMoved => "workflow_file_moved",
+            Self::WorkflowDraftClosed => "workflow_draft_closed",
             Self::WorkflowFileCreated => "workflow_file_created",
             Self::WorkflowScriptSubmitted => "workflow_script_submitted",
             Self::WorkflowScriptPreview => "workflow_script_preview",

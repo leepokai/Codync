@@ -368,7 +368,11 @@ pub fn clear_bot(store: &Store, bot: &str) -> Result<Vec<String>> {
 }
 
 pub fn load(store: &Store, id: &str) -> Result<Option<(Value, Graph)>> {
-    store.with_immediate(|tx| load_tx(tx, id))
+    store.with_immediate(|tx| {
+        // Opening the definition from any editor or bot makes the draft durable.
+        tx.execute("DELETE FROM workflow_drafts WHERE id=?1", [id])?;
+        load_tx(tx, id)
+    })
 }
 
 fn load_tx(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<Option<(Value, Graph)>> {

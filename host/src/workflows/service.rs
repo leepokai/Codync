@@ -1,5 +1,7 @@
 //! The lock around a sweep and a person's action, and the methods the API calls.
 
+mod drafts;
+
 use super::graph::Problem;
 use super::model::{Graph, StepStatus, default_graph};
 use super::outline::{self, EditMode};
@@ -84,15 +86,7 @@ impl Workflows {
             graph.set_triggers(triggers.nodes);
         }
         let created = store::create(&hub.store, title, Some(graph), script, owner);
-        {
-            let outcome = match &created {
-                Ok(_) => "saved",
-                Err(error) if error.is::<std::io::Error>() => "io",
-                Err(_) => "refused",
-            };
-            let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
-            crate::analytics::capture(hub, crate::analytics::Event::WorkflowFileCreated, props);
-        }
+        count_created(hub, &created);
         if script.is_some() {
             count_script(hub, created.as_ref().map(|_| "created"));
         }
@@ -615,6 +609,16 @@ fn emit(hub: &Hub, change: &str, workflow: &str, extra: &Value) {
 
 fn emit_run(hub: &Hub, workflow: &str, run_id: &str) {
     hub.emit_workflow(json!({"type": "workflow", "change": "run", "workflowId": workflow, "runId": run_id}));
+}
+
+fn count_created(hub: &Hub, created: &Result<String>) {
+    let outcome = match created {
+        Ok(_) => "saved",
+        Err(error) if error.is::<std::io::Error>() => "io",
+        Err(_) => "refused",
+    };
+    let props = serde_json::Map::from_iter([("outcome".to_owned(), outcome.into())]);
+    crate::analytics::capture(hub, crate::analytics::Event::WorkflowFileCreated, props);
 }
 
 fn summary(hub: &Hub, id: &str) -> Result<Value> {

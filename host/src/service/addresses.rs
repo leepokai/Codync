@@ -1,9 +1,11 @@
 //! The addresses phones dial this host at, sent in the pairing link and every `hello`.
 
+use crate::LockExt;
 use serde_json::Value;
 use std::net::IpAddr;
-use std::process::Command;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+use tokio::process::Command;
 
 /// The most addresses sent, best first: a phone keeps at most this many, and a longer list is cut to it.
 const MAX_ADDRESSES: usize = 16;
@@ -13,7 +15,16 @@ pub fn addresses(port: u16) -> Vec<String> {
     // Read once: every hello asks, and a bad entry warns once.
     static EXTERNAL: LazyLock<Vec<String>> =
         LazyLock::new(|| external_urls(&std::env::var("CODYNC_EXTERNAL_URL").unwrap_or_default()));
-    EXTERNAL.iter().cloned().chain(interface_addresses(port)).take(MAX_ADDRESSES).collect()
+    let mut urls = Vec::new();
+    for url in EXTERNAL.iter().cloned().chain(interface_addresses(port)) {
+        if !urls.contains(&url) {
+            urls.push(url);
+            if urls.len() == MAX_ADDRESSES {
+                break;
+            }
+        }
+    }
+    urls
 }
 
 /// A Tailscale address: its CGNAT range 100.64.0.0/10 or its ULA `fd7a:115c:a1e0::/48`.
@@ -25,6 +36,30 @@ pub fn is_tailscale(ip: IpAddr) -> bool {
         }
         IpAddr::V6(v6) => v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
     }
+}
+
+/// Only cache the DNS name, not the port or the interfaces, which can change between calls.
+/// All callers run on the blocking pool. Share one lookup, including a failed one, across concurrent hellos.
+fn tailscale_url(port: u16) -> Option<String> {
+    static DNS: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+    let mut cached = DNS.locked();
+    if cached.as_ref().is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(30)) {
+        let dns = tokio::runtime::Handle::current().block_on(tailscale_dns());
+        *cached = Some((Instant::now(), dns));
+    }
+    let dns = cached.as_ref()?.1.as_ref()?;
+    Some(format!("http://{dns}:{port}"))
+}
+
+async fn tailscale_dns() -> Option<String> {
+    let output = Command::new("tailscale").args(["status", "--json"]).kill_on_drop(true).output();
+    let out = tokio::time::timeout(Duration::from_secs(2), output).await.ok()?.ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let v = serde_json::from_slice::<Value>(&out.stdout).ok()?;
+    let dns = v["Self"]["DNSName"].as_str()?.trim_end_matches('.');
+    (!dns.is_empty()).then(|| dns.to_owned())
 }
 
 /// This computer's own addresses that other devices can reach, best first: Tailscale, then LAN.
@@ -43,15 +78,7 @@ pub fn interface_addresses(port: u16) -> Vec<String> {
             }
         }
     }
-    if let Ok(out) = Command::new("tailscale").args(["status", "--json"]).output()
-        && let Ok(v) = serde_json::from_slice::<Value>(&out.stdout)
-        && let Some(dns) = v["Self"]["DNSName"].as_str()
-    {
-        let dns = dns.trim_end_matches('.');
-        if !dns.is_empty() {
-            tailscale.insert(0, format!("http://{dns}:{port}"));
-        }
-    }
+    tailscale.extend(tailscale_url(port));
     tailscale.sort();
     tailscale.dedup();
     lan.sort_by_key(|ip| (lan_rank(*ip), *ip));
@@ -127,6 +154,45 @@ fn external_urls(var: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Isolate PATH, the external URLs and the process-wide cache from the other tests.
+    #[cfg(unix)]
+    #[test]
+    fn repeated_hellos_share_one_lookup_and_keep_unique_urls_before_the_cap() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("codync-dns-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let cli = dir.join("tailscale");
+        std::fs::write(&cli, "#!/bin/sh\necho called >> calls\necho '{\"Self\":{\"DNSName\":\"host.example.\"}}'\n")
+            .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "service::addresses::tests::read_addresses", "--ignored"])
+            .current_dir(&dir)
+            .env("PATH", &dir)
+            .env("CODYNC_EXTERNAL_URL", "http://host.example:8080,".repeat(MAX_ADDRESSES) + "https://proxy.example")
+            .output()
+            .unwrap();
+        let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stdout));
+        assert_eq!(calls.lines().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    #[ignore = "run by repeated_hellos_share_one_lookup_and_keep_unique_urls_before_the_cap"]
+    async fn read_addresses() {
+        tokio::task::spawn_blocking(|| {
+            let first = addresses(8080);
+            let second = addresses(8081);
+            assert_eq!(first[..2], ["http://host.example:8080", "https://proxy.example"]);
+            assert!(!first[2..].contains(&first[0]));
+            assert!(second.contains(&"http://host.example:8081".to_owned()));
+        })
+        .await
+        .unwrap();
+    }
 
     #[test]
     fn external_urls_keep_http_addresses_only() {

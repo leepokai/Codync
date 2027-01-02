@@ -200,25 +200,25 @@ export class BotSync extends BotMirror {
     const attempt = async () => {
       if (!alive()) return
       try {
-        await this.refreshHello(client, loop)
+        // Read independent snapshots together, but apply them only after hello and before live events.
+        const hello = this.refreshHello(client, loop)
+        const snapshots = this.isLoopback ? Promise.allSettled([
+          client.call<{ requests: AccessRequest[] }>('accessRequests'),
+          client.call<{ requests: PairingRequest[] }>('pairingRequests'),
+          client.call<CloudStatus>('cloudStatus'),
+        ]) : null
+        await hello
         if (!alive()) return
         if (this.mismatch) return void await recheck()
-        if (this.isLoopback) {
-          try {
-            this.accessRequests = (await client.call<{ requests: AccessRequest[] }>('accessRequests')).requests
-          } catch (error) {
-            console.warn('accessRequests failed', error)
-          }
-          try {
-            this.pairingRequests = (await client.call<{ requests: PairingRequest[] }>('pairingRequests')).requests
-          } catch (error) {
-            console.warn('pairingRequests failed', error)
-          }
-          try {
-            this.cloud = await client.call<CloudStatus>('cloudStatus')
-          } catch (error) {
-            console.warn('cloudStatus failed', error)
-          }
+        if (snapshots) {
+          const [access, pairing, cloud] = await snapshots
+          if (!alive()) return
+          if (access.status === 'fulfilled') this.accessRequests = access.value.requests
+          else console.warn('accessRequests failed', access.reason)
+          if (pairing.status === 'fulfilled') this.pairingRequests = pairing.value.requests
+          else console.warn('pairingRequests failed', pairing.reason)
+          if (cloud.status === 'fulfilled') this.cloud = cloud.value
+          else console.warn('cloudStatus failed', cloud.reason)
           this.changed()
         }
         if (!alive()) return

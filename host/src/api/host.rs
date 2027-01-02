@@ -69,6 +69,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "hello" => {
             let port = hub.port;
+            // Discover addresses off the async workers while the other host metadata loads.
+            let urls = tokio::task::spawn_blocking(move || crate::service::addresses(port));
             let icons = crate::icons::snapshot(&hub.store)?;
             let mut hello = json!({
                 "hostId": hub.host_id,
@@ -135,8 +137,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "joinAccount": false,
                 // A signed-in phone may offer to bring this computer into its account (`joinAccount`).
                 "canJoinAccount": crate::remote::owner::can_join(hub),
-                // Shells out to `tailscale`: keep it off the async workers.
-                "urls": tokio::task::spawn_blocking(move || crate::service::addresses(port)).await?,
+                "urls": urls.await?,
                 "workflows": true,
             });
             // `setThreadModel` also takes the thread's agent and login (`backend`, `loginProfile`). Set apart:

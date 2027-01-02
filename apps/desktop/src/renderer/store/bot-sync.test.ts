@@ -161,6 +161,35 @@ test("a thread's alert passes on unless that thread is on screen", () => {
   assert.deepEqual(passed.map((a) => a.threadId), ['thread-2'])
 })
 
+test('loopback snapshots start together but never overwrite live requests or advance the mirror cursor', async (t) => {
+  const calls = new Map<string, (value: unknown) => void>()
+  const streams: string[] = []
+  const transport: HostTransport = {
+    call: (method) => new Promise((resolve) => calls.set(method, resolve)),
+    stream: (path, onData) => {
+      streams.push(path)
+      onData(JSON.stringify({ type: 'accessRequests', requests: [{ id: 'live' }] }))
+      return () => {}
+    },
+  }
+  const store = new BotSync({ id: 'local', name: 'Mac', signKey: '', urls: [] }, true, () => transport, MIN_HOST)
+  t.after(() => store.retire())
+  store.start()
+  assert.deepEqual(new Set(calls.keys()), new Set(['hello', 'accessRequests', 'pairingRequests', 'cloudStatus']))
+  calls.get('cloudStatus')!({})
+  calls.get('accessRequests')!({ requests: [{ id: 'snapshot' }] })
+  await waitingTasks()
+  assert.deepEqual(store.accessRequests, [])
+  calls.get('hello')!({ name: 'Mac', version: MIN_HOST, rev: 99 })
+  await waitingTasks()
+  assert.deepEqual(streams, [])
+  calls.get('pairingRequests')!({ requests: [{ id: 'pair' }] })
+  await waitingTasks()
+  assert.deepEqual(streams, ['/events?since=0&client=desktop'])
+  assert.deepEqual(store.pairingRequests, [{ id: 'pair' }])
+  assert.deepEqual(store.accessRequests, [{ id: 'live' }])
+})
+
 /** A store on a stream the test feeds, its `hello` answered. */
 async function streaming(t: TestContext, catchUp = 0) {
   let data: (event: object, sentAt?: number) => void = () => {}

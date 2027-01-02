@@ -33,7 +33,7 @@ class NewThreadDraftTest {
 
     @Test fun aNewThreadsWordsGoAlongToAnotherComputerAndItsOwnWait() = withScoutAndPacer { scouts, pacers ->
         write(pacers, "Update the notes")
-        box.performTextInput("Fix the tests")
+        write(scouts, "Fix the tests")
         pick("Pacer")
         holds("Fix the tests")
         waits(scouts, "Update the notes")
@@ -72,8 +72,7 @@ class NewThreadDraftTest {
         plains = setOf(previewComputer.id, other.id)
         withScoutAndPacer { mine, others ->
             pick("Other computer", from = "thread-folder")
-            box.performTextInput("Fix the tests")
-            waits(others, "Fix the tests")
+            write(others, "Fix the tests")
             compose.runOnUiThread { plains = setOf(previewComputer.id) }
             pick("Fixture computer", from = "thread-folder")
             holds("Fix the tests")
@@ -81,6 +80,7 @@ class NewThreadDraftTest {
         }
     }
 
+    /** Not typed in the box: that brings the keyboard, and a tap on a choice can miss it while the keyboard still lifts it. */
     private fun write(on: AppStore, words: String) = compose.runOnUiThread { on.editDraft(NEW_THREAD_DRAFT, words) }
 
     private fun waits(on: AppStore, words: String?) = compose.runOnIdle { assertEquals(words, on.state.value.drafts[NEW_THREAD_DRAFT]?.text) }

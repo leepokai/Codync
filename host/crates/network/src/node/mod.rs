@@ -9,6 +9,7 @@ mod hello;
 mod inbound;
 mod outbox;
 mod relay;
+mod sleep;
 
 use crate::guard::Guard;
 use crate::reach::{Held, Reach};
@@ -29,6 +30,7 @@ use tokio::sync::{mpsc, watch};
 
 pub use calls::{AWAY_WITHIN, Call, CallError, Calling, Frame, IncomingCall};
 pub use outbox::{LETTER_WAITS, Went};
+pub use sleep::{SILENCE, Woke};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);
@@ -118,6 +120,8 @@ struct Inner {
     /// Ticks when the members, their roles or names, or what the others offer or whether they
     /// answer, change.
     changed: watch::Sender<()>,
+    /// The last time it woke from sleep ([`Node::woke`]).
+    woke: watch::Sender<Option<Woke>>,
 }
 
 #[expect(clippy::disallowed_methods, reason = "the one place this crate locks, recovering a poisoned lock")]
@@ -176,11 +180,12 @@ impl Node {
             running: Mutex::default(),
             live_calls: Mutex::default(),
             changed: watch::Sender::new(()),
+            woke: watch::Sender::default(),
         });
         let router = Router::builder(endpoint).accept(ALPN, inbound::Handler(inner.clone())).spawn();
         endpoint::settle(&inner.endpoint, connector).await;
         inner.locate(inner.endpoint.addr())?;
-        tokio::spawn(outbox::retry_loop(Arc::downgrade(&inner), std::time::SystemTime::now));
+        tokio::spawn(outbox::retry_loop(Arc::downgrade(&inner), sleep::Clocks::now));
         tokio::spawn(endpoint::follow_addr(Arc::downgrade(&inner), inner.endpoint.watch_addr()));
         Ok((Self { inner, router }, rx))
     }
@@ -411,6 +416,12 @@ impl Node {
     /// answering. Ticks only; read the directory for what changed.
     pub fn changes(&self) -> watch::Receiver<()> {
         self.inner.changed.subscribe()
+    }
+
+    /// Changes each time this computer wakes from sleep and lets the connections it kept go, and says what that cut.
+    /// None until the first time.
+    pub fn woke(&self) -> watch::Receiver<Option<Woke>> {
+        self.inner.woke.subscribe()
     }
 
     /// Where a bare agent name or a full `agent@computer` points: this computer first, then the

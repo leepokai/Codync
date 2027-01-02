@@ -977,6 +977,25 @@ async fn a_switch_the_user_makes_carries_the_conversation_and_says_so() {
 }
 
 #[tokio::test]
+async fn ten_switches_keep_the_original_limit_and_the_correction_without_nesting_recaps() {
+    let host = Host::start().await;
+    let bot = relay_bot(&host).await;
+    host.reply(&bot, "Inspect only, never publish. Use shard 1.").await;
+    host.reply(&bot, "Correction: use shard 2.").await;
+    for hop in 0..10 {
+        let (backend, name) = if hop % 2 == 0 { ("codex", "standin") } else { ("custom", "primary") };
+        host.call("updateBot", json!({"id": bot, "backend": backend, "command": agent(name)})).await;
+        let request = format!("Check status for hop {hop}.");
+        host.reply(&bot, &request).await;
+        let prompt = last_prompt(&host, &bot, name);
+        assert_eq!(prompt.matches("<handoff>").count(), 1, "hop {hop}");
+        assert_eq!(prompt.matches(&request).count(), 1);
+        assert!(prompt.contains("Inspect only, never publish.") && prompt.contains("Correction: use shard 2."));
+        println!("hop {hop}: {} input bytes", prompt.len());
+    }
+}
+
+#[tokio::test]
 async fn a_switch_the_user_makes_outlives_a_second_switch_and_a_host_restart() {
     let mut host = Host::start().await;
     let bot = relay_bot(&host).await;

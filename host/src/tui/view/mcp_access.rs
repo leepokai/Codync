@@ -9,7 +9,7 @@ use super::super::app::Editor;
 use super::super::l10n::{fill, tr};
 use super::super::manage::{MCP_GROUPS, McpDraftField, McpSheet, McpStep, RuleDraft, mcp_days_left};
 use super::super::md::width as w;
-use super::buffer::{centered, frame_box, paged, put, put_text, restyle, rput, text_lines, u};
+use super::buffer::{centered, entries, frame_box, paged, put, put_text, restyle, rput, text_lines};
 use super::foot::ruled_foot;
 use super::form_rows::{FormRows, only_field};
 use super::network::wrapped;
@@ -55,7 +55,6 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
     let r = centered(area, 94, area.height.saturating_sub(4).min(26));
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("MCP access").as_ref(), t.text)));
     let lines = s.data.as_ref().map(|_| list_lines(s, inner.width)).unwrap_or_default();
-    let picked = lines.iter().find(|line| line.row == Some(s.cursor)).and_then(|line| line.cut(inner.width));
     let body = match &s.step {
         McpStep::List | McpStep::Revoke(_) if s.data.is_none() => {
             let text = tr(s.error.as_deref().unwrap_or("Loading…"));
@@ -64,10 +63,9 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
             return;
         }
         step => {
-            // What went wrong with the list, else what the picked row has no room for.
-            let said = s.error.as_deref().map(|e| (tr(e), t.red)).or(picked.map(|cut| (cut.into(), t.secondary)));
             let note = match step {
-                McpStep::List => said,
+                // What went wrong with the list.
+                McpStep::List => s.error.as_deref().map(|e| (tr(e), t.red)),
                 McpStep::Revoke(_) => Some((tr("Its token stops working right away."), t.amber)),
                 _ => None,
             };
@@ -85,17 +83,17 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
             // The rules and apps are one list.
             McpStep::List | McpStep::Revoke(_) => {
                 for line in &lines {
-                    let picked = line.row == Some(s.cursor);
                     if let Some(level) = &line.level {
-                        row(buf, all, y, &line.text, &line.default, level, picked);
+                        let picked = line.row == Some(s.cursor);
+                        let rows = row(buf, all, &mut y, &line.text, &line.default, level, picked);
+                        if picked {
+                            on = rows;
+                        }
                     } else {
                         let (x, width) = (all.x + line.indent, all.width - line.indent);
                         put(buf, x, y, width, &line.text, line.style.patch(t.panel));
+                        y += 1;
                     }
-                    if picked {
-                        on = y..y + 1;
-                    }
-                    y += 1;
                 }
             }
         }
@@ -218,17 +216,6 @@ struct Line {
     style: ratatui::style::Style,
 }
 
-impl Line {
-    /// The row in words where it doesn't fit whole in `width` cells: what it is, its default and its level.
-    fn cut(&self, width: u16) -> Option<String> {
-        let level = self.level.as_deref()?;
-        let parts = [self.text.as_str(), self.default.as_str(), level];
-        let words: Vec<&str> = parts.into_iter().filter(|part| !part.is_empty()).collect();
-        let shown = words.iter().map(|part| w(part) + 1).sum::<usize>() + 4;
-        (shown > usize::from(width)).then(|| words.join(" · "))
-    }
-}
-
 /// The rows of `rules` (`McpSheet::rule_rows`) from a sender of `kind`.
 fn rule_lines(rules: &[(Kind, &Value)], kind: Kind) -> Vec<Line> {
     let ours = rules.iter().enumerate().filter(|(_, (k, _))| *k == kind);
@@ -318,23 +305,40 @@ fn list_lines(s: &McpSheet, width: u16) -> Vec<Line> {
     lines
 }
 
-pub(super) fn row(buf: &mut Buffer, body: Rect, y: u16, label: &str, default: &str, level: &str, sel: bool) {
-    let t = theme();
+/// A rule from row `y` on: whom it is for, then its default and its level at the right end. Where they don't all fit on
+/// a line they stand after each other, over as many as they take. Returns its rows.
+pub(super) fn row(
+    buf: &mut Buffer,
+    body: Rect,
+    y: &mut u16,
+    label: &str,
+    default: &str,
+    level: &str,
+    sel: bool,
+) -> Range<u16> {
+    let (t, top) = (theme(), *y);
+    let level = format!("‹ {level} ›");
+    let words: Vec<&str> = [label, default, &level].into_iter().filter(|part| !part.is_empty()).collect();
+    if words.iter().map(|part| w(part) + 1).sum::<usize>() > usize::from(body.width) {
+        // The marks around its level stay beside the words in them.
+        let words = words.join(" · ").replace("‹ ", "‹\u{a0}").replace(" ›", "\u{a0}›");
+        entries(buf, body, y, std::iter::once((String::new(), words)), usize::from(!sel));
+        return top..*y;
+    }
     let base = if sel { t.sel } else { t.panel };
     if sel {
-        restyle(buf, Rect::new(body.x - 1, y, body.width + 2, 1), t.sel);
+        restyle(buf, Rect::new(body.x - 1, top, body.width + 2, 1), base);
     }
-    // Whom it names comes first: its default shows where it has room beside that.
-    let mut x =
-        rput(buf, body.x + u(w(label)).min(12) + 1, body.right(), y, &format!("‹ {level} ›"), t.text.patch(base));
-    if !default.is_empty() && usize::from(x.saturating_sub(body.x)) > w(label) + w(default) + 2 {
-        x = rput(buf, body.x, x - 1, y, default, t.dim.patch(base));
-    }
-    put(buf, body.x, y, x.saturating_sub(body.x + 1), label, t.text.patch(base));
+    put(buf, body.x, top, body.width, label, t.text.patch(base));
+    let x = rput(buf, body.x, body.right(), top, &level, t.text.patch(base));
+    rput(buf, body.x, x - 1, top, default, t.dim.patch(base));
+    *y += 1;
+    top..*y
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::app::screen;
     use super::*;
 
     #[test]
@@ -356,6 +360,30 @@ mod tests {
         assert_eq!(default_note(&serde_json::json!({"access": "deny"}), "access"), "");
         let apps = serde_json::json!({"from": "app:*", "to": "app:*", "toKind": "app"});
         assert_eq!(rule_text(Kind::App, &apps), "Any app → Any app");
+    }
+
+    #[test]
+    fn a_row_with_no_room_for_its_level_goes_on_under_itself() {
+        let mut s = McpSheet::default();
+        s.data = Some(serde_json::json!({"clients": []}));
+        s.rules = serde_json::json!([
+            {"kind": "app", "rows": [{"from": "app:*", "to": "*", "access": "auto", "defaultLevel": "auto"}]},
+            {"kind": "local", "access": "ask", "defaultLevel": "allow", "detail": ""},
+        ]);
+        let row = |width: u16, starts: &str| {
+            let area = Rect::new(0, 0, width, 40);
+            let lines = screen(area, |buf| mcp_access(buf, area, &s));
+            let lines = lines.iter().map(|line| line.trim_matches([' ', '│']).replace('\u{a0}', " "));
+            let lines = lines.skip_while(|line| !line.starts_with(starts)).take_while(|line| !line.is_empty());
+            lines.collect::<Vec<_>>()
+        };
+        assert_eq!(
+            row(40, "Between"),
+            ["Between your threads and bots ·", "Default: Allow · ‹ Ask for every", "request ›"]
+        );
+        assert_eq!(row(40, "Any app"), ["Any app → any bot · Default ·", "‹ Auto ›"], "a mark never stands alone");
+        let [wide] = &row(100, "Between")[..] else { panic!("one line in a wide window") };
+        assert!(wide.ends_with("Default: Allow ‹ Ask for every request ›"), "{wide}");
     }
 
     #[test]

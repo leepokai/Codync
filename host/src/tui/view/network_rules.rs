@@ -7,7 +7,6 @@ use ratatui::layout::Rect;
 
 use super::super::l10n::{fill, tr};
 use super::super::manage::{NetworkSheet, RuleField, RuleForm, label, level_detail, level_name};
-use super::super::md::width as w;
 use super::buffer::{entries, put};
 use super::form_rows::FormRows;
 use super::mcp_access::{default_note, level_name as level_name_of, row as access_row};
@@ -62,18 +61,10 @@ pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -
         let any = format!("{} → {}", tr("Any computer"), tr("any bot"));
         let level = level_name_of(default["defaultAccess"].as_str().unwrap_or_default());
         let note = default_note(default, "defaultAccess");
-        let (start, sel) = (y, at >= n.rules().len());
-        if w(&any) + w(&level) + 5 <= usize::from(body.width) {
-            access_row(buf, body, y, &any, &note, &level, sel);
-            y += 1;
-        } else {
-            // Its level stands after it where both don't fit on a line.
-            let words = [any, note, format!("‹ {level} ›")];
-            let words = words.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ");
-            entries(buf, body, &mut y, std::iter::once((String::new(), words)), usize::from(!sel));
-        }
+        let sel = at >= n.rules().len();
+        let rows = access_row(buf, body, &mut y, &any, &note, &level, sel);
         if sel {
-            picked = start..y;
+            picked = rows;
         }
     }
     y += 1;

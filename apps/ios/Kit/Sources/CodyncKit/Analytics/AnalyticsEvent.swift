@@ -119,6 +119,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// No app opened a link the user tapped (iOS answered false).
     case linkOpenFailed(Link)
     case voiceCallStarted(VoiceEngine)
+    /// A call went on while another page than its bot's chat was in front, once per call.
+    case voiceCallLeftChat
     /// How one engine of a call fared, when it's replaced or the call ends: milliseconds until it was ready (nil:
     /// never), reconnects, the first phase stuck too long, why it failed.
     /// `searches`: with Gemini's Google Search on, the answers that came with its suggestions (never the query); nil when off.
@@ -647,6 +649,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .linkOpened: "link_opened"
         case .linkOpenFailed: "link_open_failed"
         case .voiceCallStarted: "voice_call_started"
+        case .voiceCallLeftChat: "voice_call_left_chat"
         case .voiceCallQuality: "voice_call_quality"
         case .screenViewed: "screen_viewed"
         case .remoteScreenPaused: "remote_screen_paused"
@@ -718,7 +721,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted, .createdBotOpened,
-             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened, .botListEmptyEarly: return [:]
+             .detailsPageOutOfView, .chatScrollUndone, .composerCameraOpened, .botListEmptyEarly, .voiceCallLeftChat: return [:]
         case let .agentBrowsed(outcome): return ["outcome": .string(outcome.rawValue)]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
         case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]

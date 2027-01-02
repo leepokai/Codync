@@ -48,7 +48,7 @@ onFlowComplete:
     id: "thread-title"
     index: 1
 - takeScreenshot: thread-pr-after
-- runFlow: subflows/thread-list.yaml
+- runFlow: subflows/open-drawer.yaml
 # Its row shows it too, before its mark.
 - assertVisible:
     id: "thread-row-pr"

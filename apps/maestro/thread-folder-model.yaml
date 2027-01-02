@@ -93,7 +93,7 @@ onFlowComplete:
       STEP: switched
       MODEL: e2e-switched
 - takeScreenshot: thread-folder-model
-- runFlow: subflows/thread-list.yaml
+- runFlow: subflows/open-drawer.yaml
 # The next one opens as the last was started: with its bot, in the bot's own folder, on the model typed, and with an
 # empty box, not with the words just sent from it. In the bot's project it can get a worktree.
 - tapOn: "New thread"

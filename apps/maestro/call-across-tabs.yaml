@@ -1,0 +1,79 @@
+# A call goes on wherever the phone is turned to (docs/features/voice-call.md): its bar is on the other tabs and on a page
+# over their first ones too, the bot on it leads back to its chat, and a call in another bot's chat takes its place. The
+# iPhone's call waits for a speech model that never comes (`-speechStandIn download`, SpeechStandIn.swift), so nothing is
+# heard. An Android emulator has no speech model, which ends a call as it starts: Android's are
+# `LayoutTest.aCallGoesOnWithItsBarOnEveryPageAndItsBotLeadsBackToTheirChat` and `CallTest`.
+# The phone must already be signed in or paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes); run it apart from `welcome`, whose clearState undoes the pairing:
+#   node tools/maestro-run.mjs --flows call-across-tabs.yaml
+# maestro-run: -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - call
+onFlowComplete:
+  - runScript:
+      file: dictation-send.js
+      env:
+        CLEANUP: "true"
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - runScript:
+          file: dictation-send.js
+          env:
+            SECOND: "true"
+      # No Live Activities, as in `on-device-speech.yaml`: a minute after one ends iOS starts the app again.
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          permissions:
+            microphone: allow
+          arguments:
+            "-reviewInvitationOff": true
+            "-liveActivitiesEnabled": "<false/>"
+            "-speechStandIn": "download"
+      - runFlow:
+          file: subflows/show-bots.yaml
+          env:
+            ROW: "${output.bot.name}"
+      - tapOn: ${output.bot.name}
+      - tapOn: "Call"
+      - extendedWaitUntil:
+          visible: "End call"
+          timeout: 20000
+      # It is on the phone already.
+      - assertNotVisible: "Call"
+      - takeScreenshot: call-across-tabs-chat
+      - tapOn:
+          id: "tab-more"
+      - assertVisible: "End call"
+      - tapOn:
+          id: "card-workflows"
+      - assertVisible: "End call"
+      - takeScreenshot: call-across-tabs
+      - tapOn: "Threads(, .*)?"
+      - assertVisible: "End call"
+      - takeScreenshot: call-across-tabs-threads
+      - tapOn:
+          id: "call-bot"
+      - assertVisible: "Ask ${output.bot.name}"
+      # One call at a time: another bot's ends it.
+      - runFlow:
+          file: subflows/show-bots.yaml
+          env:
+            ROW: "${output.second.name}"
+      - tapOn: ${output.second.name}
+      - assertVisible: "End call"
+      - takeScreenshot: call-across-tabs-other-chat
+      - tapOn: "Call"
+      - extendedWaitUntil:
+          visible:
+            id: "call-bot"
+            text: "${output.second.name}"
+          timeout: 20000
+      - assertNotVisible: "Call"
+      - tapOn: "End call"
+      - extendedWaitUntil:
+          visible: "Call"
+          timeout: 10000

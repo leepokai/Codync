@@ -172,6 +172,7 @@ struct RootView: View {
             .tint(Palette.text)
             .tabDots([0: dots[.bots], 1: dots[.threads], 2: dots[.more]])
             .withTabRow(away: tabRowGivesWay, dots: dots) { choose($0, starts: starts) }
+            .environment(\.openBot) { app.show($0) }
         }
         .tracked(app.tab == .more ? .screenViewed(.more) : nil)
         .createsBots()

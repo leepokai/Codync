@@ -22,9 +22,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -90,7 +95,8 @@ internal sealed interface TitleLine {
 }
 
 /**
- * A page with its glass [header] over it: [content] scrolls under that, softly blurred at the top, inside the room given to it.
+ * A page with its glass [header] over it, and a call's bar under that: [content] scrolls under both, softly blurred at the top, inside the
+ * room given to it.
  * A [search] box stands over the row of tabs, and over a keyboard; the page then ends in the row's ground behind it.
  */
 @Composable internal fun HeaderStage(bottomInset: Dp, header: @Composable () -> Unit, search: (@Composable () -> Unit)? = null,
@@ -99,9 +105,14 @@ internal sealed interface TitleLine {
     val gap = tabRowGap()
     val room = gap + TAB_ROW_HEIGHT
     val page = Modifier.fillMaxSize().background(Palette.background)
+    val density = LocalDensity.current
+    var callHeight by remember { mutableStateOf(0.dp) }
     GlassStage(if (search == null) page else page.overKeyboard(room), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
         Box(Modifier.statusBarsPadding()) { header() }
+        Box(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4).onSizeChanged { callHeight = with(density) { it.height.toDp() } }) {
+            CallBarSlot(Modifier.padding(bottom = Space.s4))
+        }
         if (search != null) {
             TabRowGround(gap, Modifier.align(Alignment.BottomCenter))
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = room)) { search() }
@@ -109,7 +120,7 @@ internal sealed interface TitleLine {
     }) {
         // [bottomInset] already keeps the fade over the row of tabs free, in which the box stands.
         val clear = if (search == null) Space.s8 else SEARCH_ROOM - Space.s32 + Space.s16
-        content(PaddingValues(start = Space.s20, end = Space.s20, top = top + GLASS_HEADER_HEIGHT + Space.s14, bottom = bottomInset + clear))
+        content(PaddingValues(start = Space.s20, end = Space.s20, top = top + GLASS_HEADER_HEIGHT + Space.s14 + callHeight, bottom = bottomInset + clear))
     }
 }
 

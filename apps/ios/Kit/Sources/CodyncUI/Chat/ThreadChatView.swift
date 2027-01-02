@@ -114,10 +114,12 @@ public struct ThreadChatView: View {
         let live = task.status.isLive
         let entries = (fetched ?? []).mergingThreadEntries(task.thread.map(model.transcript) ?? [])
         let transcript = entries.threadTranscript
-        ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
+        ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following,
+                         readsBack: tabs?.readsBack, keyboardIsUp: tabs?.keyboardIsUp == true)
             .background(Palette.background)
-            .pageEnd(onTabs: tabs != nil, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
+            .pageEnd(onTabs: tabs != nil, spacing: 0, readsBack: tabs?.readsBack) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
+            .overlay(alignment: .top) { CallBarSlot() }
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
             .onChange(of: isCovered, initial: true) { tabs?.covered.wrappedValue = isCovered }

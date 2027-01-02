@@ -53,8 +53,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.title}, ${output.asker}"
     timeout: 20000
-# From the Threads tab: Back in a conversation opened in a thread returns to that thread, and the row of tabs with it where
-# the thread is the tab's own page.
+# From the Threads tab: Back in a conversation opened in a thread returns to that thread, and the row of tabs with it.
 - runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - scrollUntilVisible: # Other threads of the sandbox can fill the screen.
@@ -77,20 +76,15 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.bot.name}.*Answered.*"
     timeout: 20000
-- runFlow:
-    when:
-      true: ${output.threadsInDrawer}
-    commands:
-      - extendedWaitUntil:
-          visible:
-            id: "tab-more"
-          timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+    timeout: 30000
 # Its bot deleted on another device while that conversation is open over the thread, both go: a new thread has their place,
 # and the row of tabs is back. (On Android a conversation opens on the Bots tab.)
 - runFlow:
     when:
       platform: iOS
-      true: ${output.threadsInDrawer}
     commands:
       - tapOn: ".*${output.bot.name}.*Answered.*"
       - extendedWaitUntil:

@@ -1,6 +1,11 @@
 import CodyncKit
 import SwiftUI
 
+public enum PageEnd {
+    /// The row of tabs' height, where a thumb finds it. What stands over the row comes down by as much while it is away.
+    public static let row: CGFloat = 52
+}
+
 public extension EnvironmentValues {
     /// Where the row of tabs begins, from the end of the screen; 0 where there is no row.
     @Entry var tabRowTop: CGFloat = 0
@@ -8,19 +13,40 @@ public extension EnvironmentValues {
 
 public extension View {
     /// A page the row of tabs stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's
-    /// own `box`, and of the fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack,
-    /// none of its pages has the room.
+    /// own `box`, of the fade over it, and of a call's bar at its top. Every page of a stack carries it, one pushed by another
+    /// page too: put on the stack, none of its pages has the room.
     func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View {
-        modifier(OverTabRow(end: box(), spacing: nil, clearsFade: true))
+        safeAreaInset(edge: .top, spacing: 0) { CallBarSlot() }
+            .modifier(OverTabRow(end: box(), spacing: nil, readsBack: nil, clearsFade: true))
     }
 
     /// A page with an `end` of its own: `onTabs` it stands over the row, under what waits for an answer, with the fade behind it.
-    @ViewBuilder func pageEnd(onTabs: Bool, spacing: CGFloat? = nil, @ViewBuilder _ end: () -> some View) -> some View {
+    /// `readsBack`: the page's conversation is read back, for which the row goes and all this comes down to its place.
+    @ViewBuilder func pageEnd(onTabs: Bool, spacing: CGFloat? = nil, readsBack: Binding<Bool>? = nil,
+                              @ViewBuilder _ end: () -> some View) -> some View {
         if onTabs {
-            modifier(OverTabRow(end: end(), spacing: spacing, clearsFade: false))
+            modifier(OverTabRow(end: end(), spacing: spacing, readsBack: readsBack, clearsFade: false))
         } else {
             safeAreaInset(edge: .bottom, spacing: spacing, content: end)
         }
+    }
+}
+
+extension View {
+    /// Comes down to the row's place while that is away for a conversation read back. The layout stays, so the conversation's
+    /// end does too, and nothing moves under the reader's finger.
+    func comesDown(with readsBack: Binding<Bool>?) -> some View { modifier(ComesDown(readsBack: readsBack)) }
+}
+
+private struct ComesDown: ViewModifier {
+    let readsBack: Binding<Bool>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let down = readsBack?.wrappedValue == true
+        content
+            .offset(y: down ? PageEnd.row : 0)
+            .animation(Motion.reduced(Motion.layout, reduceMotion), value: down)
     }
 }
 
@@ -29,6 +55,7 @@ public extension View {
 private struct OverTabRow<End: View>: ViewModifier {
     let end: End
     let spacing: CGFloat?
+    let readsBack: Binding<Bool>?
     let clearsFade: Bool
     @Environment(\.tabRowTop) private var top
 
@@ -45,6 +72,7 @@ private struct OverTabRow<End: View>: ViewModifier {
                     }
                     .frame(maxWidth: .infinity)
                     .background(alignment: .bottom) { if room > 0 { ground(room) } }
+                    .comesDown(with: readsBack)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

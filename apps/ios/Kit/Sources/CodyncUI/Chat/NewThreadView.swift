@@ -68,6 +68,7 @@ public struct NewThreadView: View {
             .coordinateSpace(.named(Self.middle))
             .background(Palette.background)
             .pageEnd(onTabs: true, spacing: 0) { footer }
+            .safeAreaInset(edge: .top, spacing: 0) { CallBarSlot() }
             .threadBar {
                 // Unseen: VoiceOver finds the intro's words here while that has no room. Without a bot no pill says the agent's name.
                 Color.clear

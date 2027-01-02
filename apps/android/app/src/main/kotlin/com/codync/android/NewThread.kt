@@ -127,12 +127,14 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     var choosingModel by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var composerHeight by remember { mutableIntStateOf(0) }
+    var callHeight by remember { mutableIntStateOf(0) }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // A chat's page: the button to the thread list over the stage, its top edge soft as the chat's.
     GlassStage(Modifier.fillMaxSize().background(Palette.background).semantics { testTagsAsResourceId = true }, chrome = {
             ScrollEdge(Edge.Top, top + 56.dp)
             TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter))
             Box(Modifier.padding(top = top + Space.s6, start = Space.s16)) { tabs.leading() }
+            Box(Modifier.padding(top = top + GLASS_HEADER_HEIGHT + Space.s4).onSizeChanged { callHeight = it.height }) { CallBarSlot() }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(top + GLASS_HEADER_HEIGHT)
                 .overTabs(tabs.room)) {
                 tabs.requests()
@@ -153,7 +155,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
                 failure?.let { Text(tr(it), Modifier.fillMaxWidth().padding(start = Space.s24, end = Space.s24, bottom = Space.s16), style = Type.caption, color = Palette.danger) }
             }
         }) {
-            NewThreadIntro(bot, plain, agent.login, top + GLASS_HEADER_HEIGHT, composerHeight, Modifier.fillMaxSize())
+            NewThreadIntro(bot, plain, agent.login, top + GLASS_HEADER_HEIGHT, callHeight, composerHeight, Modifier.fillMaxSize())
         }
     CodyncSheet(choosingModel, { choosingModel = false }) {
         // With a bot: the thread's model on the agent and login its threads start on, which stay.
@@ -194,11 +196,12 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
 }
 
 /**
- * Who it's with: [bot], or without one the agent [login] runs on [plain]. In the middle between the page's bar, which ends at [bar], and the
- * box ([box] pixels from the page's end, 0 before that was measured), and only while the whole of it has room there: a keyboard, a long
- * message and large text can take that. TalkBack then finds its words in the bar: without a bot, no choice over the box says the agent's name.
+ * Who it's with: [bot], or without one the agent [login] runs on [plain]. In the middle between the page's bar, which ends at [bar], with a
+ * call's bar [call] pixels high under it, and the box ([box] pixels from the page's end, 0 before that was measured), and only while the whole
+ * of it has room there: a keyboard, a long message and large text can take that. TalkBack then finds its words in the page's bar: without a
+ * bot, no choice over the box says the agent's name.
  */
-@Composable private fun NewThreadIntro(bot: WorkingBot?, plain: AppState?, login: Login, bar: Dp, box: Int, modifier: Modifier) {
+@Composable private fun NewThreadIntro(bot: WorkingBot?, plain: AppState?, login: Login, bar: Dp, call: Int, box: Int, modifier: Modifier) {
     val name = bot?.bot?.name ?: plain?.let { backendName(it, login.backend) }
     val words = name?.let { fill(tr("New thread with {name}"), "name" to it) }
     var fits by remember { mutableStateOf<Boolean?>(null) }
@@ -215,7 +218,8 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
         if (words != null) Box(Modifier.semantics { contentDescription = words; heading() })
     }), modifier) { (intro, spoken), page ->
         val whole = intro.single().measure(Constraints(maxWidth = page.maxWidth))
-        val room = page.maxHeight - bar.roundToPx() - box
+        val top = bar.roundToPx() + call
+        val room = page.maxHeight - top - box
         val hasRoom = box > 0 && whole.height <= room
         if (box > 0) fits = hasRoom
         val alpha = seen ?: if (hasRoom) 1f else 0f
@@ -223,7 +227,7 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
         val start = (Space.s16 + HEADER_BUTTON + Space.s8).roundToPx()
         val line = spoken.singleOrNull()?.measure(Constraints.fixed((page.maxWidth - 2 * start).coerceAtLeast(0), HEADER_BUTTON.roundToPx()))
         layout(page.maxWidth, page.maxHeight) {
-            if (alpha > 0f) whole.placeWithLayer((page.maxWidth - whole.width) / 2, bar.roundToPx() + (room - whole.height) / 2) { this.alpha = alpha }
+            if (alpha > 0f) whole.placeWithLayer((page.maxWidth - whole.width) / 2, top + (room - whole.height) / 2) { this.alpha = alpha }
             else line?.place(start, bar.roundToPx() - line.height)
         }
     }

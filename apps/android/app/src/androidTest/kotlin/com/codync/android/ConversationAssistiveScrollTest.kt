@@ -1,5 +1,7 @@
 package com.codync.android
 
+import android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
@@ -10,10 +12,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import com.codync.android.design.Text
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +36,8 @@ class ConversationAssistiveScrollTest {
     private val newest = mutableStateOf(48.dp)
     /** The message the reader sends. */
     private val sent = mutableIntStateOf(-1)
+    /** The row of tabs gives way to it. */
+    private val reading = ReadingBack()
     private lateinit var list: LazyListState
 
     /** A chat at its newest message. */
@@ -43,7 +49,7 @@ class ConversationAssistiveScrollTest {
                 val last = count.intValue - 1
                 val rows = (0..last).map { ArrivingRow("message $it", mine = it == sent.intValue) }
                 Box(Modifier.size(320.dp)) {
-                    ConversationList(list, rows, rev = 1, working = false, padding = PaddingValues(0.dp)) {
+                    ConversationList(list, rows, rev = 1, working = false, padding = PaddingValues(0.dp), reading = reading) {
                         items((0..last).toList(), key = { it }) { Box(Modifier.height(if (it == last) newest.value else 48.dp)) { Text("Message $it") } }
                     }
                 }
@@ -64,6 +70,30 @@ class ConversationAssistiveScrollTest {
         rest()
     }
 
+    /** A finger reads 100 dp back. */
+    private fun drag() {
+        compose.onNode(hasScrollAction()).performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, 10.dp.toPx())) }
+            advanceEventTime(300)
+            up()
+        }
+        rest()
+    }
+
+    /** TalkBack's way to hear the screen, on or off. */
+    private fun exploresByTouch(on: Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val manager = instrumentation.targetContext.getSystemService(AccessibilityManager::class.java)
+        instrumentation.uiAutomation.run {
+            serviceInfo = serviceInfo.apply {
+                flags = if (on) flags or FLAG_REQUEST_TOUCH_EXPLORATION_MODE else flags and FLAG_REQUEST_TOUCH_EXPLORATION_MODE.inv()
+            }
+        }
+        compose.waitUntil(10_000) { manager.isTouchExplorationEnabled == on }
+        rest()
+    }
+
     private fun place() = compose.runOnIdle { list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset }
 
     /** What the message box or the newest reply does next used to bring the list back down, past what was being read. */
@@ -79,6 +109,22 @@ class ConversationAssistiveScrollTest {
         rest()
         assertEquals("a growing reply", place, place())
         compose.onNodeWithContentDescription("Jump to latest").assertIsDisplayed()
+    }
+
+    /** They give way to a chat read back, but for nobody who only hears where they are. */
+    @Test fun theTabsStayWhereTheyWereHeard() {
+        open()
+        scroll(rows = -10)
+        compose.runOnIdle { assertFalse("TalkBack's own scroll", reading.isOn) }
+        exploresByTouch(true)
+        try {
+            drag()
+            compose.runOnIdle { assertFalse("two fingers, which the chat gets as one", reading.isOn) }
+        } finally {
+            exploresByTouch(false)
+        }
+        drag()
+        compose.runOnIdle { assertTrue("without TalkBack", reading.isOn) }
     }
 
     @Test fun scrollingBackDownFollowsAgain() {

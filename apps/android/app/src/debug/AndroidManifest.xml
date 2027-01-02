@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- The tests draw their screens in it (ui-test-manifest). As in the app's own window, a keyboard takes the end of the screen; without
+             this it pushes the start off. -->
+        <activity android:name="androidx.activity.ComponentActivity" android:windowSoftInputMode="adjustResize" />
+    </application>
+</manifest>

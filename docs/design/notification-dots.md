@@ -115,7 +115,7 @@ sign-in and another holds the task's message, that one.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats, not a workflow pinned there. The phones' More tab has the
-  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-navigation.md#more),
+  amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-more.md),
   or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
   has the highest dot of the pages under it, and its menu shows each page's.
 - **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the

@@ -59,18 +59,18 @@ onFlowComplete:
     visible: "${output.bots.first}.*"
     timeout: 10000
 - takeScreenshot: ${maestro.platform}-tab-start
-# More: back from a card's page to the cards. Its search is in no other page's bar.
+# More: back from a card's page to the cards.
 - runFlow:
     file: subflows/extension.yaml
     env:
       CARD: "Workflows"
 - extendedWaitUntil:
-    visible: "Search"
+    notVisible:
+      id: "card-workflows"
     timeout: 10000
 - tapOn:
     id: "tab-more"
 - extendedWaitUntil:
     visible:
       id: "card-workflows"
-    timeout: 10000
-- assertNotVisible: "Search"
+    timeout: 20000

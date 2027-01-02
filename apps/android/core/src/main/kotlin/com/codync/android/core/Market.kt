@@ -59,6 +59,24 @@ data class PluginListing(val connectors: List<InstalledConnector>, val skills: L
     val installedSkillId: String get() = installedId ?: source.lowercase()
 }
 
+/** The agents the Extensions page lists whose names hold [query]: on the computer, ready to be set up there, or in the catalog. */
+fun List<AgentBackend>.marketAgents(query: String): List<AgentBackend> =
+    filter { (it.available || it.installed || it.curated) && it.name.contains(query, ignoreCase = true) }
+
+/** Where an agent stands on the computer, as its card and the search say it. [install]: its install's latest run there. */
+fun AgentBackend.marketStatus(install: AgentSetup?): String =
+    // A failed run says so until the agent is there after all.
+    install?.takeIf { it.isLive || !installed }?.statusPhrase ?: when {
+        !installed && curated -> "Not installed"
+        needsNode -> "Needs Node.js"
+        !installed -> "Sets up on first use"
+        signedIn == false -> "Not signed in"
+        else -> "Installed"
+    }
+
+/** The skills whose name or description holds [query]. */
+fun List<MarketSkill>.matching(query: String): List<MarketSkill> = filter { it.name.contains(query, true) || it.description.contains(query, true) }
+
 /** Registry metadata stays in memory. The Extensions tabs scroll through it. */
 data class CatalogPage<T>(val items: List<T> = emptyList()) {
     fun append(page: List<T>, id: (T) -> String): CatalogPage<T> {

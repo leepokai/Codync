@@ -44,6 +44,7 @@ onFlowComplete:
           timeout: 20000
       # It is on the phone already.
       - assertNotVisible: "Call"
+      - takeScreenshot: call-across-tabs-chat
       - tapOn:
           id: "tab-more"
       - assertVisible: "End call"
@@ -53,6 +54,7 @@ onFlowComplete:
       - takeScreenshot: call-across-tabs
       - tapOn: "Threads(, .*)?"
       - assertVisible: "End call"
+      - takeScreenshot: call-across-tabs-threads
       - tapOn:
           id: "call-bot"
       - assertVisible: "Ask ${output.bot.name}"
@@ -63,6 +65,7 @@ onFlowComplete:
             ROW: "${output.second.name}"
       - tapOn: ${output.second.name}
       - assertVisible: "End call"
+      - takeScreenshot: call-across-tabs-other-chat
       - tapOn: "Call"
       - extendedWaitUntil:
           visible:

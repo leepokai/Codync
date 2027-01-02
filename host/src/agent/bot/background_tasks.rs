@@ -150,7 +150,14 @@ impl Actor {
     /// A report about the agent's background work, from session `session`.
     pub(super) async fn on_task(&mut self, task: Task, session: Option<&str>) {
         if self.conn.as_ref().is_some_and(|c| c.adapter() == codync_agent::acp::Adapter::Claude) {
-            crate::workflows::native::record(&self.hub, &self.cfg.id, &task.id, &task.change);
+            let branch = match &task.change {
+                TaskChange::Started { kind: TaskKind::Workflow, tool_call, .. } => {
+                    let entry = tool_call.as_ref().and_then(|id| self.tools.get(id)).map(String::as_str);
+                    crate::workflows::native::branch(&self.hub.store, &self.cfg, entry).await
+                }
+                _ => None,
+            };
+            crate::workflows::native::record(&self.hub, &self.cfg.id, &task.id, &task.change, branch.as_deref());
         }
         let failure = task.failure();
         let Task { id, change, .. } = task;
@@ -673,6 +680,7 @@ mod tests {
                 description: None,
                 tool_call: None,
             },
+            None,
         );
         hub.set_runtime(&id, |r| {
             r.background = vec![BackgroundTask { kind: BackgroundKind::Workflow, ..shell("review") }];

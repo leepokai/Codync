@@ -164,6 +164,8 @@ The host puts these URLs first in the pairing code and sends its current address
 
 The desktop app on macOS, Linux and Windows can also run bots on another computer you reach with SSH, such as a Linux server or a Mac mini. Open the **Computers** page, and under **Over SSH** choose **Add SSH computer**. The other computer needs `codync-host` installed. Codync opens an SSH tunnel to that computer's host using your SSH config and keys (or ssh-agent); your keys stay on the computer running the desktop app. On the first connection, check the host key fingerprint, then choose **Trust and connect**.
 
+Sign in as the user who runs Codync on the other computer: its host answers only that user's programs. To reach a Mac, use macOS's own SSH server (**Remote Login**, in **System Settings → General → Sharing**). If Tailscale SSH is turned on there, the tunnel comes from Tailscale instead of you, and the host refuses it.
+
 For a computer behind a jump host (`ProxyJump` in your SSH config), connect once with `ssh` in a terminal first to confirm its host key; Codync can't show you the fingerprint through a jump host. Over a slow link, opening the tunnel can take up to a minute. If nothing answers by then, Codync says it couldn't open the tunnel and keeps trying.
 
 On Windows, enable **OpenSSH Client** in **Windows Settings → Optional features** if it is missing. Codync uses Windows' native OpenSSH tools and your Windows SSH config and agent.

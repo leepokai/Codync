@@ -20,8 +20,7 @@ pub fn load() -> Result<IpAddr> {
 /// Saves `addr` for every later start, including the ones after an update.
 pub fn save(addr: IpAddr) -> Result<()> {
     check(addr)?;
-    let dir = super::data_dir();
-    std::fs::create_dir_all(&dir).context("creating the data directory")?;
+    let dir = super::make_data_dir().context("creating the data directory")?;
     // Written beside it, then renamed over it: a half-written file would keep the host from starting.
     let temporary = dir.join(format!("{FILE}.{}.tmp", uuid::Uuid::new_v4()));
     std::fs::write(&temporary, addr.to_string()).context("saving the bind address")?;

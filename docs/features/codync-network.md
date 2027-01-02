@@ -30,7 +30,8 @@ apps never fetch it again. An invite shows when it stops working (`networkInvite
 offers only what this computer may do to it: the host says so per row (`canRemove`, `canPromote`, from
 `Role::removes` and `Role::promotes` in the crate) and for this computer (`canInvite` from `Role::invites`,
 `canRecover`), so the apps never work out the role rules themselves. `own` marks the
-user's own computers ([network keys](../reference/remote-relay/network-keys.md)).
+user's own computers ([network keys](../reference/remote-relay/network-keys.md)). This computer's own row also gives
+each bot's id (`agents[].bot`, [for groups](groups-across-computers.md#making-one)).
 
 The desktop app adds the computers it manages over SSH without a pasted invite: under each network where this
 computer has `canInvite`, it lists every SSH computer whose own view has no network with the same `key`, and
@@ -134,7 +135,8 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   nothing in Codync reports them yet; a computer that doesn't know a kind reads `other`); for the sessions the network
   knocks on, the crate takes it from their `Reach`, and the network view's `agents` carry it too. A listing
   past the limit adds `summary` (bots per computer). What other computers offer is cached for a minute and refreshed
-  in the background; the first listing waits up to 5 s for it. Each hello numbers its
+  in the background; the first listing waits up to 5 s for it, and so does a
+  [group](groups-across-computers.md#joining) that gets a bot not heard of yet. Each hello numbers its
   offer (`edition`: the node's start and a count), so of two that cross on the way the older one never undoes the
   newer; one without a number (an older version) is taken as it comes.
 - `send_message` takes `to: "bot:<id>"`: a bot id, an address name, or `name@computer` (an outside agent's reaches a thread as well, `thread:<taskId>`: [outside parties and threads](conversations.md#an-outside-party-and-a-thread); never the user or a coordinator; `message_bot` until 2.65.0, [the rename](../reference/compatibility.md#outside-agents-tools)). A request to another computer is a letter; the

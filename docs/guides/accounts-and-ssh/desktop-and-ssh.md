@@ -45,6 +45,9 @@ resolve the target, `ssh-keygen -F` against `~/.ssh/known_hosts` and
 from `ssh-keyscan`, on Windows from `ssh` itself, since its `ssh-keyscan` can't negotiate with current servers),
 `codync-host info --json` for the identity and loopback token, then
 `ssh -N -L 127.0.0.1:<free port>:127.0.0.1:<remote port>` with keepalive and backoff.
+The host there answers only its own user's programs ([on one computer](../../architecture/connections/on-one-computer.md)),
+so a profile signs in as that user. A Mac has to be reached through macOS's own SSH server: a tunnel through
+Tailscale's comes from a program of root's, which the host on a Mac refuses.
 The tunnel is up once the host's `/health` answers through it: `tunnelHealth` (`main/ssh-tunnel-health.ts`) gives it 60 s,
 signing in included, and each question 10 s, since a jump host can take seconds to pass one on.
 A tunnel silent for that long ends the attempt with an error, and the next one waits its backoff; one whose ssh exits is

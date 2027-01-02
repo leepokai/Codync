@@ -108,7 +108,8 @@ Windows architectures without requiring Mac signing secrets or running Linux pac
 
 ## Driving the host over SSH
 
-The API is loopback-only, which SSH satisfies. Copy this helper to the VM as `api.ps1`:
+The API answers only programs of the host's own user on its computer ([on one
+computer](../architecture/connections/on-one-computer.md)): over SSH, sign in as `codync`. Copy this helper to the VM as `api.ps1`:
 
 ```powershell
 param([string]$Method, [string]$Body = "{}")

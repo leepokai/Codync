@@ -106,6 +106,8 @@ public struct NetworkView: Codable, Hashable, Sendable {
 
     public struct Network: Codable, Hashable, Sendable, Identifiable {
         public var id: String
+        /// The network's own id, the same on every computer in it; hosts before 2.29.0 send none.
+        public var key: String?
         /// What the user calls it (`home`).
         public var name: String
         /// This computer's name in it.
@@ -116,6 +118,14 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var rules: [Rule]?
         /// What a computer no rule matches gets; hosts before 2.49.0 send none and let it in at allow.
         public var defaultAccess: Rule.Access?
+
+        /// It as this device keeps it for while the computer is away: with that computer's own row alone.
+        public var kept: Network {
+            var network = self
+            network.computers = computers?.filter(\.me)
+            network.rules = nil
+            return network
+        }
 
         /// The rules' footer, translated: what decides, and what a computer no rule matches gets.
         /// `listed`: the default has a row of its own, which says it.
@@ -194,6 +204,8 @@ public struct NetworkView: Codable, Hashable, Sendable {
         public var role: Role
         public var me: Bool
         public var online: Bool
+        /// One of the user's own, as this computer checks it for a group both take part in; hosts before those send none.
+        public var own: Bool?
         /// The bots it offers, by address name and display name.
         public var agents: [Agent]?
 
@@ -203,6 +215,10 @@ public struct NetworkView: Codable, Hashable, Sendable {
     public struct Agent: Codable, Hashable, Sendable, Identifiable {
         public var id: String
         public var name: String
+        /// `codync` for a bot; hosts before other agents had addresses send none.
+        public var kind: String?
+        /// Which of this computer's own bots it is, on its own row; hosts before 2.68.0 send none.
+        public var bot: String?
     }
 
     /// Worth showing: in a network, cloud assistants can reach this computer's bots, it has coding agents' sessions,

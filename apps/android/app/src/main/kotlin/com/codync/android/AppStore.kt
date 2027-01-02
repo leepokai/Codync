@@ -122,11 +122,13 @@ class AppStore internal constructor(
             savedDrafts = restored.associateBy { it.botId }
             val threads = mirror.threadList()
             mutableState.update {
-                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads,
+                    keptNetworks = mirror.networks())
             }
         }
         draftBook = book
         keepThreadList()
+        keepNetworks()
         contextScope.launch { watchCloudUpdate(state.map { it.cloudUpdateWaitRuns }) { stalled ->
             if (stalled) Analytics.capture(AnalyticsEvent.CloudUpdateStalled)
             mutableState.update { it.copy(cloudUpdateStalled = stalled) }
@@ -143,6 +145,15 @@ class AppStore internal constructor(
             state.map { ThreadListCopy(it.knownBotThreadStatus, it.olderThreads) }
                 .distinctUntilChanged().drop(1).debounce(1_000)
                 .collect { copy -> withContext(Dispatchers.IO) { mirror.saveThreadList(copy) } }
+        }
+    }
+
+    /** Saves the networks the computer is in as they change, for a launch it is away in. */
+    private fun keepNetworks() {
+        val mirror = database ?: return
+        contextScope.launch {
+            state.mapNotNull { it.network?.networks?.map(NetworkInfo::kept) }.distinctUntilChanged()
+                .collect { networks -> withContext(Dispatchers.IO) { mirror.saveNetworks(networks) } }
         }
     }
 

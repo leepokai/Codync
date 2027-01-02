@@ -24,7 +24,7 @@ A conversation left alone is summarized at most once for the same work, and its 
 - 2027-01-02: What was said, decided and ruled out is given outright. Only steps are folded to a number. Why: an agent looks up what it knows is missing, never what it doesn't know it lost.
 - 2027-01-02: A provider that names no longest cache life counts as gone after 24 hours, for a Recap alone. Why: most that name one name that, and a guess has no place among the facts of `prompt_caches.json`.
 - 2027-01-02: Codync writes one list of what a summary keeps, and a project's or the user's own goes first. Why: nobody should have to set it up.
-- 2027-01-02: What a step was asked and returned is kept whole on the computer, as long as a thread is. Why: an entry has only the start, and a test's verdict or an error stands at the end.
+- 2027-01-02: What a step was asked and returned is kept whole on the computer, as long as a thread is: the one exception to *no second archive of private conversations* in the [handoff plan](unified-handoff.md#not-doing). Why: an entry has only the start, and a test's verdict or an error stands at the end.
 - 2027-01-02: *New session* is a boundary. A Recap never points before it, and reading back stops at it. One number or a word search still finds what is older, marked as such. Why: an agent mustn't take old instructions for current ones, and the user's history stays theirs to ask about.
 
 ## Parts

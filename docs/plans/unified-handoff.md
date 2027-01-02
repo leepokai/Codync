@@ -52,7 +52,7 @@ From `host/`, run `node ../tools/temp-home.mjs cargo test -p codync-host --bin c
 
 ## Not doing
 
-- Changing fallback order, rest timers, approval policy, the meaning of New session, the workflow engine or client UI. No model call on the critical path to write a recap. No second archive of private conversations, with one exception decided on 2027-01-02: [what a step was asked and returned, whole](../features/context-and-memory/whole-step-texts.md), on the host alone and deleted with its entry.
+- Changing fallback order, rest timers, approval policy, the meaning of New session, the workflow engine or client UI. No model call on the critical path to write a recap. No second archive of private conversations, with [one exception](recap.md#decided).
 
 ## What actually arrives today
 

@@ -24,6 +24,25 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar
+# A slide along the row ends on the tab the finger lifts from, and never opens the drawer, also to the right.
+- swipe:
+    start: 29%, 94%
+    end: 71%, 94%
+    duration: 1500
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+      selected: true
+    timeout: 10000
+- assertNotVisible:
+    id: "close-drawer"
+- swipe:
+    start: 71%, 94%
+    end: 29%, 94%
+    duration: 1500
+- extendedWaitUntil:
+    visible: "${output.bot.name}, view details"
+    timeout: 10000
 # A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does. On a busy emulator its
 # first move can come so late that it is a hold: then once more.
 - retry:

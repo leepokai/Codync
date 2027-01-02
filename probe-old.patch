@@ -1,0 +1,20 @@
+diff --git a/apps/ios/Kit/Sources/CodyncUI/PageEnd.swift b/apps/ios/Kit/Sources/CodyncUI/PageEnd.swift
+index 776133f8f5..81d0891219 100644
+--- a/apps/ios/Kit/Sources/CodyncUI/PageEnd.swift
++++ b/apps/ios/Kit/Sources/CodyncUI/PageEnd.swift
+@@ -4,6 +4,7 @@ import SwiftUI
+ public extension EnvironmentValues {
+     /// Where the row of tabs begins, from the end of the screen; 0 where there is no row.
+     @Entry var tabRowTop: CGFloat = 0
++    @Entry var tabRowRoom: CGFloat = 0
+ }
+ 
+ public extension View {
+@@ -32,6 +33,7 @@ private struct OverTabRow<End: View>: ViewModifier {
+             let room = max(0, top - page.safeAreaInsets.bottom)
+             let fade = room > 0 ? Space.s32 : 0
+             content
++                .environment(\.tabRowRoom, room)
+                 .safeAreaInset(edge: .bottom, spacing: clearsFade ? fade : nil) {
+                     VStack(spacing: 0) {
+                         AccessBanners()

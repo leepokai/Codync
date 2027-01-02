@@ -2,7 +2,7 @@
 //! used for every call. A computer behind a firewall that lets in only what it started (Windows by
 //! default) stays reachable over the connection it opened.
 
-use super::{Inner, inbound, locked};
+use super::{Inner, Woke, inbound, locked};
 use crate::roster::Roster;
 use crate::wire::{self, ALPN, Request, Response};
 use anyhow::Result;
@@ -95,11 +95,17 @@ impl Inner {
         }
     }
 
-    /// Closes every kept connection: the next call to each computer opens a new one.
-    pub(super) fn let_go(&self) {
-        for (_, conn) in locked(&self.conns).drain() {
+    /// Closes every kept connection, as this computer woke after it `slept`: the next call to each computer opens a new
+    /// one. Tells [`Node::woke`](super::Node::woke).
+    pub(super) fn let_go(&self, slept: Duration) {
+        let kept = std::mem::take(&mut *locked(&self.conns));
+        let live = locked(&self.live_calls);
+        let calls = kept.values().filter_map(|conn| live.get(&conn.stable_id())).sum();
+        drop(live);
+        for conn in kept.values() {
             conn.close(0u32.into(), b"slept");
         }
+        self.woke.send_replace(Some(Woke { slept, connections: kept.len(), calls }));
     }
 
     /// Opens a connection to `id`, one at a time per computer so two calls don't open two.
@@ -192,7 +198,7 @@ mod tests {
         until("a connection", || laptop.inner.open(desk.id()).is_some()).await;
         let before = laptop.inner.open(desk.id()).expect("a connection").stable_id();
 
-        laptop.inner.let_go();
+        laptop.inner.let_go(Duration::from_hours(8));
         assert!(laptop.inner.open(desk.id()).is_none());
         laptop.inner.retry().await;
         let after = laptop.inner.open(desk.id()).expect("a new connection");

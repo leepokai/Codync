@@ -35,7 +35,8 @@ mod types;
 mod wire;
 
 pub use node::{
-    AWAY_WITHIN, Call, CallError, Calling, Frame, INVITE_FOR, IncomingCall, LETTER_WAITS, Node, Went, is_unseen,
+    AWAY_WITHIN, Call, CallError, Calling, Frame, INVITE_FOR, IncomingCall, LETTER_WAITS, Node, SILENCE, Went, Woke,
+    is_unseen,
 };
 pub use reach::{Reach, post_to_own_claude_session};
 pub use roster::Role;

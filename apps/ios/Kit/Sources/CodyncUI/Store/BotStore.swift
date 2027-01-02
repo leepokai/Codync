@@ -54,7 +54,7 @@ public final class BotStore {
     /// Bots were kept from an earlier launch: they show before the computer says which it has now.
     var keepsBots = false
     /// What it has to say is waited for; not of a computer that can't be reached, turned this phone away or needs an update.
-    private var answers: Bool { mismatch == nil && (connection == .online || connection == .connecting && !unanswered) }
+    var answers: Bool { mismatch == nil && (connection == .online || connection == .connecting && !unanswered) }
     /// Its bots are on their way for the first time.
     public var awaitsBots: Bool { !caughtUp && !keepsBots && answers }
     /// When the Bots list last said *No bots yet* of it (ms); nil again once that is counted as said too early.
@@ -149,6 +149,9 @@ public final class BotStore {
     public internal(set) var screen: ScreenState?
     /// The computer's network of the user's computers (`nil`: the host predates it).
     public internal(set) var network: NetworkView?
+    /// Its networks as it listed itself when it was last heard, for what its bots are called there while it is away
+    /// (`GroupHomes`); nil where it never said.
+    @ObservationIgnored var keptNetworks: [NetworkView.Network]?
     /// The apps given MCP access here, as last read (`nil`: not read yet).
     public internal(set) var mcpApps: [McpApp]?
     /// The latest read of `mcpApps` started: an older one's reply is dropped.

@@ -77,6 +77,8 @@ struct CallView: View {
             model.endVoiceCall(callID)
             quality.report()
             activity?.end()
+            // Gone with its page, a call is over: it never starts again by itself as the page comes back.
+            close()
         }
         .onChange(of: session?.download == nil) { _, isReady in quality.downloading(!isReady) }
         .onChange(of: session?.phase) { _, phase in

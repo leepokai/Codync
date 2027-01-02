@@ -25,8 +25,8 @@ class AppStore internal constructor(
     parent: Job,
     /** Saves this computer's latest copy among the account's computers. */
     private val saveComputer: suspend (Computer) -> Unit,
-    /** A chat opened here: the other computers close theirs (one chat is open at a time). */
-    internal val opened: (AppStore) -> Unit,
+    /** A chat of this computer is to open, over the one in front or in its place ([openBot]): the account has the Bots tab. */
+    internal val opened: (AppStore, String, Boolean) -> Unit,
     /** A usage read finished (the account refreshes the Usage widget). */
     internal val usageRead: suspend (AppStore) -> Unit = {},
 ) {
@@ -86,6 +86,8 @@ class AppStore internal constructor(
     internal var rewoundFor: String? = null
     /** The chat a thread is open over ([holdChat]): it loads deeply like the open one; the rest keep a short preview. */
     @Volatile internal var heldChat: String? = null
+    /** The chats on screen: a chat is read only while it is. */
+    internal val chatViews = ViewCounts()
     /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
     internal val threadViews = ThreadViews()
     /** Threads seen here that the mirror may still show a white or red dot for: the state leaves the dot out until the
@@ -118,11 +120,13 @@ class AppStore internal constructor(
             savedDrafts = restored.associateBy { it.botId }
             val threads = mirror.threadList()
             mutableState.update {
-                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads)
+                it.copy(drafts = restored.associateBy { draft -> draft.botId }, cachedBotThreadStatus = threads.botThreadStatus, olderThreads = threads.olderThreads,
+                    keptNetworks = mirror.networks())
             }
         }
         draftBook = book
         keepThreadList()
+        keepNetworks()
         contextScope.launch { watchCloudUpdate(state.map { it.cloudUpdateWaitRuns }) { stalled ->
             if (stalled) Analytics.capture(AnalyticsEvent.CloudUpdateStalled)
             mutableState.update { it.copy(cloudUpdateStalled = stalled) }
@@ -139,6 +143,15 @@ class AppStore internal constructor(
             state.map { ThreadListCopy(it.knownBotThreadStatus, it.olderThreads) }
                 .distinctUntilChanged().drop(1).debounce(1_000)
                 .collect { copy -> withContext(Dispatchers.IO) { mirror.saveThreadList(copy) } }
+        }
+    }
+
+    /** Saves the networks the computer is in as they change, for a launch it is away in. */
+    private fun keepNetworks() {
+        val mirror = database ?: return
+        contextScope.launch {
+            state.mapNotNull { it.network?.networks?.map(NetworkInfo::kept) }.distinctUntilChanged()
+                .collect { networks -> withContext(Dispatchers.IO) { mirror.saveNetworks(networks) } }
         }
     }
 
@@ -244,8 +257,7 @@ class AppStore internal constructor(
                 snapshot.bots.fold(older) { o, bot -> o.keep(bot.id, current.bots.firstOrNull { it.id == bot.id }?.work.orEmpty(), bot.work) }
             },
             pending = snapshot.pending, usage = snapshot.usage, screen = screen, mirrorRevision = snapshot.rev, icons = snapshot.icons,
-            historyEnd = if (stranded) current.historyEnd - open else current.historyEnd,
-            selectedBot = current.selectedBot?.takeIf { id -> snapshot.bots.any { it.id == id } }) }
+            historyEnd = if (stranded) current.historyEnd - open else current.historyEnd) }
         if (listedEmptyEarly(listedEmptyAt, state.value.bots)) {
             listedEmptyAt = null
             Analytics.capture(AnalyticsEvent.BotListEmptyEarly)

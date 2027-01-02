@@ -11,8 +11,10 @@ export interface NetworkComputer {
   /** This computer. */
   me: boolean
   online: boolean
-  /** The bots it offers, by address name and display name. */
-  agents: { id: string; name: string }[]
+  /** One of the user's own, as this computer checks it for a group both take part in; absent on hosts before groups across computers. */
+  own?: boolean
+  /** The bots it offers, by address name and display name; `bot` is the id of one of this computer's own bots, absent on hosts before 2.68.0. */
+  agents: { id: string; name: string; kind?: string; bot?: string }[]
   /** What this computer may do to it; the host decides. */
   canRemove: boolean
   canPromote: boolean

@@ -14,6 +14,7 @@ tags:
       platform: iOS
     commands:
       - runFlow: subflows/start-app.yaml
+      - runFlow: subflows/open-drawer.yaml
       - extendedWaitUntil:
           visible:
             text: ".*, Online"

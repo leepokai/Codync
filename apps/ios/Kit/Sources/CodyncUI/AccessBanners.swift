@@ -2,10 +2,12 @@ import CodyncKit
 import SwiftUI
 
 /// Access requests still waiting after their sheet closed: the code to check, until the computer answers.
-struct AccessBanners: View {
+public struct AccessBanners: View {
     @Environment(AccountStore.self) private var accounts
 
-    var body: some View {
+    public init() {}
+
+    public var body: some View {
         VStack(spacing: Space.s8) {
             ForEach(Array(accounts.pendingAccess.values).sorted { $0.requestId < $1.requestId }) { ticket in
                 let computer = accounts.cloudComputers.first { $0.computerId == ticket.computerId }

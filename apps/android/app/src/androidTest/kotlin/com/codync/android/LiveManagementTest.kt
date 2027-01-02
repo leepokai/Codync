@@ -30,12 +30,13 @@ class LiveManagementTest {
             created.add(member.id)
             val store = compose.computerStore()
             compose.waitUntil(30_000) { store.state.value.bots.any { it.id == member.id } }
-            compose.runOnUiThread { store.openBot(null) }
+            compose.openBotList()
             compose.onNodeWithContentDescription("New").performClick()
             compose.onNodeWithText("New group chat").performClick()
-            // The form's rows, not the roster's behind the sheet (those share the bot's name).
-            compose.onNode(hasContentDescription(member.name) and isSelectable()).performScrollTo().performClick().assertIsSelected()
-            compose.onNode(hasContentDescription(parent.name) and isSelectable()).performScrollTo().performClick().assertIsSelected()
+            // The form's rows, over the list's rows behind the sheet: those share the bot's name, and the open chat's is selected too.
+            fun tile(name: String) = compose.onAllNodes(hasContentDescription(name) and isSelectable()).onLast()
+            tile(member.name).performScrollTo().performClick().assertIsSelected()
+            tile(parent.name).performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithContentDescription("Create").performClick()
             compose.waitUntil(30_000) { store.state.value.bots.any { it.id == store.state.value.selectedBot && it.kind == "group" } }
             val group = store.state.value.bots.single { it.id == store.state.value.selectedBot }
@@ -56,7 +57,6 @@ class LiveManagementTest {
             compose.waitUntil(30_000) { store.state.value.bots.firstOrNull { it.id == group.id }?.name == "Edited group" }
             assertEquals(group.members, store.state.value.bots.single { it.id == group.id }.members)
             compose.waitUntil(10_000) { compose.onAllNodes(chatTitle).fetchSemanticsNodes().size == 1 }
-            compose.runOnUiThread { store.openBot(null) }
             compose.rosterActions("Edited group")
             // A group has no agent session of its own.
             compose.onNodeWithText("New session").assertDoesNotExist()

@@ -3,7 +3,7 @@ import XCTest
 /// The pictures of the app's main screens (docs/guides/ui-screenshots.md#adding-a-screen).
 @MainActor
 final class Screenshots: XCTestCase {
-    /// Each opened from the roster, as the app starts, the way a person gets there.
+    /// Each opened from the bot list unless it says otherwise (`atHand`), the way a person gets there.
     private static let screens: [Screen] = [
         .page("bots", shows: "Ship room on *"),
         .screen("roster-menu", .hold("Relay, *"), shows: "Make lead agent"),
@@ -136,6 +136,8 @@ final class Screenshots: XCTestCase {
     /// The same with every name, title and path as long as one could be (docs/reference/fixtures/long-words.json).
     func testLongTextFits() throws { try take(.light, measuring: .long) }
 
+    /// What stands under the chat the app starts on, and a phone without one: a way that starts with neither starts in the bot list.
+    private static let atHand: [Step] = ["Threads", "tab-more", .newPhone]
     /// No screen's place: measured in other widths, the app shows none of its menus any more.
     private static let nowhere: [Step] = [.then]
 
@@ -147,7 +149,11 @@ final class Screenshots: XCTestCase {
         var way: [Step] = []
         var lost = 0
         for screen in Self.screens {
-            let above = screen.steps.first == .then ? way : []
+            let above: [Step] = switch screen.steps.first {
+            case .then: way
+            case let first? where Self.atHand.contains(first): []
+            default: ["Bot list"]
+            }
             way = above + screen.steps.filter { $0 != .then }
             do {
                 do {

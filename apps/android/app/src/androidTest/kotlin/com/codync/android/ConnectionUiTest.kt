@@ -4,7 +4,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -31,7 +30,11 @@ class ConnectionUiTest {
     @Test fun cachedBotsStayListedWhileOfflineAndAnEmptyRosterOffersTheFirstBot() = compose.withPreviewAccounts(computer) { accounts ->
         val state = mutableStateOf(fixture(LinkState.ComputerOffline(null)).copy(bots = listOf(Bot("bot", "Saved bot"))))
         var created = false
-        compose.setContent { Hosted { BotListView(app, listOf(state.value), accounts, {}, {}, NewChats({ created = true }, null), { _, _ -> }, 0.dp, "", {}, mutableMapOf(), true, {}, emptyList(), {}) } }
+        compose.setContent {
+            Hosted {
+                BotListView(app, listOf(state.value), accounts, rememberDrawer(), {}, {}, NewChats({ created = true }, null), { _, _ -> }, "", {}, mutableMapOf(), true, {}, emptyList(), {})
+            }
+        }
         compose.onNodeWithText("Saved bot").assertIsDisplayed()
         compose.onNodeWithText("1 offline").assertIsDisplayed()
         compose.onNodeWithText("No bots yet").assertDoesNotExist()

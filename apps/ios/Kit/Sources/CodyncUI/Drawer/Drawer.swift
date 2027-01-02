@@ -24,6 +24,8 @@ public final class Drawer {
     }
     /// Where the page is drawn at this moment, which a finger takes over from an animation.
     @ObservationIgnored var drawn: CGFloat = 0
+    /// What the page stands on, in whose window the keyboard makes way for the list.
+    @ObservationIgnored weak var ground: UIView?
     @ObservationIgnored private var grabbed: CGFloat = 0
     @ObservationIgnored private var screen = Drawer.unmeasured
     @ObservationIgnored private var openedBy = AnalyticsEvent.DrawerOpening.button
@@ -82,7 +84,10 @@ public final class Drawer {
     private func rest(open: Bool) {
         let turns = open != isOpen
         isOpen = open
-        if open { isShown = true }
+        if open {
+            isShown = true
+            ground?.window?.endEditing(true)
+        }
         withAnimation(Self.motion) {
             x = open ? width : 0
         } completion: { [self] in

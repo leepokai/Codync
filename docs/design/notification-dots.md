@@ -96,7 +96,7 @@ sign-in and another holds the task's message, that one.
 
 - **Bot rows** (chats list): one dot at the row's trailing end where the count pill was: amber while a card waits in
   the chat, else white while it has unread messages. The avatar keeps its needs-you status badge; its unread dot is gone
-  (the row's dot says it). On the phones a [workflow pinned over them](ui-conventions/phone-navigation.md#the-bot-list)
+  (the row's dot says it). On the phones a [workflow pinned over them](ui-conventions/phone-bot-list.md)
   has the amber dot while its run waits for an approval.
 - **Thread rows**: one indicator per row, at the trailing end (agreed 2026-11-30, option A; no leading dot before the
   title).
@@ -118,6 +118,9 @@ sign-in and another holds the task's message, that one.
   amber dot while a workflow's run on any computer waits for an approval, and so has what it is behind: the [card](ui-conventions/phone-more.md),
   or the badge that picks the computer while the run is on another one. In a low window the desktop rail's [More](ui-conventions/desktop-rail.md)
   has the highest dot of the pages under it, and its menu shows each page's.
+- **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
+  has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on More too, where the
+  Bots tab then speaks for that one alone. So each dot leads to where its bot is one tap away.
 - **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the
   threads the user started in it; else the highest status mark the group's rows show (failed or stopped, then
   working; a row that needs the user with its status shown is under **Needs you**, not in a group), which by default means only the user's own working threads (a spinner); with **Show bot

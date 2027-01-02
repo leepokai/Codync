@@ -29,7 +29,7 @@ If the browser names Electron or a different app, choose **Cancel**. Wait for an
 
 ## The phone can't reach the computer
 
-The computer's status shows at the top of its bots' chats and under the filter button at the top right of the **Bots** tab. With more than one computer, it also shows next to the computer's name above its bots, where a Wi-Fi or cloud symbol alone means online. The bots of a computer the phone can't reach are faint in the list.
+The computer's status shows at the top of its bots' chats and under the filter button at the top of the bot list. With more than one computer, it also shows next to the computer's name above its bots, where a Wi-Fi or cloud symbol alone means online. The bots of a computer the phone can't reach are faint in the list.
 
 | Status | What it means | What to do |
 | --- | --- | --- |
@@ -69,6 +69,10 @@ A bot that works in a project uses Git for its threads' copies. Without it you s
 ## The host stops with "TLS setup failed"
 
 On a minimal Linux system or container the host needs the system's certificates: install the `ca-certificates` package.
+
+## "This host answers only the programs its own user runs"
+
+Each user of a computer has a Codync host of their own, and it answers only the programs that user runs. Run the command as the user whose host it is, without `sudo`. Over SSH, sign in as that user. If you do, and you come through an SSH tunnel to a Mac, turn Tailscale SSH off there and use macOS's own SSH server. See [SSH computers in the desktop app](/docs/remote-access#ssh-computers-in-the-desktop-app).
 
 ## Remote screen or computer use doesn't work
 

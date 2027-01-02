@@ -19,6 +19,8 @@ enum ExtensionsPage: Hashable {
 /// Browser lists every computer's. The box at the bottom searches that computer's workflows, agents, connectors and skills,
 /// in place of the cards.
 struct ExtensionsTab: View {
+    /// The highest dot of the bots the Bots tab doesn't show.
+    let others: NotificationDot?
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
     @State private var query = ""
@@ -46,7 +48,7 @@ struct ExtensionsTab: View {
                     SearchBox(text: $query, typing: $typing, close: closeSearch).padding(.horizontal, Space.s16).padding(.bottom, Space.s8)
                 }
             }
-            .toolbar { ToolbarItem(placement: .topBarLeading) { AccountSwitcherButton() } }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { BotListButton(others: others) } }
             .navigationDestination(for: ExtensionsPage.self) { page in
                 // A link to the workflow already open is another page, which starts afresh.
                 destination(page).overTabRow().id(page)

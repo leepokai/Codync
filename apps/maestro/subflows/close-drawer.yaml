@@ -1,0 +1,10 @@
+# Closes the drawer by a tap on what is left of the page beside it, for a step that needs that page or its tabs (a tap on
+# a row closes it by itself).
+appId: com.pokai.Codync.ios.dev
+---
+- tapOn:
+    id: "close-drawer"
+- extendedWaitUntil:
+    notVisible:
+      id: "close-drawer"
+    timeout: 10000

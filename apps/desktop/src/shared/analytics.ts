@@ -61,6 +61,8 @@ export type ArtifactBoxToggle = 'button' | 'draft' | 'voice_key' | 'escape' | 's
 export type TextMenuAction = 'suggestion' | 'learn' | 'cut' | 'copy' | 'paste' | 'select_all'
 /** A page the window's rail keeps under More in a low window (`marketplace` is Extensions). */
 export type MorePage = 'workflows' | 'browser' | 'network' | 'marketplace'
+/** What keeps bots from sharing a new group, or it from being made. */
+export type GroupBarrier = 'update' | 'apart' | 'account' | 'kept' | 'offline'
 /** Whose terminal it is: an agent's install or sign-in, or the user's own shell. */
 export type TerminalKind = 'setup' | 'shell'
 /** How a paste into a terminal ended: typed into it, nothing on the clipboard, not taken by the computer, or its key pressed and no
@@ -297,6 +299,10 @@ export type AnalyticsEvent =
   | { event: 'text_overflow'; part: TextPart }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
+  /** What came of choosing a new group chat's computer, where there are several (`computers`): it was made there or couldn't
+   * be (`chosen`: the user picked the computer, not the form), or something stood in the way, once per reason and form. */
+  | { event: 'group_placed'; outcome: 'made' | 'failed'; chosen: boolean; computers: number }
+  | { event: 'group_placed'; outcome: 'blocked'; why: GroupBarrier; computers: number }
   /** The Bots list's Hidden section was unfolded (`open`) or folded. */
   | { event: 'hidden_section_toggled'; open: boolean }
   /** A hidden bot was shown again from its row's menu in the Hidden section. */

@@ -22,6 +22,7 @@ mod import;
 mod import_cli;
 mod keeper;
 mod local_api;
+mod local_peer;
 mod logging;
 mod market;
 mod mcp;
@@ -412,8 +413,7 @@ enum McpServer {
 /// The database id + local API token live in the database; the token is mirrored to
 /// `~/.codync/token` (0600) for local helpers like the statusline command.
 fn open_store() -> Result<(store::Store, String, String)> {
-    let dir = service::data_dir();
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let dir = service::make_data_dir().with_context(|| format!("creating {}", service::data_dir().display()))?;
     let db = dir.join("codync.db");
     let store = store::Store::open(&db).with_context(|| format!("opening {}", db.display()))?;
     let host_id = if let Some(v) = store.kv_get("host_id") {
@@ -684,10 +684,10 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
     // Answers at once, `starting` until the API is ready: a slow start (many bots) isn't a host that doesn't answer.
-    // Peer addresses: some settings may only be changed from this computer.
+    // Who calls: only this user's own programs on this computer may use the API, and change some settings at all.
     let startup = api::Startup::default();
     let up_since = std::time::Instant::now();
-    let app = startup.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let app = startup.router().into_make_service_with_connect_info::<api::Peer>();
     let mut server = tokio::spawn(axum::serve(listener, app).into_future());
     // Logging isn't up yet, so a failure has nowhere to go: `logging::rotate_loop` looks again at once and tells.
     let _ = tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;

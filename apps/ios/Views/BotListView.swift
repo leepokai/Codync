@@ -2,8 +2,8 @@ import CodyncKit
 import CodyncUI
 import SwiftUI
 
-/// The bot list: every bot on every computer is a person you can message. What is pinned on any computer stands on top, then the
-/// bots of each computer.
+/// The bot list, in the drawer: every bot on every computer is a person you can message. What is pinned on any computer
+/// stands on top, then the bots of each computer.
 /// A `List` with its styling taken away, for the system's reordering: touch and hold opens a bot's
 /// menu, and dragging it (before or after the menu shows) moves it among its computer's bots with
 /// the same pin state and section (and, with Group by status on, status group); with Group by computer off, among
@@ -16,9 +16,8 @@ struct BotListView: View {
     @State private var editingGroup: GroupTarget?
     /// A bot to delete, once confirmed at its row.
     @State private var confirmDelete: BotReference?
-    /// The search field is open, and what it finds bots by.
-    @State private var searching = false
-    @State private var query = ""
+    /// What the search finds bots by; nil while it is closed.
+    @State private var query: String?
     /// A bot whose agent starts over with a fresh context, once confirmed at its row.
     @State private var confirmNewSession: BotReference?
     /// Bumped when a pin changes, so the rows reread this phone's list.
@@ -161,7 +160,7 @@ struct BotListView: View {
     /// dragged into, followed by its bots and sections unless it's folded away; or, merged, every computer's bots as the one
     /// list.
     private var lines: [RosterLine] {
-        let query = query.trimmingCharacters(in: .whitespaces)
+        let query = (query ?? "").trimmingCharacters(in: .whitespaces)
         if !query.isEmpty {
             // Search: the matching bots of every shown computer, flat, folded ones included.
             if merged {
@@ -241,14 +240,13 @@ struct BotListView: View {
         let movingSection = lines.first { $0.id == lifted }?.sectionComputer
         List {
             Group {
-                ListStart()
                 Group {
                     // A newer app release (dismissible; everything still works). Computers update
                     // themselves, so a newer host gets no reminder here.
                     AppUpdateReminder()
                     if !grouped {
                         // One computer: its update notice leads the list.
-                        ForEach(shownStores, id: \.computer.id) { updateCard($0) }
+                        ForEach(shownStores, id: \.computer.id) { UpdateNotice(store: $0) }
                     }
                     // A computer waiting for an update has its card instead; its bots aren't known yet.
                     // Only hidden bots: the Hidden section is the list.
@@ -306,20 +304,27 @@ struct BotListView: View {
             .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
-        .returnsToStart(app.toStart[.bots, default: 0])
         // A plain List's top edge is the hard one (an opaque bar over a hairline): soft, like the chat's.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, Space.s24, for: .scrollContent)
         .environment(\.defaultMinListRowHeight, 0)
         .background(Palette.background)
-        .listTitle(L10n.tr("Bots"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
-        .toolbar(.visible, for: .navigationBar)
-        .toolbar { bar }
-        .modifier(ListSearch(searching: $searching, query: $query, prompt: "Search bots"))
         .refreshable {
             for computer in accounts.computers { accounts.store(for: computer.id)?.restartStream() }
             await accounts.refreshCloud()
         }
+        .safeAreaBar(edge: .top, spacing: 0) { header }
+        .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
+        .onChange(of: app.drawer.isShown) { _, shown in
+            if shown {
+                // Another page may have pinned a workflow meanwhile.
+                pinRevision += 1
+            } else {
+                query = nil
+            }
+        }
+        .onChange(of: query == nil) { _, closed in app.drawer.fillsScreen = !closed }
         .codyncSheet(item: $editing) { target in
             if let store = accounts.store(for: target.computerId) {
                 BotEditorView(draft: target.draft).environment(store)
@@ -331,12 +336,14 @@ struct BotListView: View {
             }
         }
         .sectionNameDialog($naming)
-        .onAppear { pinRevision += 1 }
     }
 
     @ViewBuilder private func workflowRow(_ id: String, store: BotStore) -> some View {
         if let workflow = store.workflows.first(where: { $0.id == id }) {
-            Button { app.showWorkflows(on: store.computer.id, workflowId: id) } label: { PinnedWorkflowRow(workflow) }
+            Button {
+                app.drawer.close(.row)
+                app.showWorkflows(on: store.computer.id, workflowId: id)
+            } label: { PinnedWorkflowRow(workflow) }
                 .buttonStyle(.plain)
                 .faint(store.isUnreachable)
                 .contextActions {
@@ -348,25 +355,24 @@ struct BotListView: View {
         }
     }
 
-    /// The list's header, as the desktop's: the account; then the computers to show, Search and New.
-    @ToolbarContentBuilder private var bar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
+    /// The account; then the computers to show, Search and New.
+    private var header: some View {
+        DrawerHeader("Bots", line: accounts.connectionSummary(hidden: hiddenComputers), search: $query, prompt: "Search bots") {
             AccountSwitcherButton()
-        }
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        } buttons: {
             ComputerFilterHeader(accounts: accounts, hidden: $hiddenComputers, manage: { app.showComputers = true }) {
                 ListLayout.option("Group by computer", ListLayout.tracked($byComputer, .bots, .computer, reduceMotion: reduceMotion))
                 ListLayout.option("Group by status", ListLayout.tracked($byStatus, .bots, .status, reduceMotion: reduceMotion))
                 if !ordering.isEmpty { ListLayout.option("Sort by last active", byActivity) }
             }
-            Button(L10n.tr("Search"), systemImage: "magnifyingglass") { searching = true }
-            // A native menu: the bar hosts toolbar buttons outside SwiftUI's layout,
-            // so an anchored Codync menu can't find where the button is.
-            // swiftlint:disable:next bare_menu
-            Menu(L10n.tr("New"), systemImage: "plus") {
-                Button(L10n.tr("New bot"), systemImage: "plus", action: app.newBot)
-                Button(L10n.tr("New group chat"), systemImage: "person.2", action: app.newGroup)
-                    .disabled(app.onlineBotComputers.isEmpty)
+            Button(L10n.tr("Search"), systemImage: "magnifyingglass") { query = "" }
+            DropdownMenu {
+                [
+                    MenuItem("New bot", icon: "plus", action: app.newBot),
+                    MenuItem("New group chat", icon: "person.2", enabled: !app.onlineBotComputers.isEmpty, action: app.newGroup),
+                ]
+            } label: {
+                Label(L10n.tr("New"), systemImage: "plus")
             }
             // A computer that needs an update can't take a new bot.
             .disabled(app.botComputers.isEmpty)
@@ -392,7 +398,7 @@ struct BotListView: View {
             let dropped = MergedRoster.dropping(item.ref, in: after.compactMap(\.botRef), list: scopeItems(scope(item.ref.computerId)),
                                                 byStatus: byStatus)
             // The merged-list bug: a drop refused (stays at 0 since its fix). Search shows only some of the bots it moves among.
-            if merged && dropped == nil && query.trimmingCharacters(in: .whitespaces).isEmpty {
+            if merged && dropped == nil && (query ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
                 Analytics.shared.capture(.botDragRefused(grouped: false))
             }
             // Grouped by status, a bot dropped in another group goes back to its own.
@@ -403,14 +409,6 @@ struct BotListView: View {
             guard let computer = before[from].sectionComputer else { return }
             let names = after.compactMap { $0.sectionName(on: computer) }
             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { sectionOrder.set(names, on: computer) }
-        }
-    }
-
-    @ViewBuilder private func updateCard(_ store: BotStore) -> some View {
-        if let mismatch = store.mismatch {
-            UpdateNeededCard(store: store, mismatch: mismatch)
-                .padding(.vertical, Space.s8)
-                .transition(.opacity)
         }
     }
 
@@ -429,7 +427,7 @@ struct BotListView: View {
                             reconnect: store.canReconnect ? { headingTapped(.reconnect) { store.restartStream() } } : nil)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: fold)
-            updateCard(store).padding(.horizontal, Space.s8)
+            UpdateNotice(store: store).padding(.horizontal, Space.s8)
         }
         .itemProvider { lift(.computer(id, store)) }
     }
@@ -486,8 +484,7 @@ struct BotListView: View {
         let original = portraitStyle == .original
         let agent = (original || (agentLogos && store.mixesAgents)) ? running : nil
         let name = agent.map { "\(bot.name), \(store.backendName($0))" } ?? bot.name
-        // A plain button instead of a NavigationLink: same push, no chevron.
-        return Button { accounts.selection = item.ref } label: {
+        return Button { app.choose(item.ref) } label: {
             BotRow(bot: bot, agent: agent)
                 .environment(store)
         }
@@ -537,7 +534,7 @@ struct BotListView: View {
     /// A hidden bot's row: dimmed, opens its chat like any; touch and hold shows it in the list again. It doesn't move.
     private func hiddenRow(_ item: RosterItem, store: BotStore) -> some View {
         let bot = item.bot
-        return Button { accounts.selection = item.ref } label: {
+        return Button { app.choose(item.ref) } label: {
             BotRow(bot: bot, agent: nil)
                 .environment(store)
                 .opacity(0.5)
@@ -602,7 +599,7 @@ struct BotListView: View {
 }
 
 /// What a bot's row asks before the bot is deleted or its agent starts over. The system points its card at the view that
-/// asks: at the row, not at the list.
+/// asks: at the row, not at the drawer.
 private struct RowQuestions: ViewModifier {
     let item: RosterItem
     let store: BotStore

@@ -98,7 +98,7 @@ Codync/
 | Responsibility | Source entry points |
 |---|---|
 | CLI and background service | `host/src/main.rs`, `service/`, `watchdog.rs` (a host that stops answering is restarted), `logging.rs` (the default log filter and `host.log` rotation, [logging](../guides/logging.md)); subcommands `cloud_cli.rs` (`ask.rs` reads a secret or a yes or no for them), `network_cli.rs` (+ `network_cli/setup.rs`, `setup/hooks.rs`: `network setup` writes the MCP server and hooks into each coding agent's config), `send_cli.rs` (+ `send_cli/events.rs`, `wait.rs`) |
-| API, caller permissions, event ordering | `host/src/api/`, `hub.rs` |
+| API, caller permissions, event ordering | `host/src/api/` (`peer.rs`, with `local_peer.rs`: whose program calls), `hub.rs` |
 | What a test's host goes without (Codync's own schedules, the agents' own MCP servers, the download of bots' browser) | `host/src/test_host.rs`, `agent/own_servers.rs` |
 | Workflows (a graph on this computer, separate from a bot's routines) | `host/src/workflows/`; desktop `apps/desktop/src/renderer/views/workflows/`; iPhone `apps/ios/Kit/Sources/CodyncUI/Workflows/`; Android `apps/android/app/` workflow screens; terminal `host/src/tui/manage/workflows.rs`, `view/workflows.rs` |
 | SQLite transcript, bots, lanes and sessions | `host/src/store/` (`entries.rs`, `bots.rs`, `model.rs`, `devices.rs`, `schema.rs`, `rounds.rs`) |
@@ -138,7 +138,7 @@ Codync/
 | Account aggregation / one host mirror | `apps/ios/Kit/Sources/CodyncUI/Store/AccountStore.swift` / `BotStore.swift` (+ `BotStore+Connection`, `+Sync`, `+Sending`, `+Actions`, `+Plugins`, `+Cache`, `+Shortcuts`); `BackgroundWrite.swift` (the mirror cache and Live Activity icons written off the main thread, in order, with background time) |
 | iPhone chat, replies, composer and working steps | `apps/ios/Kit/Sources/CodyncUI/Chat/` |
 | Reusable iPhone UI chrome | `apps/ios/Kit/Sources/CodyncUI/Chrome.swift`, `Controls.swift`, `MenuItem.swift` (system menus: `MenuItem`, `.contextActions`, `DropdownMenu`), `SystemDialogs.swift` (system dialogs: `.confirmation`, `.notice`), `Dialog.swift` (`.textPrompt`), `EmptyState.swift`, `SearchBox.swift`, `Platform.swift`, `Drawer/` ([the drawer](../design/ui-conventions/phone-navigation.md#the-drawer)) |
-| iOS navigation, pairing, account, settings, computer management | `apps/ios/Views/`: `RootView`, `TabRow`, `BotListView`, `ThreadsTab`, `ExtensionsTab`, `ChooseComputerView`, `PairingView`, `AccountSwitcherView`, `SettingsView`, `ComputersView`, `ComputerConnectionRows` |
+| iOS navigation, pairing, account, settings, computer management | `apps/ios/Views/`: `RootView`, `TabRow`, `BotsTab`, `BotListView`, `ThreadsTab`, `ExtensionsTab`, `ChooseComputerView`, `PairingView`, `AccountSwitcherView`, `SettingsView`, `ComputersView`, `ComputerConnectionRows` |
 | Apple account sessions / public environment config | `apps/ios/App/AccountSession.swift`, `apps/shared/Config/` |
 | Desktop local host / SSH lifecycle | `apps/desktop/src/main/host-controller.ts`, `ssh.ts` |
 | Desktop store, chat and controls | `apps/desktop/src/renderer/store/bot-store.ts` (actions; state in `bot-mirror.ts`, events stream in `bot-sync.ts`), `views/chat/`, `components/` |

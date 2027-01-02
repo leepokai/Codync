@@ -48,7 +48,7 @@ internal val previewComputer = Computer("fixture-computer-00001", "Fixture compu
 /** A store no account opened, for a screen rendered on its own: it stays loading, so its actions never run. */
 internal fun previewStore(computer: Computer = previewComputer): AppStore {
     val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as Application
-    return AppStore(application, LocalStore(application), computer, "local", 0, SupervisorJob(), {}, {})
+    return AppStore(application, LocalStore(application), computer, "local", 0, SupervisorJob(), {}, { _, _, _ -> })
 }
 
 /**
@@ -78,8 +78,20 @@ internal fun AndroidComposeTestRule<*, out ComponentActivity>.withPreviewAccount
     finally { runBlocking(Dispatchers.Main) { computers.forEach { accounts.close(it.id) } } }
 }
 
-/** The roster header's computers menu ("Computers, 1 connected. Filter conversations"). */
+/** The bot list, which lies under Bots and More at their left: brought in by its button, which is gone while the list shows. */
+internal fun ComposeTestRule.openBotList() {
+    val button = onAllNodesWithTag("open-drawer")
+    if (button.fetchSemanticsNodes().isNotEmpty()) button[0].performClick()
+}
+
+/** Closes the sheet in front: what is left of the page beside an open bot list is a Close too. */
+internal fun ComposeTestRule.closeSheet() {
+    onNode(hasContentDescription("Close") and !hasTestTag("close-drawer")).performClick()
+}
+
+/** The bot list's computers menu ("Computers, 1 connected. Filter conversations"). */
 internal fun ComposeTestRule.computerAction(label: String) {
+    openBotList()
     onNodeWithContentDescription("Computers,", substring = true).performClick()
     onNodeWithText(label).performClick()
 }
@@ -114,6 +126,7 @@ internal fun ComposeTestRule.openChatDetails() {
 /** The roster row's touch-and-hold menu for the bot or group named [name] (the row's label; its text isn't merged in). */
 internal fun ComposeTestRule.rosterActions(name: String) {
     val row = hasContentDescription(name) and hasClickAction()
+    openBotList()
     waitUntil(10_000) { onAllNodes(row).fetchSemanticsNodes().size == 1 }
     onNode(row).performTouchInput { longClick() }
 }

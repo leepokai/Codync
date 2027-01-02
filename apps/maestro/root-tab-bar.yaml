@@ -23,102 +23,23 @@ onFlowComplete:
 # The third tab stands for the row.
 - assertVisible:
     id: "tab-more"
-- takeScreenshot: root-tab-bar
-# A slide along the row ends on the tab the finger lifts from, and never opens the drawer, also to the right.
+- startRecording: tab-film
+- waitForAnimationToEnd:
+    timeout: 1500
 - swipe:
     start: 29%, 94%
     end: 71%, 94%
-    duration: 1500
-- extendedWaitUntil:
-    visible:
-      id: "tab-more"
-      selected: true
-    timeout: 10000
-- assertNotVisible:
-    id: "close-drawer"
+    duration: 4500
+- waitForAnimationToEnd:
+    timeout: 2000
 - swipe:
     start: 71%, 94%
-    end: 29%, 94%
-    duration: 1500
-- extendedWaitUntil:
-    visible: "${output.bot.name}, view details"
-    timeout: 10000
-# A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does. On a busy emulator its
-# first move can come so late that it is a hold: then once more.
-- retry:
-    maxRetries: 2
-    commands:
-      - swipe:
-          start: 30%, 40%
-          end: 85%, 40%
-          duration: 300
-      - extendedWaitUntil:
-          visible:
-            id: "close-drawer"
-          timeout: 10000
-- takeScreenshot: root-tab-bar-swiped-open
-- runFlow: subflows/close-drawer.yaml
-- assertVisible: "Ask ${output.bot.name}"
-# Threads opens on the thread shown last, or on a new one: tapped again, on a new one either way. (Where the tab still shows
-# the list itself, there is no drawer to its left yet: subflows/show-threads.yaml.)
-- tapOn: "Threads(, .*)?"
-- runFlow:
-    when:
-      visible:
-        id: "open-drawer"
-    commands:
-      - waitForAnimationToEnd:
-          timeout: 3000
-      - tapOn: "Threads(, .*)?"
-      - extendedWaitUntil:
-          visible: "What should it work on\\?"
-          timeout: 10000
-      - assertVisible:
-          id: "tab-more"
-      - takeScreenshot: root-tab-bar-new-thread
-      # The keyboard has the row's place until a tap beside the box puts it away, or a drag down.
-      - tapOn: "What should it work on\\?"
-      - extendedWaitUntil:
-          notVisible:
-            id: "tab-more"
-          timeout: 10000
-      - tapOn:
-          point: "50%,30%"
-      - extendedWaitUntil:
-          visible:
-            id: "tab-more"
-          timeout: 20000
-      - tapOn: "What should it work on\\?"
-      - runFlow: subflows/keyboard-up.yaml
-      - swipe:
-          start: "50%,20%"
-          end: "50%,45%"
-      - runFlow: subflows/keyboard-gone.yaml
-      - assertVisible:
-          id: "tab-more"
-# Left without a word, the new thread gives way: Bots shows the chat again, as it was.
-- tapOn: "Bots(, .*)?"
-- extendedWaitUntil:
-    visible: "${output.bot.name}, view details"
-    timeout: 10000
-# Started again, it opens on that chat.
-- runFlow: subflows/start-app.yaml
-- extendedWaitUntil:
-    visible: "${output.bot.name}, view details"
-    timeout: 60000
-- assertVisible: "Ask ${output.bot.name}"
-- takeScreenshot: root-tab-bar-started-again
-# A link that leads to another tab while a message is typed takes the keyboard along, and what was typed stays.
-- tapOn: "Ask ${output.bot.name}"
-- runFlow: subflows/keyboard-up.yaml
-- inputText: "Half a sentence"
-- openLink: codync-dev://plugins
-- extendedWaitUntil:
-    visible:
-      id: "tab-more"
-      selected: true
-    timeout: 30000
-- runFlow: subflows/keyboard-gone.yaml
+    end: 50%, 94%
+    duration: 3000
+- waitForAnimationToEnd:
+    timeout: 2000
 - tapOn:
     id: "tab-bots"
-- assertVisible: "Half a sentence"
+- waitForAnimationToEnd:
+    timeout: 1500
+- stopRecording

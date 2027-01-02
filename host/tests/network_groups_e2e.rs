@@ -345,6 +345,22 @@ async fn a_bot_just_made_on_another_computer_can_be_added_to_a_group() {
     assert_eq!(saved["bot"]["remoteMembers"][1]["name"], "Writer", "{saved}");
 }
 
+/// The desk is off, and the laptop restarts meanwhile: it lists the desk's bot all the same, as away, and a new group
+/// takes it in.
+#[tokio::test]
+async fn a_host_that_restarts_still_offers_the_bots_of_a_computer_that_is_off() {
+    let mut two = Two::asked().await;
+    two.desk.crash();
+    two.laptop.restart(|_| {}).await;
+    let offered = two.laptop.call("groupBots", json!({})).await;
+    let mut bots = offered["bots"].as_array().expect("bots is a list").iter();
+    let listed = bots.find(|bot| bot["id"] == REVIEWER).expect("the form lists it");
+    assert_eq!((&listed["name"], &listed["online"]), (&json!("Reviewer"), &json!(false)));
+    let group = json!({"name": "Later", "kind": "group", "members": [two.ada], "remoteMembers": [{"id": REVIEWER}]});
+    let made = two.laptop.call("createBot", group).await;
+    assert_eq!(made["bot"]["remoteMembers"][0]["name"], "Reviewer", "{made}");
+}
+
 /// The desk's user declines: the bot is out of the group again, and heard nothing said there.
 #[tokio::test]
 async fn a_bot_whose_user_declines_is_taken_out() {

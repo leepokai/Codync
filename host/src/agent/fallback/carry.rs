@@ -687,6 +687,8 @@ mod tests {
         assert!(text.contains("Codex:\nFiles changed:\n- src/auth.ts (modified)"), "{text}");
         assert!(text.contains("Told the user:\n- \"On it\""), "{text}");
         assert!(text.contains("Last progress note:\n- \"Tests next\""), "{text}");
+        assert!(text.contains("A missing receipt leaves the outcome unknown"));
+        assert!(text.contains("Check the target read-only before retrying an action"));
         assert!(!text.contains("Claude Code:"), "it did nothing");
         chain.truncate(1);
         assert!(takeover(&chain).is_some_and(|t| t.contains("so you're answering instead.\n")));

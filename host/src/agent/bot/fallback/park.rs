@@ -234,14 +234,29 @@ mod tests {
         crate::agent::init_runtime();
         let dir = std::env::temp_dir().join(format!("codync-park-{}", uuid::Uuid::new_v4()));
         let hub = crate::chat::calls::context::tests::hub();
-        let cfg = turbo_cfg("park", &dir, None, false);
+        let mut cfg = turbo_cfg("park", &dir, None, false);
+        cfg.fallbacks = vec![crate::store::Fallback { backend: "codex".into(), ..Default::default() }];
+        hub.store.save_bot(&cfg).unwrap();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
-        let ours = left_key(&fixture.actor.base.id, "removed");
+        let actor = &mut fixture.actor;
+        actor.set_session(None, Some("original"));
+        let seen = hub.add_entry(&actor.lane, EntryKind::User, 1, &json!({"text":"seen"})).unwrap();
+        actor.switch_to(1).await;
+        assert_eq!(actor.left(), None);
+        hub.add_entry(&actor.lane, EntryKind::User, 2, &json!({"text":"missed"})).unwrap();
+        actor.switch_to(0).await;
+        assert_eq!(actor.session_id.as_deref(), Some("original"));
+        assert_eq!(actor.left(), Some(seen.seq));
+        actor.session_id = Some("different".into());
+        assert_eq!(actor.left(), None);
+        actor.session_id = Some("original".into());
+        let ours = left_key(&actor.base.id, "removed");
         let other = left_key("another", "removed");
         for key in [&ours, &other] {
             hub.store.kv_set(key, "1").unwrap();
         }
-        fixture.actor.drop_parked();
+        actor.drop_parked();
+        assert_eq!(actor.left(), None);
         assert_eq!(hub.store.kv_get_json::<i64>(&ours), None);
         assert_eq!(hub.store.kv_get_json::<i64>(&other), Some(1));
     }

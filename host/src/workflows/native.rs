@@ -190,7 +190,7 @@ fn progress_outcome(steps: &[Value]) -> Option<&'static str> {
 
 fn needs_terminal_progress(row: &Value) -> bool {
     row["cached"] != true
-        && matches!(row["state"].as_str(), Some("done" | "error"))
+        && matches!(step_status(row["state"].as_str(), true), "done" | "failed")
         && row["durationMs"].is_null()
         && row["endedAt"].is_null()
 }
@@ -286,6 +286,8 @@ mod tests {
         let id = save(&db, "a", "task", &start).unwrap().unwrap();
         for (mut row, expected) in [
             (json!({"state":"done","startedAt":100,"lastProgressAt":310}), json!(310)),
+            (json!({"state":"failed","startedAt":1000,"lastProgressAt":4000}), json!(4000)),
+            (json!({"state":"completed","startedAt":100,"lastProgressAt":310}), json!(310)),
             (json!({"state":"error","startedAt":100,"lastProgressAt":320}), json!(320)),
             (json!({"state":"done","startedAt":100,"durationMs":0,"lastProgressAt":320}), json!(100)),
             (json!({"state":"done","startedAt":100,"endedAt":205,"lastProgressAt":320}), json!(205)),

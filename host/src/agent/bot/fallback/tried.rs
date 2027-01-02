@@ -54,7 +54,10 @@ impl Turn {
             ("reason".to_owned(), serde_json::json!(result.as_ref().err())),
         ]);
         crate::analytics::capture(hub, crate::analytics::Event::HandoffRecovery, properties);
-        result.ok()
+        match result {
+            Err(super::carry::Recovery::InvalidBatchMember) => Some(super::carry::retry_check().to_string()),
+            other => other.ok(),
+        }
     }
 }
 
@@ -140,7 +143,8 @@ mod recovery_tests {
             send(json!({"text":"last"})),
         ];
         let prior: Turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"resume"})).unwrap();
-        assert!(prior.recover(&hub, &lane).is_none());
+        let note = prior.recover(&hub, &lane).unwrap();
+        assert!(note.contains("outcome is unknown") && !note.contains("private note"));
         let events = crate::analytics::tests::drained(&hub);
         let event = events.iter().find(|e| e["event"] == "handoff_recovery").unwrap();
         let fields = &event["properties"];

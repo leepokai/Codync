@@ -310,7 +310,13 @@ pub fn interrupted(store: &crate::store::Store, lane: &crate::store::Lane, ids: 
     tools.reverse();
     let work = so_far(&tools, &[], &[]).ok_or(Recovery::Empty)?;
     let work = checked(&work);
-    Ok(Element::new(Tag::DoneSoFar).ours("Work recorded before interruption. A missing receipt means the outcome is unknown. Check the target read-only before retrying any action.").data(work).to_string())
+    Ok(retry_check().ours("Work recorded before interruption:").data(work).to_string())
+}
+
+/// A withdrawn input suppresses the records, never the instruction to verify an uncertain outcome.
+pub fn retry_check() -> Element {
+    Element::new(Tag::DoneSoFar)
+        .ours("A missing receipt means the outcome is unknown. Check the target read-only before retrying any action.")
 }
 
 /// Why an agent's part of a turn ended before the turn did.

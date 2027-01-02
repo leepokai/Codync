@@ -86,9 +86,12 @@ test('Threads grouped by status: Needs you on top, then each status group counte
   const restore = await withPrefs(page, { threadsGroup: 'status', botsByStatus: true })
   let botId: string | undefined
   try {
-    botId = (await workBot(page, `Status threads ${Date.now()}`)).id
+    const bot = `Status threads ${Date.now()}`
+    botId = (await workBot(page, bot)).id
     await holdTask(page, botId, title)
     await openPage(page, 'Bots')
+    // As its turn ends the bot moves to another heading, and the one it leaves may go: that one has no look left to read.
+    await expect.poll(async () => (await placed(page)).rows.find((row) => row.title === bot)?.under).toBe('Unread')
     const ofBots = await look(page.locator('.roster-label[role=heading] span').first())
     await openPage(page, 'Threads')
     // A thread its bot started, with that status not shown (the default), stands as done.

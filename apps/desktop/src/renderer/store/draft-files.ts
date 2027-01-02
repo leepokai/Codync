@@ -107,8 +107,9 @@ export class DraftFiles {
 
 /** The IndexedDB database every shelf of this window is in. */
 export const draftFilesDatabase = 'codync-draft-files'
+export const draftTextsDatabase = 'codync-draft-texts'
 const fileTable = 'drafts'
-const textTable = 'draft-texts'
+const textTable = 'texts'
 
 function request<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -125,18 +126,14 @@ function committed(tx: IDBTransaction): Promise<void> {
   })
 }
 
-function openDraftDatabase() {
-  const opening = indexedDB.open(draftFilesDatabase, 2)
-  opening.onupgradeneeded = () => {
-    const db = opening.result
-    if (!db.objectStoreNames.contains(fileTable)) db.createObjectStore(fileTable)
-    if (!db.objectStoreNames.contains(textTable)) db.createObjectStore(textTable)
-  }
+function openDraftDatabase(database: string, table: string) {
+  const opening = indexedDB.open(database, 1)
+  opening.onupgradeneeded = () => { opening.result.createObjectStore(table) }
   return request(opening)
 }
 
-function objectStoreShelf(scope: string, table: string) {
-  const db = openDraftDatabase()
+function objectStoreShelf(database: string, scope: string, table: string) {
+  const db = openDraftDatabase(database, table)
   const store = async (mode: IDBTransactionMode) => (await db).transaction(table, mode).objectStore(table)
   return {
     load: async () => {
@@ -161,11 +158,11 @@ function objectStoreShelf(scope: string, table: string) {
 /** The file shelf in this window's IndexedDB, one per account context and computer (`scope`); null where there is none. */
 export function indexedDbShelf(scope: string): DraftFileShelf | null {
   if (typeof indexedDB === 'undefined') return null
-  return objectStoreShelf(scope, fileTable)
+  return objectStoreShelf(draftFilesDatabase, scope, fileTable)
 }
 
-/** The draft-text shelf in the same IndexedDB database, outside localStorage's small shared quota. */
+/** The draft-text shelf in this window's IndexedDB, outside localStorage's small shared quota. */
 export function indexedDbTextShelf(scope: string): ComposerDraftShelf | null {
   if (typeof indexedDB === 'undefined') return null
-  return objectStoreShelf(scope, textTable)
+  return objectStoreShelf(draftTextsDatabase, scope, textTable)
 }

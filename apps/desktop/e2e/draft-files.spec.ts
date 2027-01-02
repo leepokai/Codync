@@ -41,11 +41,11 @@ const reopen = async (page: Page, stamp: number, saved: string[]) => {
 
 /** The draft text IndexedDB holds for `draft`, waiting for the write as reopening the app would need it. */
 const savedText = (page: Page, draft: string) => page.evaluate((draft) => new Promise<string | null>((resolve, reject) => {
-  const opening = indexedDB.open('codync-draft-files')
+  const opening = indexedDB.open('codync-draft-texts')
   opening.onerror = () => reject(opening.error)
   opening.onsuccess = () => {
     const db = opening.result
-    const store = db.transaction('draft-texts').objectStore('draft-texts')
+    const store = db.transaction('texts').objectStore('texts')
     const keys = store.getAllKeys()
     const values = store.getAll()
     let left = 2

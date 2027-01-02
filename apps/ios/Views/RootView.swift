@@ -180,7 +180,7 @@ struct RootView: View {
         }
         .onChange(of: app.tab) { left, _ in if left == .threads { accounts.leaveThreads() } }
         // Without a chat to show, or once its bot is gone, the Bots tab goes on with the list's first one.
-        .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shown) : nil, initial: true) { _, first in
+        .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shown, merged: botsByComputer ? nil : mergedOrder) : nil, initial: true) { _, first in
             if let first { accounts.selection = first }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.

@@ -48,6 +48,11 @@ import Testing
         #expect(await until { !accounts.awaitsBots })
         #expect(accounts.firstBot(of: shown)?.botId == "new")
 
+        // As one list, another computer's bot can lead it.
+        let mini = ["\(second.id)/mini", "\(first.id)/new", "\(first.id)/old"].joined(separator: "\n")
+        #expect(accounts.firstBot(of: shown, merged: mini)?.botId == "mini")
+        #expect(accounts.firstBot(of: shown, merged: "")?.botId == "new")
+
         // A pinned bot stands above the other computers' too.
         await remotes[1].emit(bot("mini", rev: 2, pinned: true))
         #expect(await until { accounts.firstBot(of: shown)?.botId == "mini" })

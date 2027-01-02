@@ -36,7 +36,7 @@ class MadeUp extends Observable {
     return Promise.resolve()
   }
   /** The computer falls `asleep`, or its host `says` something else of another one, or `names` who is on studio. */
-  move(asleep: boolean, says: Partial<NetworkComputer>, names?: string[]) {
+  move({ asleep = false, says = {}, names }: { asleep?: boolean; says?: Partial<NetworkComputer>; names?: string[] }) {
     this.connection = { kind: asleep ? 'computerOffline' : 'online' }
     if (names) this.groupBots = names.map((name) => ({ id: `${name.toLowerCase()}@studio`, name, computer: 'studio', online: true }))
     this.knownNetworks = this.knownNetworks.map((n) => ({ ...n, computers: n.computers?.map((c) => (c.me ? c : { ...c, ...says })) }))
@@ -63,7 +63,7 @@ export function mount({ together = false, studio = false, mini = 'Mini' } = {}) 
     new MadeUp('Book', 'home', { 'book-scout': 'Scout', 'book-tests': 'Tests' }, [known, ...beside]),
     new MadeUp('Work', together ? 'home' : 'work', { 'work-deploy': 'Deploy' }, together ? [known, row('book')] : []),
   ]
-  if (studio) computers[0]!.move(false, {}, ['Editor'])
+  if (studio) computers[0]!.move({ names: ['Editor'] })
   return mountOverlay(
     'e2e-new-group',
     <Sheet open onClose={() => {}} growsTo={window.innerHeight - 76}><NewGroupView stores={computers as unknown as BotStore[]} /></Sheet>,
@@ -73,8 +73,8 @@ export function mount({ together = false, studio = false, mini = 'Mini' } = {}) 
 }
 
 /** Moves one of the computers: [`MadeUp.move`]. */
-export function move(computer: string, { asleep = false, says = {}, names }: { asleep?: boolean; says?: Partial<NetworkComputer>; names?: string[] }) {
-  computers.find((one) => one.hostName === computer)!.move(asleep, says, names)
+export function move(computer: string, to: Parameters<MadeUp['move']>[0]) {
+  computers.find((one) => one.hostName === computer)!.move(to)
 }
 
 export const asked = () => made

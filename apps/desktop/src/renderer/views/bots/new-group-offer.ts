@@ -41,7 +41,7 @@ export class NewGroupOffer {
     // One that never connected shows no bots of its own yet, so nobody could be listed twice.
     const others = otherComputers(reached.filter(({ computer, bots }) => computer.networks || bots.length).map((one) => one.computer))
     this.homes = new GroupHomes([...reached, ...others].map((one) => one.computer))
-    this.asks = stores.filter((store) => store.connection.kind === 'online' && others.some(({ knownTo }) => knownTo.has(store.computer.id)))
+    this.asks = reached.filter(({ computer }) => computer.live && others.some(({ knownTo }) => knownTo.has(computer.id))).map((one) => one.store)
     this.places = [
       ...reached.map(({ store, computer, bots }) => place(computer, store.cloudHosting !== null, computer.live, bots.map((bot) => [bot.id, bot]))),
       ...others.map(({ computer, knownTo }) => {

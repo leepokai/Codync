@@ -142,16 +142,18 @@ export function otherComputers(reached: GroupComputer[]): OtherComputer[] {
   if (reached.some((c) => !c.networks)) return []
   const place = (key: string | undefined, name: string) => key && JSON.stringify([key, name])
   const own = new Set(reached.flatMap((c) => c.networks!.map((n) => place(n.key, n.computer))))
-  const named = reached.filter((c) => c.takes).flatMap((by) =>
-    by.networks!.flatMap((network) => network.computers.flatMap((row): OtherComputer[] => {
-      const at = place(network.key, row.name)
-      if (row.me || !row.own || !at || own.has(at)) return []
-      return [{
-        computer: { id: at, name: row.name, live: false, takes: true, networks: [{ key: network.key, name: network.name, computer: row.name, computers: [] }] },
-        knownTo: new Map([[by.id, by.networks!.length > 1 ? `${row.name}.${network.name}` : row.name]]),
-      }]
-    })))
   const others = new Map<string, OtherComputer>()
-  for (const { computer, knownTo } of named) others.set(computer.id, { computer, knownTo: new Map([...(others.get(computer.id)?.knownTo ?? []), ...knownTo]) })
+  for (const by of reached.filter((c) => c.takes)) {
+    for (const network of by.networks!) {
+      for (const row of network.computers) {
+        const at = place(network.key, row.name)
+        if (row.me || !row.own || !at || own.has(at)) continue
+        const alone = { key: network.key, name: network.name, computer: row.name, computers: [] }
+        const other: OtherComputer = others.get(at) ?? { computer: { id: at, name: row.name, live: false, takes: true, networks: [alone] }, knownTo: new Map() }
+        other.knownTo.set(by.id, by.networks!.length > 1 ? `${row.name}.${network.name}` : row.name)
+        others.set(at, other)
+      }
+    }
+  }
   return [...others.values()]
 }

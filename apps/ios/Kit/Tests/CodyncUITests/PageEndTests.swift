@@ -7,19 +7,38 @@ import UIKit
 
 /// The end of a page the row of tabs stands on.
 @MainActor struct PageEndTests {
-    private final class Heard {
-        var times = 0
-        var end: CGFloat = 0
+    @MainActor @Observable final class Heard {
+        var asked = 0
+        @ObservationIgnored var end: CGFloat = 0
+        /// The app's own values in the page's environment (`@Entry`), as of the last time it was asked.
+        @ObservationIgnored var told: (asked: Int, environment: [String]) = (-1, [])
+
+        func environment() async -> [String] {
+            asked += 1
+            #expect(await until { told.asked == asked })
+            return told.environment
+        }
     }
 
-    /// Starts over with anything in its environment, as the sheets over a page do.
     private struct Page: View {
+        let heard: Heard
+
+        var body: some View {
+            Teller(heard: heard).id(heard.asked)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { heard.end = $0 }
+        }
+    }
+
+    /// A new one for each question: SwiftUI leaves a view its old environment when only what it never read has changed. The
+    /// sheets get the new one.
+    private struct Teller: View {
         let heard: Heard
         @Environment(\.self) private var everything
 
         var body: some View {
-            let _ = (everything, heard.times += 1)
-            Color.clear.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { heard.end = $0 }
+            let entries = everything.description.split(separator: "\n").map(String.init).filter { $0.contains("(__Key_") }
+            let _ = heard.told = (heard.asked, entries)
+            Color.clear
         }
     }
 
@@ -38,9 +57,12 @@ import UIKit
 
         // Clear of the row and of the 32 that fade over it.
         #expect(await until { heard.end == 874 - 72 - 32 })
-        let times = heard.times
+        let environment = await heard.environment()
+        #expect(environment.contains { $0.contains("tabRowTop") })
         page.additionalSafeAreaInsets.bottom = 300
-        #expect(await until { heard.end == 874 - 300 })
-        #expect(heard.times == times)
+        // On top of what the phone keeps for its own bar.
+        #expect(await until { heard.end == 874 - window.safeAreaInsets.bottom - 300 })
+        // The first answer after a change is still the old one.
+        for _ in 1...3 { #expect(await heard.environment() == environment) }
     }
 }

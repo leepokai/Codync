@@ -107,6 +107,8 @@ class AnalyticsTest {
         assertEquals("""{"list":"threads","by":"button","ended":"new"}""", json(AnalyticsEvent.DrawerUsed(DrawerList.Threads, DrawerOpening.Button, DrawerEnd.New)))
         assertEquals("sidebar_shown", AnalyticsEvent.SidebarShown.name)
         assertEquals("{}", json(AnalyticsEvent.SidebarShown))
+        assertEquals("tabs_slid", AnalyticsEvent.TabsSlid(true).name)
+        assertEquals("""{"picked":false}""", json(AnalyticsEvent.TabsSlid(false)))
         assertEquals("new_thread_opened", AnalyticsEvent.NewThreadOpened(NewThreadPlace.Tab).name)
         assertEquals("""{"by":"tab"}""", json(AnalyticsEvent.NewThreadOpened(NewThreadPlace.Tab)))
         assertEquals("thread_gone", AnalyticsEvent.ThreadGone(AwaitedThread.Notification).name)

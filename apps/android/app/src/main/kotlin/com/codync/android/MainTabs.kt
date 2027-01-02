@@ -113,11 +113,11 @@ internal enum class AppTab { Bots, Threads, More }
     // The chat and the thread of the other two count themselves.
     if (tab == AppTab.More) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.More))
     val taps = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
-    // The tab in front, tapped again: a new thread, or back to the first page, and there already to its start (iOS `RootView.choose`).
+    // The tab in front, tapped again: a new thread where one can start, or back to the first page, and there already to its start (iOS `RootView.choose`).
     val pick: (AppTab) -> Unit = { picked ->
         when {
             picked != tab -> onTab(picked)
-            picked == AppTab.Threads -> startThread(NewThreadPlace.Tab)
+            picked == AppTab.Threads -> if (starts.any) startThread(NewThreadPlace.Tab)
             picked == AppTab.More && more.page != MorePage.Cards -> onMore(more.copy(page = MorePage.Cards))
             else -> taps.tryEmit(Unit)
         }
@@ -192,7 +192,8 @@ internal enum class AppTab { Bots, Threads, More }
                     val moreDot = NotificationDot.NeedsYou.takeIf { tab != AppTab.More && plain.any(AppState::runWaits) }
                     TabRow(tab, listOf(TabItem(AppTab.Bots, "Bots", "bot", dot = tabDot(botsDot)),
                         TabItem(AppTab.Threads, "Threads", "checklist", "checklist.bold", tabDot(threadDot)),
-                        TabItem(AppTab.More, "More", "circle.grid.2x2", "circle.grid.2x2.fill", tabDot(moreDot))), pick)
+                        TabItem(AppTab.More, "More", "circle.grid.2x2", "circle.grid.2x2.fill", tabDot(moreDot))), pick,
+                        slid = { Analytics.capture(AnalyticsEvent.TabsSlid(it)) })
                 }
             }
         }

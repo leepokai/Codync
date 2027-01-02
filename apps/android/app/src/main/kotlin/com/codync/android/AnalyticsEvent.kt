@@ -496,6 +496,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     }
     /** The window has room for the list and the page beside each other, where there is no drawer (iOS `sidebarShown`): as the app starts, or made so. */
     data object SidebarShown : AnalyticsEvent("sidebar_shown")
+    /** A finger slid along the row of tabs (iOS `tabsSlid`, which also says how its lens was drawn): whether another tab was [picked]. */
+    data class TabsSlid(val picked: Boolean) : AnalyticsEvent("tabs_slid") {
+        override val properties get() = mapOf("picked" to JsonPrimitive(picked))
+    }
     /** A new thread was asked for (iOS `newThreadOpened`): where. */
     data class NewThreadOpened(val by: NewThreadPlace) : AnalyticsEvent("new_thread_opened") {
         override val properties get() = mapOf("by" to by.json)

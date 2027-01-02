@@ -212,6 +212,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case drawerUsed(DrawerList, DrawerOpening, DrawerEnd)
     /// The window has room for the list and the page beside each other, where there is no drawer: as the app starts, or made so.
     case sidebarShown
+    /// A finger slid along the row of tabs: whether another tab was picked as it lifted, and how the iPhone drew the lens.
+    case tabsSlid(picked: Bool, lens: TabLens)
     /// A new thread was asked for: where.
     case newThreadOpened(NewThreadPlace)
     /// The thread the Threads tab was to show isn't on its computer any more: where it came from.
@@ -388,6 +390,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// `row`: one was tapped; `new`: its New thread was; `closed`: the page was taken back without one; `left`: a link, an
     /// alert or a shortcut opened something else.
     public enum DrawerEnd: String, Sendable { case row, new, closed, left }
+    /// `settings`: Reduce Transparency is on; `compiling`, `failed`: no shader yet, or none at all.
+    public enum TabLens: String, Sendable { case drawn, settings, compiling, failed }
     /// `drawer`: the + over the thread list; `tab`: a second tap on the Threads tab.
     public enum NewThreadPlace: String, Sendable { case drawer, tab }
     /// `launch`: the one shown last; `notification`: a tapped one's.
@@ -689,6 +693,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .computerHeadingTapped: "computer_heading_tapped"
         case .drawerUsed: "drawer_used"
         case .sidebarShown: "sidebar_shown"
+        case .tabsSlid: "tabs_slid"
         case .newThreadOpened: "new_thread_opened"
         case .threadGone: "thread_gone"
         case .moreSearched: "more_searched"
@@ -727,6 +732,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .drawerUsed(list, by, ended):
             return ["list": .string(list.rawValue), "by": .string(by.rawValue), "ended": .string(ended.rawValue)]
+        case let .tabsSlid(picked, lens): return ["picked": .bool(picked), "lens": .string(lens.rawValue)]
         case let .newThreadOpened(by): return ["by": .string(by.rawValue)]
         case let .threadGone(from): return ["from": .string(from.rawValue)]
         case let .moreSearched(outcome, error):

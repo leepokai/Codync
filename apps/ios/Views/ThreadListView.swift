@@ -73,7 +73,7 @@ struct ThreadListView: View {
             }
             Button(L10n.tr("Search"), systemImage: "magnifyingglass") { query = "" }
             Button(L10n.tr("New thread"), systemImage: "plus") { app.startThread(by: .drawer) }
-                .disabled(accounts.threadBots(in: roster).isEmpty && accounts.plainThreadStores(hidden: hiddenComputers).isEmpty)
+                .disabled(!accounts.canStartThread(in: roster, hidden: hiddenComputers))
         }
     }
 

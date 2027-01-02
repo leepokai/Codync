@@ -121,6 +121,8 @@ import Testing
     #expect(try json(.drawerUsed(.threads, .button, .new)) == #"{"by":"button","ended":"new","list":"threads"}"#)
     #expect(AnalyticsEvent.sidebarShown.name == "sidebar_shown")
     #expect(try json(.sidebarShown) == "{}")
+    #expect(AnalyticsEvent.tabsSlid(picked: true, lens: .drawn).name == "tabs_slid")
+    #expect(try json(.tabsSlid(picked: false, lens: .failed)) == #"{"lens":"failed","picked":false}"#)
     #expect(AnalyticsEvent.newThreadOpened(.tab).name == "new_thread_opened")
     #expect(try json(.newThreadOpened(.tab)) == #"{"by":"tab"}"#)
     #expect(AnalyticsEvent.threadGone(.notification).name == "thread_gone")

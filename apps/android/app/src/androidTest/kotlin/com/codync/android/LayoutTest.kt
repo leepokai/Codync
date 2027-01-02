@@ -619,6 +619,22 @@ class LayoutTest {
         }
     }
 
+    @Test fun aSecondTapOnThreadsKeepsTheThreadWhereNoneCanStart() = compose.withPreviewAccounts(computer) { accounts ->
+        val shown = mutableStateOf(starting.copy(hello = buildJsonObject { put("startThread", false) }))
+        compose.setContent {
+            Hosted {
+                MainTabs(app, listOf(shown.value), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Threads, {}) { _, _ -> }
+            }
+        }
+        fun startsAfterATap(): Boolean {
+            compose.onNode(tab("Threads")).performClick()
+            return compose.runOnIdle { accounts.state.value.threads.starts }
+        }
+        assertFalse(startsAfterATap())
+        compose.runOnUiThread { shown.value = starting }
+        assertTrue(startsAfterATap())
+    }
+
     /** Tells the app of a keyboard [height] px tall: the emulator's own may stay away. */
     private fun keyboard(height: Int) = compose.runOnUiThread {
         ViewCompat.dispatchApplyWindowInsets(compose.activity.findViewById(android.R.id.content),

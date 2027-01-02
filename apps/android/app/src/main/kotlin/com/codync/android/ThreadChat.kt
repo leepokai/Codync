@@ -58,6 +58,7 @@ import com.codync.android.core.ComposioApp
 import com.codync.android.core.MarketConnector
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
+import com.codync.android.core.Login
 import com.codync.android.core.PendingSend
 import com.codync.android.core.PullRequest
 import com.codync.android.core.ShownPull

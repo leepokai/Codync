@@ -13,7 +13,7 @@ export default function DeleteAccount() {
 
         <Section title="In the app">
           <ul className="list-disc pl-5 space-y-2">
-            <li><strong>iPhone and Android:</strong> on the Bots tab, tap the account button at the top left, then <strong>Delete account</strong>.</li>
+            <li><strong>iPhone and Android:</strong> open the bot list (the two lines at the top left), tap your picture at its top, then <strong>Delete account</strong>.</li>
             <li><strong>Desktop app:</strong> open the account menu and choose <strong>Delete account</strong>.</li>
           </ul>
         </Section>

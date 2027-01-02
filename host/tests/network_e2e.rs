@@ -516,6 +516,39 @@ async fn a_rule_holds_for_an_agent_here_under_its_next_address() {
     assert!(inbox["letters"].as_str().unwrap().contains("hello session"), "{inbox}");
 }
 
+/// Rules go by names, so one outlives the computer or the bot it was made for: the view says which part of it names nobody
+/// now, and the rule stays as the user made it.
+#[tokio::test]
+async fn a_rule_for_a_computer_or_a_bot_that_is_gone_says_so_and_stays() {
+    let (desk, _laptop, _reviewer, _lead) = two_computers().await;
+    let writer = desk.bot("Writer").await;
+    list_lead(&desk).await;
+    let rules = json!([
+        {"fromComputer": "laptop", "fromAgent": "lead", "toAgent": "reviewer", "access": "allow"},
+        {"fromComputer": "laptop", "fromAgent": "gone", "toAgent": "reviewer", "access": "ask"},
+        {"fromComputer": "laptop", "fromAgent": "*", "toAgent": "writer", "access": "deny"},
+        {"fromComputer": "*", "fromAgent": "*", "toAgent": "*", "access": "auto"},
+    ]);
+    let missing = |view: &Value| -> Vec<Value> {
+        view["networks"][0]["rules"].as_array().unwrap().iter().map(|rule| rule["missing"].clone()).collect()
+    };
+    let view = desk.call("setNetworkRules", json!({"rules": rules})).await;
+    assert_eq!(json!(missing(&view)), json!([null, "fromAgent", null, null]), "the laptop offers no such bot");
+
+    desk.call("deleteBot", json!({"botId": writer})).await;
+    let view = desk.call("networkView", json!({})).await;
+    assert_eq!(json!(missing(&view)), json!([null, "fromAgent", "toAgent", null]), "the desk's Writer is gone");
+
+    desk.call("networkRemove", json!({"computer": "laptop"})).await;
+    let mut view = desk.call("networkView", json!({})).await;
+    let gone = "fromComputer";
+    assert_eq!(json!(missing(&view)), json!([gone, gone, gone, null]), "the laptop is gone");
+    for rule in view["networks"][0]["rules"].as_array_mut().unwrap() {
+        rule.as_object_mut().unwrap().remove("missing");
+    }
+    assert_eq!(view["networks"][0]["rules"], rules, "each rule as it was made");
+}
+
 /// The session modes a bot's agent lists from its next session on, the first the one it opens in.
 fn list_modes(host: &Host, bot: &str, ids: &[&str]) {
     let modes: Vec<Value> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();

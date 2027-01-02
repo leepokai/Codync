@@ -132,12 +132,12 @@ struct ThreadsTab: View {
     /// A thread's bot's chat, at the card `task` waits on when it needs the user.
     private func openChat(_ item: RosterItem, _ task: WorkTask) {
         if task.asksInChat { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
-        accounts.selection = item.ref
+        app.show(item.ref)
     }
 
     private func openDetails(_ item: RosterItem, on tab: DetailsTab = .details) {
         accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id, on: tab)
-        accounts.selection = item.ref
+        app.show(item.ref)
     }
 
     /// One grouping of the list's four, one at a time: unchecking it groups nothing.

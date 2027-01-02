@@ -148,7 +148,7 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
         val density = remember(look, configuration) {
             val phone = Configuration(configuration)
             phone.densityDpi = phone.densityDpi * WIDTH / look.width
-            phone.fontScale = look.scale
+            phone.fontScale = configuration.fontScale * look.scale
             Density(context.createConfigurationContext(phone))
         }
         val phrases = remember(look) { AppLanguageStore.phrases(context, look.language) }

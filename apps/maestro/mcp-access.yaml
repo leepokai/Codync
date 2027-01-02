@@ -24,17 +24,7 @@ onFlowComplete:
       visible: "Skip"
     commands:
       - tapOn: "Skip"
-# The bot list's filter button (top right; named Computers and how many are connected) opens a menu that leads there.
-- runFlow:
-    when:
-      notVisible: "Manage computers"
-    commands:
-      - tapOn: "Computers, .*Filter conversations"
-- runFlow:
-    when:
-      visible: "Manage computers"
-    commands:
-      - tapOn: "Manage computers"
+- runFlow: subflows/computers.yaml
 - scrollUntilVisible:
     element: "MCP access"
     direction: DOWN

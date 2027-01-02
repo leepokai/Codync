@@ -1,26 +1,10 @@
 ---
-description: Read when changing the rows of the phones' bot or thread list, their row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top right of a thread, how a link closes an open chat, what the Account sheet holds, or when a page opens empty on iPhone.
+description: Read when changing the phones' row of tabs, the drawer with the bot list (its swipe, its bar), what the Bots tab opens on, what stands at the top right of a thread, what the Account sheet holds (Settings, Computers), or when a page opens empty on iPhone. The bot list's rows and the More tab have pages of their own.
 ---
 
 # Phone navigation
 
 How the iPhone and Android apps are moved around in, one section for each part as it is built. What comes next: [the plan](../../plans/phone-navigation.md).
-
-## The bot list
-
-What the Bots tab opens on. A row says who is there, and more only while there is something to know: the chat behind it has the rest. Code: `BotListView.swift`, `BotRow.swift` and `DrawerRow.swift` on iPhone, `RosterList.kt` and `DrawerRow.kt` on Android, the last named for the drawer the list moves into.
-
-- **A row** is a mark of 34, the name (a pinned bot's pin before it) and sometimes a second line, the most pressing thing first: the bot needs the user (amber, behind its moving mark), it works or [has work](../../features/work/in-the-apps.md#every-bots-work), its last turn failed (the chat's last message in danger ink, the user's own where the agent said nothing), or its chat has no message yet (its agent and folder, or how many bots a group has). A chat that only has messages has no second line, and no bot's row says a time. The name is semibold where there is a [dot](../notification-dots.md). The ground under a held row stands 8 from the edge, with corner `m` (`l` on Android); at the accessibility text sizes the words wrap.
-- **A pinned workflow's row** says where it runs and its short id, then how its run stands or its last one went and when. It ends in an arrow, since it opens a page. While its run waits for the user it has the amber dot, and the words that say the same are hidden from VoiceOver and TalkBack, or they would say it twice.
-- **Pinned** comes first: the workflows of every shown computer, then their bots, each computer's in its own order. They stay in sight while their computer is folded, whose dot then speaks for its other bots. The bots right under this section have the **Bots** label when they have no heading of their own, or they would read as pinned too.
-- **A computer's heading** has the symbol of its route at the end, Wi-Fi or a cloud, and words only while it isn't simply online (*Connecting…*, *Offline*, *Updating…*): the symbol says that, and VoiceOver and TalkBack say *Online*. While it can't be reached its bots and pinned workflows are faint too: what they say was last known before. One that is asleep or updating only says so.
-- **Before there is a bot** it offers to make the first one, or leads to Computers. While a computer it shows still sends its bots it only shows that it loads (`awaitsBots`): nobody knows yet that there is none. One left out of the list isn't waited for. Neither is one that can't be reached, also while it is tried again, or the list would come and go with every attempt. With several computers, *No bots yet* stands by the same rule under the heading of each one without bots.
-- **A question about a bot** (Delete, New session) is asked at its row (`RowQuestions`): iOS points the card at the view that asks, and for the whole list that arrow pointed at nothing. Android asks at the bottom of the screen, as it does everywhere (`ConfirmationDialog`).
-- **The thread list** on the Threads tab ([what its rows show](../ui-conventions.md#desktop-conversation-details)) has the same margins and headings, and a title is semibold where there is a dot. Code: `ThreadList.swift`; `ThreadListLines.kt`, which says line by line what the list shows, and `ThreadsView.kt`.
-- **Known gaps:**
-  - VoiceOver reads a bot's name and its dot, not the line under the name, so not that it works or failed: the row's own label stands for all that is in it. TalkBack wasn't tried.
-  - With several computers a pinned row doesn't show which one it is on. A bot's spoken name says it; a workflow of no project reads *This computer*, whichever it is.
-  - A computer whose copy on the phone starts over while the list is open (`mirror_started_over`) says *No bots yet* until its bots are back, some 50 ms on a simulator. On iPhone only another host database does that, on Android also a host whose revision went back.
 
 ## The row of tabs
 
@@ -28,50 +12,56 @@ What the Bots tab opens on. A row says who is there, and more only while there i
 
 - **Size.** Three places of 86 by 52, wider and higher than what is drawn so a thumb finds them. Each has a ground of 64 by 40, a capsule in `fieldStrong` that slides to the chosen tab (with less motion it is there at once). The ground ends 26 from the bottom of an iPhone's screen, 14 where the phone keeps nothing free there; on Android 6 above the gesture handle or the three buttons.
 - **Symbols.** `bot` at 26, `checklist` at 20, `circle.grid.2x2` at 21 on iPhone; on Android each in a box of 26, which draws them as large. Material has no four circles: Android's are our own drawables, in the lines of the bot mark. Secondary ink; the chosen one in the text's ink, bolder or filled. They keep their size at large text sizes, as a system bar's do: on iPhone touch and hold shows the tab large with its name.
-- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color.
-- **Room.** A page scrolls clear of the row and of the fade over it (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row, on More's first page over [its search box](phone-more.md).
-- **It gives way**, sliding down and fading (only fading with less motion), under a chat or a thread, which have their own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
-- **A tap on the tab in front** goes back to its first page; there already, to the start of its list.
+- **Its [dot](../notification-dots.md)** is 9 across in a ring of the page's color. The tab in front has none: its page shows what it would say. On More the Bots tab speaks only for the bot it shows, since the drawer's button there speaks for the others.
+- **Room.** A page scrolls clear of the row and of the fade over it (`overTabRow` on iPhone, put on every page of a stack, also on one another page pushes: on the stack itself it gives its pages no room; `barSpace` on Android). The page's own color stands behind the row and the 32 above it fade into that, so nothing runs under an icon: a wash and no blur, since it is drawn with every step of a scroll. A request for access that still waits stands right over the row, on Bots over the message box, on More's first page over [its search box](phone-more.md), and in the open drawer under its list.
+- **It gives way**, sliding down and fading (only fading with less motion), under a page opened from the chat and under a thread, which have their own way back at the top, and while a keyboard is up. The pages behind the four cards keep it.
+- **A tap on the tab in front** goes back to its first page; there already, to the start of its list, or to the chat's newest message.
 - **On an iPad** the system's bar of tabs stays where it is, along the top with the tabs' names and dots, and there is no row at the bottom (`horizontalSizeClass` is `regular`; a narrow window beside another app has the row, as a phone). It gives way as the row does, but not to a keyboard.
 - **An iPhone never gets that bar.** A large one held sideways, which only the screen viewer allows, would count as wide too: `CodyncApp.swift` keeps every iPhone `compact`.
 - VoiceOver and TalkBack read a tab bar: each tab's name, whether it is chosen, and what its dot means.
 
-## The Account sheet
-
-The avatar at the top left of every tab's first page opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, each with the system's Back. **State** (behind **Show status**) and **Usage** (behind **Usage limits**) stay sheets of their own over Settings, each with its Close.
-
-A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.replaceSheets`): it would open under them. A sheet still on its way up arrives before that, since iOS never draws a page pushed under it meanwhile.
-
-## More
-
-The third tab holds what a computer has beside its bots, on four cards: [its own page](phone-more.md).
-
 ## The drawer
 
-A list lies under the page at its left. A swipe to the right on the page moves it aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of what the drawer lists beside what the page shows. Code: `Drawer` says where the page stands, `DrawerStage` draws both and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app). No screen has one yet: the bot list moves into it with the plan's part *Bots opens on the last chat*, and until then only its tests open it.
+The bot list lies under the page at its left, on **Bots** and **More**. A swipe to the right anywhere on the tab's first page moves the page aside, and so does the button at its top left (`DrawerButton`), two lines with the [dot](../notification-dots.md) of the bots the tab doesn't show. Code: `Drawer` says where the page stands, `DrawerStage` draws both and `DrawerSwipe` hears the finger (`Drawer/` in `CodyncUI` on iPhone, files of the same names in the Android app).
 
 - **The page** moves as a whole, round at its left corners (50, close to the phone's own) under a veil of `fieldStrong` that comes with it: no shadow, which would be drawn again at every step. The drawer is 354 wide, or 44 less than a narrow screen: a tap on what is left of the page closes it.
 - **The swipe** counts once it is clearly more across than down (1.15 times), and is judged by where it would come to rest (its place plus 0.42 of its speed), never by a speed it must reach. Past its end the page gives only a little. A finger takes over a page on its way, and the spring that ends a swipe (0.36 s, no bounce) starts at the finger's speed. Once some of the drawer shows, a swipe either way moves the page, also one that begins on the list.
 - **Whose a swipe is.** A table or a block of code scrolled along takes it until it is back at its start; on iPhone one that begins within 24 points of the screen's edge is the drawer's all the same. What else moves sideways under a finger says so with `keepsSwipes()`, as a sound's bar does. Words being edited keep theirs, as a system slider does on iPhone. Over a tab's first page a swipe is Back. On Android both edges of the screen are the system's own Back (with its three buttons they are the drawer's too), a finger that rests as long as touch and hold lifts what is under it instead, and what scrolls sideways uses `scrollsAcross`, which a lint rule asks for. Known gap on Android: only `PlainTextField` and the message box keep a swipe on words being edited, so the fields of a chat's request card (`PlainInput`) don't.
-- **Rows stay where they are while it is open** (`HeldRows`): a new message or another status changes what a row says, and its place at the next opening. What the user does (drag, pin, fold, filter, search) shows at once, and so does a row that comes or goes. Why: a finger lands a moment after the eye picked the row, and hit the one that slid under it.
-- **Its bar** (`DrawerHeader` on iPhone) has the account, the title over a line about the list, and its buttons on one glass. Ours: the system's bar drops the title in this width. A search (`SearchBox`) takes the bar's place, and the list the whole screen.
+- **The chat behind it isn't read while it is open** (`standsAside`, `LocalStandsAside` on Android): a reply that comes then keeps its dot until the page is back. Nor is a chat under the page opened over it, or one that another takes the place of.
+- **What a link, an alert or a shortcut opens** closes it, and with it what was opened from the list (an editor, a name being typed), which would stand over the page asked for.
+- **Its bar** (`DrawerHeader` on iPhone) has the account, the title over how the computers are connected, and the computers to show, Search and New on one glass. Ours: the system's bar drops the title in this width. A search (`SearchBox`) takes the bar's place, and the list the whole screen. On Android they are three round buttons of 44 with the title in the middle, and on a phone 320 wide the account is its picture alone: the title would be cut.
 - **What moves by itself rests while the drawer is closed** (`standsStill`, `LocalStandsStill` on Android): a list laid out under the page would go on drawing its avatars.
-- **Less motion and screen readers.** With less motion asked for the page changes places at once, and a finger still takes it along. VoiceOver and TalkBack read the open drawer or the page, never both; what is left of the page is one button, **Close**, and VoiceOver's escape gesture closes the drawer too.
-- **Back on Android** closes a menu, then a search in the drawer, then the drawer, then the page on top.
+- **Less motion and screen readers.** With less motion asked for the page changes places at once, and a finger still takes it along. VoiceOver and TalkBack read the open drawer or the page, never both, and the page only once it is back in its place; what is left of the page is one button, **Close**, and VoiceOver's escape gesture closes the drawer too.
+- **Back on Android** closes a menu, then a search in the drawer, then the drawer, then Find in the chat, then the page on top.
 
 `drawer_used` says what opened it and what closed it ([events](../../reference/analytics-events.md)).
+
+## The bot list
+
+What the drawer holds: what a row says and what it leaves out, in which order they stand and what the filter changes have [their own page](phone-bot-list.md).
+
+## Bots
+
+The tab shows a chat, not a list: the bot's used last (`lastBot`, kept for each account), or the list's first when there is none or its bot is gone. Two bots' own conversation is only read, so it never counts as the last chat. A computer the list shows that still sends its bots is waited for, since any of them may lead the list; one that can't be reached is not, also while it is tried again, or the page would come and go with every attempt. What a notification, a link, a widget or a shortcut opens takes its place there, and a page that stood over the chat closes. Where it is the chat that shows already, Android opens it anew at its newest message and closes its sheet, and the iPhone leaves it as it is: a new page would end a call. Before there is a bot it offers to make the first one, or shows the update a computer waits for.
+
+**What has to be known first** stands under the chat's title (`NoticesOverChat`), so nobody has to open the drawer for it, where it stands too: a newer version of this app, and every other shown computer that waits for an update. The chat's own computer says so in the message box's place, and that this app is the one too old is said once. They take 320 at most, more of them scroll, and they give way to a keyboard.
+
+**A computer removed from this phone** leaves *This computer was removed* where its chat was, with the button to the list, until another chat is chosen or another computer added. Why: that chat was taken away, and another bot's in its place would look like a mistake. The same computer added again brings its chat back; the next launch opens with the list's first.
+
+**A page over the chat** (one of its threads, or two bots' conversation) stays there while another tab is in front, and closes when something opens a bot's chat. On iPhone it closes then, never behind the other tab: iOS doesn't finish closing a page on a `NavigationStack` that isn't on the screen, and the next page opened on it is empty but for Back, however the two changes are ordered or animated (iOS 27.2; [what was tried](https://github.com/leepokai/Codync/pull/1954)). So another chat brings a stack of its own (`.id` in `BotsTab`), and `apps/maestro/thread-header.yaml` walks away from a covered chat and back to it. Expect the same of every other stack; Android has none: `NavStack` draws the pages from the app's state.
+
+**What was asked for once** ends with the chat it was asked in: a call from a shortcut that still waits for its computer is dropped once another chat or tab is in front. On iPhone a call ends with the page it is on, so the row of tabs gives way while one is on.
 
 ## A thread's page
 
 What can be seen of a thread stays in sight at its top right, on every phone and wherever the page was opened: its pull request's state on a glass button of its own, then one glass capsule with its plan, **Try again**, its account's usage as a ring, and **⋯**, each only where the thread has it. None of them moves into ⋯ or over the message box: of what a thread has open, only its bot's browser stands there. The title takes the room they leave; an iPhone whose bar has none for it shows it on a line of its own under the bar ([the title on the phones](../../features/work/in-the-apps.md#a-threads-page)). There is no ＋ among them: [a new thread](new-thread.md) starts from the list. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which of its rows a place leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
 
-## Leaving a chat by a link
+## The Account sheet
 
-A notification, a link or a widget can show another tab while a chat is open: More (a workflow, `codync://plugins`) or Threads (a thread's notification). Both phones close the chat as they show that tab.
+The avatar in the drawer's bar, and on Threads at the top left, opens it: **Settings**, **Computers** and **Scan a computer's code** in one group, then who is signed in, the other accounts, and **Sign out** and **Delete account**. Settings (this phone's own) and Computer management (each computer's, behind **Computers**) are pages pushed in the sheet, each with the system's Back. **State** (behind **Show status**) and **Usage** (behind **Usage limits**) stay sheets of their own over Settings, each with its Close.
 
-On iPhone the chat is a page on the Bots tab's `NavigationStack`, and iOS never finishes closing a page on a stack that is no longer on the screen: the next chat opened there was empty but for Back, however the two changes were ordered or animated (iOS 27.2; [what was tried](https://github.com/leepokai/Codync/pull/1954)). So `RootView` gives the tab a new stack (`botsStack`) each time its chat closes behind another tab. A chat that closes with the Bots tab in front, by Back or because its bot was deleted, keeps the stack. `apps/maestro/thread-header.yaml` walks this with Extensions' link. Expect the same of any other stack that has a page closed behind another tab (not tried). Android has no such stack: `NavStack` draws the chat from the app's state.
+A list's filter menu (**Manage computers**), `codync://computers` and `codync://usage` open Computer management and Usage as sheets of their own, over the tab in front, which stays as it was. What a link, an alert, a widget or a shortcut opens on a tab closes these sheets first (`AppStore.replaceSheets`): it would open under them. A sheet still on its way up arrives before that, since iOS never draws a page pushed under it meanwhile. What a page itself had open over the screen (a bot's details, a picture, a question) closes as another tab comes in front of it, and what a row of the drawer's list opened closes with the drawer (`standsBehind`).
 
-Known limits, both on iPhone:
+## More
 
-- **The Bots list starts over** with its stack: it is at its top, and its search is closed. After Back both are as they were, and on Android after a link too (read in the code).
-- **An iPad's bar of tabs may stay over a chat** that opens about 0.2 s after Extensions' link: the system's bar did on iPhones, while they had it, from the second time on that a link led away. Not tried on an iPad; the app's own row doesn't stay (3 of 3 on a simulator). A flow can be that quick, a person can't.
+The third tab holds what a computer has beside its bots, on four cards: [its own page](phone-more.md).

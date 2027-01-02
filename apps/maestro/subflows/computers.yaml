@@ -1,0 +1,6 @@
+# Opens Computers from the bot list's filter button (named Computers and how many are connected), in the drawer's bar.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow: open-drawer.yaml
+- tapOn: "Computers, .*Filter conversations"
+- tapOn: "Manage computers"

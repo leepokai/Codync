@@ -6,7 +6,7 @@ import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import com.codync.android.AccountContext
 import com.codync.android.LinkPage
-import com.codync.android.core.BotDestination
+import com.codync.android.openBot
 import com.codync.android.openPage
 import org.junit.After
 import org.junit.Before
@@ -49,7 +49,7 @@ abstract class Screens {
     }
 
     internal fun StoryApp.chat(bot: String) {
-        accounts.openBot(BotDestination("local", computers[0].id, bot))
+        requireNotNull(accounts.store(computers[0].id)).openBot(bot)
         settle()
     }
 
@@ -58,8 +58,12 @@ abstract class Screens {
         settle()
     }
 
+    /** The bot list, beside the chat the app starts on. */
+    internal fun StoryApp.openList() = tap("Bot list")
+
     /** Settings, a page of the Account sheet: Back leaves it, and then the sheet. */
     internal fun StoryApp.openSettings() {
+        openList()
         tap("Account")
         tap("Settings")
     }

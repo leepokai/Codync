@@ -64,8 +64,7 @@ tags:
     timeout: 100000
 # Setup hands over to the main screens here: a sheet opened while that settles closes again (CI, 2026-12-12).
 - waitForAnimationToEnd
-- tapOn: "Computers, .*Filter conversations"
-- tapOn: "Manage computers"
+- runFlow: subflows/computers.yaml
 # On a Mac not set up for computer use, the two rows that say so put this one below the iPhone's screen (GitHub's Macs
 # since 2026-12-19); a long computer name pushes it further down.
 - scrollUntilVisible:

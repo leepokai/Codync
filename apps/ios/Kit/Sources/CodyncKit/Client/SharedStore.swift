@@ -49,7 +49,7 @@ public enum SharedStore {
             self.suite = suite
         }
 
-        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "lastNewThread", "composerDrafts", "composerDraftFiles",
+        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "lastBot", "lastNewThread", "composerDrafts", "composerDraftFiles",
                                         "computerOrder", "shortcutLeadComputer", "shareRecipients"]
         /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
@@ -136,6 +136,16 @@ public enum SharedStore {
         public var lastComputerId: ComputerID? {
             get { defaults.string(forKey: key("lastComputerId")) }
             nonmutating set { defaults.set(newValue, forKey: key("lastComputerId")) }
+        }
+
+        /// The bot whose chat the Bots tab showed last. Without its account: the pairings of a signed-out phone move into one
+        /// as they are (`adopt(from:)`).
+        public var lastBot: BotReference? {
+            get {
+                let place = defaults.string(forKey: key("lastBot"))?.split(separator: "/", maxSplits: 1).map(String.init) ?? []
+                return place.count == 2 ? BotReference(accountId: accountID, computerId: place[0], botId: place[1]) : nil
+            }
+            nonmutating set { defaults.set(newValue.map { "\($0.computerId)/\($0.botId)" }, forKey: key("lastBot")) }
         }
 
         /// Who the last thread started here was with and where it works, for the next one to start from.

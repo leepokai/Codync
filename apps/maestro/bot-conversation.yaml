@@ -70,4 +70,4 @@ onFlowComplete:
     visible: ${output.receiver}
     timeout: 15000
 - assertNotVisible: ".*⇄.*"
-- tapOn: "(Close|Cancel)"
+- tapOn: "(Close search|Cancel)"

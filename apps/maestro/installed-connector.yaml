@@ -12,7 +12,7 @@ tags:
 - runFlow:
     file: subflows/open-link.yaml
     env:
-      FROM: ".*Filter conversations.*"
+      FROM: "Bots.*"
       LINK: codync-dev://plugins
       EXPECT: "Credentials"
 - tapOn: "Connectors & skills"

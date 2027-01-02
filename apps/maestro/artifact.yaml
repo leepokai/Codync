@@ -119,8 +119,17 @@ onFlowComplete:
 - extendedWaitUntil:
     notVisible: "Collapse"
     timeout: 10000
-- assertVisible: "Message about “Bottom report”"
-- tapOn: "Close.*"
+# A link's page comes in front of the artifact, which is closed when its chat is back.
+- runFlow:
+    file: subflows/open-link.yaml
+    env:
+      FROM: "Message about “Bottom report”"
+      LINK: codync-dev://plugins
+      EXPECT: "Credentials"
+- assertNotVisible: "Message about “Bottom report”"
+- tapOn:
+    id: "tab-bots"
 - extendedWaitUntil:
     visible: "Add a chart"
     timeout: 10000
+- assertNotVisible: "Message about “Bottom report”"

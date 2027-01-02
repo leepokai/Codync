@@ -63,9 +63,9 @@ class LiveRoutingTest {
                         assertNull(accounts.state.value.account.userId)
                         assertNull(accounts.state.value.error)
                         suspend fun reject(uri: Uri, message: String) {
-                            instrumentation.runOnMainSync { accounts.openBot(null); accounts.clearError(); accounts.openLink(uri) }
+                            instrumentation.runOnMainSync { accounts.clearError(); accounts.openLink(uri) }
                             withTimeout(15_000) { accounts.state.first { it.error?.contains(message) == true } }
-                            assertNull(store.state.value.selectedBot)
+                            assertEquals("The chat before it stays", bot, store.state.value.selectedBot)
                             assertEquals("local", accounts.state.value.contextId)
                             assertNull(accounts.state.value.account.userId)
                         }
@@ -75,6 +75,7 @@ class LiveRoutingTest {
                         reject(Uri.parse(link().toString() + "&scope=local"), "invalid destination")
                         val parent = saved.getValue("parent").jsonPrimitive.content
                         // Usage opens from Settings, a page of the Account sheet.
+                        compose.openBotList()
                         compose.onNodeWithContentDescription("Account").performClick()
                         compose.onNodeWithText("Settings").performClick()
                         compose.onNodeWithText("Usage limits").performClick()

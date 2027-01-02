@@ -56,7 +56,7 @@ impl Failing<'_> {
         let profile = self.profile();
         let usage_resets = rest::reset_time(&self.hub.usage.locked(), backend, profile.as_deref(), family, now);
         let resets = reason::resets_at(error, now).or(usage_resets);
-        let rest = rest::record(&self.hub.store, &key, reason, now, resets)?;
+        let rest = rest::record_for(&self.hub.store, &key, reason, now, resets, family)?;
         super::tell_bots(self.hub, &key);
         if rest.flapped {
             crate::analytics::fallback_flapped(self.hub, backend, reason);

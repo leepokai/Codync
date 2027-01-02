@@ -34,7 +34,7 @@ pub fn record_model(
 ) -> Option<Rest> {
     let key = key(login, model);
     let (wait, failures) = wait(store.kv_get_json(&key), login, reason, now, resets_at)?;
-    let rest = Rest { until: now + wait, reason, failures, since: now, flapped: false };
+    let rest = Rest { until: now + wait, reason, failures, since: now, flapped: false, family: None };
     save(store, &key, &rest);
     Some(rest)
 }

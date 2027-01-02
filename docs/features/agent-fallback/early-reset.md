@@ -20,7 +20,8 @@ One window has to be read twice:
 The rest is then over at that moment, as if its time had come: the bots on that login show it, the next turn goes back
 to it, and failing again within 10 minutes makes the next rest longer (`rest/flap.rs`). A model's own rest (Claude Code's
 weekly Opus limit) ends the same way by that model's window, and so does a login that rested for one model's week because
-no other model was left.
+no other model was left. The rest records that model family directly. Two models can reset at the same time,
+and the time in a refusal can differ from the time in the usage reading or be missing.
 
 ## What doesn't end one
 

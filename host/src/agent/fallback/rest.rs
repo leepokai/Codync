@@ -56,6 +56,9 @@ pub struct Rest {
     /// It failed again right after its last rest ended, so this one is at least twice that long.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flapped: bool,
+    /// The model whose own weekly window can hold this login alongside the shared limits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    family: Option<Family>,
 }
 
 const PREFIX: &str = "rest.";
@@ -82,12 +85,24 @@ pub fn get(store: &Store, login: &str, now: i64) -> Option<Rest> {
     saved(store, login).filter(|rest| rest.until > now)
 }
 
+#[cfg(test)]
+pub fn record(store: &Store, login: &str, reason: Reason, now: i64, resets_at: Option<i64>) -> Option<Rest> {
+    record_for(store, login, reason, now, resets_at, None)
+}
+
 /// Records that `login` couldn't answer for `reason` at `now`. `resets_at`: when its usage limit resets, if it
 /// said. A model the agent lacks is the bot's setup, not the agent's, so it doesn't rest the agent.
-pub fn record(store: &Store, login: &str, reason: Reason, now: i64, resets_at: Option<i64>) -> Option<Rest> {
+pub fn record_for(
+    store: &Store,
+    login: &str,
+    reason: Reason,
+    now: i64,
+    resets_at: Option<i64>,
+    family: Option<Family>,
+) -> Option<Rest> {
     let (wait, failures) = wait(saved(store, login), login, reason, now, resets_at)?;
     let (wait, flapped) = flap::lengthen(store, login, now, wait);
-    let rest = Rest { until: now + wait, reason, failures, since: now, flapped };
+    let rest = Rest { until: now + wait, reason, failures, since: now, flapped, family };
     save(store, &key(login), &rest);
     Some(rest)
 }
@@ -121,7 +136,8 @@ fn save(store: &Store, key: &str, value: &impl Serialize) {
 pub fn retime(store: &Store, usage: &Usage, now: i64) -> Vec<String> {
     let mut changed = Vec::new();
     for (login, mut rest) in all(store).filter(|(_, r)| r.until > now && r.reason == Reason::UsageLimit) {
-        let Some(resets) = reset_time(usage, login::backend_of(&login), login::login_profile(&login), None, now) else {
+        let Some(resets) = reset_time(usage, login::backend_of(&login), login::login_profile(&login), rest.family, now)
+        else {
             continue;
         };
         if resets != rest.until {
@@ -220,14 +236,8 @@ mod tests {
         record(&store, "claude", Reason::Overloaded, now - 10_000, None);
         record(&store, "gemini", Reason::NotStarting, now - MINUTE, None);
         record(&store, "codex", Reason::UsageLimit, now - MINUTE, Some(now + 60 * MINUTE));
-        let long_before = Rest {
-            until: now + MINUTE,
-            reason: Reason::Overloaded,
-            failures: 4,
-            since: now - 50 * MINUTE,
-            flapped: false,
-        };
-        save(&store, &key("qwen"), &long_before);
+        let old = record(&store, "qwen", Reason::Overloaded, now - 50 * MINUTE, None).expect("rests");
+        save(&store, &key("qwen"), &Rest { until: now + MINUTE, failures: 4, ..old });
         for (model, reason) in [
             ("gateway/glm", Reason::Overloaded),
             ("gateway/qwen", Reason::Overloaded),

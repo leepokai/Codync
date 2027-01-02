@@ -44,7 +44,8 @@ impl Check<'_> {
         let mut ended = Vec::new();
         for (login, rest) in all(store).filter(|(login, _)| self.is_of(login)) {
             // One model's window counts when the login rests until it resets: no other model was left to try.
-            let holds = |w: &Window| !is_scoped(&w.id) || w.resets_at == Some(rest.until);
+            let own = rest.family.and_then(Family::scoped_window);
+            let holds = |w: &Window| !is_scoped(&w.id) || Some(w.id.as_str()) == own;
             if self.ends(store, &key(&login), rest, holds, now) {
                 ended.push(login);
             }
@@ -186,10 +187,29 @@ mod tests {
         assert_eq!(model_resting(&store, "claude", "opus", 2 * DAY), None);
 
         // Sonnet has no model after it to go on with, so its week rests the login.
-        record(&store, "claude", Reason::UsageLimit, HIT, Some(NAMED)).expect("rests");
-        let before =
-            [Window::new("seven_day_opus", "Weekly", 100.0, Some(NAMED - DAY)), window("seven_day_sonnet", 100.0)];
-        let sonnet_back = [before[0].clone(), window("seven_day_sonnet", 0.0)];
-        assert_eq!(check(&store, "claude", 2 * DAY, &sonnet_back, &before), ["claude"]);
+        for reset in [Some(NAMED), Some(NAMED - 60_000), None] {
+            super::super::record_for(&store, "claude", Reason::UsageLimit, HIT, Some(NAMED), Some(Family::Sonnet))
+                .expect("rests");
+            let opus = window("seven_day_opus", 100.0);
+            let sonnet = Window::new("seven_day_sonnet", "Weekly", 100.0, reset);
+            let before = [opus.clone(), sonnet.clone()];
+            let opus_back = [window("seven_day_opus", 0.0), sonnet];
+            assert_eq!(check(&store, "claude", HIT + 1, &opus_back, &before), [] as [&str; 0]);
+            let sonnet_back = [opus, window("seven_day_sonnet", 0.0)];
+            assert_eq!(check(&store, "claude", 2 * DAY, &sonnet_back, &[]), ["claude"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_manual_return_counts_as_missed_only_while_resting_with_room() {
+        use crate::agent::fallback::rests_with_room;
+        let hub = crate::chat::calls::context::tests::hub();
+        let bot = serde_json::from_value(serde_json::json!({"id":"b", "name":"b", "backend":"claude"})).unwrap();
+        hub.claude_usage_for_test(10.0);
+        assert!(!rests_with_room(&hub, &bot));
+        record(&hub.store, "claude", Reason::UsageLimit, crate::store::now_ms(), None).expect("rests");
+        assert!(rests_with_room(&hub, &bot));
+        hub.claude_usage_for_test(100.0);
+        assert!(!rests_with_room(&hub, &bot));
     }
 }

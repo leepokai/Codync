@@ -348,7 +348,7 @@ impl Actor {
                 rest::note_return(&self.hub.store, &login, now);
                 return step;
             };
-            rest::record(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets));
+            rest::record_for(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets), family);
             fallback::tell_bots(&self.hub, &login);
         }
         fallback::earliest_step(&self.hub.store, &self.base, now, |key| self.passed(key, now)).unwrap_or(0)

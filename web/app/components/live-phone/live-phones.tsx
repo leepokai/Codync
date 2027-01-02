@@ -5,7 +5,7 @@ import { motion, MotionConfig } from "framer-motion";
 import Phone from "../phone";
 import { approvalReply, initialChats, scriptedReply, type Chat, type Entry } from "./data";
 import { ease } from "../motion";
-import { DRAWER, fieldStrong, Roster, SCREEN, StatusBar, Thread } from "./screens";
+import { DRAWER, fieldStrong, HomeIndicator, Roster, SCREEN, StatusBar, Thread } from "./screens";
 
 /** Motion.drawer: the page moving off the bot list and back over it. */
 const aside = { type: "spring", duration: 0.36, bounce: 0 } as const;
@@ -28,6 +28,8 @@ function Screen({ children, label }: { children: React.ReactNode; label: string 
         style={{ width: SCREEN.w, height: SCREEN.h, transform: `scale(${scale})`, transformOrigin: "0 0", visibility: scale ? "visible" : "hidden" }}
       >
         {children}
+        <StatusBar />
+        <HomeIndicator />
       </div>
     </section>
   );
@@ -35,9 +37,21 @@ function Screen({ children, label }: { children: React.ReactNode; label: string 
 
 /** Drawer.swift: the bot list lies under the chat at its left, which moves aside as a whole under a veil. */
 function Stage({ list, page, open, close }: { list: React.ReactNode; page: React.ReactNode; open: boolean; close?: () => void }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const drawer = useRef<HTMLDivElement>(null);
+  const chat = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(open);
+  // What had the keyboard's focus turns inert: it goes to the side that shows now, unless it is elsewhere on the page.
+  useLayoutEffect(() => {
+    if (wasOpen.current === open) return;
+    wasOpen.current = open;
+    const at = document.activeElement;
+    if (at && at !== document.body && !stage.current?.contains(at)) return;
+    (open ? drawer : chat).current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [open]);
   return (
-    <div className="absolute inset-0 overflow-hidden bg-white">
-      <motion.div inert={!open} className="absolute inset-y-0 left-0" style={{ width: DRAWER }} initial={false} animate={{ x: open ? 0 : -34 }} transition={aside}>
+    <div ref={stage} className="absolute inset-0 overflow-hidden bg-white">
+      <motion.div ref={drawer} inert={!open} className="absolute inset-y-0 left-0" style={{ width: DRAWER }} initial={false} animate={{ x: open ? 0 : -34 }} transition={aside}>
         {list}
       </motion.div>
       <motion.div
@@ -46,7 +60,7 @@ function Stage({ list, page, open, close }: { list: React.ReactNode; page: React
         animate={{ x: open ? DRAWER : 0 }}
         transition={aside}
       >
-        <div inert={open} className="absolute inset-0">
+        <div ref={chat} inert={open} className="absolute inset-0">
           {page}
         </div>
         <motion.button
@@ -183,7 +197,6 @@ export default function LivePhones() {
           <Screen label="Codync iPhone app demo: bot list">
             {/* Rows tapped here open their chat in the front phone. */}
             <Stage list={list} page={page} open />
-            <StatusBar />
           </Screen>
         </Phone>
       </motion.div>
@@ -191,7 +204,6 @@ export default function LivePhones() {
         <Phone>
           <Screen label="Codync iPhone app demo: chat">
             <Stage list={list} page={page} open={open} close={() => setOpen(false)} />
-            <StatusBar />
           </Screen>
         </Phone>
       </motion.div>

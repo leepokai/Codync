@@ -20,7 +20,7 @@ fn only_a_compact_the_agent_runs_is_the_users_compaction() {
 #[cfg(unix)]
 mod conditions {
     use crate::agent::bot::queue::turbo_tests::{
-        a_rebase_can_come, caches, left, left_compacted, lists_compact, opens, prompts, rested, run_turn,
+        a_rebase_can_come, caches, hears, left, left_compacted, lists_compact, opens, prompts, rested, run_turn,
         wait_for_prompts,
     };
     use crate::agent::bot::test_support::{SID, TurboFixture};
@@ -87,26 +87,33 @@ mod conditions {
     }
 
     #[tokio::test]
-    async fn a_change_that_waited_never_ends_the_work_its_agent_still_runs() {
+    async fn a_change_that_waited_ends_neither_the_work_its_agent_runs_nor_its_report_once_that_ended() {
         let mut fixture = chat("waited-work").await;
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         let (hub, id, opened) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone(), process(&fixture));
         let build = BackgroundTask {
             id: "build".into(),
             kind: BackgroundKind::Shell,
-            name: "npm run dev".into(),
+            name: "npm run build".into(),
             activity: None,
             started_at: 0,
         };
         hub.set_runtime(&id, |r| r.background = vec![build]);
         changed(&mut fixture.actor, 61);
         run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
-        assert_eq!(process(&fixture), opened, "the dev server goes on");
+        assert_eq!(process(&fixture), opened, "the build goes on");
         assert!(fixture.actor.settings_waiting);
 
-        hub.set_runtime(&id, |r| r.background.clear());
         changed(&mut fixture.actor, 61);
+        let ended = json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "build", "state": "completed"});
+        hears(&mut fixture.actor, ended).await;
         run_turn(&mut fixture, "third", &done_tx, &mut done_rx).await;
+        assert_eq!(process(&fixture), opened, "a message came before its agent began to tell how it ended");
+        assert!(fixture.actor.settings_waiting);
+
+        fixture.actor.own_turn_due = None;
+        changed(&mut fixture.actor, 61);
+        run_turn(&mut fixture, "fourth", &done_tx, &mut done_rx).await;
         assert_ne!(process(&fixture), opened, "with nothing left to end, it comes");
     }
 

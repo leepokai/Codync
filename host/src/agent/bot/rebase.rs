@@ -195,9 +195,9 @@ impl Actor {
         }
     }
 
-    /// Whether the agent runs work detached, or is about to answer work that just ended, which the rebase's stop would
-    /// end; asked only once nothing else holds it.
-    async fn runs_detached(&self) -> bool {
+    /// Whether the agent runs work detached, or is about to answer work that just ended, which a stop would end: a
+    /// rebase's, asked only once nothing else holds it, or a restart's that can wait (`restart_when_free`).
+    pub(super) async fn runs_detached(&self) -> bool {
         match &self.conn {
             _ if self.runs_in_background() || self.owes_own_turn() => true,
             Some(conn) => super::background_work::background_work(&conn.acp).await,

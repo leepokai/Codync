@@ -400,10 +400,11 @@ impl Actor {
         // its next new session gets the new tools.
         let stale = std::mem::take(&mut self.restart_before_turn);
         let when_free = self.restart_when_free.take();
-        // What waited for the cache to go comes the same way, but never at the price of work the agent still runs.
+        // What waited for the cache to go comes the same way, but never at the price of work the agent still runs, or
+        // of what it is about to say of work that just ended.
         let restarts = stale || when_free.is_some() || self.brings_what_waited(slot).await;
-        if let Some(conn) = self.conn.as_ref().filter(|c| restarts && c.sessions.reopen().is_some()) {
-            if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
+        if restarts && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some()) {
+            if !stale && self.runs_detached().await {
                 self.restart_when_free = when_free;
             } else {
                 self.kill_agent().await;

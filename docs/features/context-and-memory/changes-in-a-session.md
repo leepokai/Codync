@@ -57,7 +57,7 @@ What waits comes once the cache that holds the session as it opened isn't surely
 | Nothing says when it goes | It doesn't wait: it comes now |
 
 - **Where it may wait** (`Actor::changes_wait`): in a bot's own chat with *Compact while idle* on, on an agent that can reopen its session or has no compact command. In a thread or group chat only a tool waits, until the cache is certainly gone, an unknown time counting as still there (`Actor::tools_wait`). Anywhere else it comes now. Turning *Compact while idle* off brings what waited with the next turn (`apply_stranded`).
-- **Not while the agent runs work of its own** in the background, which the stop would end: then with the first turn after that.
+- **Not while the agent runs work of its own** in the background, or is about to begin a turn about some that just ended (`Actor::runs_detached`): the stop would end either. Then it comes the next time the cache has gone.
 - **Sooner** with any rebase, and a setting with any start of the agent.
 - **Two still come only by a rebase** (`Actor::only_rebased`), whatever the chat's size, shortly before the cache goes or after:
   - anything that waits on an agent that can't reopen its session and has no compact command, as a new session with a recap. No agent in the catalog is one;

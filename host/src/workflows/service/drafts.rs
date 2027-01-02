@@ -45,7 +45,7 @@ BEGIN DELETE FROM workflow_drafts WHERE id=OLD.id; END;",
             tx.execute("INSERT INTO workflow_drafts VALUES(?1,?2,?3)", params![id, ticket, digest])?;
             Ok(())
         })?;
-        answer["draftTicket"] = json!(ticket);
+        answer["draftTicket"] = Value::String(ticket);
         self.changed();
         emit(hub, "graph", &id, &json!({}));
         Ok(answer)

@@ -112,6 +112,7 @@ struct TabRow: View {
     }
 
     private func letGo() {
+        touch.ended()
         guard held != nil else { return }
         withAnimation(Motion.reduced(Motion.lensBack, reduceMotion)) { held = nil }
     }

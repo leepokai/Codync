@@ -38,7 +38,7 @@ An agent taking over can make the first correct move with minimal reading, even 
 | Build a host view of the receiving session and authorized source ranges, compare in tests | built | #1999 |
 | Expose scoped read-only sections with provenance and test revocation | built | #2000 |
 | Use the view for manual and automatic switches, returns and interrupted attempts | built | #2003 |
-| Verify derived sessions, recovery and cancellation | open | |
+| Verify derived sessions, recovery and cancellation | built | #2019 |
 | Integrate rollover and verify all consumers together | open | |
 
 ### Reproduce the baseline

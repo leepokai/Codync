@@ -21,6 +21,7 @@ The `codync-host` level (`host/tests/network_e2e.rs`) is covered at the end.
 - [Level 2: a Mac daemon and a VM daemon](#level-2-a-mac-daemon-and-a-vm-daemon)
 - [Things to check](#things-to-check)
 - [Host-level end to end (optional)](#host-level-end-to-end-optional)
+- [A busy computer, by hand](#a-busy-computer-by-hand)
 - [Clean up](#clean-up)
 
 ## Set up the VM
@@ -137,6 +138,27 @@ cd ~/codync/host && cargo test -p codync-host --test network_e2e
 ```
 
 Building the whole host in the VM takes a long time the first run. Reuse `CARGO_TARGET_DIR`.
+
+## A busy computer, by hand
+
+A computer too busy to look at its clocks for a while must not take itself for just woken
+([waking up](../design/codync-network.md#how-two-computers-reach-each-other)). The crate's
+`a_computer_that_was_only_busy_still_gets_its_answer` blocks two computers in one process. On two real hosts of one
+network, each with its own `CODYNC_HOME` and port, have a bot of one run `sleep 16; echo finished` on the other
+(`remoteCall` with `remote_bash`, as in `host/tests/network_e2e.rs`), and stop one of the hosts meanwhile:
+
+```sh
+kill -STOP <pid>; sleep 20; kill -CONT <pid>
+```
+
+| Stopped for | What to expect |
+| --- | --- |
+| 20 seconds, either host | The command finishes, and neither log says `the computer woke up` |
+| 40 seconds, either host | `lost <computer> while the command ran`, as a connection ends after 30 seconds of silence; still no `woke up` |
+
+Walked so on one Mac on 2027-01-02, with the `private` connector. Sleep was only imitated, in one host's clocks: taken
+out of the one connections run by, as on macOS, or left in both, as on Windows. **Not yet verified**: a computer that
+really sleeps, and any Windows computer.
 
 ## Clean up
 

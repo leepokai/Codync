@@ -52,6 +52,14 @@ private final class Finger: UITouch {
 
     func close() { window.isHidden = true }
 
+    /// Has the keyboard once more: every page hears of each field and keyboard in the app, so one that waited has heard of
+    /// those of the tests that ran meanwhile.
+    func typeAgain() {
+        field.resignFirstResponder()
+        field.becomeFirstResponder()
+        keyboard(up: true)
+    }
+
     /// The keyboard comes up or goes below the screen, as iOS tells of it.
     func keyboard(up: Bool) {
         let screen = window.screen, height: CGFloat = up ? 300 : 0
@@ -143,10 +151,12 @@ private final class Finger: UITouch {
         }))
         defer { page.close() }
         page.field.frame.origin.y = 300
+        /// In the title's row, where the buttons are: the bar can keep the room of a large title under it, without one.
         func heard(at x: (CGRect) -> CGFloat) -> [KeyboardGesture]? {
-            guard let bar = page.window.first(UINavigationBar.self) else { return nil }
-            let place = bar.convert(CGPoint(x: x(bar.bounds), y: bar.bounds.midY), to: page.window)
-            return page.window.hitTest(place, with: nil).map(page.heard)
+            guard let bar = page.window.first(UINavigationBar.self), let title = bar.first(UIControl.self) else { return nil }
+            page.typeAgain()
+            let place = CGPoint(x: x(bar.bounds), y: title.convert(title.bounds, to: bar).midY)
+            return page.window.hitTest(bar.convert(place, to: page.window), with: nil).map(page.heard)
         }
         #expect(await until { heard { $0.maxX - 38 } == [.drag] }, "the ✓")
         #expect(heard { $0.midX } == [.tap, .drag], "the title")

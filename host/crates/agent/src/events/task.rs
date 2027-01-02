@@ -92,6 +92,9 @@ pub(crate) fn workflow_steps(raw: &Value) -> Vec<Value> {
                     row.insert(key.into(), n.into());
                 }
             }
+            if v["cached"] == true {
+                row.insert("cached".into(), Value::Bool(true));
+            }
             Some(Value::Object(row))
         })
         .take(256)

@@ -547,7 +547,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   compaction left is the first usage the agent reports after it: for Claude Code its next model call's.
 - [A size too small](context-and-memory/size-too-small.md) for what a summary leaves is raised.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired; not with an
-  [idle time](#idle-time-and-chat-size) of the user's own, which it would come before). A handoff card appears in the
+  [idle time](#idle-time-and-chat-size) of the user's own, which it would come before, nor while one compacted before
+  holds [too little new](#idle-time-and-chat-size)). A handoff card appears in the
   chat (`chat/handoff.rs`): the last summary,
   the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted document doesn't fill
   the new conversation), the open plan, and a bookmark for `search_history`. The user can
@@ -583,7 +584,8 @@ agent's own config turned it on.
   its cache goes.
 - **A chat compacted before**, by anyone, waits by the recommended size until it holds 100k tokens more than that left
   (`Idle::by_size`): another summary so soon frees little and boils the last one down again. `rebase` says once an
-  absence that one was left for it (`held: little_new`).
+  absence that one was left for it (`held: little_new`). Nor does a cold cache start it over before that
+  (`Idle::starts_over_cold`): the handoff would carry that same summary, and little of what came after it.
 - **A size of the user's own** is followed as it is, within the loop guard. That goes by what the chat holds now, since
   the size can be less than a compaction leaves.
 - **A time of the user's own** is kept to, also once the cache is gone. It works for an agent whose cache Codync can't

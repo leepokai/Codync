@@ -19,6 +19,7 @@ fn only_a_compact_the_agent_runs_is_the_users_compaction() {
 // The stand-in agent the actor is built with runs on Unix.
 #[cfg(unix)]
 mod conditions {
+    use crate::agent::bot::fallback::set_context_window;
     use crate::agent::bot::queue::turbo_tests::{
         a_rebase_can_come, caches, hears, left, left_compacted, lists_compact, opens, prompts, rested, run_turn,
         wait_for_prompts,
@@ -31,6 +32,7 @@ mod conditions {
     use crate::prompt::PatchKind;
     use codync_agent::acp::Capabilities;
     use codync_mem::cache_ttl::{CacheTtl, Source};
+    use codync_mem::compaction::Threshold;
     use serde_json::{Value, json};
     use tokio::sync::mpsc;
 
@@ -164,5 +166,21 @@ mod conditions {
         // A larger size that waits for the agent's next start (#1626) comes with it, and doesn't hold it.
         actor.restart_when_free = Some(FreeRestart::LargerSize);
         assert!(actor.check_rebase(RebaseCause::IdleTick).await, "100k more than it left");
+    }
+
+    /// The handoff would carry that same summary, and drop the little that came after it.
+    #[tokio::test]
+    async fn a_chat_left_as_it_is_for_little_new_isnt_started_over_once_its_cache_is_gone_either() {
+        let mut fixture = chat("little-new-cold").await;
+        let actor = &mut fixture.actor;
+        actor.cfg.compaction = Threshold::Early;
+        set_context_window(&actor.hub.store, &actor.cfg, 1_000_000);
+        left_compacted(actor, 139_000);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await);
+        left(actor, 139_000, 61);
+        assert!(actor.take_handoff().is_none(), "the user's message goes on in it");
+        assert_eq!(actor.session_id.as_deref(), Some(SID));
+        left(actor, 140_000, 61);
+        assert!(actor.take_handoff().is_some(), "100k more than it left");
     }
 }

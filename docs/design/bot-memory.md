@@ -442,7 +442,7 @@ doubles the write cost on API billing.
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
 | **Rebase** | At rest, main lane only ([the condition](../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition)): `used` is past the idle size, and 100k past what the last compaction left, at the bot's *Idle time* (recommended: `warm_for` − 5 min until `cold_after`, with `warm_for` ≥ 30 min and read at most an hour, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
-| **Rollover** | Returning with a cold cache and `used ≥ 100k`, or the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
+| **Rollover** | Returning with a cold cache and `used ≥ 100k`, and 100k past what the last compaction left, or the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
 These are Early's rules. Each bot whose agent reports its context use has a **Summarize long chats** setting (`compaction` in its
@@ -452,7 +452,7 @@ default is Auto: the host stays out and the harness compacts on its own.
 | Setting | End-of-turn trigger | Cold rollover |
 |---|---|---|
 | Auto (`"off"`, the default) | None: the harness's own auto-compaction | None |
-| Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k |
+| Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, and 100k past what the last compaction left |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
 

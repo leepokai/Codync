@@ -1,11 +1,11 @@
 //! *Compact while idle*: when a conversation its user left is compacted, and from what size on.
 //!
 //! Its size alone brings it: at the time and from the size the user chose for the bot, or the recommended ones where
-//! they chose none. By the recommended size, one that was compacted already waits for [`LARGE`] tokens of new work. A
-//! change to the bot brings none: it comes in as its agent reopens the session, by the cache alone
-//! ([`CacheTtl::lets_changes_in`]).
+//! they chose none. By the recommended size, one that was compacted already waits for [`LARGE`](super::LARGE) tokens of
+//! new work, and until then it isn't started over for a cold cache either. A change to the bot brings none: it comes in as
+//! its agent reopens the session, by the cache alone ([`CacheTtl::lets_changes_in`]).
 
-use super::{Conversation, HOUR_MS, LARGE, MINUTE_MS, Threshold};
+use super::{Conversation, HOUR_MS, MINUTE_MS, Threshold};
 use crate::cache_ttl::CacheTtl;
 
 /// How long before its cache may expire a conversation is compacted.
@@ -137,17 +137,19 @@ impl Idle {
 
     /// What `c`'s size says whatever the time. A size of the user's own is followed as they chose it, and can be less
     /// than a compaction leaves: what the last one left is measured against what is in use now (the loop guard). By the
-    /// recommended one, a compacted conversation waits for [`LARGE`] more than that one left, whoever ran it: the second
-    /// frees as much as the first then, and work kept by one summary isn't summarized again for nothing.
+    /// recommended one, a compacted conversation waits for [`LARGE`](super::LARGE) more than that one left, whoever ran it:
+    /// the second frees as much as the first then, and work kept by one summary isn't summarized again for nothing.
     fn by_size(&self, c: &Conversation, now: i64) -> Due {
         if let Some(own) = self.compaction.size() {
             let due = c.used >= Threshold::held(own, c.size) && c.thrashing(c.used, now).is_none();
             return if due { Due::Yes } else { Due::No };
         }
-        match c.after {
-            _ if c.used < self.pays_from => Due::No,
-            Some(left) if c.used < left + LARGE => Due::LittleNew,
-            _ => Due::Yes,
+        if c.used < self.pays_from {
+            Due::No
+        } else if c.little_since_compacted() {
+            Due::LittleNew
+        } else {
+            Due::Yes
         }
     }
 
@@ -178,9 +180,11 @@ impl Idle {
     }
 
     /// Whether a cold cache starts `c` over: never where the user chose when it is compacted, which a new conversation
-    /// would forestall, nor short of the size they chose.
+    /// would forestall, nor short of the size they chose. Where they chose none, one left as it is for holding too little
+    /// new isn't started over either: the handoff would carry that same summary, and little of what came after it.
     pub(super) fn starts_over_cold(&self, c: &Conversation, large: u64, now: i64) -> bool {
-        !self.own_time() && self.ttl.cold(now - c.last_turn) && c.used >= large.max(self.compaction.size().unwrap_or(0))
+        let enough = self.compaction.size().map_or(!c.little_since_compacted(), |own| c.used >= own);
+        !self.own_time() && self.ttl.cold(now - c.last_turn) && c.used >= large && enough
     }
 
     /// How long `c` has been idle, where it may be compacted at all: on, with a turn behind it, and not tried yet on

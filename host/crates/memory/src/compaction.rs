@@ -18,8 +18,8 @@ const HOUR_MS: i64 = 60 * MINUTE_MS;
 const DAY_MS: i64 = 24 * HOUR_MS;
 
 /// Compacting an idle conversation is never recommended, and none is started over for a cold cache, short of this much
-/// context: less of it is quick to read again, and a summary drops detail. Nor is compacting one again, short of this
-/// much more than its last compaction left.
+/// context: less of it is quick to read again, and a summary drops detail. One compacted before waits, for either, until
+/// it holds this much more than that compaction left.
 pub const LARGE: u64 = 100_000;
 /// The loop guard: at most this many host compactions a day...
 const PER_DAY: usize = 3;
@@ -99,6 +99,12 @@ impl Conversation {
             self.after = Some(used);
         }
         first
+    }
+
+    /// Whether it holds too little new since its last compaction, whoever ran it, to be summarized again: short of
+    /// [`LARGE`] more than that left.
+    fn little_since_compacted(&self) -> bool {
+        self.after.is_some_and(|left| self.used < left + LARGE)
     }
 
     /// The size an agent that compacts by itself is given: the user's `chosen`, or the raised one while that is larger.
@@ -199,7 +205,8 @@ impl Cache {
 
 /// Whether the next message should start a new conversation from a handoff instead of carrying on: a large context
 /// whose cache certainly went cold (its upper bound: an unbounded one never does). Never when the user turned
-/// compaction off (`at`), and with a size they chose never short of it.
+/// compaction off (`at`), and with a size they chose never short of it. One compacted before waits for as much new work
+/// as another compaction would (`Idle::starts_over_cold`).
 pub fn rollover_due(c: &Conversation, at: Threshold, idle: &Idle, now: i64) -> bool {
     let large = match at {
         Threshold::Early => LARGE,
@@ -427,6 +434,21 @@ mod tests {
         assert!(!rollover_due(&kept, E, &idle(HOUR), NOW + 61 * MINUTE_MS), "the user carried on");
         kept.turn_ended(NOW + 62 * MINUTE_MS);
         assert!(rollover_due(&kept, E, &idle(HOUR), NOW + 130 * MINUTE_MS), "until the next quiet spell");
+    }
+
+    #[test]
+    fn a_compacted_conversation_is_started_over_cold_only_once_it_holds_as_much_new_work() {
+        let cold = NOW + 61 * MINUTE_MS;
+        let due = |used: u64, idle: &Idle| {
+            let c = Conversation { used, compactions: 1, after: Some(40_000), ..full() };
+            rollover_due(&c, E, idle, cold)
+        };
+        let pricey = Idle { pays_from: 130_000, ..idle(HOUR) };
+        let off = Idle { compaction: IdleCompaction::Off, ..idle(HOUR) };
+        for by in [idle(HOUR), pricey, off] {
+            assert!(!due(110_000, &by) && !due(139_999, &by) && due(140_000, &by), "{by:?}");
+        }
+        assert!(due(110_000, &own(None, Some(50_000))), "a size of the user's own is followed as they chose it");
     }
 
     #[test]

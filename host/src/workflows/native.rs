@@ -55,7 +55,11 @@ pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
         (Ok(Some(_)), TaskChange::Ended(end)) => Some(end.as_str()),
         _ => None,
     };
-    if let Some(outcome) = outcome {
+    let timing = match (&result, change) {
+        (Ok(Some(_)), TaskChange::Workflow { steps, .. }) => timing_outcome(steps),
+        _ => None,
+    };
+    for outcome in outcome.into_iter().chain(timing) {
         crate::analytics::capture(
             hub,
             crate::analytics::Event::NativeWorkflowSeen,
@@ -184,6 +188,38 @@ fn progress_outcome(steps: &[Value]) -> Option<&'static str> {
     })
 }
 
+fn needs_terminal_progress(row: &Value) -> bool {
+    row["cached"] != true
+        && matches!(step_status(row["state"].as_str(), true), "done" | "failed")
+        && row["durationMs"].is_null()
+        && row["endedAt"].is_null()
+}
+
+fn step_end(row: &Value) -> Option<u64> {
+    if row["cached"] == true {
+        return None;
+    }
+    let start = row["startedAt"].as_u64()?;
+    let end = row["durationMs"]
+        .as_u64()
+        .and_then(|ms| start.checked_add(ms))
+        .or_else(|| row["endedAt"].as_u64())
+        .or_else(|| row["lastProgressAt"].as_u64().filter(|_| needs_terminal_progress(row)))?;
+    // Preserve the adapter's exact integer range on clients using JavaScript.
+    (start <= end && end <= 9_007_199_254_740_991).then_some(end)
+}
+
+fn timing_outcome(steps: &[Value]) -> Option<&'static str> {
+    let mut outcome = None;
+    for row in steps.iter().filter(|row| row["type"] == "workflow_agent" && needs_terminal_progress(row)) {
+        if step_end(row).is_none() {
+            return Some("duration_missing");
+        }
+        outcome = Some("duration_recovered");
+    }
+    outcome
+}
+
 fn step_status(state: Option<&str>, live: bool) -> &'static str {
     match state {
         Some("done" | "completed") => "done",
@@ -218,8 +254,7 @@ pub(crate) fn view(store: &Store, id: &str) -> Result<Value> {
         let phase = row["phaseTitle"].as_str().or_else(|| phases.get(&row["phaseIndex"].as_u64()?).copied());
         let status = step_status(row["state"].as_str(), run["endedAt"].is_null());
         let name = row["model"].as_str().map_or_else(|| "Claude Code".into(), |m| format!("Claude Code · {m}"));
-        let ended =
-            row["endedAt"].as_i64().or_else(|| row["startedAt"].as_i64()?.checked_add(row["durationMs"].as_i64()?));
+        let ended = step_end(row);
         steps.push(json!({
             "id":step,"nodeId":step,"requestId":step,"attempt":row["attempt"].as_i64().unwrap_or(1),
             "kind":"agent","status":status,"input":"","passes":1,"truncated":false,"phase":phase,
@@ -237,6 +272,39 @@ mod analytics_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn observed_steps_use_terminal_progress_only_when_duration_is_missing() {
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        db.save_bot(&serde_json::from_value(json!({"id":"a","name":"a","cwd":"/","backend":"claude"})).unwrap())
+            .unwrap();
+        let start = TaskChange::Started {
+            kind: TaskKind::Workflow,
+            name: "Example".into(),
+            description: None,
+            tool_call: None,
+        };
+        let id = save(&db, "a", "task", &start).unwrap().unwrap();
+        for (mut row, expected) in [
+            (json!({"state":"done","startedAt":100,"lastProgressAt":310}), json!(310)),
+            (json!({"state":"failed","startedAt":1000,"lastProgressAt":4000}), json!(4000)),
+            (json!({"state":"completed","startedAt":100,"lastProgressAt":310}), json!(310)),
+            (json!({"state":"error","startedAt":100,"lastProgressAt":320}), json!(320)),
+            (json!({"state":"done","startedAt":100,"durationMs":0,"lastProgressAt":320}), json!(100)),
+            (json!({"state":"done","startedAt":100,"endedAt":205,"lastProgressAt":320}), json!(205)),
+            (json!({"state":"done","startedAt":100,"cached":true,"durationMs":5,"lastProgressAt":110}), Value::Null),
+            (json!({"state":"done","startedAt":100,"lastProgressAt":80}), Value::Null),
+            (json!({"state":"progress","startedAt":100,"lastProgressAt":320}), Value::Null),
+            (json!({"state":"start","queuedAt":100,"lastProgressAt":320}), Value::Null),
+            (json!({"state":"done","startedAt":9007199254740991_i64,"durationMs":1}), Value::Null),
+        ] {
+            row["index"] = json!(1);
+            row["type"] = json!("workflow_agent");
+            let change = TaskChange::Workflow { activity: None, steps: vec![row.clone()] };
+            save(&db, "a", "task", &change).unwrap();
+            assert_eq!(view(&db, &id).unwrap()["run"]["steps"][0]["endedAt"], expected, "{row}");
+        }
+    }
+
     #[test]
     fn terminal_steps_stay_terminal_while_other_agents_run() {
         let db = Store::open(Path::new(":memory:")).unwrap();

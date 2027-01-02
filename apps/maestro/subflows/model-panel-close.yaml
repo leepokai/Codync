@@ -1,6 +1,7 @@
 # Closes the model panel: on iPhone a swipe down from the sheet's grabber (not its list, whose pull reads the models
 # again; works with search open), Back on Android. While its search has the keyboard, the iPhone's first swipe only puts
-# that away (docs/design/ui-conventions/phone-keyboard.md).
+# that away (docs/design/ui-conventions/phone-keyboard.md). A keyboard without the search field on the page is the
+# message box's under it: the first swipe closes the panel then, and that keyboard stays.
 appId: com.pokai.Codync.ios.dev
 ---
 - runFlow:
@@ -10,7 +11,9 @@ appId: com.pokai.Codync.ios.dev
       - runFlow:
           when:
             visible:
-              id: "delete"
+              text: "Search or enter a model ID"
+              above:
+                id: "delete"
           commands:
             - swipe:
                 from: "Sheet Grabber"

@@ -3,6 +3,7 @@ package com.codync.android
 import com.codync.android.core.Bot
 import com.codync.android.core.MergedBot
 import com.codync.android.core.NotificationDot
+import com.codync.android.core.StatusGroup
 import com.codync.android.core.WorkflowSummary
 import com.codync.android.core.highestDot
 
@@ -50,9 +51,10 @@ internal sealed interface ListLine {
  *
  * @param bots in the order they show, and [item] the computer of each.
  * @param order the sections' order; [moving] while one is dragged, which folds them all.
+ * @param group the status group a bot stands in with Group by status on.
  */
 internal class ListBlock(val scope: String, val bots: List<Bot>, val item: (Bot) -> MergedBot?, val order: List<String>, val moving: Boolean,
-    val hidden: List<MergedBot>) {
+    val hidden: List<MergedBot>, val group: (Bot) -> StatusGroup? = ::rosterStatus) {
     fun row(bot: Bot): ListLine? = item(bot)?.let { ListLine.Row(scope, it) }
 
     /** Which bots there are and how the user has them laid out ([HeldRows]): not the places their messages move them to. */
@@ -73,7 +75,7 @@ internal fun listLines(workflows: List<ListLine.Workflow>, blocks: List<ListBloc
         val bots = block.bots.filterNot(Bot::pinned)
         if (headings) add(ListLine.Heading(block.scope, bots.highestDot { it.dot }))
         if (headings && block.scope in collapsed) continue
-        val lines = rosterLines(bots, folded, block.order, block.moving, byStatus)
+        val lines = rosterLines(bots, folded, block.order, block.moving, byStatus, block.group)
         // With no heading of their own, the bots right under the pinned ones would read as pinned too.
         if (!headings && pinned.isNotEmpty() && lines.firstOrNull() is RosterLine.Row) add(ListLine.Section(block.scope, RosterLine.Label))
         lines.mapNotNullTo(this) { if (it is RosterLine.Row) block.row(it.bot) else ListLine.Section(block.scope, it) }
@@ -85,3 +87,8 @@ internal fun listLines(workflows: List<ListLine.Workflow>, blocks: List<ListBloc
 /** What a search shows: the bots whose name has [query], flat, those of folded computers and sections included. */
 internal fun foundLines(blocks: List<ListBlock>, query: String): List<ListLine> =
     blocks.flatMap { block -> shownBots(block.bots, block.order, query).mapNotNull(block::row) }
+
+/** Which rows there are ([HeldRows]), not the places messages move them to: a search finds others once a bot is renamed, a pinned
+ *  workflow comes with its computer's. */
+internal fun rowsThere(lines: List<ListLine>): Any =
+    lines.filterIsInstance<ListLine.Workflow>().map(ListLine::key) to lines.filterIsInstance<ListLine.Row>().mapTo(mutableSetOf(), ListLine::key)

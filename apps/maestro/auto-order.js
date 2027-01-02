@@ -3,7 +3,8 @@
 // state the host had in `output.wasAutoOrder`, and `RESTORE` puts it back when the flow completes.
 // `ROWS` makes the three bots of `output.rows`, each put on top by a message, the third one first. Their agent is
 // host/tests/fixtures/mode_agent.py (ECHO_AGENT, its full path), which repeats what it's told. `SAY` sends one of them a
-// message; `ORDER` waits until the host has them in that order; `RESTORE` deletes them.
+// message; `RENAME` puts "Renamed" before one's name; `ORDER` waits until the host has them in that order; `RESTORE`
+// deletes them.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
     headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
@@ -43,6 +44,10 @@ if (typeof ROWS !== 'undefined') {
   }
 } else if (typeof SAY !== 'undefined') {
   say(SAY, 'news')
+} else if (typeof RENAME !== 'undefined') {
+  const row = output.rows[RENAME]
+  row.name = `Renamed ${row.name}`
+  api('updateBot', { id: row.id, name: row.name })
 } else if (typeof ORDER !== 'undefined') {
   const places = () => ORDER.split(',').map((row) => bot(row).position)
   until(() => places().every((place, i, all) => i === 0 || all[i - 1] < place), `the host has ${ORDER} at ${places()}`)

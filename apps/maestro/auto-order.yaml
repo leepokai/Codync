@@ -197,6 +197,21 @@ onFlowComplete:
       MIDDLE: "${output.rows.first.name}"
       LOW: "${output.rows.second.name}"
 - takeScreenshot: auto-order-opened-again
+# A bot renamed on another device into what an open search looks for shows at once.
+- tapOn: "Search"
+- inputText: "Renamed"
+- extendedWaitUntil:
+    notVisible: "${output.rows.third.name}.*"
+    timeout: 10000
+- runScript:
+    file: auto-order.js
+    env:
+      RENAME: "third"
+- extendedWaitUntil:
+    visible: "${output.rows.third.name}.*"
+    timeout: 10000
+- takeScreenshot: auto-order-found
+- tapOn: "(Close search|Cancel)"
 - runScript:
     file: auto-order.js
     env:

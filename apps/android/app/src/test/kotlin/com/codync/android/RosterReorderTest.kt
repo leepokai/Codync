@@ -82,4 +82,21 @@ class RosterReorderTest {
         val busy = listOf(Bot("b"), Bot("w", status = "working"), Bot("a"))
         assertEquals(listOf("a", "w", "b"), heldOrder(busy, listOf("w", "a", "b"), group = ::rosterStatus))
     }
+
+    @Test fun aBotWhoseStatusChangedMovesAmongTheRowsOfItsHeading() {
+        val statuses = HeldStatuses().apply { holds = true }
+        val group = { bot: Bot -> rosterStatus(bot)?.let { statuses.group(bot.id, it) } }
+        listOf(Bot("a", status = "working"), Bot("b", status = "working"), Bot("c")).forEach { group(it) }
+        // "a" finished since: its row stands where it did.
+        val list = RosterReorder().apply {
+            roster = listOf(Bot("a"), Bot("b", status = "working"), Bot("c"))
+            held = listOf("a", "b", "c")
+            this.group = group
+            save = { ids, _ -> saved += ids }
+        }
+        assertFalse("nothing over it", list.step("a", -1))
+        assertTrue(list.step("a", 1))
+        assertEquals(listOf(listOf("b", "a", "c")), saved)
+        assertFalse("the next heading's rows are others'", list.step("a", 1))
+    }
 }

@@ -83,13 +83,13 @@ private class RosterBlock(private val context: Context, val key: String, private
 
     init { if (key !in orders) orders[key] = SectionOrders.load(context, key) }
 
-    /** Points the drags at [bots] (in their saved order; [rowKey] tells them apart; [byStatus]: within their status group) and their
+    /** Points the drags at [bots] (in their saved order; [rowKey] tells them apart; [group]: the status group each moves within) and their
      *  sections as [list] shows them under [prefix]. */
-    fun sync(bots: List<Bot>, prefix: String, list: LazyListState, byStatus: Boolean, rowKey: (Bot) -> String = Bot::id,
+    fun sync(bots: List<Bot>, prefix: String, list: LazyListState, group: (Bot) -> StatusGroup?, rowKey: (Bot) -> String = Bot::id,
         save: (List<String>, refused: () -> Unit) -> Unit) {
         reorder.roster = bots
         reorder.key = rowKey
-        reorder.group = if (byStatus) ::rosterStatus else { _ -> null }
+        reorder.group = group
         reorder.save = save
         sections.names = orderedSections(sectionNames(bots.filterNot { it.pinned }) +
             if (bots.any { !it.pinned && it.section == null }) listOf("") else emptyList(), order)
@@ -102,7 +102,7 @@ private class RosterBlock(private val context: Context, val key: String, private
 
     /** What the list draws under [scope], a drag under way included; [item]: a bot with its computer. */
     fun shown(scope: String, hidden: List<MergedBot>, item: (Bot) -> MergedBot?) =
-        ListBlock(scope, reorder.shown(reorder.roster), item, sections.shown, sections.dragged != null, hidden)
+        ListBlock(scope, reorder.shown(reorder.roster), item, sections.shown, sections.dragged != null, hidden, reorder.group)
 }
 
 /**
@@ -151,6 +151,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     val byActivity = ordering.isNotEmpty() && ordering.all { autoOrder(it.hello) == true }
     // Nothing moves under the finger while the drawer is open but what the user moves.
     val held = remember { HeldRows<ListLine>(ListLine::key) }
+    val statuses = remember { HeldStatuses() }
     var loose by remember { mutableStateOf(false) }
     if (!drawer.isShown) loose = false
     val layOut = { option: LayoutOption, on: Boolean ->
@@ -174,8 +175,10 @@ private class RosterBlock(private val context: Context, val key: String, private
     // A lifted heading folds every computer's bots into their headings while it moves.
     val movingComputer = computerReorder.dragged != null
     val ordered = computerReorder.shown.mapNotNull { id -> shown.firstOrNull { it.computer.id == id } }
+    statuses.holds = drawer.isShown && !loose && byStatus
+    val statusOf = { key: String, bot: Bot -> if (byStatus) rosterStatus(bot)?.let { statuses.group(key, it) } else null }
     for (state in shown) rosters.getOrPut(state.computer.id) { RosterBlock(context, SectionOrders.key(app.contextId, state.computer.id), sectionOrders) }
-        .sync(roster(state.bots), state.computer.id, listState, byStatus) { ids, refused -> accounts.store(state.computer.id)?.reorder(ids, refused) }
+        .sync(roster(state.bots), state.computer.id, listState, { statusOf(MergedBot(state.computer.id, it).key, it) }) { ids, refused -> accounts.store(state.computer.id)?.reorder(ids, refused) }
     val owners = ordered.mapNotNull { state -> accounts.store(state.computer.id)?.let { store ->
         state.computer.id to Owner(state, store, logos = agentLogos && state.hello != null && roster(state.bots).mixesAgents(), several, portraitStyle)
     } }.toMap()
@@ -184,7 +187,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     val mergedBlock = mergedList?.let { list ->
         rosters.getOrPut(MERGED) { RosterBlock(context, SectionOrders.key(app.contextId, MERGED), sectionOrders) }.also { block ->
             // A drop keeps the interleaving here and tells each computer whose own order changed.
-            block.sync(list.bots, MERGED, listState, byStatus, { bot -> list.owner(bot)?.key ?: bot.id }) { keys, refused ->
+            block.sync(list.bots, MERGED, listState, { statusOf(list.owner(it)?.key ?: it.id, it) }, { bot -> list.owner(bot)?.key ?: bot.id }) { keys, refused ->
                 val byKey = list.items.associateBy(MergedBot::key)
                 val items = keys.mapNotNull(byKey::get)
                 // The merged-list bug: a drop that springs back (stays at 0 since its fix).
@@ -246,7 +249,7 @@ private class RosterBlock(private val context: Context, val key: String, private
         else -> listLines(workflows, blocks, grouped, collapsed, folded, openHidden, byStatus)
     }
     val lines = if (drawer.isShown && !loose) {
-        held.inPlace(now, listOf(search, movingComputer, grouped, collapsed, folded, openHidden, byStatus, workflows.map(ListLine::key), blocks.map(ListBlock::arrangement),
+        held.inPlace(now, listOf(search, movingComputer, grouped, collapsed, folded, openHidden, byStatus, rowsThere(now), blocks.map(ListBlock::arrangement),
             scopes.values.map { it.roster.reorder.moves }))
     } else now.also { held.release() }
     val rows = lines.filterIsInstance<ListLine.Row>().groupBy(ListLine.Row::scope)

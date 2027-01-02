@@ -91,11 +91,11 @@ impl Inner {
     /// which it doesn't count.
     pub(super) async fn drain(self: &Arc<Self>, id: EndpointId) {
         let mut held_wait = false;
+        let mut computer_busy = false;
         let mut put_off = HashSet::new();
         loop {
             let goes = |e: &Envelope| {
-                !(held_wait && e.level.is_ceiling())
-                    && (put_off.is_empty() || e.ends_request() && !put_off.contains(&e.id))
+                !(put_off.contains(&e.id) || held_wait && e.level.is_ceiling() || computer_busy && !e.ends_request())
             };
             let next =
                 locked(&self.outbox).iter().find(|q| q.to == id && goes(&q.envelope)).map(|q| q.envelope.clone());
@@ -113,7 +113,10 @@ impl Inner {
                     continue;
                 }
                 // Its budget is used up, or it is still starting: it waits for the next answer.
-                Ok(Response::Later { .. }) => {
+                Ok(Response::Later { reason }) => {
+                    // A pair at capacity holds only this answer. Try it once per drain, and keep
+                    // any earlier computer-wide hold even when a later answer hits its pair limit.
+                    computer_busy |= reason != super::PAIR_BUSY;
                     put_off.insert(letter);
                     continue;
                 }

@@ -339,11 +339,24 @@ suspend fun AppStore.routineWebhook(botId: String, id: String, rotate: Boolean =
     return WireJson.decodeFromJsonElement(response)
 }
 
-/** Saves a dragged roster order (the host syncs it to every device); an order the host already has sends nothing. */
-internal fun AppStore.reorder(ids: List<String>) {
-    if (ids == roster(state.value.bots).map(Bot::id)) return
-    command("reorderBots", buildJsonObject { putJsonArray("ids") { ids.forEach { add(JsonPrimitive(it)) } } }, "reorder")
+/**
+ * Saves the order the user moved bots into (the host syncs it to every device); one the host already has sends nothing. Of the moves
+ * made while one is on its way, the last goes out next, as with [setUsageOrder]. [refused]: the host doesn't have this one. [send] tells the host.
+ */
+internal fun AppStore.reorder(ids: List<String>, refused: () -> Unit, send: suspend (List<String>) -> Unit = { sendOrder(it) }) {
+    if ("reorder" !in state.value.busy && ids == roster(state.value.bots).map(Bot::id)) return
+    rosterOrders.trySend(ids to refused)
+    action("reorder") {
+        rosterOrders.sendEach { (order, refused) ->
+            try { send(order) }
+            catch (error: CancellationException) { throw error }
+            catch (error: Exception) { refused(); showError(error) }
+        }
+    }
 }
+
+private suspend fun AppStore.sendOrder(ids: List<String>) =
+    receiveReply(callHost("reorderBots", buildJsonObject { putJsonArray("ids") { ids.forEach(::add) } }))
 
 /** Whether a bot with a new message moves to the top of this computer's roster (iOS `autoOrder`); missing from older hosts. */
 internal fun autoOrder(hello: JsonObject?): Boolean? = hello?.get("autoOrder")?.jsonPrimitive?.booleanOrNull

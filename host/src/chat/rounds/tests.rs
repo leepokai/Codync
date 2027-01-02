@@ -1144,9 +1144,13 @@ async fn an_answer_another_computer_takes_over_a_day_for_keeps_nobody_waiting() 
     assert!(prompt.contains("Rev on laptop is still at work on"), "{prompt}");
     assert!([ab, &page].iter().all(|page| talk.settles(page)));
     assert!(talk.question("q").waits() && talk.question("size").waits());
+    talk.restarts();
     let answer = End::Answered { text: "3 m.".into(), held: Levels::default(), shown: false };
     assert!(end(&talk.hub, "size", &answer));
     assert_eq!((talk.due(ab), talk.round(ab).n), (vec!["b Answers".to_owned()], 2));
+    assert!(!end(&talk.hub, "size", &answer));
+    talk.runs(ab, Ok(Some("3 m.")));
+    assert!(!talk.question("q").waits() && !talk.question("size").waits());
 }
 
 #[tokio::test]

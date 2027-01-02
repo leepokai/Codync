@@ -42,17 +42,19 @@ private val rowLines: Int @Composable get() = if (largeText()) Int.MAX_VALUE els
 
 /**
  * A row of the drawer (iOS `DrawerRow`): a [mark], a name with what belongs [beside] it, what there is to know [now] under them,
- * and a dot, which makes the name heavier. One that [opensPage] over the list has an arrow at its end.
+ * and a dot. That and being the one [chosen], which has a ground, make the name heavier. One that [opensPage] over the list has an
+ * arrow at its end.
  */
-@Composable private fun DrawerRow(name: String, dot: NotificationDot?, now: @Composable () -> Unit, modifier: Modifier = Modifier, pinned: Boolean = false,
-    opensPage: Boolean = false, beside: @Composable RowScope.() -> Unit = {}, mark: @Composable () -> Unit) {
-    Row(modifier.fillMaxWidth().padding(horizontal = Space.s12, vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
+@Composable private fun DrawerRow(name: String, dot: NotificationDot?, now: @Composable () -> Unit, modifier: Modifier = Modifier, chosen: Boolean = false,
+    pinned: Boolean = false, opensPage: Boolean = false, beside: @Composable RowScope.() -> Unit = {}, mark: @Composable () -> Unit) {
+    val ground = if (chosen) Modifier.background(Palette.fieldStrong, RoundedRectangle(Radius.m)) else Modifier
+    Row(modifier.fillMaxWidth().then(ground).padding(horizontal = Space.s12, vertical = Space.s6), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s12)) {
         mark()
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                 if (pinned) Symbol("pin.fill", size = 13.dp, tint = Palette.tertiary)
-                Text(name, Modifier.weight(1f, fill = false), style = if (dot == null) Type.body else Type.body.semibold, color = Palette.text,
+                Text(name, Modifier.weight(1f, fill = false), style = if (dot == null && !chosen) Type.body else Type.body.semibold, color = Palette.text,
                     maxLines = rowLines, overflow = TextOverflow.Ellipsis)
                 beside()
             }
@@ -76,13 +78,13 @@ private val rowLines: Int @Composable get() = if (largeText()) Int.MAX_VALUE els
 /** A row whose computer is out of reach is faint: what it says was last known before (iOS `faint`). */
 private fun Modifier.faint(state: AppState) = if (state.unreachable) graphicsLayer { alpha = 0.45f } else this
 
-/** One bot, its avatar with [face]. Under its name stands what goes on now, or what it is before its first message: the chat behind it has
- *  the rest (iOS `BotRow`). */
-@Composable internal fun BotRow(bot: Bot, state: AppState, face: RosterFace = RosterFace.Character) {
+/** One bot, its avatar with [face]; the one [chosen] has the chat beside the list. Under its name stands what goes on now, or what it is
+ *  before its first message: that chat has the rest (iOS `BotRow`). */
+@Composable internal fun BotRow(bot: Bot, state: AppState, face: RosterFace = RosterFace.Character, chosen: Boolean = false) {
     val away = bot.ownedBy?.takeIf { it.reach == "away" }
     val now = if (away != null) BotLine(BotLineKind.Waiting, fill(tr("{computer} is away"), "computer" to away.computer))
         else botLine(bot, translator()) ?: BotLine(BotLineKind.Waiting, introduction(bot, state)).takeIf { bot.lastMessage == null }
-    DrawerRow(bot.name, bot.dot, { now?.let { NowLine(it) } }, Modifier.faint(state), pinned = bot.pinned, beside = {
+    DrawerRow(bot.name, bot.dot, { now?.let { NowLine(it) } }, Modifier.faint(state), chosen, pinned = bot.pinned, beside = {
         bot.ownedBy?.let { OnComputer(it) }
         if (state.screen?.agentBot == bot.id) Symbol("cursorarrow.motionlines", size = 14.dp, tint = Palette.accent, contentDescription = tr("Using the computer"))
     }) { AvatarWithStatus(bot, state.bots, MARK, face) }

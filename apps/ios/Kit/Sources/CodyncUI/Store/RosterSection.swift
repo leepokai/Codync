@@ -84,9 +84,9 @@ public struct RosterSection: Sendable {
     /// A computer's roster (in `BotStore.roster` order) as the rows on screen: the pinned bots, then
     /// each section by name with its bots (none while folded), then the bots in no section, under the
     /// "Bots" label when there are sections. A pinned bot shows only on top, whatever its section;
-    /// every part keeps the roster's order. `byStatus` (Group by status): the bots in no section under
-    /// a heading per status group (`Bot.statusGroup`), each group in the roster's order, empty ones left out.
-    public static func lines<Item>(_ roster: [Item], folded: Set<String>, order: [String] = [], byStatus: Bool = false,
+    /// every part keeps the roster's order. `byStatus` (Group by status: a bot's group): the bots in no section under
+    /// a heading per status group, each group in the roster's order, empty ones left out.
+    public static func lines<Item>(_ roster: [Item], folded: Set<String>, order: [String] = [], byStatus: ((Item) -> StatusGroup)? = nil,
                                    bot: (Item) -> Bot) -> [RosterSectionLine<Item>] {
         var pinned: [Item] = [], loose: [Item] = [], bySection: [String: [Item]] = [:]
         for item in roster {
@@ -105,7 +105,7 @@ public struct RosterSection: Sendable {
         for name in names {
             if name.isEmpty {
                 if !bySection.isEmpty { lines.append(.label) }
-                lines += byStatus ? statusLines(loose, bot: bot) : loose.map { RosterSectionLine.bot($0) }
+                lines += byStatus.map { statusLines(loose, group: $0) } ?? loose.map { RosterSectionLine.bot($0) }
                 continue
             }
             let items = bySection[name] ?? []
@@ -119,9 +119,9 @@ public struct RosterSection: Sendable {
 
     /// The bots in no section by status group, in `rosterGroups`' order: each group's heading with its count, then its
     /// bots in the roster's order.
-    private static func statusLines<Item>(_ loose: [Item], bot: (Item) -> Bot) -> [RosterSectionLine<Item>] {
+    private static func statusLines<Item>(_ loose: [Item], group groupOf: (Item) -> StatusGroup) -> [RosterSectionLine<Item>] {
         rosterGroups.flatMap { group -> [RosterSectionLine<Item>] in
-            let items = loose.filter { bot($0).statusGroup == group }
+            let items = loose.filter { groupOf($0) == group }
             return items.isEmpty ? [] : [.status(group, count: items.count)] + items.map { .bot($0) }
         }
     }
@@ -158,9 +158,8 @@ public enum RosterSectionLine<Item> {
 extension Bot {
     /// Whether the user can drag this bot past `other`: the same `band`, where pinned bots share
     /// the top whatever their sections; the rest move within their own section, or among the bots
-    /// in none (`byStatus`: of the same status group).
-    func isRosterPeer(of other: Bot, byStatus: Bool = false) -> Bool {
+    /// in none.
+    func isRosterPeer(of other: Bot) -> Bool {
         band == other.band && (pinned || section == other.section)
-            && (!byStatus || pinned || section != nil || statusGroup == other.statusGroup)
     }
 }

@@ -56,7 +56,7 @@ import Testing
                     #"{"id":"sec","status":"needsYou","section":"Work"}"#, #"{"id":"asks","status":"needsYou"}"#,
                     #"{"id":"new","dot":"unread"}"#, #"{"id":"idle2"}"#]
         .map { try JSONDecoder().decode(Bot.self, from: Data($0.utf8)) }
-    let lines = RosterSection.lines(bots, folded: [], byStatus: true) { $0 }.map { line in
+    let lines = RosterSection.lines(bots, folded: [], byStatus: { $0.statusGroup }) { $0 }.map { line in
         switch line {
         case let .header(section): "[\(section.name)]"
         case .label: "[Bots]"
@@ -66,5 +66,5 @@ import Testing
     }
     #expect(lines == ["pin", "[Work]", "sec", "[Bots]", "needsYou 1", "asks", "unread 1", "new", "working 1", "work", "rest 2", "idle1", "idle2"])
     // Off: the roster's order, no headings.
-    #expect(RosterSection.lines(bots, folded: [], byStatus: false) { $0 }.filter { if case .status = $0 { true } else { false } }.isEmpty)
+    #expect(RosterSection.lines(bots, folded: [], byStatus: nil) { $0 }.filter { if case .status = $0 { true } else { false } }.isEmpty)
 }

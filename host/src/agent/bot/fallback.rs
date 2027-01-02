@@ -1220,6 +1220,12 @@ mod tests {
             assert_eq!(text.matches("submit once").count(), 1);
             assert!(text.contains("outcome is unknown"));
         }
+        for status in ["cancelled", "queued", "failed"] {
+            let excluded = hub.add_entry(&lane, EntryKind::User, 3, &json!({"text":"stop","status":status})).unwrap();
+            let turn =
+                serde_json::from_value(json!({"entries":[first,excluded.id,joined],"tried":[],"text":"go"})).unwrap();
+            assert_eq!(actor.restart_prompt(&lane, Some(&turn), "resume".into()), "resume", "{status}");
+        }
         actor.relay.attempt = Some(Attempt::new(lane.clone(), batch.to_vec(), "go".into()));
         actor.prompt_goes_out();
         actor.relay.recovered = None;

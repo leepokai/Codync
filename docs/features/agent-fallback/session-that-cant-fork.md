@@ -32,6 +32,12 @@ its first message, read from the home's chat as it is then:
 A group chat whose home has nothing to tell hears that (`codync_note kind="new_chat"`), so it doesn't answer as if it
 knew. `session_started.knows` says which it was: `copy`, `handover` or `nothing`. Until 2.65.0 it was told nothing.
 
+A successful fork already has the home conversation. When a fork fails, the new session gets one home recap. The original chat still owns its unfinished work. The host checks the summary, plan, progress notes and action descriptions for credentials before quoting them.
+
+## Recovery after a restart
+
+The host checks every message in a sent batch against the current chat and reset boundary. A missing, cancelled, queued, failed, removed or side message makes the batch ineligible for action recovery. For an eligible batch, the last input identifies the turn. Read from the first input so actions before a later joined message still count. An unfinished action needs a receipt check before any retry. The existing `handoff_recovery` event records a failed check as `unavailable` without message content.
+
 ## What it costs
 
 When the agent reports its window, the home recap gets a tenth of it, capped at 20,000 tokens. The host halves that

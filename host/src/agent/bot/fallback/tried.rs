@@ -39,10 +39,10 @@ pub(super) fn kept(store: &Store, bot: &str, entries: &[String]) -> Option<Turn>
 
 impl Turn {
     pub(super) fn recover(&self, hub: &crate::hub::Hub, lane: &crate::store::Lane) -> Option<String> {
-        if self.unsent {
+        if self.unsent || self.entries.is_empty() {
             return None;
         }
-        let result = super::carry::interrupted(&hub.store, lane, self.entries.first()?, self.entries.last()?);
+        let result = super::carry::interrupted(&hub.store, lane, &self.entries);
         let outcome = match &result {
             Ok(_) => "recovered",
             Err(super::carry::Recovery::Empty) => "empty",

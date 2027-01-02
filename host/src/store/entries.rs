@@ -482,12 +482,14 @@ impl Store {
         Ok(st.query_map(params![bot_id, from, to, last], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// When `bot_id`'s chat last gained or changed an entry, however far back the changed one is. None: it has none.
+    /// When `bot_id`'s chat last gained or changed an entry, however far back the changed one is, but for what was
+    /// written to it. None: it has none.
     pub fn last_change(&self, bot_id: &str) -> Result<Option<i64>> {
-        Ok(self
-            .db
-            .locked()
-            .query_row("SELECT MAX(updated_at) FROM entries WHERE bot_id = ?1", [bot_id], |r| r.get(0))?)
+        Ok(self.db.locked().query_row(
+            "SELECT MAX(updated_at) FROM entries WHERE bot_id = ?1 AND kind <> 'user'",
+            [bot_id],
+            |r| r.get(0),
+        )?)
     }
 
     /// The chat's last `limit` messages with text, the user's and the bot's (narration too), oldest first: what a

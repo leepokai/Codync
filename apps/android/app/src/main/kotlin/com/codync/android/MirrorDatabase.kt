@@ -8,11 +8,13 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Entry
 import com.codync.android.core.MirrorEvent
 import com.codync.android.core.MirrorSnapshot
+import com.codync.android.core.NetworkInfo
 import com.codync.android.core.OlderThreads
 import com.codync.android.core.PendingSend
 import com.codync.android.core.SendStatus
 import com.codync.android.core.WireJson
 import java.io.File
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -240,6 +242,11 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         copy.botThreadStatus?.let { setMeta(db, "botThreadStatus", it.toString()) } ?: db.delete("meta", "k='botThreadStatus'", null)
         copy.olderThreads?.let { setMeta(db, "olderThreads", it.encode().toString()) } ?: db.delete("meta", "k='olderThreads'", null)
     }
+    /** The networks the computer is in, as [saveNetworks] last kept them; null where it never said. */
+    @Synchronized fun networks(): List<NetworkInfo>? =
+        meta(readableDatabase, "networks")?.let { runCatching { WireJson.decodeFromString<List<NetworkInfo>>(it) }.getOrNull() }
+
+    @Synchronized fun saveNetworks(networks: List<NetworkInfo>) = transaction { setMeta(it, "networks", WireJson.encodeToString(networks)) }
     /** Why the mirror started over (another host's database, or its rev went back) since last asked, if it did: what the state holds of it goes too. */
     @Synchronized internal fun tookReset(): MirrorReset? = startedOver.also { startedOver = null }
     private var startedOver: MirrorReset? = null

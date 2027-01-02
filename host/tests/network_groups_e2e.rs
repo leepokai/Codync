@@ -325,6 +325,26 @@ async fn a_bot_stays_in_the_group_while_the_cloud_is_switched_off() {
     two.settles().await;
 }
 
+/// An app that reaches both computers offers a bot the moment it is made, before the laptop has heard of it.
+#[tokio::test]
+async fn a_bot_just_made_on_another_computer_can_be_in_a_new_group() {
+    let two = Two::asked().await;
+    two.desk.able_bot("Writer").await;
+    let others = json!([{"id": "writer@desk"}]);
+    let group = json!({"name": "Desk", "kind": "group", "members": [two.ada], "remoteMembers": others});
+    let made = two.laptop.call("createBot", group).await;
+    assert_eq!(made["bot"]["remoteMembers"][0]["name"], "Writer", "{made}");
+}
+
+#[tokio::test]
+async fn a_bot_just_made_on_another_computer_can_be_added_to_a_group() {
+    let two = Two::asked().await;
+    two.desk.able_bot("Writer").await;
+    let others = json!([{"id": REVIEWER}, {"id": "writer@desk"}]);
+    let saved = two.laptop.call("updateBot", json!({"id": two.group, "remoteMembers": others})).await;
+    assert_eq!(saved["bot"]["remoteMembers"][1]["name"], "Writer", "{saved}");
+}
+
 /// The desk's user declines: the bot is out of the group again, and heard nothing said there.
 #[tokio::test]
 async fn a_bot_whose_user_declines_is_taken_out() {
@@ -341,6 +361,37 @@ async fn a_bot_whose_user_declines_is_taken_out() {
     let members = &common::bot(&sync, &two.group)["remoteMembers"];
     assert!(members.as_array().is_none_or(Vec::is_empty), "{members}");
     assert_eq!(prompts(&two.desk, &two.reviewer), [""; 0]);
+}
+
+/// An app that reaches both computers makes a group on either: each says which of its own bots an address names, and the
+/// address may have the network's name in it.
+#[tokio::test]
+async fn an_app_that_reaches_both_computers_names_a_bot_for_the_other() {
+    let two = Two::asked().await;
+    let bot_named = async |host: &Host, mine: bool, name: &str| -> Value {
+        let status = host.call("networkStatus", json!({})).await;
+        let rows = status["networks"][0]["computers"].as_array().expect("computers is a list");
+        let rows = rows.iter().filter(|row| row["me"] == mine);
+        let mut agents = rows.flat_map(|row| row["agents"].as_array().expect("agents is a list"));
+        agents.find(|agent| agent["id"] == name).expect("the bot is offered")["bot"].clone()
+    };
+    assert_eq!(bot_named(&two.desk, true, "reviewer").await, json!(two.reviewer));
+    assert_eq!(bot_named(&two.laptop, false, "reviewer").await, Value::Null, "another computer's ids stay there");
+
+    // The laptop has a Reviewer of its own, which goes by the same name there.
+    let own = two.laptop.able_bot("Reviewer").await;
+    let status = two.laptop.call("networkStatus", json!({})).await;
+    let whole = format!("{REVIEWER}.{}", status["networks"][0]["name"].as_str().expect("the network has a name"));
+    let group =
+        json!({"name": "Both", "kind": "group", "members": [own], "remoteMembers": [{"id": whole}, {"id": REVIEWER}]});
+    let group = two.laptop.call("createBot", group).await["bot"].clone();
+    let members = |group: &Value| -> Vec<Value> {
+        group["remoteMembers"].as_array().expect("a list").iter().map(|member| member["id"].clone()).collect()
+    };
+    assert_eq!((&group["members"], members(&group)), (&json!([own]), vec![json!(REVIEWER)]));
+    let again = json!({"id": group["id"], "remoteMembers": [{"id": whole}]});
+    let again = two.laptop.call("updateBot", again).await["bot"].clone();
+    assert_eq!(members(&again), [json!(REVIEWER)], "it is the member it was");
 }
 
 /// What is written on the desk while the laptop is off waits there, also when the desk restarts, and goes to the group in

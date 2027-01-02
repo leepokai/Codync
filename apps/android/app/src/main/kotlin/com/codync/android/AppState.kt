@@ -168,6 +168,8 @@ data class AppState(
     val screen: ScreenState? = null,
     /** The computer's network as phones see it (`null`: the host predates it). */
     val network: NetworkView? = null,
+    /** Its networks as it listed itself when it was last heard, for what its bots are called there while it is away ([NetworkInfo.kept]). */
+    val keptNetworks: List<NetworkInfo>? = null,
     /** How many `botComputers` events each bot had: an open Computer tab reads its other computers again when it moves. */
     val botComputersHeard: Map<String, Int> = emptyMap(),
     /** The apps given MCP access here, as last read (`null`: not read yet). */

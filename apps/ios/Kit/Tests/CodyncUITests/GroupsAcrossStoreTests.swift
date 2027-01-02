@@ -60,6 +60,33 @@ private func said(_ id: String, rev: Int, _ data: String = "") -> String {
     #expect(reopened.chat("g").isEmpty)
 }
 
+/// A group made on another computer takes its bots in by what they are called there.
+@MainActor @Test func aComputerThatIsAwayAsTheAppOpensIsKnownByItsNameAndItsBotsInItsNetworks() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let remote = FakeRemote(.ready(.direct))
+    let computer = randomComputer("Mac")
+    let store = BotStore(computer: computer, storage: storage) { _ in remote }
+    defer { store.retire() }
+    store.setActive(true)
+    #expect(await until { await remote.subscribed })
+    #expect(store.knownNetworks == nil, "it never said")
+    let book = #"{"name":"book","role":"admin","me":false,"own":true,"online":true,"agents":[{"id":"tests","name":"Tests"}]}"#
+    let mini = #"{"name":"mini","role":"owner","me":true,"online":true,"agents":[{"id":"scout","name":"Scout","kind":"codync","bot":"b1"}]}"#
+    await remote.emit(#"{"type":"network","network":{"joined":true,"networks":[{"id":"home","key":"k","name":"home","computer":"mini","#
+        + #""computers":[\#(mini),\#(book)],"rules":[{"fromComputer":"book","fromAgent":"*","toAgent":"*","access":"allow"}]}]}}"#)
+    #expect(await until { store.knownNetworks?.first?.computers?.count == 2 })
+
+    store.saveCache()
+    BackgroundWrite.flush()
+    let reopened = BotStore(computer: computer, storage: storage) { _ in FakeRemote(.connecting) }
+    defer { reopened.retire() }
+    let kept = try #require(reopened.knownNetworks?.first)
+    #expect(kept.key == "k" && kept.computer == "mini")
+    #expect(kept.computers?.map(\.name) == ["mini"] && kept.rules == nil, "who else was there is not kept")
+    #expect(kept.computers?.first?.agents?.map(\.bot) == ["b1"])
+}
+
 /// The computer that has the group may be left out of the list: then the other one's row is the only way to it.
 @MainActor @Test func aGroupTwoComputersShowIsListedOnceAndStaysWithItsOwnerFilteredOut() async throws {
     let (storage, suite) = context()

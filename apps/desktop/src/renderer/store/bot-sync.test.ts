@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test, type TestContext } from 'node:test'
 import type { HostAlert } from '@shared/alerts'
+import type { Network } from '@shared/network'
 import type { HostEvent, HostTransport } from '../client/host-client'
 import { waitingTasks } from '../../shared/test-support/waiting-tasks.ts'
 
@@ -331,6 +332,20 @@ test("what is said in another computer's group is never kept on this device", ()
   store.saveCache()
   const kept = [...storage.values()].join('')
   assert.ok(kept.includes('laptop') && !kept.includes('Secret'), 'its row, and none of its words')
+  storage.clear()
+})
+
+test('a computer that is away as the app opens is still known by its name and its bots\' in its networks', () => {
+  const mini = { name: 'mini', role: 'owner', me: true, online: true, agents: [{ id: 'scout', name: 'Scout', kind: 'codync', bot: 'b1' }] }
+  const book = { name: 'book', role: 'admin', me: false, own: true, online: true, agents: [{ id: 'tests', name: 'Tests', kind: 'codync' }] }
+  const home = { id: 'home', key: 'k', name: 'home', computer: 'mini', computers: [mini, book], rules: [{ fromComputer: 'book', fromAgent: '*', toAgent: '*', access: 'allow' }] }
+  const known = (networks: Network[] | null) => networks?.map((network) => network.computers.map((computer) => computer.name))
+  const { store, receive } = storeWithAlerts()
+  assert.equal(known(store.knownNetworks), undefined, 'it never said')
+  receive(parseEvent(JSON.stringify({ type: 'network', network: { joined: true, networks: [home] } }))!)
+  assert.deepEqual(known(store.knownNetworks), [['mini', 'book']])
+  store.saveCache()
+  assert.deepEqual(storeWithAlerts().store.knownNetworks, [{ ...home, computers: [mini], rules: [] }], 'who else was there is not kept')
   storage.clear()
 })
 

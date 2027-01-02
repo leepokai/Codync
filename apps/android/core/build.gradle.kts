@@ -38,4 +38,7 @@ tasks.test {
     // Consume upstream vectors in place; never copy or regenerate them for Android.
     systemProperty("codync.vectors", rootProject.file("../../docs/reference/fixtures/remote-relay-vectors.json").absolutePath)
     inputs.file(rootProject.file("../../docs/reference/fixtures/remote-relay-vectors.json"))
+    // The cases the three apps' new groups agree on.
+    systemProperty("codync.groupHome", rootProject.file("../../docs/reference/fixtures/group-home.json").absolutePath)
+    inputs.file(rootProject.file("../../docs/reference/fixtures/group-home.json"))
 }

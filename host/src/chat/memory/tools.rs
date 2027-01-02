@@ -204,20 +204,45 @@ fn own_chats(actor: &BotConfig) -> Vec<String> {
     std::iter::once(actor.owner().to_owned()).chain(thread).collect()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Speaker {
+    Bot,
+    User,
+    Host,
+    Voice,
+    App,
+}
+
+impl Speaker {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Bot => "you",
+            Self::User => "user",
+            Self::Host => "host",
+            Self::Voice => "voice",
+            Self::App => "app",
+        }
+    }
+}
+
 /// Who wrote message `e`: the bot itself, the user, or whoever wrote it in the user's place (`host`: Codync, and in a
 /// thread the chat that gives it its work; `app`: an outside app, over MCP; `voice`: a call's voice).
-fn author(e: &Entry) -> &'static str {
+pub(crate) fn speaker(e: &Entry) -> Speaker {
     if e.kind != EntryKind::User.as_str() {
-        return "you";
+        return Speaker::Bot;
     }
     if crate::chat::work::external::app(&e.data).is_some() {
-        return "app";
+        return Speaker::App;
     }
     match e.data["from"].as_str() {
-        Some("host") => "host",
-        Some("voice") => "voice",
-        _ => "user",
+        Some("host") => Speaker::Host,
+        Some("voice") => Speaker::Voice,
+        _ => Speaker::User,
     }
+}
+
+fn author(e: &Entry) -> &'static str {
+    speaker(e).name()
 }
 
 /// Where `search_history` reads.

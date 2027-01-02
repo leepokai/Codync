@@ -129,6 +129,8 @@ pub(super) struct Relay {
     pub(super) must_reopen: Option<String>,
     /// The agents that failed this turn, in order: why, and what each had done.
     failed: Vec<carry::Failed>,
+    /// Evidence from the matching interrupted turn only.
+    recovered: Option<String>,
     /// Why the agent just left stopped and when it comes back, for the chat line.
     stopped: Option<(Reason, Option<i64>)>,
     /// Every agent of the chain failed this turn: its failure notice says how each one is.
@@ -176,6 +178,7 @@ impl Relay {
     /// What the turn before knew is forgotten: a new one starts, whose messages failed on the agents `tried` already.
     fn new_turn(&mut self, tried: Vec<String>) {
         self.tried = tried;
+        self.recovered = None;
         self.given_up.clear();
         self.failed.clear();
         self.signed_out.clear();
@@ -280,6 +283,16 @@ impl Actor {
         self.keep_turn();
     }
 
+    /// Only a cold restart lost the tool map. A live mode change or an adopted
+    /// connection already carries these calls in its own attempt.
+    pub(super) fn restart_prompt(&mut self, lane: &Lane, turn: Option<&tried::Turn>, prompt: String) -> String {
+        self.relay.recovered = turn.and_then(|prior| prior.recover(&self.hub, lane));
+        match &self.relay.recovered {
+            Some(work) => format!("{work}\n\n{prompt}"),
+            None => prompt,
+        }
+    }
+
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
     pub(super) fn relay_restored(&mut self, lane: &Lane, turn: Option<tried::Turn>) {
         let Some(turn) = turn else { return };
@@ -293,7 +306,10 @@ impl Actor {
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: what they already failed on still counts (`passed`).
-            self.relay.new_turn(tried::kept(&self.hub.store, &self.cfg.id, entries));
+            let prior = tried::kept(&self.hub.store, &self.cfg.id, entries);
+            let recovered = prior.as_ref().and_then(|turn| turn.recover(&self.hub, lane));
+            self.relay.new_turn(prior.map(|turn| turn.tried).unwrap_or_default());
+            self.relay.recovered = recovered;
         }
         self.relay.goes_on = None;
         self.relay.new_attempt();
@@ -456,6 +472,7 @@ impl Actor {
             }
         }
         let user_switch = owed.as_ref().and_then(|o| o.line.clone());
+        carried.extend(self.relay.recovered.clone());
         carried.extend(carry::takeover(&self.relay.failed));
         let text = (!carried.is_empty()).then(|| carried.join("\n\n"));
         let excerpt = text.as_deref().map(|t| carry::excerpt(t, LINE_CARRIED));
@@ -562,8 +579,8 @@ impl Actor {
         let (kind, room, text, history) = match destination {
             Destination::Continuing => return None,
             Destination::Returning(left) => {
-                // A catch-up isn't sized to the agent's window.
-                (Carried::CatchUp, None, self.catch_up_text(left)?, History::Carried)
+                let room = self.agent_window().map(carry::room);
+                (Carried::CatchUp, room, self.catch_up_text(left, room)?, History::Carried)
             }
             Destination::Fresh => {
                 let room = match change {
@@ -594,18 +611,13 @@ impl Actor {
         section::boundary(&self.hub.store, chat).unwrap_or(i64::MAX)
     }
 
-    /// The main chat's last entry when the main session last left the agent the bot is on.
-    fn left(&self) -> Option<i64> {
-        let key = park::left_key(&self.base.id, &fallback::login::of(&self.cfg));
-        self.hub.store.kv_get(&key).and_then(|v| v.parse().ok())
-    }
-
     /// For an agent back in the session it had: what was said, and what the other agents did, since it `left`.
-    fn catch_up_text(&self, left: i64) -> Option<String> {
+    fn catch_up_text(&self, left: i64, room: Option<usize>) -> Option<String> {
         let bot = &self.base.id;
         let view = self.history_view(bot, left)?;
         let ledger = self.ledger(bot, view.after);
-        carry::catch_up(&carry::said(&view.entries), ledger.as_ref())
+        let bookmark = section::bookmark(&self.hub.store, &self.base, &view.entries[..view.history_len]);
+        carry::catch_up(&carry::said(&view.entries), ledger.as_ref(), bookmark.as_deref(), room)
     }
 
     /// For an agent in a new session: the conversation so far in `chat` with agent `from` (in its session
@@ -1139,18 +1151,95 @@ mod tests {
         let actor = &mut fixture.actor;
         let say =
             |kind, turn, text| hub.add_entry(&actor.lane, kind, turn, &json!({"text":text,"final":true})).unwrap();
+        let seen = say(EntryKind::User, 0, "already seen");
         let prior = say(EntryKind::User, 1, "earlier");
         let live = say(EntryKind::User, 2, "live input");
         say(EntryKind::Agent, 2, "mid-turn reply");
         actor.relay.attempt = Some(Attempt::new(actor.lane.clone(), vec![live.id], "live input".into()));
         let (recap, _) = actor.recap_text("recaps", "claude", None, None, Change::Agent, None).unwrap();
         assert!(recap.contains("mid-turn reply") && !recap.contains("live input"));
+        let delta = actor.catch_up_text(prior.seq, None).unwrap();
+        assert!(delta.contains("mid-turn reply") && !delta.contains("live input") && !delta.contains("earlier"));
+        let returning = Destination::Returning(prior.seq);
+        actor.recap("claude", None, Change::Agent, returning).unwrap();
+        assert!(actor.note_agent_window(32_000));
+        actor.recap("claude", None, Change::Agent, returning).unwrap();
+        let events = crate::analytics::tests::drained(&hub);
+        let windows: Vec<_> = events
+            .iter()
+            .filter(|e| e["event"] == "handoff_carried" && e["properties"]["kind"] == "catch_up")
+            .map(|e| e["properties"]["window_known"].as_bool())
+            .collect();
+        assert_eq!(windows, [Some(false), Some(true)]);
+        let full = section::bookmark(&hub.store, &actor.base, &[seen.clone(), prior.clone()]).unwrap();
+        assert!(recap.contains(&full), "{recap}");
         let key = section::bookmark(&hub.store, &actor.base, &[prior]).unwrap();
-        assert!(recap.contains(&key), "{recap}");
+        let missed = actor.catch_up_text(seen.seq, None).unwrap();
+        assert!(missed.contains(&key) && !missed.contains(&full) && !missed.contains("already seen"));
+        assert!(!delta.contains("search_history"));
         let page =
             crate::chat::memory::tool_call(&hub, "recaps", "search_history", &json!({"from":key})).await.unwrap();
         assert_eq!(page["results"].as_array().unwrap().len(), 1);
         assert_eq!(page["results"][0]["text"], "earlier");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_restarted_batch_checks_work_on_the_last_inputs_turn_before_continuing() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-batch-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("batch", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let lane = actor.lane.clone();
+        let add = |turn| hub.add_entry(&lane, EntryKind::User, turn, &json!({"text":"go"})).unwrap().id;
+        let older = add(3);
+        let first = add(2);
+        let last = add(3);
+        hub.add_entry(
+            &lane,
+            EntryKind::Tool,
+            3,
+            &json!({"toolKind":"execute","title":"submit once","status":"running"}),
+        )
+        .unwrap();
+        let batch = [first.clone(), last.clone()];
+        actor.mark_inputs_sent(&batch);
+        let revision = hub.store.current_rev();
+        for _ in 0..2 {
+            actor.mark_inputs_sent(&batch);
+            assert!(!hub.store.revised_before(&lane.chat, hub.store.last_seq(&lane.chat), revision).unwrap());
+        }
+        let joined = add(3);
+        for ids in [vec![&first, &last], vec![&first, &last, &joined], vec![&last, &older]] {
+            let turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"go"})).unwrap();
+            let text = actor.restart_prompt(&lane, Some(&turn), "resume".into());
+            assert!(text.starts_with(&prompt::Tag::DoneSoFar.open()) && text.ends_with("resume"), "{text}");
+            assert_eq!(text.matches("submit once").count(), 1);
+            assert!(text.contains("outcome is unknown"));
+        }
+        actor.relay.attempt = Some(Attempt::new(lane.clone(), batch.to_vec(), "go".into()));
+        actor.prompt_goes_out();
+        actor.relay.recovered = None;
+        actor.relay_turn(&lane, &batch, "go").await;
+        let _ = actor.carry_in();
+        let carried = actor.relay.carried.take().unwrap();
+        assert_eq!(carried.matches("submit once").count(), 1);
+        assert!(carried.contains("outcome is unknown"));
+        actor.relay_turn(&lane, &[joined], "next").await;
+        let _ = actor.carry_in();
+        assert!(actor.relay.carried.is_none());
+        let boundary = hub.store.entry(&older).unwrap().seq;
+        hub.store.kv_set(&section::fresh_key(&lane.chat), &boundary.to_string()).unwrap();
+        for ids in [[&last, &older], [&older, &last]] {
+            let turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"go"})).unwrap();
+            assert_eq!(actor.restart_prompt(&lane, Some(&turn), "resume".into()), "resume");
+            assert!(actor.relay.recovered.is_none());
+        }
+        assert_eq!(actor.restart_prompt(&lane, None, "next".into()), "next");
+        assert!(actor.relay.recovered.is_none());
     }
 
     /// A host killed between a failed turn's notice and the turn's end used to resume the turn and send it again too.

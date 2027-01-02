@@ -108,6 +108,15 @@ class ScreenPresentationTest {
         compose.onNodeWithContentDescription("Save").assertDoesNotExist()
     }
 
+    @Test fun aNewGenerationClosesTheBotList() = compose.withPreviewAccounts(computer) { accounts ->
+        val state = mutableStateOf(fixture())
+        compose.setContent { Hosted { CodyncApp(state.value, computers, accounts) } }
+        compose.openBotList()
+        compose.onNodeWithTag("close-drawer").assertIsDisplayed()
+        compose.runOnUiThread { state.value = state.value.copy(generation = state.value.generation + 1) }
+        compose.onNodeWithTag("close-drawer").assertDoesNotExist()
+    }
+
     @Test fun onlyABotsTouchAndHoldMenuStartsANewSession() = compose.withPreviewAccounts(computer) { accounts ->
         val group = Bot("presentation-group", "Crew", kind = "group", members = listOf(bot.id))
         val withGroup = mapOf(computer.id to state.copy(bots = listOf(bot, group)))

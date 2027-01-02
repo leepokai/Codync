@@ -207,6 +207,8 @@ private struct ModelNameReader: ViewModifier {
 
     func body(content: Content) -> some View {
         content.task(id: key) {
+            // A new thread's page opens before it knows the agent.
+            guard !pick.login.backend.isEmpty else { return }
             await models.load(store, backend: pick.login.backend, loginProfile: pick.login.loginProfile, animation: nil)
         }
     }

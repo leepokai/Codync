@@ -3,7 +3,7 @@ import { registerAppearance } from './appearance'
 import { execFileSync } from 'node:child_process'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, shell, type FileFilter, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
+import { app, autoUpdater, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, session, type FileFilter, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import type { HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
 import { chatWindowMinHeight, chatWindowMinWidth, pairingWindow } from '../shared/chat-layout'
 import { devPort, HostController } from './host-controller'
@@ -42,7 +42,7 @@ import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from 
 import { applyMenu } from './app-menu'
 import { FullQuit } from './full-quit'
 import { confirmQuit } from './quit-prompt'
-import { activate, present, webPreferences } from './headless'
+import { activate, openOutside, present, webPreferences } from './headless'
 import { resolvedLanguage } from '../shared/l10n'
 import { isWebLink } from '../shared/links'
 
@@ -185,10 +185,10 @@ function registerIPC(tray: Tray) {
   ipcMain.on('host:restart', () => host.restart())
   ipcMain.handle('app:openExternal', (_e, url: string) => {
     if (!isWebLink(url) && !url.startsWith('x-apple.systempreferences:')) return Promise.resolve(false)
-    return shell.openExternal(url).then(() => true, () => false)
+    return openOutside(url).then(() => true, () => false)
   })
   ipcMain.on('app:openSettings', (_e, url: string) => {
-    if (url.startsWith('x-apple.systempreferences:')) void shell.openExternal(url)
+    if (url.startsWith('x-apple.systempreferences:')) void openOutside(url)
   })
   ipcMain.on('app:copy', (_e, text: string) => clipboard.writeText(text))
   ipcMain.handle('app:pickFiles', async (e) => {

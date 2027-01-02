@@ -9,6 +9,9 @@ mod model;
 mod park;
 mod resend;
 mod tried;
+mod view;
+
+use view::Destination;
 
 pub(super) use handoff::carries_session;
 pub(crate) use handoff::{owe_move, owe_switch};
@@ -25,6 +28,7 @@ use crate::agent::fallback::failed::Failing;
 use crate::agent::fallback::{self, Reason, carry, rest};
 use crate::agent::login_profiles::Login;
 use crate::analytics::{Carried, Retired};
+use crate::chat::memory::section;
 use crate::prompt::{self, NoteKind};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store, now_ms};
 use codync_agent::acp;
@@ -34,8 +38,6 @@ use tokio::sync::mpsc;
 
 /// What a chat line carries of a handoff for the apps to unfold, in bytes (`carry::excerpt`).
 const LINE_CARRIED: usize = 8_000;
-/// Chat messages read for a recap or a catch-up.
-const READ: i64 = 120;
 /// What a thread's next agent hears when the one before failed in a turn it began by itself.
 // interface-text-ok: the agent reads it
 const OWN_TURN_NOTE: &str = "The work run in the background ended, and the agent before you stopped while answering it. Check what it left and finish the task; your last message is the report.";
@@ -107,22 +109,28 @@ pub(super) struct Relay {
     /// Agents that can't run their step as set up (no such model: that step, `fallback::step_key`; no such mode: the
     /// login): skipped, and the turn moves on, without resting them.
     skipped: Vec<String>,
+    /// Agents the user had this turn leave, as nothing came from them (`silence`): it goes back to none of them.
+    given_up: Vec<String>,
     /// Agents this turn left signed out, in order, whose sign-in cards are in the chat. When no agent can answer, the
     /// first one's card holds the turn's messages, of those the user hasn't signed in to since (`forget_signed_in`).
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
+    /// The same, but on the agent the turn has (`resend_attempt`), also when one before it can answer again by now.
+    stays: bool,
     /// The turn's prompt went out to one of them ([`Actor::prompt_goes_out`]).
     sent: bool,
     /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
     restarted: bool,
-    /// This turn goes on from where it was stopped (`apply_mode`), so what is asked again is to go on, not its messages.
-    pub(super) goes_on: bool,
+    /// This turn goes on from where it was stopped, and why (`go_on`): what is asked again is to go on, not its messages.
+    pub(super) goes_on: Option<carry::Cut>,
     /// The session that agent has to reopen: without it the message fails, where any other session that can't be
     /// reopened gives way to a new one.
     pub(super) must_reopen: Option<String>,
     /// The agents that failed this turn, in order: why, and what each had done.
     failed: Vec<carry::Failed>,
+    /// Evidence from the matching interrupted turn only.
+    recovered: Option<String>,
     /// Why the agent just left stopped and when it comes back, for the chat line.
     stopped: Option<(Reason, Option<i64>)>,
     /// Every agent of the chain failed this turn: its failure notice says how each one is.
@@ -167,6 +175,20 @@ struct Moved {
 }
 
 impl Relay {
+    /// What the turn before knew is forgotten: a new one starts, whose messages failed on the agents `tried` already.
+    fn new_turn(&mut self, tried: Vec<String>) {
+        self.tried = tried;
+        self.recovered = None;
+        self.given_up.clear();
+        self.failed.clear();
+        self.signed_out.clear();
+        self.stopped = None;
+        self.held = None;
+        self.sent = false;
+        self.restarted = false;
+        self.must_reopen = None;
+    }
+
     /// What this attempt alone knew is forgotten: a new attempt, or a hidden turn, starts.
     fn new_attempt(&mut self) {
         self.exhausted = false;
@@ -181,7 +203,7 @@ impl Relay {
         self.offline
     }
 
-    /// Keeps what an attempt `stopped` for another mode did, for the next agent to hear (`carry_in`).
+    /// Keeps what an attempt `stopped` to go on did, for the next agent to hear (`carry_in`).
     pub(super) fn note_stopped(&mut self, stopped: carry::Failed) {
         if stopped.done.is_some() {
             self.failed.push(stopped);
@@ -224,17 +246,18 @@ impl Actor {
         fallback::step_of(&self.base, &fallback::key_of(&self.cfg))
     }
 
-    /// Whether this turn passes over `key`, a login or a step on one (`fallback::step_key`), at `now`: it can't run as
-    /// set up, or failed this turn. One whose rest ended since (its limit reset, the user signed in to it) can take the
-    /// turn again, but only once, so the turn ends however often agents come back.
+    /// Whether this turn passes over `key`, a login or a step on one (`fallback::step_key`), at `now`: it is ruled out,
+    /// or failed this turn. One whose rest ended since (its limit reset, the user signed in to it) can take the turn
+    /// again, but only once, so the turn ends however often agents come back.
     fn passed(&self, key: &str, now: i64) -> bool {
         let failed = self.relay.tried.iter().filter(|tried| *tried == key).count();
-        self.cant_run(key) || failed > 1 || (failed == 1 && fallback::rests(&self.hub.store, key, now))
+        self.ruled_out(key) || failed > 1 || (failed == 1 && fallback::rests(&self.hub.store, key, now))
     }
 
-    /// Whether `key`'s agent can't run its step as set up (`Relay::skipped`).
-    fn cant_run(&self, key: &str) -> bool {
-        self.relay.skipped.iter().any(|skipped| skipped == key)
+    /// Whether this turn never goes to `key`'s agent, rested or not: it can't run its step as set up (`Relay::skipped`),
+    /// or the user gave it up (`Relay::given_up`).
+    fn ruled_out(&self, key: &str) -> bool {
+        self.relay.skipped.iter().chain(&self.relay.given_up).any(|out| out == key)
     }
 
     /// The first step, in order, that this turn doesn't pass over and that isn't resting. A signed-out agent rests too:
@@ -246,11 +269,7 @@ impl Actor {
     /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked to check what
     /// was left and report instead. It stays this turn, so what holds it (`turn_carried`) holds the next agent too.
     pub(super) fn relay_own_turn(&mut self, towards_goal: bool) {
-        self.relay.tried.clear();
-        self.relay.failed.clear();
-        self.relay.signed_out.clear();
-        self.relay.stopped = None;
-        self.relay.held = None;
+        self.relay.new_turn(Vec::new());
         self.relay.sent = true;
         self.relay.new_attempt();
         self.relay.line = None;
@@ -262,6 +281,16 @@ impl Actor {
         };
         self.relay.attempt = Some(Attempt::new(self.lane.clone(), Vec::new(), own_turn_text(note)));
         self.keep_turn();
+    }
+
+    /// Only a cold restart lost the tool map. A live mode change or an adopted
+    /// connection already carries these calls in its own attempt.
+    pub(super) fn restart_prompt(&mut self, lane: &Lane, turn: Option<&tried::Turn>, prompt: String) -> String {
+        self.relay.recovered = turn.and_then(|prior| prior.recover(&self.hub, lane));
+        match &self.relay.recovered {
+            Some(work) => format!("{work}\n\n{prompt}"),
+            None => prompt,
+        }
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
@@ -277,22 +306,19 @@ impl Actor {
     pub(super) async fn relay_turn(&mut self, lane: &Lane, entries: &[String], text: &str) {
         if !std::mem::take(&mut self.relay.retrying) {
             // The same messages again after a host restart: what they already failed on still counts (`passed`).
-            self.relay.tried = tried::kept(&self.hub.store, &self.cfg.id, entries);
-            self.relay.failed.clear();
-            self.relay.signed_out.clear();
-            self.relay.stopped = None;
-            self.relay.held = None;
-            self.relay.sent = false;
-            self.relay.restarted = false;
-            self.relay.must_reopen = None;
+            let prior = tried::kept(&self.hub.store, &self.cfg.id, entries);
+            let recovered = prior.as_ref().and_then(|turn| turn.recover(&self.hub, lane));
+            self.relay.new_turn(prior.map(|turn| turn.tried).unwrap_or_default());
+            self.relay.recovered = recovered;
         }
-        self.relay.goes_on = false;
+        self.relay.goes_on = None;
         self.relay.new_attempt();
         self.relay.line = None;
         self.relay.attempt = Some(Attempt::new(lane.clone(), entries.to_vec(), text.to_owned()));
         self.keep_turn();
         let now = now_ms();
-        let target = self.pick_step(now);
+        let stays = std::mem::take(&mut self.relay.stays);
+        let target = self.step().filter(|_| stays).unwrap_or_else(|| self.pick_step(now));
         self.left_signed_out_before(target, now);
         let from = self.cfg.clone();
         let was = self.step();
@@ -338,7 +364,7 @@ impl Actor {
                 rest::note_return(&self.hub.store, &login, now);
                 return step;
             };
-            rest::record(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets));
+            rest::record_for(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets), family);
             fallback::tell_bots(&self.hub, &login);
         }
         fallback::earliest_step(&self.hub.store, &self.base, now, |key| self.passed(key, now)).unwrap_or(0)
@@ -360,6 +386,23 @@ impl Actor {
             attempt.entries.push(entry_id.to_owned());
             attempt.text = format!("{}\n\n{text}", attempt.text);
             attempt.read = false;
+            self.keep_turn();
+        }
+    }
+
+    /// The message that joined the running turn last waits as its own again (`requeue_unheard`): whoever goes on with the
+    /// turn doesn't get it too.
+    pub(super) fn relay_left(&mut self, entry_id: &str, text: &str) {
+        let Some(attempt) = &mut self.relay.attempt else { return };
+        if attempt.entries.last().is_none_or(|last| last != entry_id) {
+            return;
+        }
+        attempt.entries.pop();
+        if let Some(before) = attempt.text.strip_suffix(text).and_then(|before| before.strip_suffix("\n\n")) {
+            attempt.text = before.to_owned();
+        }
+        // A turn that is over was let go already (`finish_turn`).
+        if self.kept_turn().is_some() {
             self.keep_turn();
         }
     }
@@ -417,19 +460,19 @@ impl Actor {
             if let Some((agent, session)) = recap {
                 // Another login of the agent reopened the session it left (the main session is still that one, not one
                 // opened for this message or since): it knows the conversation already.
-                let reopened = |o: &handoff::Owed| o.session.is_some() && o.session == self.session_id;
-                resumed = !self.session_fresh && kept.as_ref().is_some_and(|o| o.resume && reopened(o));
-                if !resumed {
-                    let change = kept.as_ref().map_or(Change::Agent, |o| o.change(&fallback::login::of(&self.cfg)));
-                    if let Some((text, told)) = self.recap(&agent, session.as_deref(), change) {
-                        history = told;
-                        carried.push(text);
-                    }
+                let resume = kept.as_ref().filter(|o| o.resume).and_then(|o| o.session.as_deref());
+                let destination = self.destination(resume);
+                resumed = destination == Destination::Continuing;
+                let change = kept.as_ref().map_or(Change::Agent, |o| o.change(&fallback::login::of(&self.cfg)));
+                if let Some((text, told)) = self.recap(&agent, session.as_deref(), change, destination) {
+                    history = told;
+                    carried.push(text);
                 }
                 owed = kept;
             }
         }
         let user_switch = owed.as_ref().and_then(|o| o.line.clone());
+        carried.extend(self.relay.recovered.clone());
         carried.extend(carry::takeover(&self.relay.failed));
         let text = (!carried.is_empty()).then(|| carried.join("\n\n"));
         let excerpt = text.as_deref().map(|t| carry::excerpt(t, LINE_CARRIED));
@@ -453,7 +496,7 @@ impl Actor {
     }
 
     /// What the chat calls the agent `cfg` runs, a step of the bot's chain (`fallback::called`).
-    fn called(&self, cfg: &BotConfig) -> String {
+    pub(super) fn called(&self, cfg: &BotConfig) -> String {
         fallback::called(&self.hub.store, &self.base, cfg)
     }
 
@@ -526,28 +569,36 @@ impl Actor {
     /// session, a recap of the conversation when it started a new one. Only the user's messages and the bot's
     /// replies count, never from before the user last started a new session. `change`: what the user changed.
     /// Also returns whether it tells earlier messages.
-    fn recap(&self, from: &str, from_session: Option<&str>, change: Change) -> Option<(String, History)> {
-        // A session the agent never left is new, also one an agent's `/command` opened before this message.
-        let left = self.left().filter(|_| !self.session_fresh);
-        let (kind, room, text, history) = if let Some(left) = left {
-            // A catch-up isn't sized to the agent's window.
-            (Carried::CatchUp, None, self.catch_up_text(left)?, History::Carried)
-        } else {
-            let room = match change {
-                Change::Rewind => Some(carry::rewind_room(self.agent_window())),
-                _ => self.agent_window().map(carry::room),
-            };
-            let kind = match change {
-                Change::Agent => Carried::Recap,
-                Change::Folder => Carried::Move,
-                Change::Model => Carried::Model,
-                Change::Mode => Carried::Mode,
-                Change::Rewind => Carried::Rewind,
-                Change::Rebase => Carried::Rebase,
-                Change::Chat => Carried::Chat,
-            };
-            let (text, history) = self.recap_text(&self.base.id, from, from_session, room, change, None)?;
-            (kind, room, text, history)
+    fn recap(
+        &self,
+        from: &str,
+        from_session: Option<&str>,
+        change: Change,
+        destination: Destination,
+    ) -> Option<(String, History)> {
+        let (kind, room, text, history) = match destination {
+            Destination::Continuing => return None,
+            Destination::Returning(left) => {
+                let room = self.agent_window().map(carry::room);
+                (Carried::CatchUp, room, self.catch_up_text(left, room)?, History::Carried)
+            }
+            Destination::Fresh => {
+                let room = match change {
+                    Change::Rewind => Some(carry::rewind_room(self.agent_window())),
+                    _ => self.agent_window().map(carry::room),
+                };
+                let kind = match change {
+                    Change::Agent => Carried::Recap,
+                    Change::Folder => Carried::Move,
+                    Change::Model => Carried::Model,
+                    Change::Mode => Carried::Mode,
+                    Change::Rewind => Carried::Rewind,
+                    Change::Rebase => Carried::Rebase,
+                    Change::Chat => Carried::Chat,
+                };
+                let (text, history) = self.recap_text(&self.base.id, from, from_session, room, change, None)?;
+                (kind, room, text, history)
+            }
         };
         let on_profile = Login::of(&self.hub.store, &self.cfg).profile.is_some();
         crate::analytics::handoff_carried(&self.hub, &self.cfg.backend, on_profile, kind, text.len(), room.is_some());
@@ -557,30 +608,16 @@ impl Actor {
     /// The last entry of `chat`, this bot's main chat or its home's, when the user last started a new session: no agent
     /// hears what came before it.
     fn fresh(&self, chat: &str) -> i64 {
-        self.hub.store.kv_get(&park::fresh_key(chat)).and_then(|v| v.parse().ok()).unwrap_or(0)
-    }
-
-    /// `chat`'s messages after `after` that an agent has heard: not the running turn's own, nor those still waiting for
-    /// a turn of theirs or that never got one.
-    fn main_messages(&self, chat: &str, after: i64) -> Option<Vec<Entry>> {
-        let current = self.relay.attempt.as_ref().map(|a| a.entries.as_slice()).unwrap_or_default();
-        let mut entries = self.hub.store.messages_after(&Lane::main(chat), after, READ).ok()?;
-        entries.retain(|e| !current.contains(&e.id) && !unheard(e));
-        Some(entries)
-    }
-
-    /// The main chat's last entry when the main session last left the agent the bot is on.
-    fn left(&self) -> Option<i64> {
-        let key = park::left_key(&self.base.id, &fallback::login::of(&self.cfg));
-        self.hub.store.kv_get(&key).and_then(|v| v.parse().ok())
+        section::boundary(&self.hub.store, chat).unwrap_or(i64::MAX)
     }
 
     /// For an agent back in the session it had: what was said, and what the other agents did, since it `left`.
-    fn catch_up_text(&self, left: i64) -> Option<String> {
+    fn catch_up_text(&self, left: i64, room: Option<usize>) -> Option<String> {
         let bot = &self.base.id;
-        let since = left.max(self.fresh(bot));
-        let ledger = self.ledger(bot, since);
-        carry::catch_up(&carry::said(&self.main_messages(bot, since)?), ledger.as_ref())
+        let view = self.history_view(bot, left)?;
+        let ledger = self.ledger(bot, view.after);
+        let bookmark = section::bookmark(&self.hub.store, &self.base, &view.entries[..view.history_len]);
+        carry::catch_up(&carry::said(&view.entries), ledger.as_ref(), bookmark.as_deref(), room)
     }
 
     /// For an agent in a new session: the conversation so far in `chat` with agent `from` (in its session
@@ -596,8 +633,7 @@ impl Actor {
         change: Change,
         doing: Option<&str>,
     ) -> Option<(String, History)> {
-        let fresh = self.fresh(chat);
-        let entries = self.main_messages(chat, fresh)?;
+        let view::View { after: fresh, entries, history_len } = self.history_view(chat, 0)?;
         let said = carry::said(&entries);
         // The open plan and the ledger, as far back as the messages read (or since fresh on the first turn).
         let oldest = entries.first().map_or(fresh, |e| e.seq).max(fresh);
@@ -615,15 +651,13 @@ impl Actor {
         if said.is_empty() && summary.is_none() && plan.is_none() && ledger.is_none() {
             return None;
         }
-        let readable = chat == self.base.id || chat == self.cfg.owner();
+        let bookmark = section::bookmark(&self.hub.store, &self.base, &entries[..history_len]);
         let recap = carry::Recap {
             from: &from,
             summary: summary.as_deref(),
             said: &said,
             plan: plan.as_deref(),
-            // An agent on its own (`BotConfig::plain`) has no search_history to read further back with, and a thread's
-            // side session can't read the thread's chat with its own.
-            bookmark: entries.last().filter(|_| !self.cfg.plain && readable).map(|e| e.id.as_str()),
+            bookmark: bookmark.as_deref(),
             ledger: ledger.as_ref(),
             room,
             change,
@@ -719,13 +753,15 @@ impl Actor {
             let (passed, rest) = on.rest(reason, failed, now, |key| self.passed(key, now));
             if matches!(reason, Reason::ModelMissing | Reason::OptionRefused | Reason::ModeMissing) {
                 self.relay.skipped.push(passed.clone());
+            } else if reason == Reason::Silent {
+                self.relay.given_up.push(passed.clone());
             }
             self.relay.tried.push(passed);
             self.keep_turn();
             let Some(next) = self.next_step(now) else {
                 self.relay.exhausted = true;
                 self.forget_signed_in();
-                if fallback::first_step(&self.hub.store, &self.base, now, |key| self.cant_run(key)).is_some() {
+                if fallback::first_step(&self.hub.store, &self.base, now, |key| self.ruled_out(key)).is_some() {
                     crate::analytics::fallback_missed(&self.hub, &agent, crate::analytics::Missed::CameBack);
                 }
                 // No agent answers the turn's messages: they go out again once the first one left signed out is
@@ -822,8 +858,8 @@ impl Actor {
         self.close_attempt(true);
         self.retire(Retired::PromptRefused).await;
         self.relay.restarted = true;
-        if goes_on {
-            self.go_on(done_tx).await;
+        if let Some(cut) = goes_on {
+            self.go_on(cut, done_tx).await;
         } else {
             self.resend_attempt(done_tx).await;
         }
@@ -870,7 +906,7 @@ impl Actor {
         self.relay.attempt = None;
         self.relay.moved = None;
         self.relay.retrying = false;
-        self.relay.goes_on = false;
+        self.relay.goes_on = None;
         self.relay.new_attempt();
         self.relay.held = None;
     }
@@ -878,15 +914,26 @@ impl Actor {
     /// The turn, stopped for another mode, goes on in a new session of the same agent, as its own keeps the mode it
     /// began in: its messages go out again with what was already done.
     pub(super) async fn hand_to_new_session(&mut self, done_tx: &mpsc::UnboundedSender<Done>) -> bool {
-        let stopped = self.stopped_for_new_mode();
+        let stopped = self.stopped_attempt(carry::Cut::NewMode);
         self.relay.failed.push(stopped);
         self.resend_attempt(done_tx).await
     }
 
-    /// What the attempt stopped for another mode did, read before it is closed (`so_far`).
-    pub(super) fn stopped_for_new_mode(&mut self) -> carry::Failed {
+    /// What the attempt stopped for `cut` did, read before it is closed (`so_far`).
+    pub(super) fn stopped_attempt(&mut self, cut: carry::Cut) -> carry::Failed {
         self.close_seg();
-        carry::Failed { agent: self.called(&self.cfg), cut: carry::Cut::NewMode, done: self.so_far() }
+        carry::Failed { agent: self.called(&self.cfg), cut, done: self.so_far() }
+    }
+
+    /// What the chat calls the agent that takes the running turn once this one fails for `reason`; `None` when none does.
+    pub(super) fn next_agent_after(&self, reason: Reason) -> Option<String> {
+        self.relay.attempt.as_ref()?;
+        let now = now_ms();
+        let on = Failing { hub: &self.hub, chain: &self.base, on: &self.cfg };
+        let failed = on.passes_over(reason, now, |key| self.passed(key, now));
+        let passed = |key: &str| key == failed || self.passed(key, now);
+        let next = fallback::first_step(&self.hub.store, &self.base, now, passed)?;
+        Some(self.called(&fallback::effective(&self.base, next)))
     }
 
     /// The running turn's messages go out again as they were, to the same agent: it did nothing with them yet. False
@@ -895,6 +942,7 @@ impl Actor {
         let Some(attempt) = self.relay.attempt.clone() else { return false };
         self.close_attempt(true);
         self.relay.retrying = true;
+        self.relay.stays = true;
         match self.start_turn(attempt.lane, &attempt.entries, &attempt.text, false, done_tx).await {
             Ok(()) if attempt.entries.is_empty() => self.turn_text = self.room_words(),
             Ok(()) => {}
@@ -987,6 +1035,7 @@ impl Actor {
 
     /// `switchBack`: the bot's own agent again, now when idle, or for its next turn.
     pub(super) async fn switch_back(&mut self) {
+        let had_room = fallback::rests_with_room(&self.hub, &self.base);
         // The user asked for it.
         fallback::end_rest(&self.hub, &self.base);
         if self.turn.is_some() {
@@ -1003,7 +1052,8 @@ impl Actor {
         // Another model on its own login, a step of the chain or the one its own model's limit put it on.
         self.settle_model(0, now_ms()).await;
         if was != Some(0) {
-            crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Manual);
+            let trigger = crate::analytics::Returned::Manual { had_room };
+            crate::analytics::agent_returned(&self.hub, &self.cfg.backend, trigger);
         }
     }
 
@@ -1028,11 +1078,6 @@ impl Actor {
     fn idle_relay(&mut self) {
         self.relay = Relay { recap: self.relay.recap.take(), home: self.relay.home.take(), ..Relay::default() };
     }
-}
-
-/// Whether the message `e` hasn't reached an agent: it waits in the queue, or was dropped from it.
-fn unheard(e: &Entry) -> bool {
-    e.kind == EntryKind::User.as_str() && matches!(e.data["status"].as_str(), Some("queued" | "cancelled" | "failed"))
 }
 
 #[cfg(test)]
@@ -1091,6 +1136,110 @@ mod tests {
         for status in ["queued", "cancelled", "failed"] {
             assert!(!recap.contains(&format!("message {status}")), "{recap}");
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_recap_bookmark_stops_before_live_input_even_after_a_mid_turn_reply() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-recap-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("recaps", &dir, None, false);
+        hub.store.save_bot(&cfg).unwrap();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let say =
+            |kind, turn, text| hub.add_entry(&actor.lane, kind, turn, &json!({"text":text,"final":true})).unwrap();
+        let seen = say(EntryKind::User, 0, "already seen");
+        let prior = say(EntryKind::User, 1, "earlier");
+        let live = say(EntryKind::User, 2, "live input");
+        say(EntryKind::Agent, 2, "mid-turn reply");
+        actor.relay.attempt = Some(Attempt::new(actor.lane.clone(), vec![live.id], "live input".into()));
+        let (recap, _) = actor.recap_text("recaps", "claude", None, None, Change::Agent, None).unwrap();
+        assert!(recap.contains("mid-turn reply") && !recap.contains("live input"));
+        let delta = actor.catch_up_text(prior.seq, None).unwrap();
+        assert!(delta.contains("mid-turn reply") && !delta.contains("live input") && !delta.contains("earlier"));
+        let returning = Destination::Returning(prior.seq);
+        actor.recap("claude", None, Change::Agent, returning).unwrap();
+        assert!(actor.note_agent_window(32_000));
+        actor.recap("claude", None, Change::Agent, returning).unwrap();
+        let events = crate::analytics::tests::drained(&hub);
+        let windows: Vec<_> = events
+            .iter()
+            .filter(|e| e["event"] == "handoff_carried" && e["properties"]["kind"] == "catch_up")
+            .map(|e| e["properties"]["window_known"].as_bool())
+            .collect();
+        assert_eq!(windows, [Some(false), Some(true)]);
+        let full = section::bookmark(&hub.store, &actor.base, &[seen.clone(), prior.clone()]).unwrap();
+        assert!(recap.contains(&full), "{recap}");
+        let key = section::bookmark(&hub.store, &actor.base, &[prior]).unwrap();
+        let missed = actor.catch_up_text(seen.seq, None).unwrap();
+        assert!(missed.contains(&key) && !missed.contains(&full) && !missed.contains("already seen"));
+        assert!(!delta.contains("search_history"));
+        let page =
+            crate::chat::memory::tool_call(&hub, "recaps", "search_history", &json!({"from":key})).await.unwrap();
+        assert_eq!(page["results"].as_array().unwrap().len(), 1);
+        assert_eq!(page["results"][0]["text"], "earlier");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_restarted_batch_checks_work_on_the_last_inputs_turn_before_continuing() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-batch-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("batch", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        let lane = actor.lane.clone();
+        let add = |turn| hub.add_entry(&lane, EntryKind::User, turn, &json!({"text":"go"})).unwrap().id;
+        let older = add(3);
+        let first = add(2);
+        let last = add(3);
+        hub.add_entry(
+            &lane,
+            EntryKind::Tool,
+            3,
+            &json!({"toolKind":"execute","title":"submit once","status":"running"}),
+        )
+        .unwrap();
+        let batch = [first.clone(), last.clone()];
+        actor.mark_inputs_sent(&batch);
+        let revision = hub.store.current_rev();
+        for _ in 0..2 {
+            actor.mark_inputs_sent(&batch);
+            assert!(!hub.store.revised_before(&lane.chat, hub.store.last_seq(&lane.chat), revision).unwrap());
+        }
+        let joined = add(3);
+        for ids in [vec![&first, &last], vec![&first, &last, &joined], vec![&last, &older]] {
+            let turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"go"})).unwrap();
+            let text = actor.restart_prompt(&lane, Some(&turn), "resume".into());
+            assert!(text.starts_with(&prompt::Tag::DoneSoFar.open()) && text.ends_with("resume"), "{text}");
+            assert_eq!(text.matches("submit once").count(), 1);
+            assert!(text.contains("outcome is unknown"));
+        }
+        actor.relay.attempt = Some(Attempt::new(lane.clone(), batch.to_vec(), "go".into()));
+        actor.prompt_goes_out();
+        actor.relay.recovered = None;
+        actor.relay_turn(&lane, &batch, "go").await;
+        let _ = actor.carry_in();
+        let carried = actor.relay.carried.take().unwrap();
+        assert_eq!(carried.matches("submit once").count(), 1);
+        assert!(carried.contains("outcome is unknown"));
+        actor.relay_turn(&lane, &[joined], "next").await;
+        let _ = actor.carry_in();
+        assert!(actor.relay.carried.is_none());
+        let boundary = hub.store.entry(&older).unwrap().seq;
+        hub.store.kv_set(&section::fresh_key(&lane.chat), &boundary.to_string()).unwrap();
+        for ids in [[&last, &older], [&older, &last]] {
+            let turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"go"})).unwrap();
+            assert_eq!(actor.restart_prompt(&lane, Some(&turn), "resume".into()), "resume");
+            assert!(actor.relay.recovered.is_none());
+        }
+        assert_eq!(actor.restart_prompt(&lane, None, "next".into()), "next");
+        assert!(actor.relay.recovered.is_none());
     }
 
     /// A host killed between a failed turn's notice and the turn's end used to resume the turn and send it again too.

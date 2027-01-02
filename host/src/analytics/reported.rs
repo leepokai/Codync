@@ -724,9 +724,13 @@ pub enum ComputerHeadingTarget {
 pub enum AppUpdateStage {
     Check,
     Download,
-    Install,
+    /// macOS's installer refused the download.
+    Unpack,
     /// Stopping the host before the installer runs.
     Prepare,
+    Install,
+    /// The app closed for the release and opened again without it.
+    Swap,
     #[serde(other)]
     Other,
 }
@@ -743,6 +747,12 @@ pub enum AppUpdateError {
     Signature,
     /// The release feed or its files (electron-updater's `ERR_UPDATER_*`).
     Feed,
+    /// macOS's installer found the old app still running.
+    AppRunning,
+    /// macOS's installer never got to it.
+    NotRun,
+    /// macOS's installer began and never ended: a shutdown or a logout killed it.
+    Interrupted,
     #[serde(other)]
     Other,
 }
@@ -2028,7 +2038,7 @@ mod tests {
             ),
             (json!({"event": "ssh_kex_gap", "app": "desktop", "reason": "unanswered"}), Event::SshKexGap),
             (
-                json!({"event": "app_update_failed", "app": "desktop", "stage": "download", "error": "read_only", "manual": false}),
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "unpack", "error": "read_only", "manual": false}),
                 Event::AppUpdateFailed,
             ),
             (
@@ -2208,6 +2218,30 @@ mod tests {
             let name = expected.as_object_mut().unwrap().remove("event").unwrap();
             assert_eq!(name, event.name(), "the catalog name");
             assert_eq!(read_json(&body), Some((event, expected)), "{body}");
+        }
+    }
+
+    /// All that `apps/desktop/src/shared/update-failure.ts` sends: one the host doesn't know is counted as `other`.
+    #[test]
+    fn a_failed_app_update_keeps_every_stage_and_reason() {
+        for stage in ["check", "download", "unpack", "prepare", "install", "swap"] {
+            for error in [
+                "network",
+                "read_only",
+                "permission",
+                "disk_full",
+                "signature",
+                "feed",
+                "app_running",
+                "not_run",
+                "interrupted",
+                "other",
+            ] {
+                let body = json!({"event": "app_update_failed", "stage": stage, "error": error, "manual": true});
+                let (event, properties) = read_json(&body).unwrap();
+                assert_eq!(event.name(), "app_update_failed");
+                assert_eq!(properties, json!({"app": "desktop", "stage": stage, "error": error, "manual": true}));
+            }
         }
     }
 

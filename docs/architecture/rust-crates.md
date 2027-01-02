@@ -11,4 +11,4 @@ Prefer an independent crate under `host/crates/` whenever a feature or module ha
 3. Test the crate directly with `cargo test -p <package>` from `host/`. Exercise success, waiting, resumption and failure where applicable. Check the dependency tree and retain host tests for persistence, permissions and effects. Preserve existing serialized fixtures.
 4. Keep a small helper in its existing module when a new package would only forward calls or create a cycle. A workspace boundary does not require a registry release.
 
-For example, `codync-workflow` decides which steps can run given a graph and recorded attempts. `codync-schedule` supplies trigger values and calendar calculations. The host decides when to wake, authorizes actions, runs agents, saves attempts and delivers results.
+For example, `codync-workflow` decides which steps can run given a graph and recorded attempts. Its script runtime accepts replies and returns requests. Only the isolated child runs it on real workflow input. `codync-schedule` supplies trigger values and calendar calculations. The host decides when to wake, authorizes actions, runs agents, saves attempts and delivers results.

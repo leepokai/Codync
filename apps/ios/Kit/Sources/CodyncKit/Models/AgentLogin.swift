@@ -2,7 +2,7 @@ import Foundation
 
 /// A login of a bot's chain: an agent on one of its login profiles, or (no login profile) on the login the computer already has.
 /// Two steps on one login are the same when they run the same model (`BotFallback.sameStep`).
-public struct AgentLogin: Hashable, Sendable {
+public struct AgentLogin: Codable, Hashable, Sendable {
     public var backend: String
     public var loginProfile: String?
 

@@ -19,8 +19,8 @@ host start, re-check of the agents (`agent_sign_in::refresh`) and first answer o
   the agent's own check can say signed in with a revoked token. As before the restart, a sign-in, in Codync or
   [outside it](../marketplace/stopped-login.md), or a prompt that gets through ends that. A login the bot's chain has left since doesn't: it can't send the turn. Once it's
   found signed in, it no longer counts as having refused it.
-- **Never twice**: whoever sends a waiting turn takes its row first (`Store::kv_take`), so its time and a sign-in at
-  once send it once.
+- **Never twice**: whoever sends a waiting turn takes its row first (`Store::kv_take`), so its time, a sign-in and a
+  [limit reset early](early-reset.md) at once send it once.
 - **Analytics**: `resend` `sent` carries `signIn: true` when a sign-in sent it, with `stillResting: true`, a failure,
   when no agent of its chain was free all the same. A **Given** login never counts as that failure: its rest may be the
   last account's.

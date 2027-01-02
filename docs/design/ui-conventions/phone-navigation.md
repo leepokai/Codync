@@ -1,5 +1,5 @@
 ---
-description: Read when changing the phones' bot list (what its rows say), their row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top right of a thread, how a link closes an open chat, what the Account sheet holds, the More tab or one of its cards, how those pick their computer, or when a page opens empty on iPhone.
+description: Read when changing the rows of the phones' bot or thread list, their row of tabs, their drawer (how its page moves, which swipes are its own, why its rows keep their places while it is open), what stands at the top right of a thread, how a link closes an open chat, what the Account sheet holds, or when a page opens empty on iPhone.
 ---
 
 # Phone navigation
@@ -16,6 +16,7 @@ What the Bots tab opens on. A row says who is there, and more only while there i
 - **A computer's heading** has the symbol of its route at the end, Wi-Fi or a cloud, and words only while it isn't simply online (*Connecting…*, *Offline*, *Updating…*): the symbol says that, and VoiceOver and TalkBack say *Online*. While it can't be reached its bots and pinned workflows are faint too: what they say was last known before. One that is asleep or updating only says so.
 - **Before there is a bot** it offers to make the first one, or leads to Computers. While a computer it shows still sends its bots it only shows that it loads (`awaitsBots`): nobody knows yet that there is none. One left out of the list isn't waited for. Neither is one that can't be reached, also while it is tried again, or the list would come and go with every attempt. With several computers, *No bots yet* stands by the same rule under the heading of each one without bots.
 - **A question about a bot** (Delete, New session) is asked at its row (`RowQuestions`): iOS points the card at the view that asks, and for the whole list that arrow pointed at nothing. Android asks at the bottom of the screen, as it does everywhere (`ConfirmationDialog`).
+- **The thread list** on the Threads tab ([what its rows show](../ui-conventions.md#desktop-conversation-details)) has the same margins and headings, and a title is semibold where there is a dot. Code: `ThreadList.swift`; `ThreadListLines.kt`, which says line by line what the list shows, and `ThreadsView.kt`.
 - **Known gaps:**
   - VoiceOver reads a bot's name and its dot, not the line under the name, so not that it works or failed: the row's own label stands for all that is in it. TalkBack wasn't tried.
   - With several computers a pinned row doesn't show which one it is on. A bot's spoken name says it; a workflow of no project reads *This computer*, whichever it is.
@@ -83,7 +84,7 @@ A list lies under the page at its left. A swipe to the right on the page moves i
 
 ## A thread's page
 
-What can be seen of a thread stays in sight at its top right, on every phone and wherever the page was opened: its pull request's state on a glass button of its own, then one glass capsule with its plan, **Try again**, its account's usage as a ring, and **⋯**, each only where the thread has it. None of them moves into ⋯ or over the message box: of what a thread has open, only its bot's browser stands there. The title takes the room they leave; an iPhone whose bar has none for it shows it on a line of its own under the bar ([the title on the phones](../../features/work/in-the-apps.md#a-threads-page)). There is no ＋ among them: a new thread starts from the list. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which of its rows a place leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
+What can be seen of a thread stays in sight at its top right, on every phone and wherever the page was opened: its pull request's state on a glass button of its own, then one glass capsule with its plan, **Try again**, its account's usage as a ring, and **⋯**, each only where the thread has it. None of them moves into ⋯ or over the message box: of what a thread has open, only its bot's browser stands there. The title takes the room they leave; an iPhone whose bar has none for it shows it on a line of its own under the bar ([the title on the phones](../../features/work/in-the-apps.md#a-threads-page)). There is no ＋ among them: [a new thread](new-thread.md) starts from the list. What each says, and all of ⋯: [a thread's header](../../features/work.md#a-threads-header); which of its rows a place leaves out: [a thread's page](../../features/work/in-the-apps.md#a-threads-page).
 
 ## Leaving a chat by a link
 

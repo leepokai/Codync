@@ -50,8 +50,13 @@ public final class AccountStore {
             if selection != oldValue {
                 for store in stores.values { store.cancelVoiceCallRequest() }
             }
-            if let id = selection?.computerId { storage.lastComputerId = id }
+            if let id = selection?.computerId { UsageWidgets.select(id, in: storage) }
         }
+    }
+
+    /// Who the last thread started here was with and where it works.
+    var lastNewThread: NewThreadChoice? {
+        didSet { if !retired { storage.lastNewThread = lastNewThread } }
     }
 
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
@@ -96,6 +101,7 @@ public final class AccountStore {
         self.makeStore = makeStore
         cloudMachine = cloud.map(CloudMachineStore.init)
         saved = storage.computers.filter(\.isConsistent)
+        _lastNewThread = storage.lastNewThread
         for computer in saved { open(computer) }
         computerOrder.onChanged = { [weak self] in self?.refreshList() }
         cloudMachine?.onAccountChanged = { [weak self] removed in

@@ -57,7 +57,8 @@ class AppStore internal constructor(
     internal val foregroundState = MutableStateFlow(false)
     internal val setupTerminals = mutableMapOf<String, SetupTerminalSession>()
     internal val appConnections = mutableMapOf<String, AppConnectionSession>()
-    internal var oauthRequestId: String? = null
+    /** Completed, it ends the connector sign-in that waits for its browser as its Cancel would ([endConnectorSignIn]). */
+    internal var signInDeclined: CompletableDeferred<Unit>? = null
     internal val signInCodeAnswer = SignInCodeAnswer()
     internal var voiceBinding: VoiceBinding? = null
     internal var voiceGeneration: Int? = null
@@ -173,7 +174,7 @@ class AppStore internal constructor(
         job.cancelAndJoin()
         setupTerminals.clear()
         appConnections.clear()
-        oauthRequestId = null
+        signInDeclined = null
         channel?.close(); channel = null
         connectionJob = null; graceJob = null
         actions.clear(); sends.clear(); downloadLocks.clear()

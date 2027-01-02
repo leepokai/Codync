@@ -179,7 +179,7 @@ import kotlinx.coroutines.delay
         }
         // Measured with the keyboard and navigation bar under it, so the last message clears them too.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }
-            .imePadding().navigationBarsPadding()) {
+            .staysUnder(top + GLASS_HEADER_HEIGHT).imePadding().navigationBarsPadding()) {
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },
                 stop = { store.stopWork(bot.id, it.id) })
@@ -192,7 +192,7 @@ import kotlinx.coroutines.delay
                 onInterrupt = if (state.voice?.botId == bot.id && state.voice.state.phase == VoicePhase.Speaking) store::interruptVoice else null,
                 replyTo = replyTo, cancelReply = { replyId = null; replyPart = null },
                 queued = queuedMessages(state.chatEntries(), bot.isWorking),
-                restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } })
+                restoreReply = { replyId = it.id; replyPart = it.text.takeIf { _ -> it.part } }, modifier = Modifier.weight(1f, fill = false))
             if (mismatch == null && viewing == null && bot.conversation != null) {
                 // The side it was opened over, else the first that is a bot here.
                 val here = bot.members.filter { id -> state.bots.any { it.id == id } }

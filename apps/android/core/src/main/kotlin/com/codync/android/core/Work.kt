@@ -444,8 +444,16 @@ private fun ThreadRow<*>.statusGroup(): StatusGroup = when {
     else -> StatusGroup.Rest
 }
 
-/** One row of the Threads list; [shown]: whether its status shows ([WorkTask.statusShown]). */
-data class ThreadRow<T>(val of: T, val task: WorkTask, val shown: Boolean)
+/** One row of the Threads list; [id]: its bot and the task (task ids are only unique within a bot); [shown]: whether its status
+ *  shows ([WorkTask.statusShown]). */
+data class ThreadRow<T>(val of: T, val task: WorkTask, val id: String, val shown: Boolean)
+
+/** Every task of [roster]'s bots as a row, each bot's in its own order. */
+private fun <T> threadRows(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, botStatus: (T) -> Boolean): List<ThreadRow<T>> = roster.flatMap { of ->
+    val key = keyOf(of)
+    val shows = botStatus(of)
+    bot(of).work.map { ThreadRow(of, it, "$key/${it.id}", it.statusShown(shows)) }
+}
 
 /** The one Threads group of every thread in a folder Codync made for it ([WorkTask.ownFolder]), titled "Own folder", a phrase the view looks up. */
 const val OWN_FOLDER_GROUP = "folder:own"
@@ -489,9 +497,8 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
     val botKey = { of: T -> if (bot(of).plain) NO_BOT_GROUP else "bot:${keyOf(of)}" }
     val time: (WorkTask) -> Long = if (byActivity) { task -> task.lastActive } else { task -> task.createdAt }
     val order = compareByDescending<ThreadRow<T>> { time(it.task) }
-    val rows = roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.map { ThreadRow(of, it, it.statusShown(shows)) } } }
     // A bot-started thread whose status doesn't show isn't under Needs you: its bot's chat carries its card.
-    val (needsYou, rest) = rows.partition { it.task.status == WorkStatus.NeedsYou && it.shown }
+    val (needsYou, rest) = threadRows(roster, bot, keyOf, botStatus).partition { it.task.status == WorkStatus.NeedsYou && it.shown }
     val groups = linkedMapOf<String, ThreadGroup<T>>()
     val recent = mutableListOf<ThreadRow<T>>()
     if (grouping == ThreadGrouping.Status) {
@@ -527,9 +534,9 @@ fun <T> threadSections(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, c
  * What the Threads list's search finds (desktop `threadItems`): [roster]'s tasks that have a thread whose title or bot's
  * name holds [query] (the box without a bot has no name to match), newest first; all of them for an empty [query].
  */
-fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, query: String, botStatus: (T) -> Boolean = { false }): List<ThreadRow<T>> {
+fun <T> threadMatches(roster: List<T>, bot: (T) -> Bot, keyOf: (T) -> String, query: String, botStatus: (T) -> Boolean = { false }): List<ThreadRow<T>> {
     val words = query.trim()
-    return roster.flatMap { of -> botStatus(of).let { shows -> bot(of).work.filter { it.thread != null }.map { ThreadRow(of, it, it.statusShown(shows)) } } }
+    return threadRows(roster, bot, keyOf, botStatus).filter { it.task.thread != null }
         .filter { (of, task) -> task.title.contains(words, ignoreCase = true) || !bot(of).plain && bot(of).name.contains(words, ignoreCase = true) }
         .sortedByDescending { it.task.createdAt }
 }

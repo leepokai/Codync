@@ -374,17 +374,24 @@ pub enum StepKind {
 pub enum Returned {
     /// At a turn's start, its rest over.
     Auto,
-    /// Switch back, or a pick of it.
-    Manual,
+    /// Switch back, or a pick of it. `had_room`, a failure: a usage limit still held it though its usage had room
+    /// (`fallback::rests_with_room`), so the user had to.
+    Manual { had_room: bool },
 }
 
 /// `agent_returned`: a conversation left a fallback for `agent`, the head of its chain.
 pub fn agent_returned(hub: &Hub, agent: &str, trigger: Returned) {
-    let trigger = match trigger {
-        Returned::Auto => "auto",
-        Returned::Manual => "manual",
+    let p = match trigger {
+        Returned::Auto => json!({"agent": agent, "trigger": "auto"}),
+        Returned::Manual { had_room } => json!({"agent": agent, "trigger": "manual", "hadRoom": had_room}),
     };
-    capture(hub, Event::AgentReturned, obj(json!({"agent": agent, "trigger": trigger})));
+    capture(hub, Event::AgentReturned, obj(p));
+}
+
+/// `limit_reset_early`: a check of `agent`'s usage showed that the limit its login rested for was reset before its time,
+/// so the rest ended; `resent` turns that waited for it went out.
+pub fn limit_reset_early(hub: &Hub, agent: &str, resent: usize) {
+    capture(hub, Event::LimitResetEarly, obj(json!({"agent": agent, "resent": resent})));
 }
 
 /// `fallback_flapped`: `agent` failed again soon after a conversation went back to it; its rest doubled.
@@ -408,7 +415,7 @@ pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
 /// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
 /// waits; `pastSignIn` when it stopped on a fallback that needs a sign-in and waits for an agent above it instead),
 /// `sent` (`signIn` when a sign-in sent it before its time, with `stillResting`, a failure, when every agent of its
-/// chain rests all the same) or `cancelled`.
+/// chain rests all the same; `earlyReset` when a limit reset before its time did) or `cancelled`.
 pub fn resend(hub: &Hub, state: Resend) {
     let p = match state {
         Resend::Scheduled { past_sign_in: true } => json!({"outcome": "scheduled", "pastSignIn": true}),
@@ -417,6 +424,7 @@ pub fn resend(hub: &Hub, state: Resend) {
         Resend::SentOnSignIn { still_resting } => {
             json!({"outcome": "sent", "signIn": true, "stillResting": still_resting})
         }
+        Resend::SentOnEarlyReset => json!({"outcome": "sent", "earlyReset": true}),
         Resend::Cancelled => json!({"outcome": "cancelled"}),
         Resend::ResumedToo => json!({"outcome": "resumed_too"}),
     };
@@ -437,6 +445,8 @@ pub enum Resend {
     SentOnSignIn {
         still_resting: bool,
     },
+    /// The provider reset the limit it waited for before its time.
+    SentOnEarlyReset,
     Cancelled,
     /// A failure: the host starts with a turn it both resumes and sends again, so the agent gets it twice.
     ResumedToo,
@@ -527,8 +537,7 @@ pub enum Carried {
 }
 
 /// `handoff_carried`: `agent` took over a bot's chat and was told `bytes` of it first (never the text).
-/// `login_profile`: it runs on a login profile (never which). `window_known`: a recap sized to the agent's window;
-/// a catch-up never is.
+/// `login_profile`: it runs on a login profile (never which). `window_known`: a recap or catch-up sized to the agent's window.
 pub fn handoff_carried(hub: &Hub, agent: &str, login_profile: bool, kind: Carried, bytes: usize, window_known: bool) {
     let p = json!({"agent": agent, "kind": kind, "bytes": bytes, "window_known": window_known});
     let p = on_login_profile(p, login_profile);
@@ -562,6 +571,8 @@ pub enum Retired {
     /// The user changed the keys it was started with: its next turn starts a new process with them, where before 2.67.1
     /// it went on with the old ones until it stopped. Sent as they change.
     KeysChanged,
+    /// It had said nothing for long, and the user had it started again.
+    WentSilent,
 }
 
 /// What set how long an unused agent waits before it stops (`agent_retired`'s `timer`).
@@ -1046,6 +1057,14 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
     }
     if let Some(f) = e.downcast_ref::<crate::agent::bot::StartFailure>() {
         return (f.kind.category(), None);
+    }
+    // The user moved the turn on (`turn_went_silent`).
+    if e.is::<crate::agent::bot::WentSilent>() {
+        return ("went_silent", None);
+    }
+    // Codync's own doing, not the agent's (`bot_actor_died`).
+    if e.is::<crate::agent::bot::Broke>() {
+        return ("actor_died", None);
     }
     // A background job (dreaming, naming) or side question that got no answer, and a dreaming run's unreadable one.
     if let Some(ended) = e.downcast_ref::<crate::chat::oneshot::JobEnded>() {

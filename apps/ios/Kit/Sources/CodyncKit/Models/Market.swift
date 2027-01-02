@@ -26,6 +26,10 @@ public struct InstalledConnector: Codable, Hashable, Sendable, Identifiable {
     public var health: ConnectorHealth?
 
     public var needsSignIn: Bool { auth == "signedOut" }
+
+    /// Whether Connect opens the sign-in page: it never signed in, or its server refused the sign-in it holds, which
+    /// checking it again can't mend.
+    public var connectSignsIn: Bool { needsSignIn || (auth == "signedIn" && needsReconnect == true) }
 }
 
 /// Where a connector's sign-in page is and who catches its return: `app` (the phone's

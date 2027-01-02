@@ -390,7 +390,7 @@ carries audio and talks to these methods:
   the line's time and the call's length (not in the terminal), the user's lines, the voice's lines, what it relayed and
   the bot's messages, in order; a short call reads from the top, a long one opens at its end, and each time you speak
   after the other side starts an exchange with more room above it. The chat an app holds may not reach back to an older call (the
-  desktop mirror keeps the newest 200 entries), so opening the conversation fetches the call's own messages,
+  desktop mirror keeps only the newest entries that fit its bounded cache), so opening the conversation fetches the call's own messages,
   `callEntries {botId, callId}` → the newest 500, and merges them with the loaded chat, each entry once; it shows
   a spinner until they arrive and the error if they can't. `logCall` stays for older apps.
 - **Memory:** dreaming reads the call's line: the user's spoken lines are their own words, the voice's lines and

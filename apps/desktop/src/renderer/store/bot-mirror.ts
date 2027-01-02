@@ -32,6 +32,7 @@ import { analytics } from './analytics'
 import { canLoadHistory } from '@shared/mirror-window'
 import { wireMaxThreads } from '@shared/work'
 import { loadIconCache, saveIconCache } from '../lib/icon-cache'
+import { writeMirrorCache } from './mirror-cache'
 import { trNow } from '../lib/tr-now.ts'
 import { ThreadTranscripts } from './thread-transcripts'
 import { OlderThreads, type OlderThread } from './older-threads'
@@ -51,6 +52,9 @@ export function asBot(remote: RemoteBot): Bot {
 
 /** The first host that goes without a lead on request (`removeLead`). */
 const REMOVE_LEAD_HOST = '2.66.0'
+
+/** Cache write failures already reported, by mirror key, so a recreated mirror doesn't count again in one run. */
+const mirrorCacheFailuresReported = new Set<string>()
 
 export type Connection =
   | { kind: 'unpaired' }
@@ -136,6 +140,8 @@ export class BotMirror extends Observable {
   /** A new network's recovery code until the user says they saved it: the host keeps it nowhere. */
   recoveryCode: RecoveryCode | null = null
   historyComplete = new Set<string>()
+  /** Bots whose history exists even when the bounded cache had no room for any of their entries. */
+  protected cachedHistoryBots = new Set<string>()
   /** The groups of other computers whose newest messages this app may not have: `readGroup` asks for them. */
   protected readonly toRead = new Set<string>()
   readonly composerDrafts: ComposerDrafts
@@ -212,6 +218,7 @@ export class BotMirror extends Observable {
 
   /** What this device keeps of a deleted bot's conversations: the drafts of its chat, artifacts and threads, and how their side panels were left. */
   protected forgetConversations(botId: string) {
+    this.cachedHistoryBots.delete(botId)
     this.sidePanels.removeBot(botId)
     this.composerDrafts.removeBot(botId)
     this.draftFiles.removeBot(botId)
@@ -475,7 +482,7 @@ export class BotMirror extends Observable {
 
   /** Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go. */
   canLoadOlder(botId: string) {
-    return !this.refetched && canLoadHistory(this.allEntries(botId), this.historyComplete.has(botId))
+    return !this.refetched && !this.historyComplete.has(botId) && (this.cachedHistoryBots.has(botId) || canLoadHistory(this.allEntries(botId), false))
   }
 
   /** The bots of this computer that `ids` name. */
@@ -687,7 +694,7 @@ export class BotMirror extends Observable {
       const raw = localStorage.getItem(this.cacheKey)
       if (!raw) return
       const cache = JSON.parse(raw) as {
-        stamp?: string; hostId?: string; rev: number; bots: Bot[]; entries: Entry[]; botThreadStatus?: boolean; olderThreads?: OlderThread[]
+        stamp?: string; hostId?: string; rev: number; bots: Bot[]; entries: Entry[]; botThreadStatus?: boolean; olderThreads?: OlderThread[]; historyBots?: string[]
       }
       this.cacheStamp = cache.stamp ?? ''
       this.hostId = cache.hostId ?? null
@@ -698,6 +705,7 @@ export class BotMirror extends Observable {
       for (const e of cache.entries) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped
       this.cachedBotThreadStatus = cache.botThreadStatus
+      this.cachedHistoryBots = new Set((cache.historyBots ?? []).filter((id) => typeof id === 'string'))
       // As saved, as the cached bots are: already read once, so nothing (`startedBy`) is lost to a second reading.
       this.olderThreads.restore((cache.olderThreads ?? []).filter((t) => typeof t?.botId === 'string' && typeof t.id === 'string'))
     } catch (error) {
@@ -713,26 +721,20 @@ export class BotMirror extends Observable {
 
   saveCache() {
     if (this.retired) return
-    // Keep the newest 200 entries per bot; older ones page in from the host.
-    const kept: Entry[] = []
-    for (const [id, list] of this.entries) {
-      // Another computer's group stays there: only what this device has yet to send is its own.
-      if (!this.bots.get(id)?.ownedBy) kept.push(...list.filter((e) => !e.id.startsWith('local-')).slice(-200))
-      kept.push(...list.filter((e) => e.id.startsWith('local-') && e.data.status === 'failed'))
-    }
     // In the host's shape, since loading reads the cache as the host's bots.
     const bots = [...this.bots.values()].map(({ customIcon: _image, ...bot }) => ({ ...bot, maxThreads: wireMaxThreads(bot.maxThreads), ...(bot.ownedBy ? { lastMessage: null } : {}) }))
     // Saved partway through a refetch, the cache says so: the next launch begins it again.
     const stamp = this.refetched ? '' : this.cacheStamp ?? ''
     const cache = {
-      stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept,
+      stamp, hostId: this.hostId, rev: this.rev, bots, historyBots: [...this.cachedHistoryBots],
       // The Threads list as it last read, so the next launch opens it in this order before the hello comes.
       botThreadStatus: this.knownBotThreadStatus, olderThreads: this.olderThreads.shown,
     }
-    try {
-      localStorage.setItem(this.cacheKey, JSON.stringify(cache))
-    } catch (error) {
-      console.warn('bot cache: could not save', error)
+    const outcome = writeMirrorCache(localStorage, this.cacheKey, cache, this.entries, this.bots)
+    if (outcome.outcome === 'saved') this.cachedHistoryBots = new Set(outcome.historyBots)
+    else if (!mirrorCacheFailuresReported.has(this.cacheKey)) {
+      mirrorCacheFailuresReported.add(this.cacheKey)
+      analytics.track({ event: 'mirror_cache_save_failed', error: outcome.outcome })
     }
   }
 }

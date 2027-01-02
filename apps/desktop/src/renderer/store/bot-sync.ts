@@ -482,6 +482,7 @@ export class BotSync extends BotMirror {
     this.rev = 0
     this.hostId = null
     this.historyComplete = new Set()
+    this.cachedHistoryBots = new Set()
     this.floors = new Map()
     this.screen = null
     this.refetched = null
@@ -494,6 +495,7 @@ export class BotSync extends BotMirror {
     this.rev = 0
     this.refetched = new Set()
     this.historyComplete = new Set()
+    this.cachedHistoryBots = new Set()
     this.resetWorkflowMirror()
   }
 

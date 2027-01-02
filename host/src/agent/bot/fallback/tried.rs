@@ -113,6 +113,8 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::{EntryKind, Lane};
+    use serde_json::json;
 
     #[test]
     fn only_the_same_messages_keep_what_they_failed_on() {
@@ -124,13 +126,33 @@ mod tests {
         assert!(kept(&store, "b", &[]).is_none(), "a hidden turn");
         assert!(kept(&store, "other", &["e1".into()]).is_none(), "another bot's");
     }
-}
 
-#[cfg(test)]
-mod recovery_tests {
-    use super::*;
-    use crate::store::{EntryKind, Lane};
-    use serde_json::json;
+    #[test]
+    fn interrupted_work_requires_visible_user_endpoints_and_withholds_credentials() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let store = &hub.store;
+        let lane = Lane::main("a");
+        let add = |kind, data| store.insert_entry(&lane, kind, 7, &data).unwrap().id;
+        let valid = add(EntryKind::User, json!({"text":"submit"}));
+        let invalid = [
+            add(EntryKind::Tool, json!({"title":"earlier"})),
+            add(EntryKind::User, json!({"text":"go","removed":true})),
+            add(EntryKind::User, json!({"text":"go","status":"queued"})),
+        ];
+        let token = format!("ghp_{}", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+        add(EntryKind::Tool, json!({"toolKind":"execute","title":token,"status":"running"}));
+        let recover = |first: &str, last: &str| {
+            let turn: Turn =
+                serde_json::from_value(json!({"entries":[first,last],"tried":[],"text":"submit"})).unwrap();
+            turn.recover(&hub, &lane)
+        };
+        for id in &invalid {
+            assert!(recover(id, &valid).is_none());
+            assert!(recover(&valid, id).is_none());
+        }
+        let text = recover(&valid, &valid).unwrap();
+        assert!(text.contains("[withheld]") && !text.contains(&token));
+    }
 
     #[test]
     fn a_skipped_batch_reports_only_the_category_of_the_missing_context() {

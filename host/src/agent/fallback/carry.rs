@@ -604,32 +604,6 @@ mod tests {
     }
 
     #[test]
-    fn interrupted_work_requires_visible_user_endpoints_and_withholds_credentials() {
-        let hub = crate::chat::calls::context::tests::hub();
-        let store = &hub.store;
-        let lane = crate::store::Lane::main("a");
-        let add = |kind, data| store.insert_entry(&lane, kind, 7, &data).unwrap().id;
-        let valid = add(EntryKind::User, json!({"text":"submit"}));
-        let invalid = [
-            add(EntryKind::Tool, json!({"title":"earlier"})),
-            add(EntryKind::User, json!({"text":"go","removed":true})),
-            add(EntryKind::User, json!({"text":"go","status":"queued"})),
-        ];
-        let token = format!("ghp_{}", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
-        add(EntryKind::Tool, json!({"toolKind":"execute","title":token,"status":"running"}));
-        for id in &invalid {
-            for (first, last) in [(id, &valid), (&valid, id)] {
-                assert!(matches!(
-                    interrupted(store, &lane, &[first.clone(), last.clone()]),
-                    Err(Recovery::Unavailable)
-                ));
-            }
-        }
-        let text = interrupted(store, &lane, &[valid]).unwrap();
-        assert!(text.contains("[withheld]") && !text.contains(&token));
-    }
-
-    #[test]
     fn historical_host_text_is_not_a_user_instruction() {
         let input = said(&[entry(1, EntryKind::User, json!({"text":"scheduling notice","from":"host"}))]);
         let mut thread = input;

@@ -36,6 +36,10 @@ import UIKit
         @Environment(\.self) private var everything
 
         var body: some View {
+            let _ = { let d = everything.description
+                print("PROBE length \(d.count) lines \(d.split(separator: "\n").count)")
+                for r in d.ranges(of: "tabRowTop").prefix(3) { let i = d.index(r.lowerBound, offsetBy: -120, limitedBy: d.startIndex) ?? d.startIndex; let j = d.index(r.upperBound, offsetBy: 60, limitedBy: d.endIndex) ?? d.endIndex; print("PROBE at " + d[i..<j].replacingOccurrences(of: "\n", with: "⏎")) }
+                print("PROBE start " + d.prefix(300).replacingOccurrences(of: "\n", with: "⏎")) }()
             let entries = everything.description.split(separator: "\n").map(String.init).filter { $0.contains("(__Key_") }
             let _ = heard.told = (heard.asked, entries)
             Color.clear

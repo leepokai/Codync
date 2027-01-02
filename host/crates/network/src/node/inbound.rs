@@ -202,8 +202,14 @@ impl Inner {
             if let Err(reason) = guard.admit(pair.clone(), said, now) {
                 if free {
                     ending(false);
+                    // A final reply cannot be recreated by the sender once refused. Keep it in
+                    // the remote outbox until the pair refills, without relaxing duplicate checks.
+                    if peer != self.me() && matches!(reason, crate::guard::PairLimit::Busy(_)) {
+                        self.deferred_answer.store(true, Ordering::Relaxed);
+                        return Response::Later { reason: super::PAIR_BUSY.into() };
+                    }
                 }
-                return refuse(reason);
+                return refuse(reason.to_string());
             }
             if let Some(computer) = counted {
                 guard.took(computer);
@@ -443,6 +449,79 @@ mod tests {
         laptop.join(&desk.invite().expect("invite"), "laptop").await.expect("join");
         desk.peers().await.expect("hear laptop");
         (desk, inbox, laptop)
+    }
+
+    #[tokio::test]
+    async fn a_final_answer_waits_for_pair_capacity_then_arrives_once() {
+        let root = std::env::temp_dir().join(format!("codync-network-answer-{}", wire::random_hex(8)));
+        let (desk, mut inbox, laptop) = desk_and_laptop(&root, &["reviewer".into(), "writer".into()]).await;
+        let lead = || "lead@desk".parse().expect("address");
+        let send = |text: &str| Letter::new("reviewer", lead(), text.to_owned());
+        let request = wire::random_hex(12);
+        desk.still_asks(&request, "lead", "laptop");
+        for n in 0..5 {
+            assert_eq!(laptop.send(send(&format!("progress {n}"))).await.unwrap(), Sent::Delivered);
+            inbox.try_recv().unwrap();
+        }
+        assert!(laptop.send(send("ordinary")).await.is_err());
+        let answer = || send("done").reply_to(request.clone()).meta(json!({"codync":"answered"}));
+        let letter = answer();
+        let id = letter.id.clone();
+        assert_eq!(laptop.send(letter).await.unwrap(), Sent::Queued);
+        laptop.inner.drain(desk.id()).await;
+        assert!(inbox.try_recv().is_err());
+        assert!(laptop.inner.waits_for(desk.id()));
+        let other = Letter::new("writer", lead(), "independent");
+        assert_eq!(laptop.send(other).await.unwrap(), Sent::Delivered);
+        assert_eq!(inbox.try_recv().unwrap().body, "independent");
+        // Restore capacity without waiting for the two-minute refill.
+        *locked(&desk.inner.guard) = crate::guard::Guard::default();
+        laptop.inner.drain(desk.id()).await;
+        let got = inbox.try_recv().unwrap();
+        assert_eq!(got.id, id);
+        assert_eq!(got.reply_to.as_deref(), Some(request.as_str()));
+        assert!(!laptop.inner.waits_for(desk.id()));
+        assert!(laptop.send(answer()).await.is_err());
+        assert!(inbox.try_recv().is_err());
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn a_pair_deferral_does_not_lift_a_computer_wide_hold() {
+        let root = std::env::temp_dir().join(format!("codync-network-holds-{}", wire::random_hex(8)));
+        let (desk, mut inbox, laptop) = desk_and_laptop(&root, &["reviewer".into(), "writer".into()]).await;
+        let lead = || "lead@desk".parse().unwrap();
+        let request = wire::random_hex(12);
+        desk.still_asks(&request, "lead", "laptop");
+        for n in 0..5 {
+            let progress = Letter::new("reviewer", lead(), n.to_string());
+            assert_eq!(laptop.send(progress).await.unwrap(), Sent::Delivered);
+            inbox.try_recv().unwrap();
+        }
+        {
+            let mut guard = locked(&desk.inner.guard);
+            let now = Instant::now();
+            while guard.room(laptop.id(), now).is_ok() {
+                guard.took(laptop.id());
+            }
+        }
+        let first = Letter::new("writer", lead(), "first");
+        let answer = Letter::new("reviewer", lead(), "done").reply_to(request).meta(json!({"codync":"answered"}));
+        // An attempt would immediately refuse this address, even at the computer limit.
+        let last = Letter::new("writer", "missing@desk".parse().unwrap(), "last");
+        let last_id = last.id.clone();
+        for letter in [first, answer, last] {
+            laptop.inner.queue(desk.id(), letter.seal(wire::now_ms())).unwrap();
+        }
+        laptop.inner.drain(desk.id()).await;
+        assert!(laptop.puts_off("desk").unwrap().contains("pair"));
+        assert!(laptop.forget(&last_id), "the computer hold still keeps ordinary letters queued");
+        assert!(inbox.try_recv().is_err());
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// An agent's name is what its computer says: a computer can't go on past its share by giving new ones. What it was

@@ -1032,17 +1032,19 @@ mod tests {
     /// The apps ask the page a message is on for the files sent with it, and its sides read them there.
     #[test]
     fn files_sent_on_a_page_are_with_the_one_it_went_into() {
-        let upload = || uuid::Uuid::new_v4().to_string();
+        let fresh = || uuid::Uuid::new_v4().to_string();
         let sent = |id: &str| json!({"text": "read this", "attachments": [{"id": id, "name": "plan.txt", "size": 6}]});
-        let (old, new) = (uploads::data_root(HELD), uploads::data_root(PAGE));
+        // Pages no other test has: a page's files are in the folder of its id, which each merge of that page clears.
+        let (page, held) = (fresh(), fresh());
+        let (old, new) = (uploads::data_root(&held), uploads::data_root(&page));
         for one_is_gone in [true, false] {
-            let db = Before::new().page(HELD, 1, &["a", "b"], &json!({"floor": "auto"}));
-            let db = db.page(PAGE, 2, &["a", "b"], &json!({}));
-            let plan = upload();
+            let db = Before::new().page(&held, 1, &["a", "b"], &json!({"floor": "auto"}));
+            let db = db.page(&page, 2, &["a", "b"], &json!({}));
+            let plan = fresh();
             uploads::append(&old, &plan, "plan.txt", 0, b"Friday", true).expect("uploaded");
-            db.say("with", HELD, ("user", 1), &sent(&plan));
+            db.say("with", &held, ("user", 1), &sent(&plan));
             if one_is_gone {
-                db.say("without", HELD, ("user", 2), &sent(&upload()));
+                db.say("without", &held, ("user", 2), &sent(&fresh()));
             }
             db.opened();
             assert_eq!(uploads::read(&new, &plan, 0, 10).expect("with its message"), (b"Friday".to_vec(), 6));

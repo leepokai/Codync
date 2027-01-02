@@ -48,14 +48,15 @@ let made: Made[] = []
 let computers: MadeUp[] = []
 
 /** The form over the window: Mini and Book in one network, each the user's own to the other, and Work in another one, or with
- * them where all are `together`. Mini and Book have a Scout each. */
-export function mount({ together = false } = {}) {
+ * them where all are `together`. Mini and Book have a Scout each, and Mini can have another name. */
+export function mount({ together = false, mini = 'Mini' } = {}) {
   made = []
+  const known = row(mini.toLowerCase())
   const office = together ? [row('work')] : []
   computers = [
-    new MadeUp('Mini', 'home', { 'mini-scout': 'Scout', 'mini-writer': 'Writer' }, [row('book'), ...office]),
-    new MadeUp('Book', 'home', { 'book-scout': 'Scout', 'book-tests': 'Tests' }, [row('mini'), ...office]),
-    new MadeUp('Work', together ? 'home' : 'work', { 'work-deploy': 'Deploy' }, together ? [row('mini'), row('book')] : []),
+    new MadeUp(mini, 'home', { 'mini-scout': 'Scout', 'mini-writer': 'Writer' }, [row('book'), ...office]),
+    new MadeUp('Book', 'home', { 'book-scout': 'Scout', 'book-tests': 'Tests' }, [known, ...office]),
+    new MadeUp('Work', together ? 'home' : 'work', { 'work-deploy': 'Deploy' }, together ? [known, row('book')] : []),
   ]
   return mountOverlay(
     'e2e-new-group',

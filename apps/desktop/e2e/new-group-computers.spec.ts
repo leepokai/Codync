@@ -6,15 +6,16 @@ import { animationsDone, attach, e2eModule, withPrefs } from './sandbox.ts'
 const fixture = e2eModule('new-group-fixture.tsx')
 type Fixture = typeof import('./new-group-fixture.tsx')
 
-/** The form for Mini, Book (one network) and Work (another, unless they are `together`), which `run` gets; gone once it is over. */
-async function newGroup(run: (form: Locator, page: Page) => Promise<void>, { together = false, language = 'en' } = {}) {
+/** The form for Mini, Book (one network) and Work (another, unless they are `together`), which `run` gets; gone once it is over.
+ * `mini`: another name for Mini. */
+async function newGroup(run: (form: Locator, page: Page) => Promise<void>, { together = false, language = 'en', mini = 'Mini' } = {}) {
   const { browser, page } = await attach()
   const restore = await withPrefs(page, { appLanguage: language })
   try {
-    await page.evaluate(async ([path, together]) => {
+    await page.evaluate(async ([path, made]) => {
       const { mount } = await import(path) as Fixture
-      ;(window as unknown as { unmountNewGroup: () => void }).unmountNewGroup = mount({ together })
-    }, [fixture, together] as const)
+      ;(window as unknown as { unmountNewGroup: () => void }).unmountNewGroup = mount(made)
+    }, [fixture, { together, mini }] as const)
     const form = page.locator('.create-sheet')
     await animationsDone(form)
     await run(form, page)
@@ -29,6 +30,8 @@ const bot = (form: Locator, name: string, computer: string) => form.locator(`.gr
 const create = (form: Locator) => form.getByRole('button', { name: 'Create', exact: true })
 const footer = (form: Locator) => form.locator('.create-footer')
 const says = (form: Locator) => footer(form).getByRole('status')
+/** What the footer shows, without all else its texts can say, which only keeps their room. */
+const shown = { useInnerText: true }
 const asked = (page: Page) => page.evaluate(async (path) => ((await import(path)) as Fixture).asked(), fixture)
 const move = (page: Page, computer: string, to: Parameters<Fixture['move']>[1]) =>
   page.evaluate(async ([path, computer, to]) => ((await import(path)) as Fixture).move(computer, to), [fixture, computer, to] as const)
@@ -44,7 +47,7 @@ test('a new group goes to a computer that one of its bots is on, and its menu ha
     // Every computer's bots from the start, each under its name, and no computer before one of them is picked.
     await expect(form.locator('.group-choice')).toHaveText(['Scout', 'Writer', 'Scout', 'Tests', 'Deploy'])
     for (const computer of ['Mini', 'Book', 'Work']) await expect(form.locator('.card-form').getByText(computer, { exact: true })).toBeVisible()
-    await expect(footer(form)).toContainText('Pick a bot first')
+    await expect(footer(form)).toContainText('Pick a bot first', shown)
     await expect(says(form)).toBeEmpty()
     await expect(create(form)).toBeDisabled()
     const before = await places(form)
@@ -70,9 +73,26 @@ test('a new group goes to a computer that one of its bots is on, and its menu ha
   })
 })
 
+test('no row moves as a name that is said on one line takes two in the menu', async () => {
+  const mini = 'Studio-Mac-mini-upstairs'
+  await newGroup(async (form, page) => {
+    const before = await places(form)
+    const menu = (name: string) => footer(form).getByRole('button', { name })
+    await bot(form, 'Scout', mini).click()
+    expect(await places(form), 'said').toEqual(before)
+    await bot(form, 'Tests', 'Book').click()
+    expect(await places(form), 'in the menu').toEqual(before)
+    const twoLines = (await menu(mini).boundingBox())!.height
+    await menu(mini).click()
+    await page.getByRole('menuitemradio', { name: 'Book' }).click()
+    expect((await menu('Book').boundingBox())!.height, 'a name on one line').toBeLessThan(twoLines)
+    expect(await places(form), 'another one chosen').toEqual(before)
+  }, { mini })
+})
+
 test("a computer's name that is a word of the app's is not translated", async () => {
   await newGroup(async (form, page) => {
-    await expect(footer(form), 'the form is in German').toContainText('Zuerst einen Bot wählen')
+    await expect(footer(form), 'the form is in German').toContainText('Zuerst einen Bot wählen', shown)
     for (const name of ['Writer', 'Deploy']) await form.locator('.group-choice', { hasText: name }).click()
     await footer(form).getByRole('button', { name: 'Mini' }).click()
     await expect(page.getByRole('menuitemradio')).toHaveText(['Mini', 'Work'])

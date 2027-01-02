@@ -87,7 +87,7 @@ export function NewGroupView({ stores }: { stores: BotStore[] }) {
       title="New group chat"
       className="of-group"
       creation={creation}
-      on={offer.several ? <GroupHomeChoice home={home} picked={choices.length > 0} onChange={setChosen} /> : null}
+      on={offer.several ? <GroupHomeChoice offer={offer} home={home} picked={choices.length > 0} onChange={setChosen} /> : null}
       footnote={offer.several ? <GroupHomeNote offer={offer} home={home} /> : null}
     >
       {/* Over the rows, in sight however many there are. */}

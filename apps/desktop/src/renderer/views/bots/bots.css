@@ -181,6 +181,10 @@ textarea.field-box {
 .create-home {
   min-height: calc(1lh + 2 * var(--space-6));
 }
+.create-home > .steady-text {
+  flex: 1;
+  min-width: 0;
+}
 /* A text that changes, in a box with room for each it can be (`unseen`): all in one cell. */
 .steady-text {
   display: grid;

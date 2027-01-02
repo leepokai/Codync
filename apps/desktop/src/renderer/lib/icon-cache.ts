@@ -1,4 +1,5 @@
 import type { CustomIcons } from '@shared/custom-icons'
+import { keyedSerially } from '../../shared/keyed-serially.ts'
 
 /** Images stay out of localStorage's small quota and the transcript cache. One entry per computer/account. */
 async function database(): Promise<IDBDatabase> {
@@ -35,14 +36,9 @@ async function writeIconCache(key: string, icons: CustomIcons): Promise<void> {
 }
 
 // Preserve replacement/removal order even when opening IndexedDB finishes out of order.
-const pending = new Map<string, Promise<void>>()
+const seriallyByCache = keyedSerially()
 
 export function saveIconCache(key: string, icons: CustomIcons): Promise<void> {
   const snapshot = structuredClone(icons)
-  const previous = pending.get(key) ?? Promise.resolve()
-  const next = Promise.allSettled([previous]).then(() => writeIconCache(key, snapshot))
-  pending.set(key, next)
-  const cleanup = () => { if (pending.get(key) === next) pending.delete(key) }
-  void next.then(cleanup, cleanup)
-  return next
+  return seriallyByCache(key, () => writeIconCache(key, snapshot))
 }

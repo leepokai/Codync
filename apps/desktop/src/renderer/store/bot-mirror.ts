@@ -26,7 +26,7 @@ import { rosterOrder } from '../lib/computer-roster'
 import { CloudUpdateWait, HOST_UPDATE_WAIT, hostVersionLine, offerHostUpdate, type HostUpdate, type HostUpdateOffer, type HostVersionLine } from '../lib/host-update'
 import { Observable } from '../lib/observable'
 import { ComposerDrafts } from '@shared/composer-drafts'
-import { DraftFiles, indexedDbShelf } from './draft-files'
+import { DraftFiles, indexedDbShelf, indexedDbTextShelf } from './draft-files'
 import { SidePanels } from './side-panels'
 import { analytics } from './analytics'
 import { canLoadHistory } from '@shared/mirror-window'
@@ -199,9 +199,22 @@ export class BotMirror extends Observable {
   ) {
     super()
     this.computer = computer
-    this.composerDrafts = new ComposerDrafts(localStorage, `codync-drafts-v1-${JSON.stringify([contextId, computer.id])}`,
-      () => this.setError(trNow("Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it.")))
-    this.draftFiles = new DraftFiles(indexedDbShelf(JSON.stringify([contextId, computer.id])),
+    const scope = JSON.stringify([contextId, computer.id])
+    let draftSaveFailed = false
+    let draftRestoreFailed = false
+    this.composerDrafts = new ComposerDrafts(localStorage, `codync-drafts-v1-${scope}`, () => {
+      if (!draftSaveFailed) {
+        draftSaveFailed = true
+        analytics.track({ event: 'draft_text_save_failed' })
+      }
+      this.setError(trNow("Couldn't save the draft on this device. Your text is still here; keep this window open until you send or copy it."))
+    }, indexedDbTextShelf(scope), () => {
+      if (!draftRestoreFailed) {
+        draftRestoreFailed = true
+        analytics.track({ event: 'draft_text_restore_failed' })
+      }
+    })
+    this.draftFiles = new DraftFiles(indexedDbShelf(scope),
       (files) => analytics.track({ event: 'draft_files_restore_failed', files }),
       () => this.setError(trNow("Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.")))
     this.loadCache()

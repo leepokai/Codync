@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { api, attach, echoBot } from './sandbox.ts'
+import type { ComposerDraftShelf } from '../src/shared/composer-drafts.ts'
 
 /** Drops a small text file named `name` on the open chat's message box, as a drag from Finder does. */
 const dropFile = (page: Page, name: string) => page.locator('.chat-view .composer').first().evaluate((box, name) => {
@@ -38,6 +39,40 @@ const reopen = async (page: Page, stamp: number, saved: string[]) => {
   await page.reload()
   await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
 }
+
+/** The draft text IndexedDB holds for `draft`, waiting for the write as reopening the app would need it. */
+const savedText = (page: Page, draft: string) => page.evaluate((draft) => new Promise<string | null>((resolve, reject) => {
+  const opening = indexedDB.open('codync-draft-texts')
+  opening.onerror = () => reject(opening.error)
+  opening.onsuccess = () => {
+    const db = opening.result
+    const store = db.transaction('texts').objectStore('texts')
+    const keys = store.getAllKeys()
+    const values = store.getAll()
+    let left = 2
+    const done = () => {
+      if (--left) return
+      db.close()
+      const index = (keys.result as unknown[][]).findIndex((key) => key[1] === draft)
+      resolve(index < 0 ? null : String(values.result[index]))
+    }
+    keys.onerror = () => reject(keys.error)
+    values.onerror = () => reject(values.error)
+    keys.onsuccess = values.onsuccess = done
+  }
+}), draft)
+
+/** Makes writes of the legacy draft record fail as they do once localStorage is full. Reloading restores it. */
+const refuseLegacyDraftWrites = (page: Page, key: string) => page.evaluate((key) => {
+  const original = Storage.prototype.setItem
+  Object.defineProperty(Storage.prototype, 'setItem', {
+    configurable: true,
+    value(this: Storage, name: string, value: string) {
+      if (name === key) throw new DOMException('quota', 'QuotaExceededError')
+      original.call(this, name, value)
+    },
+  })
+}, key)
 
 /**
  * A chat's draft keeps its files, not only its text: switching chats and reopening the app bring the chip back, a
@@ -93,6 +128,81 @@ test('a chat draft keeps its files across chats and reopening until sent or remo
     await expect(chip(kept)).toHaveCount(0)
   } finally {
     for (const botId of ids) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('draft text moves out of localStorage and keeps saving when its writes fail', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const name = `Draft text ${stamp}`
+  let botId = ''
+  try {
+    botId = (await echoBot(page, name)).id
+    const { computerId } = await api<{ computerId: string }>(page, 'hello', {})
+    const scope = JSON.stringify(['local', computerId])
+    const legacyKey = `codync-drafts-v1-${scope}`
+    const legacy = `legacy ${stamp}`
+    const typed = `after quota ${stamp}`
+    await page.evaluate(([key, draft, text]) => {
+      localStorage.setItem(key, JSON.stringify([[draft, text]]))
+    }, [legacyKey, botId, legacy] as const)
+
+    await page.reload()
+    await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
+    await openChat(page, name)
+    const input = page.locator('.chat-view .composer-field .composer-input')
+    await expect(input).toHaveAttribute('data-value', legacy)
+    await expect.poll(() => savedText(page, botId), 'the legacy draft moved').toBe(legacy)
+    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), legacyKey)).toBe(null)
+
+    await refuseLegacyDraftWrites(page, legacyKey)
+    await input.fill(typed)
+    await expect.poll(() => savedText(page, botId), 'the draft is saved outside localStorage').toBe(typed)
+    await expect(page.getByText("Couldn't save the draft on this device.")).toHaveCount(0)
+
+    await page.reload()
+    await expect(page.locator('.nav-rail')).toBeVisible({ timeout: 30_000 })
+    await openChat(page, name)
+    await expect(input).toHaveAttribute('data-value', typed)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a draft store closed for a fresh demo opens again for the next save', async () => {
+  const { browser, page } = await attach()
+  type ProbeWindow = Window & { probeShelf?: ComposerDraftShelf }
+  try {
+    await page.evaluate(async () => {
+      const modulePath = '/store/draft-files.ts'
+      const { indexedDbTextShelf } = await import(/* @vite-ignore */ modulePath)
+      const database = 'codync-draft-texts-probe'
+      const shelf = indexedDbTextShelf(JSON.stringify(['probe', 'computer']), database)
+      if (!shelf) throw new Error('IndexedDB is unavailable')
+      ;(window as ProbeWindow).probeShelf = shelf
+      await shelf.put('bot', 'before reset')
+      document.body.dataset.draftStore = 'pending'
+      const deleting = indexedDB.deleteDatabase(database)
+      deleting.onerror = () => { document.body.dataset.draftStore = 'error' }
+      deleting.onsuccess = () => { document.body.dataset.draftStore = 'deleted' }
+    })
+    await expect.poll(() => page.evaluate(() => document.body.dataset.draftStore)).toBe('deleted')
+    const saved = await page.evaluate(async () => {
+      const shelf = (window as ProbeWindow).probeShelf
+      if (!shelf) return 'missing'
+      try {
+        await shelf.put('bot', 'after reset')
+        const rows = await shelf.load()
+        return rows.some(([draft, text]) => draft === 'bot' && text === 'after reset') ? 'saved' : 'not saved'
+      } catch {
+        return 'failed'
+      }
+    })
+    expect(saved).toBe('saved')
+  } finally {
     await browser.close()
   }
 })

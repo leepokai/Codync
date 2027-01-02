@@ -188,11 +188,10 @@ text and its attached files. Deleting a bot removes its drafts, files included. 
 thread's box on the phones has one per computer, which can still hold words just sent
 ([known limits](../features/work/in-the-apps.md#a-threads-page)).
 
-Desktop stores text in a versioned localStorage record per account context and
-computer, independently of transcript caches. iOS uses its account-scoped
-SharedStore defaults with a separate map per computer. Start over and Delete account on iOS erase
-these values with the rest of the account data; signing out keeps them. Retired desktop/iOS stores cannot
-write late edits over a newly opened store.
+Desktop keeps text in IndexedDB (`codync-draft-texts`, keyed by account context, computer and draft),
+outside localStorage's shared quota. Older localStorage drafts move there on the next start; existing
+IndexedDB text wins. iOS uses account-scoped SharedStore defaults, a map per computer; Start over and Delete account
+erase those, signing out keeps them. Retired desktop/iOS stores cannot overwrite a reopened store.
 
 The iPhone's box (`Chat/Composer.swift`) owns its text, the store keeps a copy, and each follows the other. When the
 text changes, one watcher takes out a command that Backspace cut into and saves the box as it then is, in the same

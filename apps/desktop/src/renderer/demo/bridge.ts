@@ -4,7 +4,7 @@ import type { SpeechEvent } from '@shared/speech'
 import type { SSHState } from '@shared/ssh'
 import { FakeHost } from './fake-host'
 import { demoOnly } from './notice'
-import { draftFilesDatabase } from '../store/draft-files'
+import { draftFilesDatabase, draftTextsDatabase } from '../store/draft-files'
 import { macBook, macMini } from './story'
 import { version as released } from '../../../package.json'
 
@@ -244,6 +244,7 @@ try {
   for (const key of Object.keys(localStorage)) if (key.startsWith('codync-')) localStorage.removeItem(key)
   for (const key of ['hiddenComputers', 'computerOrder', 'collapsedComputerSections']) localStorage.removeItem(key)
   indexedDB.deleteDatabase(draftFilesDatabase)
+  indexedDB.deleteDatabase(draftTextsDatabase)
   if (start !== 'welcome') localStorage.setItem('macAccountOnboardingCompleted', 'true')
   if (start !== 'access') localStorage.setItem('computerAccessSetup', JSON.stringify('later'))
   localStorage.setItem('githubStarAsk', JSON.stringify({ kind: 'done' }))

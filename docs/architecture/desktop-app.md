@@ -56,9 +56,9 @@ one that doesn't answer: the window stays on "Starting the host…", such checks
 reinstall is tried; only five minutes of them in a row (`STARTING_LIMIT_MS`) show a failure, reported with `reason`
 `starting`.
 
-Unsent composer text is kept per computer, separately for every bot, and saved to
-`localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
-are kept in IndexedDB the same way ([draft lifetime](../guides/composer.md#draft-lifetime)). Submitting clears only that conversation's draft. Drafts are
+Unsent composer text is kept per computer, separately for every bot, and saved in
+IndexedDB outside localStorage's shared quota, so switching conversations or restarting the app restores the exact text;
+the draft's attached files are kept in IndexedDB the same way ([draft lifetime](../guides/composer.md#draft-lifetime)). Submitting clears only that conversation's draft. Drafts are
 cleared when the host identity changes or the bot is deleted. iOS and the TUI keep drafts the
 same way; the shared desktop behavior covers macOS and Linux.
 

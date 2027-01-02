@@ -144,6 +144,10 @@ export type AnalyticsEvent =
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }
+  /** Saved draft texts couldn't be read at start, once per computer and run; never the texts. */
+  | { event: 'draft_text_restore_failed' }
+  /** A draft's text couldn't be kept on this device, once per computer and run; never the text. */
+  | { event: 'draft_text_save_failed' }
   /** ⌘V attached files to a message box (`files`: how many); `text` only on a paste with text too, whether it reached the
    * field (`lost` is the dropped-text bug, always 0 since its fix), never the text. */
   | { event: 'composer_files_pasted'; from: 'field'; files: number; outcome: 'attached' | 'failed'; error?: 'unreadable' | 'too_large'; text?: 'kept' | 'lost' }

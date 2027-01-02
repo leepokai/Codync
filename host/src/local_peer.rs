@@ -82,7 +82,8 @@ impl Link {
         let asked = Instant::now();
         let mut pause = Duration::from_millis(1);
         loop {
-            let holder = tokio::task::spawn_blocking(move || self.holder()).await.unwrap_or(Holder::Nobody);
+            let asking = tokio::task::spawn_blocking(move || self.holder()).await;
+            let holder = told("who holds it", asking.map_err(io::Error::other)).unwrap_or(Holder::Nobody);
             if holder != Holder::Nobody || asked.elapsed() >= patience {
                 return holder;
             }
@@ -105,18 +106,21 @@ fn accounts() -> Vec<u32> {
     // SAFETY: geteuid has no preconditions and can't fail.
     let me = unsafe { libc::geteuid() };
     let folder = (me == 0).then(|| crate::service::data_dir().metadata());
-    std::iter::once(me).chain(folder.and_then(told).map(|folder| folder.uid())).collect()
+    std::iter::once(me)
+        .chain(folder.and_then(|folder| told("whose the data folder is", folder)).map(|folder| folder.uid()))
+        .collect()
 }
 
 /// Whose programs are this user's: only their own. Any user may have the system itself listen for them (`http.sys`).
 #[cfg(windows)]
 fn accounts() -> Vec<system::Sid> {
-    told(system::own_user()).into_iter().collect()
+    told("which user this is", system::own_user()).into_iter().collect()
 }
 
-/// What the system answered about this user; without it their programs are taken for another's, so the log says why.
-fn told<T>(answer: io::Result<T>) -> Option<T> {
-    let log = |e: &io::Error| tracing::warn!(error = format!("{e:#}"), "couldn't tell whose programs are this user's");
+/// What the system answered when it was asked `what`. Without an answer this user's own program may be taken for another's,
+/// so the log says why there is none.
+fn told<T>(what: &str, answer: io::Result<T>) -> Option<T> {
+    let log = |e: &io::Error| tracing::warn!(what, error = format!("{e:#}"), "couldn't ask whose program it is");
     answer.inspect_err(log).ok()
 }
 

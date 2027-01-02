@@ -1,8 +1,9 @@
 //! A connection's far end on macOS, found as `lsof` finds it: among the sockets each program has open. Only root is shown
 //! another user's, so an end none of this user's programs has open is another user's.
 
-use super::{Holder, Link, plain};
+use super::{Holder, Link, plain, told};
 use libc::{c_int, pid_t, proc_fdinfo};
+use std::io;
 use std::mem::MaybeUninit;
 use std::net::{IpAddr, SocketAddr};
 
@@ -14,7 +15,12 @@ const INI_IPV4: u8 = 1;
 const TSI_S_LISTEN: c_int = 1;
 
 pub(super) fn holder(link: Link, accounts: &[u32]) -> Holder {
-    among(accounts.iter().flat_map(|&account| processes(account)), link)
+    let programs = |&account: &u32| {
+        let found = processes(account);
+        // A sandbox that hides them gives no answer as a rule.
+        if found.is_err() && confined() { None } else { told("which programs this user runs", found) }
+    };
+    among(accounts.iter().filter_map(programs).flatten(), link)
 }
 
 fn among(processes: impl Iterator<Item = pid_t>, link: Link) -> Holder {
@@ -45,18 +51,23 @@ fn confined() -> bool {
     unsafe { libc::proc_pidinfo(1, libc::PROC_PIDT_SHORTBSDINFO, 0, info.as_mut_ptr().cast(), 64) <= 0 }
 }
 
-/// The programs `account` runs; none inside a sandbox that hides them.
-fn processes(account: u32) -> Vec<pid_t> {
+/// The programs `account` runs; an error inside a sandbox that hides them.
+fn processes(account: u32) -> io::Result<Vec<pid_t>> {
     // SAFETY: without a buffer it only says how large one must be, with room to spare.
     let size = unsafe { libc::proc_listpids(PROC_UID_ONLY, account, std::ptr::null_mut(), 0) };
+    if size <= 0 {
+        return Err(io::Error::last_os_error());
+    }
     let mut ids: Vec<pid_t> = vec![0; written::<pid_t>(size)];
     // SAFETY: `ids` is a writable buffer of `size` bytes.
     let size = unsafe { libc::proc_listpids(PROC_UID_ONLY, account, ids.as_mut_ptr().cast(), size) };
+    // Nothing now is an account that runs no program.
     ids.truncate(written::<pid_t>(size));
-    ids
+    Ok(ids)
 }
 
-/// What `process` has open, into `open`: nothing once it has ended or become another user's.
+/// What `process` has open, into `open`: nothing once it has ended or become another user's, which happens all the time
+/// and is no failure.
 fn descriptors(process: pid_t, open: &mut Vec<proc_fdinfo>) {
     loop {
         open.clear();
@@ -150,5 +161,13 @@ mod tests {
         let link = Link::new("127.0.0.1:1".parse().expect("valid"), "127.0.0.1:2".parse().expect("valid"));
         // `launchd` is root's, as `ps` is from a moment after it was started.
         assert_eq!(among([1].into_iter(), link), Holder::Theirs);
+    }
+
+    #[test]
+    fn an_account_without_programs_is_no_failure() {
+        assert_eq!(processes(u32::MAX - 7).expect("an answer"), Vec::<pid_t>::new());
+        // SAFETY: geteuid has no preconditions and can't fail.
+        let own = processes(unsafe { libc::geteuid() }).expect("an answer");
+        assert!(own.contains(&std::process::id().cast_signed()));
     }
 }

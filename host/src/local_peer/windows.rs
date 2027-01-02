@@ -1,11 +1,11 @@
 //! A connection's far end on Windows: the system's tables of TCP connections name the process that made each socket, and
 //! a process's token its user. A process's number goes to no other one while a socket it made is open.
 
-use super::{Holder, Link, plain};
+use super::{Holder, Link, plain, told};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, HANDLE, NO_ERROR};
+use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_NOT_SUPPORTED, HANDLE, NO_ERROR, WIN32_ERROR};
 use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_ALL};
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::Security::{
@@ -29,7 +29,7 @@ pub(super) fn own_user() -> io::Result<Sid> {
 }
 
 pub(super) fn holder(link: Link, accounts: &[Sid]) -> Holder {
-    let mut open = [u32::from(AF_INET), u32::from(AF_INET6)].into_iter().flat_map(connections).peekable();
+    let mut open = [u32::from(AF_INET), u32::from(AF_INET6)].into_iter().filter_map(connections).flatten().peekable();
     // Tables without a row say nothing.
     if open.peek().is_none() {
         return Holder::Untold;
@@ -44,8 +44,10 @@ struct Connection {
     process: u32,
 }
 
-/// The connections over one version of IP; none when the system gives no table.
-fn connections(family: u32) -> Vec<Connection> {
+/// The connections over one version of IP; none when the system gives no table, as without IPv6.
+fn connections(family: u32) -> Option<Vec<Connection>> {
+    let failed =
+        |code: WIN32_ERROR| told("for its table of connections", Err(io::Error::from_raw_os_error(code.cast_signed())));
     let mut table: Vec<u32> = Vec::new();
     loop {
         let mut size = u32::try_from(table.len() * size_of::<u32>()).unwrap_or(u32::MAX);
@@ -57,12 +59,13 @@ fn connections(family: u32) -> Vec<Connection> {
             NO_ERROR => break,
             // Connections are made meanwhile: with some room, the next try fits.
             ERROR_INSUFFICIENT_BUFFER => table.resize(size as usize / size_of::<u32>() + 256, 0),
-            _ => return Vec::new(),
+            ERROR_NOT_SUPPORTED => return None,
+            code => return failed(code),
         }
     }
     let (count, rows) = table.split_first().map_or((0, &[][..]), |(count, rows)| (*count as usize, rows));
     // `MIB_TCPROW_OWNER_PID` and `MIB_TCP6ROW_OWNER_PID` are words only.
-    if family == u32::from(AF_INET) {
+    Some(if family == u32::from(AF_INET) {
         let row = |&[_state, local, local_port, remote, remote_port, process]: &[u32; 6]| Connection {
             local: address(local.to_ne_bytes(), local_port),
             remote: address(remote.to_ne_bytes(), remote_port),
@@ -76,7 +79,7 @@ fn connections(family: u32) -> Vec<Connection> {
             process,
         };
         rows.as_chunks().0.iter().take(count).map(row).collect()
-    }
+    })
 }
 
 fn words(words: [u32; 4]) -> [u8; 16] {
@@ -100,6 +103,7 @@ fn of_process(process: u32, accounts: &[Sid]) -> Holder {
     }
     match user_of(process) {
         Ok(user) if accounts.contains(&user) => Holder::Ours,
+        // The system tells nobody of most other users' programs: that is an answer, no failure.
         Err(_) if confined() => Holder::Untold,
         // What an administrator runs over SSH is among the services, and keeps its user from what they run elsewhere.
         Err(_) if session(process) == Some(SERVICES) => Holder::System,
@@ -160,7 +164,8 @@ fn user(token: &OwnedHandle) -> io::Result<Sid> {
 /// Whether this program is in an app container, which hides the processes outside it.
 fn confined() -> bool {
     let mut value = [0; 16];
-    own_token().and_then(|token| read(&token, TokenIsAppContainer, &mut value)).is_ok() && value[0] != 0
+    let read = own_token().and_then(|token| read(&token, TokenIsAppContainer, &mut value));
+    told("whether this is an app container", read).is_some() && value[0] != 0
 }
 
 /// The sign-in session `process` runs in. Microsoft's page has only an administrator told of other sessions, but Windows
@@ -169,7 +174,7 @@ fn session(process: u32) -> Option<u32> {
     let (mut list, mut count) = (std::ptr::null_mut(), 0);
     // SAFETY: both are places for the answer.
     if unsafe { WTSEnumerateProcessesW(WTS_CURRENT_SERVER_HANDLE, 0, 1, &raw mut list, &raw mut count) } == 0 {
-        return None;
+        return told("which session a program is in", Err(io::Error::last_os_error()));
     }
     // SAFETY: the system wrote `count` entries at `list`.
     let all = unsafe { std::slice::from_raw_parts(list, count as usize) };

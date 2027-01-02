@@ -1,9 +1,9 @@
 //! A connection's far end on Linux: the kernel's tables of TCP sockets name the user of each.
 
-use super::{Holder, Link};
+use super::{Holder, Link, told};
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, ErrorKind};
 use std::net::{IpAddr, SocketAddr};
 
 const ROOT: u32 = 0;
@@ -12,9 +12,13 @@ pub(super) fn holder(link: Link, accounts: &[u32]) -> Holder {
     // A table that isn't there (no IPv6) or can't be read holds no line, like the one of a kernel that fills none in.
     let lines = ["/proc/net/tcp", "/proc/net/tcp6"]
         .into_iter()
-        .filter_map(|table| File::open(table).ok())
+        .map(File::open)
+        .filter(|table| !table.as_ref().is_err_and(|e| e.kind() == ErrorKind::NotFound))
+        .filter_map(|table| told("for its table of connections", table))
         // The first line names the columns.
-        .flat_map(|table| BufReader::new(table).lines().skip(1).map_while(Result::ok));
+        .flat_map(|table| {
+            BufReader::new(table).lines().skip(1).map_while(|line| told("for its table of connections", line))
+        });
     in_table(lines, link, accounts)
 }
 

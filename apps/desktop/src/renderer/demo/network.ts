@@ -57,7 +57,7 @@ export class DemoNetwork {
       assistantsAvailable: false,
       sessionWakes: { on: true, at: 12 },
       sessions: own ? sessions(Date.now()) : [],
-      accessRules: own ? accessGroups() : [homeComputers],
+      accessRules: me === macBook ? accessGroups() : [homeComputers], // not in the phones' story, a copy: the terminal cuts them in 40 columns
     }
   }
 

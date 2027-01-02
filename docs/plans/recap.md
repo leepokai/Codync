@@ -31,7 +31,7 @@ A conversation left alone is summarized at most once for the same work, and its 
 
 | Part | State | Pull request |
 |---|---|---|
-| A step's output and arguments, [kept whole](../features/context-and-memory/whole-step-texts.md) and deleted with it | building | |
+| A step's output and arguments, [kept whole](../features/context-and-memory/whole-step-texts.md) and deleted with it | built | #2022 |
 | No idle summary for little new content, and no rule for a long absence | open | |
 | One list of what a summary keeps, in every agent's request | open | |
 | `search_history` opens a message, a range or a step by its number, and finds steps by their words | open | |

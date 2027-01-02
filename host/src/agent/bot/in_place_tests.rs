@@ -1,7 +1,7 @@
 use super::*;
 use crate::agent::bot::queue::turbo_tests::{
     DoneTx, PROCESS_EXIT, a_rebase_can_come, compaction, compaction_notices, finish, fixture_dir, hears, left,
-    lists_compact, opens, prompts, rested, wait_for_prompts, writes,
+    left_compacted, lists_compact, opens, prompts, rested, wait_for_prompts, writes,
 };
 use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
 use crate::chat::calls::context::tests::hub;
@@ -148,13 +148,7 @@ async fn a_thread_that_waits_for_its_work_is_compacted_once_a_wait_and_one_that_
 async fn a_thread_compacted_before_waits_on_as_it_is_until_it_holds_100k_more() {
     let mut fixture = thread("little-new").await;
     let actor = &mut fixture.actor;
-    let holds = |actor: &mut Actor, used: u64| {
-        left(actor, used, 56);
-        let mut c = actor.conversation(SID);
-        (c.compactions, c.after) = (1, Some(60_000));
-        actor.save_conversation(SID, &c);
-    };
-    holds(actor, 150_000);
+    left_compacted(actor, 139_000);
     for _ in 0..3 {
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await);
     }
@@ -162,8 +156,8 @@ async fn a_thread_compacted_before_waits_on_as_it_is_until_it_holds_100k_more() 
     assert_eq!(rebases.len(), 1, "said once: {rebases:?}");
     let told = |key: &str| rebases[0][key].clone();
     assert_eq!((told("held"), told("via"), told("chat")), (json!("little_new"), json!("in_place"), json!("thread")));
-    assert_eq!((told("jobs"), told("context_tokens")), (json!(1), json!(150_000)));
-    holds(actor, 160_000);
+    assert_eq!((told("jobs"), told("context_tokens")), (json!(1), json!(139_000)));
+    left_compacted(actor, 140_000);
     assert!(actor.check_rebase(RebaseCause::IdleTick).await, "100k more than it left");
 }
 

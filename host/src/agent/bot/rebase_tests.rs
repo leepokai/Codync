@@ -20,18 +20,17 @@ fn only_a_compact_the_agent_runs_is_the_users_compaction() {
 #[cfg(unix)]
 mod conditions {
     use crate::agent::bot::queue::turbo_tests::{
-        a_rebase_can_come, caches, fixture_dir, left, lists_compact, opens, prompts, run_turn, wait_for_prompts,
+        a_rebase_can_come, caches, left, left_compacted, lists_compact, opens, prompts, rested, run_turn,
+        wait_for_prompts,
     };
-    use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
+    use crate::agent::bot::test_support::{SID, TurboFixture};
     use crate::agent::bot::{Actor, FreeRestart, Queued};
     use crate::analytics::RebaseCause;
-    use crate::chat::calls::context::tests::hub;
     use crate::chat::context;
     use crate::hub::{BackgroundKind, BackgroundTask};
     use crate::prompt::PatchKind;
     use codync_agent::acp::Capabilities;
     use codync_mem::cache_ttl::{CacheTtl, Source};
-    use codync_network::Access;
     use serde_json::{Value, json};
     use tokio::sync::mpsc;
 
@@ -39,16 +38,9 @@ mod conditions {
 
     /// A bot's chat at rest in a session of its own, on an hour-long cache, whose agent lists `/compact`.
     async fn chat(name: &str) -> TurboFixture {
-        crate::agent::init_runtime();
-        let dir = fixture_dir(name);
-        let mut cfg = turbo_cfg(name, &dir, None, false);
-        cfg.mode = Some("default".into());
-        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-        fixture.actor.hub.run_built_in_schedules();
+        let mut fixture = Box::pin(rested(name)).await;
         lists_compact(&fixture.actor);
         a_rebase_can_come(&mut fixture.actor);
-        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
         fixture
     }
 
@@ -56,10 +48,10 @@ mod conditions {
         fixture.actor.conn.as_ref().and_then(|conn| conn.acp.pid())
     }
 
-    /// The chat was left `minutes` ago, and since its session opened it was given the lead (its `chat` server would list
-    /// `open_plan`) and a setting its agent reads as it starts.
+    /// The chat, a short one, was left `minutes` ago, and since its session opened it was given the lead (its `chat`
+    /// server would list `open_plan`) and a setting its agent reads as it starts.
     fn changed(actor: &mut Actor, minutes: i64) {
-        left(actor, 150_000, minutes);
+        left(actor, 30_000, minutes);
         actor.cfg.lead = true;
         actor.settings_waiting = true;
     }
@@ -71,15 +63,12 @@ mod conditions {
         // What is known of the cache, in minutes, and the last one a change still waits in.
         let table = [("hour", between(60, 60), 59), ("codex", between(30, 24 * 60), 29), ("five", between(5, 5), 4)];
         for (name, ttl, waits) in table {
-            let mut fixture = Box::pin(chat(&format!("waited-{name}"))).await;
+            let mut fixture = chat(&format!("waited-{name}")).await;
             let (done_tx, mut done_rx) = mpsc::unbounded_channel();
             let opened = process(&fixture);
             for (text, minutes, comes) in [("second", waits, false), ("third", waits + 1, true)] {
                 caches(&fixture.actor, ttl);
                 changed(&mut fixture.actor, minutes);
-                let mut c = fixture.actor.conversation(SID);
-                c.used = 30_000;
-                fixture.actor.save_conversation(SID, &c);
                 for cause in [RebaseCause::IdleTick, RebaseCause::Wake, RebaseCause::Patch, RebaseCause::Message] {
                     fixture.actor.rebase_input();
                     assert!(!fixture.actor.check_rebase(cause).await, "{name}, {minutes} minutes, {cause:?}");
@@ -99,7 +88,7 @@ mod conditions {
 
     #[tokio::test]
     async fn a_change_that_waited_never_ends_the_work_its_agent_still_runs() {
-        let mut fixture = Box::pin(chat("waited-work")).await;
+        let mut fixture = chat("waited-work").await;
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         let (hub, id, opened) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone(), process(&fixture));
         let build = BackgroundTask {
@@ -124,7 +113,7 @@ mod conditions {
     /// What a reopening can't bring still comes with a rebase.
     #[tokio::test]
     async fn an_agent_that_cant_reopen_its_session_takes_changes_with_a_rebase_as_do_instructions_to_render_anew() {
-        let mut fixture = Box::pin(chat("rebased-changes")).await;
+        let mut fixture = chat("rebased-changes").await;
         let actor = &mut fixture.actor;
         let id = actor.cfg.id.clone();
         left(actor, 30_000, 56);
@@ -146,19 +135,11 @@ mod conditions {
         assert!(folds(actor).contains(&PatchKind::Settings));
     }
 
-    /// The chat holds `used` tokens, was left `minutes` ago, and its last compaction left 40k.
-    fn compacted_once(actor: &mut Actor, used: u64, minutes: i64) {
-        left(actor, used, minutes);
-        let mut c = actor.conversation(SID);
-        (c.compactions, c.after) = (1, Some(40_000));
-        actor.save_conversation(SID, &c);
-    }
-
     #[tokio::test]
     async fn a_chat_compacted_before_is_left_as_it_is_until_it_holds_100k_more_which_is_said_once_an_absence() {
-        let mut fixture = Box::pin(chat("little-new")).await;
+        let mut fixture = chat("little-new").await;
         let actor = &mut fixture.actor;
-        compacted_once(actor, 139_000, 56);
+        left_compacted(actor, 139_000);
         // The user's message is a new input, and comes in the same absence.
         for cause in [RebaseCause::IdleTick, RebaseCause::IdleTick, RebaseCause::Message] {
             assert!(!actor.check_rebase(cause).await, "{cause:?}");
@@ -172,7 +153,7 @@ mod conditions {
         assert_eq!((of("context_tokens"), of("reasons")), (json!(139_000), json!(["size"])));
         assert_eq!((of("via"), of("time"), of("size")), (json!("compact"), json!("recommended"), json!("recommended")));
 
-        compacted_once(actor, 140_000, 56);
+        left_compacted(actor, 140_000);
         // A larger size that waits for the agent's next start (#1626) comes with it, and doesn't hold it.
         actor.restart_when_free = Some(FreeRestart::LargerSize);
         assert!(actor.check_rebase(RebaseCause::IdleTick).await, "100k more than it left");

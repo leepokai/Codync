@@ -133,17 +133,16 @@ impl Actor {
         if due == Due::No && patches.is_empty() {
             return false;
         }
-        let (size, little_new) = (due == Due::Yes, due == Due::LittleNew && patches.is_empty());
-        let rebase = Rebase { patches, ..Rebase::due(cause, &c, &idle, size || little_new, now) };
         let via = if self.compact_command().is_some() { RebaseVia::Compact } else { RebaseVia::Fresh };
-        let held = self.rebase_held(cause).await;
-        if little_new {
-            if held.is_none() {
-                self.report_little_new(&sid, &rebase, via);
+        if due == Due::LittleNew && patches.is_empty() {
+            if self.rebase_held(cause).await.is_none() {
+                self.report_little_new(&sid, &Rebase::due(cause, &c, &idle, true, now), via);
             }
             return false;
         }
-        if let Some(held) = held {
+        let size = due == Due::Yes;
+        let rebase = Rebase { patches, ..Rebase::due(cause, &c, &idle, size, now) };
+        if let Some(held) = self.rebase_held(cause).await {
             if held == RebaseHeld::Background && size && self.compacts_in_place(&sid) {
                 // Its patches stay warm: it folds none in.
                 return self.compact_in_place(Rebase { patches: Vec::new(), ..rebase }, &sid).await;

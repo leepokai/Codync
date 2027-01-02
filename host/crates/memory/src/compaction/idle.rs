@@ -126,8 +126,10 @@ impl Idle {
             When::Return(after) => returning && away >= after,
             When::Unknown => false,
         };
+        if !time_is_up {
+            return Due::No;
+        }
         match self.by_size(c, now) {
-            _ if !time_is_up => Due::No,
             Due::LittleNew if c.little_new => Due::No,
             due => due,
         }

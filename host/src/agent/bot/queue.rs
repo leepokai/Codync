@@ -1706,6 +1706,15 @@ pub(super) mod turbo_tests {
     /// Minutes idle at which an hour-long cache is about to go.
     const NEAR_EXPIRY: i64 = 56;
 
+    /// The bot's chat was compacted once, which left 40k tokens of it, has `used` in use by now, and its hour-long cache
+    /// is about to go.
+    pub(in crate::agent::bot) fn left_compacted(actor: &mut Actor, used: u64) {
+        left(actor, used, NEAR_EXPIRY);
+        let mut c = actor.conversation(SID);
+        (c.compactions, c.after) = (1, Some(40_000));
+        actor.save_conversation(SID, &c);
+    }
+
     #[tokio::test]
     async fn a_rebase_compacts_in_the_session_as_it_opened_then_stops_and_resumes_with_the_current_servers() {
         crate::agent::init_runtime();

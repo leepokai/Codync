@@ -215,7 +215,7 @@ impl Actor {
         if !self.rebases() {
             return self.cold_in(chat, session);
         }
-        let last = super::compaction::conversation(&self.hub.store, chat, session).last_turn;
+        let last = self.conversation(session).last_turn;
         last > 0 && self.cache_in(chat, session).ttl.lets_changes_in(crate::store::now_ms() - last)
     }
 

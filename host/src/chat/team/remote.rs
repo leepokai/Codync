@@ -106,6 +106,11 @@ fn expire(hub: &Hub) {
 /// How the letters went that waited for a computer that was away, an end to what no computer took within a day, and
 /// who waits on a turn at one that took theirs longer ago than that.
 pub(in crate::chat) fn look(hub: &Hub) {
+    for slot in hub.network.slots() {
+        if slot.node.take_deferred_answer() {
+            crate::analytics::network_failed(hub, NetworkStage::ReplyDeferred);
+        }
+    }
     let waiting: Vec<(String, String)> =
         hub.waiting.away.locked().iter().map(|(id, (network, _))| (id.clone(), network.clone())).collect();
     for (id, network) in waiting {
@@ -125,7 +130,12 @@ pub(in crate::chat) fn look(hub: &Hub) {
             (Brings::Question, Went::Expired) => {
                 rounds::end(hub, &id, &End::failed(Reason::Expired, STAYED_AWAY));
             }
-            (Brings::Answer(question), _) => rounds::heard(hub, &question),
+            (Brings::Answer(question), outcome) => {
+                if let Went::Refused(reason) = outcome {
+                    report_reply_refusal(hub, &reason);
+                }
+                rounds::heard(hub, &question);
+            }
         }
     }
     let old = now_ms() - AWAY_MS;
@@ -898,6 +908,13 @@ fn failed_back(hub: &Hub, to: &Return, why: String, hops: u8, question: Option<S
     send_back(hub, to, why, RequestStatus::Failed, Access::Allow, hops, question);
 }
 
+// Older peers only sent prose. Classify it for metrics, never for delivery decisions.
+fn report_reply_refusal(hub: &Hub, reason: &str) {
+    if reason.starts_with("too many messages between these two agents;") {
+        crate::analytics::network_failed(hub, NetworkStage::ReplyRateLimited);
+    }
+}
+
 /// The letter back to `to`, whose words carry `level` ([`Letter::level`]); `question` is noted as heard once it is there.
 /// On a network that isn't up yet it goes as that comes up ([`left`]). A computer whose Codync can't read one that carries
 /// a level never takes it, one that can't hold that agent to it refuses it, and nothing ends the request there: its agent
@@ -944,6 +961,9 @@ fn send_back(
             Ok(Sent::Delivered) => {}
             Err(error) => {
                 tracing::warn!(error = format!("{error:#}"), "couldn't send a reply to another computer");
+                if let Some(refused) = error.downcast_ref::<Refused>() {
+                    report_reply_refusal(&hub, &refused.reason);
+                }
                 match error.downcast_ref::<Refused>() {
                     Some(refused) if held => return kept_back(&hub, &to, &refused.to_string(), hops, question),
                     _ => crate::analytics::network_failed(&hub, NetworkStage::Reply),
@@ -968,7 +988,10 @@ async fn follow(hub: Weak<Hub>, to: Return, id: String, hops: u8, question: Opti
         let Some(hub) = hub.upgrade() else { return };
         let Ok(slot) = hub.network.slot(Some(&to.network)) else { return };
         let why = match slot.node.went(&id) {
-            Some(Went::Refused(reason)) => Refused { computer: computer.clone(), reason }.to_string(),
+            Some(Went::Refused(reason)) => {
+                report_reply_refusal(&hub, &reason);
+                Refused { computer: computer.clone(), reason }.to_string()
+            }
             Some(Went::Taken | Went::Expired) => return question.iter().for_each(|id| rounds::heard(&hub, id)),
             // Taken back here, unless it went just now.
             None if !slot.node.reads_levels(computer) && slot.node.forget(&id) => too_old(computer),

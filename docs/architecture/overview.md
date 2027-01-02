@@ -14,6 +14,7 @@ Prefer [independent Rust crates](rust-crates.md) for cohesive, separable feature
 - [Ownership and storage](#ownership-and-storage)
 - [Host owns the logic](#host-owns-the-logic)
 - [Guide agents, don't fence them](#guide-agents-dont-fence-them)
+- [Agent handoffs](#agent-handoffs)
 - [Host execution](#host-execution)
 - [Client state and routing](#client-state-and-routing)
 - [Service boundaries](#service-boundaries)
@@ -83,6 +84,14 @@ Codync follows [The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/Bitte
 - Hard checks stay only for safety boundaries: permission levels and approvals, data isolation between chats, computers and accounts, and security (input validation, the keeper, cloud agents without sudo and sandboxes). A user's own setting (a limit they chose) is theirs to set, not a default Codync imposes.
 - The harness and model decide how to handle misleading instructions in web pages, issues and packages. Codync adds no separate content filter. The [checks for external issues and pull requests](../guides/issue-pr-review.md) still apply.
 - When an agent keeps getting something wrong, improve the guidance first; a hard rule needs a safety reason.
+
+## Agent handoffs
+
+Put [progressive disclosure](../README.md#progressive-disclosure) first when designing context for both automatic fallback and manual switches. Start with what the receiving session already knows. Include any missing goal, active constraints and unfinished work before pointing to background records.
+
+For example, if the connection dropped while opening a pull request, keep the unknown outcome and the branch name in the handoff so the agent can check for an existing PR before retrying. Link to the original attempt for troubleshooting.
+
+For what the host sends today, see [carrying the turn over](../features/agent-fallback.md#carrying-the-turn-over).
 
 ## Host execution
 

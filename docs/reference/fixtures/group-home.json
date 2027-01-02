@@ -1,0 +1,123 @@
+{
+  "computers": {
+    "mini": { "name": "Mac mini", "live": true, "takes": true, "networks": [
+      { "key": "k-home", "name": "home", "computer": "mini", "computers": [
+        { "name": "mini", "me": true, "agents": [{ "id": "scout", "bot": "m-scout" }, { "id": "writer", "bot": "m-writer" }] },
+        { "name": "book", "me": false, "own": true, "online": true, "agents": [{ "id": "scout" }, { "id": "tests" }] },
+        { "name": "friend", "me": false, "own": false, "online": true, "agents": [{ "id": "helper" }] } ] } ] },
+    "book": { "name": "MacBook", "live": true, "takes": true, "networks": [
+      { "key": "k-home", "name": "lan", "computer": "book", "computers": [
+        { "name": "book", "me": true, "agents": [{ "id": "scout", "bot": "b-scout" }, { "id": "tests", "bot": "b-tests" }] },
+        { "name": "mini", "me": false, "own": true, "online": true, "agents": [] } ] } ] },
+    "book asleep": { "as": "book", "live": false },
+    "book never heard": { "as": "book", "live": false, "networks": null },
+    "book, its account unknown": { "as": "book", "networks": [
+      { "key": "k-home", "name": "lan", "computer": "book", "computers": [
+        { "name": "book", "me": true, "agents": [{ "id": "scout", "bot": "b-scout" }] },
+        { "name": "mini", "me": false, "own": false, "online": true, "agents": [] } ] } ] },
+    "mini restarted": { "as": "mini", "networks": [
+      { "key": "k-home", "name": "home", "computer": "mini", "computers": [
+        { "name": "mini", "me": true, "agents": [{ "id": "scout", "bot": "m-scout" }] },
+        { "name": "book", "me": false, "own": true, "online": false, "agents": [] } ] } ] },
+    "mini asleep": { "as": "mini", "live": false },
+    "mini in two networks": { "as": "mini", "networks": [
+      { "key": "k-work", "name": "work", "computer": "mini", "computers": [
+        { "name": "mini", "me": true, "agents": [{ "id": "scout", "bot": "m-scout" }] },
+        { "name": "server", "me": false, "own": false, "online": true, "agents": [] } ] },
+      { "key": "k-home", "name": "home", "computer": "studio", "computers": [
+        { "name": "studio", "me": true, "agents": [{ "id": "scout", "bot": "m-scout" }] },
+        { "name": "server", "me": false, "own": true, "online": true, "agents": [] } ] } ] },
+    "server": { "name": "Server", "live": true, "takes": true, "networks": [
+      { "key": "k-work", "name": "work", "computer": "server", "computers": [
+        { "name": "server", "me": true, "agents": [{ "id": "deploy", "bot": "s-deploy" }] },
+        { "name": "mini", "me": false, "own": true, "online": true, "agents": [] } ] },
+      { "key": "k-home", "name": "home", "computer": "server", "computers": [
+        { "name": "server", "me": true, "agents": [{ "id": "deploy", "bot": "s-deploy" }] },
+        { "name": "studio", "me": false, "own": true, "online": true, "agents": [] } ] } ] },
+    "server, its account unknown at home": { "as": "server", "networks": [
+      { "key": "k-work", "name": "work", "computer": "server", "computers": [
+        { "name": "server", "me": true, "agents": [{ "id": "deploy", "bot": "s-deploy" }] },
+        { "name": "mini", "me": false, "own": true, "online": true, "agents": [] } ] },
+      { "key": "k-home", "name": "home", "computer": "server", "computers": [
+        { "name": "server", "me": true, "agents": [{ "id": "deploy", "bot": "s-deploy" }] },
+        { "name": "studio", "me": false, "own": false, "online": true, "agents": [] } ] } ] },
+    "old": { "name": "Old laptop", "live": true, "takes": false, "networks": [
+      { "key": "k-home", "name": "home", "computer": "old", "computers": [
+        { "name": "old", "me": true, "agents": [{ "id": "lint" }] },
+        { "name": "mini", "me": false, "online": true, "agents": [] } ] } ] },
+    "alone": { "name": "New laptop", "live": true, "takes": true, "networks": [] },
+    "elsewhere": { "name": "desk", "live": false, "takes": true, "networks": [
+      { "key": "k-home", "name": "", "computer": "desk", "computers": [] } ] },
+    "mini beside desk": { "as": "mini", "networks": [
+      { "key": "k-home", "name": "home", "computer": "mini", "computers": [
+        { "name": "mini", "me": true, "agents": [{ "id": "scout", "bot": "m-scout" }] },
+        { "name": "desk", "me": false, "own": true, "online": true, "agents": [{ "id": "review" }] } ] } ] }
+  },
+  "cases": [
+    { "says": "before a bot is picked there is no computer, and every bot can be",
+      "of": ["mini", "alone"], "picks": [], "on": null, "options": [], "barred": { "mini/m-scout": null, "alone/a": null } },
+    { "says": "a group of another computer's bots alone is made there",
+      "of": ["mini", "book"], "picks": ["book/b-scout", "book/b-tests"], "on": "book", "options": ["book"],
+      "members": ["b-scout", "b-tests"], "others": [] },
+    { "says": "with bots of both it can be on either, and is on the first one's",
+      "of": ["mini", "book"], "picks": ["book/b-tests", "mini/m-scout"], "on": "book", "options": ["book", "mini"],
+      "members": ["b-tests"], "others": ["scout@mini.lan"] },
+    { "says": "bots of the same name are told apart by their computer",
+      "of": ["mini", "book"], "picks": ["mini/m-scout", "book/b-scout"], "on": "mini", "options": ["mini", "book"],
+      "members": ["m-scout"], "others": ["scout@book.home"] },
+    { "says": "the computer the user chose stays while more are picked",
+      "of": ["mini", "book"], "picks": ["mini/m-scout", "book/b-scout", "mini/m-writer"], "chosen": "book", "on": "book", "options": ["mini", "book"],
+      "members": ["b-scout"], "others": ["scout@mini.lan", "writer@mini.lan"] },
+    { "says": "once none of its bots is picked, the chosen one is no choice any more",
+      "of": ["mini", "book"], "picks": ["mini/m-scout"], "chosen": "book", "on": "mini", "options": ["mini"],
+      "members": ["m-scout"], "others": [] },
+    { "says": "a computer that is asleep can't have it made there: the next one is taken",
+      "of": ["mini", "book asleep"], "picks": ["book/b-tests", "mini/m-scout"], "on": "mini", "options": ["book", "mini"],
+      "members": ["m-scout"], "others": ["tests@book.home"] },
+    { "says": "the chosen one is kept as it falls asleep, and nothing can be made",
+      "of": ["mini", "book asleep"], "picks": ["mini/m-scout", "book/b-tests"], "chosen": "book", "on": "book", "asleep": true, "options": ["mini", "book"] },
+    { "says": "with every computer asleep it names the first",
+      "of": ["mini asleep", "book asleep"], "picks": ["mini/m-scout", "book/b-tests"], "on": "mini", "asleep": true, "options": ["mini", "book"] },
+    { "says": "a computer that forgot the sleeping one's bots as it restarted still shares its network",
+      "of": ["mini restarted", "book asleep"], "picks": ["mini/m-scout"], "on": "mini", "options": ["mini"], "barred": { "book/b-tests": null } },
+    { "says": "a sleeping computer that never said what its bots are called in the network has to have the group itself",
+      "of": ["mini", "book never heard"], "picks": ["mini/m-scout", "book/b-tests"], "on": "book", "asleep": true, "options": ["book"],
+      "barred": { "mini/m-writer": null } },
+    { "says": "computers of no common network can't share a group",
+      "of": ["mini", "alone"], "picks": ["mini/m-scout"], "on": "mini", "options": ["mini"],
+      "barred": { "mini/m-writer": null, "alone/a": { "kind": "apart", "computer": "Mac mini", "other": "New laptop" } } },
+    { "says": "both computers have to know the other as the user's own",
+      "of": ["mini", "book, its account unknown"], "picks": ["mini/m-scout"], "on": "mini", "options": ["mini"],
+      "barred": { "book/b-scout": { "kind": "account", "computer": "MacBook", "other": "Mac mini" } } },
+    { "says": "an older Codync has to be updated first, whichever computer has it",
+      "of": ["mini", "old"], "picks": ["mini/m-scout"], "on": "mini", "options": ["mini"],
+      "barred": { "old/o-lint": { "kind": "update", "computer": "Old laptop" } } },
+    { "says": "an older Codync still makes a group of its own bots",
+      "of": ["mini", "old"], "picks": ["old/o-lint"], "on": "old", "options": ["old"], "members": ["o-lint"], "others": [],
+      "barred": { "old/o-more": null, "mini/m-scout": { "kind": "update", "computer": "Old laptop" } } },
+    { "says": "what is found out late unticks nothing: it says why it can't be made",
+      "of": ["mini", "alone"], "picks": ["mini/m-scout", "alone/a"], "on": null, "options": [],
+      "bar": { "kind": "apart", "computer": "Mac mini", "other": "New laptop" },
+      "barred": { "mini/m-writer": { "kind": "apart", "computer": "Mac mini", "other": "New laptop" } } },
+    { "says": "a bot kept out of the network is only in groups on its own computer",
+      "of": ["mini", "book"], "picks": ["mini/m-scout"], "on": "mini", "options": ["mini"], "barred": { "book/b-private": null } },
+    { "says": "so with two of those, of different computers, there is no group",
+      "of": ["mini", "book"], "picks": ["mini/m-private"], "on": "mini", "options": ["mini"],
+      "barred": { "book/b-tests": null, "book/b-private": { "kind": "kept", "computer": "MacBook", "bot": "b-private" } } },
+    { "says": "and the group moves to the computer of the one that is kept",
+      "of": ["mini", "book"], "picks": ["mini/m-scout", "book/b-private"], "on": "book", "options": ["book"],
+      "members": ["b-private"], "others": ["scout@mini.lan"] },
+    { "says": "in two networks, the one where the other is the user's own counts",
+      "of": ["mini in two networks", "server"], "picks": ["mini/m-scout", "server/s-deploy"], "on": "mini", "options": ["mini", "server"],
+      "members": ["m-scout"], "others": ["deploy@server.home"] },
+    { "says": "it is the same one on the other computer, where this one is the user's own in both",
+      "of": ["mini in two networks", "server"], "picks": ["mini/m-scout", "server/s-deploy"], "chosen": "server", "on": "server", "options": ["mini", "server"],
+      "members": ["s-deploy"], "others": ["scout@studio.home"] },
+    { "says": "computers that know each other in different networks only can't share a group",
+      "of": ["mini in two networks", "server, its account unknown at home"], "picks": ["mini/m-scout"], "on": "mini", "options": ["mini"],
+      "barred": { "server/s-deploy": { "kind": "account", "computer": "Mac mini", "other": "Server" } } },
+    { "says": "a bot of a computer only another one knows joins there, and has no group of its own",
+      "of": ["mini beside desk", "elsewhere"], "picks": ["elsewhere/@review", "mini/m-scout"], "on": "mini", "options": ["elsewhere", "mini"],
+      "members": ["m-scout"], "others": ["review@desk.home"] }
+  ]
+}

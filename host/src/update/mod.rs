@@ -275,22 +275,20 @@ fn read<T: serde::de::DeserializeOwned + Default>(name: &str) -> Result<T> {
 }
 
 fn write(name: &str, value: &impl Serialize) -> Result<()> {
-    let path = service::data_dir().join(name);
+    let path = service::make_data_dir()?.join(name);
     let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(service::data_dir())?;
     std::fs::write(&temporary, serde_json::to_vec_pretty(value)?)?;
     std::fs::rename(temporary, path)?;
     Ok(())
 }
 
 fn lock() -> Result<std::fs::File> {
-    std::fs::create_dir_all(service::data_dir())?;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(service::data_dir().join("update.lock"))?;
+        .open(service::make_data_dir()?.join("update.lock"))?;
     fs2::FileExt::try_lock_exclusive(&file).context("another host update is already running")?;
     Ok(file)
 }

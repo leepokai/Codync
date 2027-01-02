@@ -73,6 +73,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A drop on the Bots list didn't hold (desktop: landed on another computer's row it can't join). `grouped: false`
     /// is the merged-list bug (Group by computer off): 0 since its fix.
     case botDragRefused(grouped: Bool)
+    /// New group chat, with more than one computer: one got the group, or why bots can't share one (each reason once while the form is open).
+    case groupPlaced(GroupPlacement, computers: Int)
     /// The Threads list moved as a computer's first answer came after launch: the copy it opened with lacked or
     /// disagreed with *Show bot threads' status*, or listed no older threads the first page had. The `_without_copy`
     /// causes are the reorder-on-open bug fixed in 2.58.1: they fire only on a launch with no saved copy yet.
@@ -624,6 +626,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .listLayoutChanged: "list_layout_changed"
         case .threadsHeadingMark: "threads_heading_mark"
         case .botDragRefused: "bot_drag_refused"
+        case .groupPlaced: "group_placed"
         case .threadListMovedOnOpen: "thread_list_moved_on_open"
         case .botListEmptyEarly: "bot_list_empty_early"
         case .hiddenSectionToggled: "hidden_section_toggled"
@@ -786,6 +789,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .listLayoutChanged(list, option, on): return ["list": .string(list.rawValue), "option": .string(option.rawValue), "on": .bool(on)]
         case let .threadsHeadingMark(source, botStatus): return ["source": .string(source.rawValue), "bot_status": .bool(botStatus)]
         case let .botDragRefused(grouped): return ["grouped": .bool(grouped)]
+        case let .groupPlaced(placement, computers): return placement.properties.merging(["computers": .int(computers)]) { own, _ in own }
         case let .threadListMovedOnOpen(cause): return ["cause": .string(cause.rawValue)]
         case let .hiddenSectionToggled(open): return ["open": .bool(open)]
         case let .botUnhidden(source): return ["source": .string(source.rawValue)]

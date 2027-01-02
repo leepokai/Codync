@@ -490,6 +490,18 @@ pub enum Reported {
     BotDragRefused {
         grouped: bool,
     },
+    /// What came of choosing a new group chat's computer, where there were several.
+    GroupPlaced {
+        outcome: Placement,
+        /// The user picked the computer, not the form (`made`, `failed`).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        chosen: Option<bool>,
+        /// What stood in the way (`blocked`), once per reason and form.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        why: Option<GroupBarrier>,
+        /// How many computers there were to choose from.
+        computers: u32,
+    },
     /// A computer refused the desktop's encrypted channel (its Codync Cloud computer) for a version.
     ChannelVersionRefused {
         needs: VersionNeeds,
@@ -1232,6 +1244,30 @@ pub enum TextPart {
     Title,
     Button,
     ErrorCard,
+    #[serde(other)]
+    Other,
+}
+
+/// What came of a new group chat's computer (`group_placed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Placement {
+    Made,
+    Failed,
+    Blocked,
+    #[serde(other)]
+    Other,
+}
+
+/// What keeps bots from sharing a new group, or it from being made (`group_placed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupBarrier {
+    Update,
+    Apart,
+    Account,
+    Kept,
+    Offline,
     #[serde(other)]
     Other,
 }
@@ -2084,6 +2120,14 @@ mod tests {
             ),
             (json!({"event": "text_overflow", "app": "desktop", "part": "title"}), Event::TextOverflow),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
+            (
+                json!({"event": "group_placed", "app": "desktop", "outcome": "made", "chosen": true, "computers": 2}),
+                Event::GroupPlaced,
+            ),
+            (
+                json!({"event": "group_placed", "app": "desktop", "outcome": "blocked", "why": "account", "computers": 3}),
+                Event::GroupPlaced,
+            ),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
                 Event::ChannelVersionRefused,

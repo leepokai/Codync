@@ -97,6 +97,8 @@ data class NetworkSession(
 @Serializable
 data class NetworkInfo(
     val id: String,
+    /** The network's own id, the same on every computer in it; hosts before 2.29.0 send none. */
+    val key: String? = null,
     /** What the user calls it (`home`). */
     val name: String,
     /** This computer's name in it. */
@@ -108,6 +110,9 @@ data class NetworkInfo(
     /** What a computer no rule matches gets; hosts before 2.49.0 send none and let it in at allow. */
     val defaultAccess: String = "allow",
 ) {
+    /** It as this phone keeps it for while the computer is away: with that computer's own row alone. */
+    val kept: NetworkInfo get() = copy(computers = computers.filter { it.me }, rules = emptyList())
+
     /** The rules' footer, through [tr]: what decides, and what a computer no rule matches gets, unless the default has a
      * row of its own ([listed]), which says it. */
     fun rulesFooter(listed: Boolean, tr: (String) -> String): String = if (listed) {
@@ -160,6 +165,8 @@ data class NetworkComputer(
     /** The computer this phone is paired with. */
     val me: Boolean = false,
     val online: Boolean = false,
+    /** One of the user's own, as the computer that says so checks it for a group both take part in; hosts before those send none. */
+    val own: Boolean = false,
     /** The bots it offers to the network. */
     val agents: List<NetworkAgent> = emptyList(),
 ) {
@@ -168,7 +175,14 @@ data class NetworkComputer(
 }
 
 @Serializable
-data class NetworkAgent(val id: String, val name: String = id)
+data class NetworkAgent(
+    val id: String,
+    val name: String = id,
+    /** `codync` for a bot; hosts before other agents had addresses send none. */
+    val kind: String? = null,
+    /** Which of the computer's own bots it is, on its own row; hosts before 2.68.0 send none. */
+    val bot: String? = null,
+)
 
 /** `{fromComputer, fromAgent, toAgent, access}`, `*` meaning any. */
 @Serializable

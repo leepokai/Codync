@@ -16,4 +16,5 @@ description: Read to find the page on how a part of Codync is built and which pa
 | Add state that must survive a host restart, or change an approval card of Codync's own | [State a new host restores](agent-shim/handoff-state.md), [stored actions](agent-shim/stored-actions.md) |
 | Change what an outside app, a thread or another bot may make a bot do, and at which level | [Permissions](permissions.md), [message fields](permissions/message-fields.md) |
 | Change who may reach a computer (sign-in, accounts, pairing) | [Connections and accounts](connections.md), [sign-in and pairing](connections/sign-in-and-pairing.md) |
+| Call the host from a program on its own computer | [On one computer](connections/on-one-computer.md) |
 | Work on the desktop app (Electron: macOS, Linux, Windows) | [Desktop app](desktop-app.md), [desktop styles](../guides/desktop-styles.md) |

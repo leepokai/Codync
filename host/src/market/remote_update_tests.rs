@@ -237,7 +237,7 @@ async fn http_edit_stays_saved_when_sign_in_is_needed_and_preserves_bot_selectio
     let address = listener.local_addr().unwrap();
     let router = crate::api::router(hub.clone());
     let server = tokio::spawn(async move {
-        axum::serve(listener, router.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap();
+        axum::serve(listener, router.into_make_service_with_connect_info::<crate::api::Peer>()).await.unwrap();
     });
     let response = reqwest::Client::new()
         .post(format!("http://{address}/api/updateConnector"))

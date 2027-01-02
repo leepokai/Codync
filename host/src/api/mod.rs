@@ -12,12 +12,14 @@ mod http;
 mod marketplace;
 mod mcp;
 mod network;
+mod peer;
 mod remote;
 mod startup;
 mod workflows;
 
 pub use events::{events_stream, term_events};
 pub use http::router;
+pub use peer::Peer;
 pub use startup::Startup;
 
 use crate::api::devices::{Caller, Forbidden};

@@ -122,7 +122,7 @@ pub enum Cmd {
         seen: i64,
     },
     /// The thread's turn hung instead of reporting, its transcript last changed at `step` (`work::watch`): the turn
-    /// stops unless something came since. What waits behind it stays.
+    /// stops unless something came since. What waits behind it goes next.
     StopHung {
         step: i64,
     },

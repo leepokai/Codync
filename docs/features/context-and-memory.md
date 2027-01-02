@@ -519,8 +519,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   a cloud CI scenario runs them). Droid's default is undocumented, so Codync only reads it; Hermes and
   Devin have no setting to turn theirs off ([upstream rows](../upstream-agents/README.md)). What the user set in the
   agent's own config wins and shows read-only, `cacheWarmingFrom: "agent"`. A change restarts the agent before its
-  next turn, into the same session (now, not at the rebase: pings spend the user's usage, and a pinging agent's cache
-  never shows cold).
+  next turn, into the same session (now, not once its cache is gone: pings spend the user's usage, and a pinging
+  agent's cache never shows cold).
 - **The agent's own threshold follows a size** (`compaction::agent_compact_at`): a size also goes to the agent when it
   starts, so it compacts there itself, mid-turn too, in every session of the bot (threads, rooms, routines): Claude
   Code's top-level `autoCompactWindow` in the session `settings` (`_meta.claudeCode.options.settings`, the flag

@@ -3,8 +3,8 @@
 # thread, where a message written while it works waits and can be taken back. With the ceiling at 1, what is added
 # next waits in the Event box, numbered in order; First moves a waiting task to the front, Drop (touch and hold) takes
 # one out, and Cut in asks which working task gives way: that one returns to the event box. Stop on the capsule asks
-# once. A thread's approval card is in the chat and says which task it comes from (`Work · <title>`); its row on the
-# Threads tab opens the thread, where the card is answered, and its report comes back as the bot's message. A routine's
+# once. A thread's approval card is in the chat and says which task it comes from (`Work · <title>`); its row in
+# the thread list opens the thread, where the card is answered, and its report comes back as the bot's message. A routine's
 # run takes a message, as any thread. The sign-in card of an agent the thread needs signing in to is in the chat too, its
 # row in the details names the agent and opens its thread, which shows the card, and the task goes on once a turn of
 # that agent ends well (it is signed in). A stopped task is tried again from Recent, and Threads at once in Settings moves the ceiling. A row
@@ -36,9 +36,9 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ${output.bot.name}
     timeout: 10000
-# Every thread, on the Threads tab: the working task is a row of its own (the coding agent's icon, its title and its mark), with no Free rows.
-# (The tab's dot may be said after its name.) Its filter button offers the list's groupings. The row
-# pushes its thread over the list, in the chat's form, and Back returns to the list.
+# Every thread, in the drawer on the Threads tab: the working task is a row of its own (the coding agent's icon, its title
+# and its mark), with no Free rows. (The tab's dot may be said after its name.) Its filter button offers the list's
+# groupings. A tap on the row closes the drawer and shows its thread on the tab, in the chat's form.
 - runFlow: subflows/close-drawer.yaml
 - runFlow: subflows/show-threads.yaml
 - extendedWaitUntil:
@@ -50,13 +50,13 @@ onFlowComplete:
 - assertVisible: "Group by bot"
 - runFlow: subflows/close-menu.yaml
 - takeScreenshot: tasks-all-work
-# Search, in its header, finds threads by title or bot; Close (Cancel on Android) brings the list back.
+# Search, in its header, finds threads by title or bot; closed, it brings the list back.
 - tapOn: "Search"
 - inputText: "no such thread"
 - extendedWaitUntil:
     visible: "No results"
     timeout: 10000
-- tapOn: "(Close|Cancel)"
+- tapOn: "(Close search|Close|Cancel)"
 - extendedWaitUntil:
     visible: ".*Audit the repo.*"
     timeout: 10000
@@ -71,17 +71,36 @@ onFlowComplete:
     visible: "Details"
     timeout: 10000
 - runFlow: subflows/close-menu.yaml
-- runFlow: subflows/thread-back.yaml
-- extendedWaitUntil:
-    visible: ".*Audit the repo.*"
-    timeout: 10000
-# New thread, in the Threads header, pushes the new-thread page (a chat nothing was said in yet) and, sent, becomes the
-# thread's chat once it has its thread; Back goes to the list. With no bot of an earlier thread still there it opens on
-# No bot (as the desktop's); who it is with is the first choice over the box. It ends at once, so one task still works below.
+# The app started again, the tab opens on that thread, and tapped once more gives a new one; where it still shows the list
+# (subflows/show-threads.yaml), New thread over that does. A new one is a chat nothing was said in yet, and sent, it becomes
+# the thread's chat once it has its thread. With no bot of an earlier thread still there it opens on No bot (as the
+# desktop's); who it is with is the first choice over the box. It ends at once, so one task still works below.
 - runFlow: subflows/start-app.yaml
-- runFlow: subflows/show-threads.yaml
-- tapOn: "New thread"
-- assertVisible: "New thread with .*"
+- extendedWaitUntil:
+    visible: "Threads(, .*)?"
+    timeout: 60000
+- runFlow: subflows/past-splash.yaml
+- tapOn:
+    text: "Threads(, .*)?"
+    waitToSettleTimeoutMs: 300
+- runFlow:
+    when:
+      true: ${output.threadsInDrawer}
+    commands:
+      - extendedWaitUntil:
+          visible: "Message this thread"
+          timeout: 20000
+      - tapOn:
+          text: "Threads(, .*)?"
+          waitToSettleTimeoutMs: 300
+- runFlow:
+    when:
+      true: ${!output.threadsInDrawer}
+    commands:
+      - tapOn: "New thread"
+- extendedWaitUntil:
+    visible: "New thread with .*"
+    timeout: 10000
 - assertVisible: "No bot"
 # Without a bot, the last choice opens the model panel on the agent's models. A thread without a bot runs on one of
 # the computer's installed agents, not the flow's stand-in, so the flow sends with its bot (as the desktop's work.spec.ts).
@@ -103,12 +122,10 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 20000
-- runFlow: subflows/thread-back.yaml
-- extendedWaitUntil:
-    visible: "New thread"
-    timeout: 10000
-# The page became the thread's chat: Back returns to the list, not to the empty new-thread page.
+# The page became the thread's chat, and the thread is in the list.
 - assertNotVisible: "What should it work on\\?"
+- runFlow: subflows/thread-list.yaml
+- assertVisible: ".*Say hello.*"
 # One task working, in the bot's chat: the capsule.
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
@@ -299,7 +316,7 @@ onFlowComplete:
     timeout: 60000
 - assertVisible: "Run the tests"
 - takeScreenshot: tasks-card
-# Its row on the Threads tab opens its thread, where the card is the chat's own row and is answered.
+# Its row in the thread list opens its thread, where the card is the chat's own row and is answered.
 - runFlow: subflows/start-app.yaml
 - runFlow: subflows/show-threads.yaml
 - tapOn: ".*Run the suite.*"
@@ -311,7 +328,6 @@ onFlowComplete:
     timeout: 20000
 - takeScreenshot: tasks-thread-card
 - tapOn: "Allow"
-- runFlow: subflows/thread-back.yaml
 # Its report comes back as the bot's message.
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
@@ -371,7 +387,6 @@ onFlowComplete:
 - extendedWaitUntil:
     notVisible: "Stop"
     timeout: 10000
-- runFlow: subflows/thread-back.yaml
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 # A task whose agent needs signing in asks in the chat too, and its row says which agent and opens its thread, which

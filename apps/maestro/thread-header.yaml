@@ -81,7 +81,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.bot.renamed}"
     timeout: 10000
-- runFlow: subflows/thread-back.yaml
+- runFlow: subflows/thread-list.yaml
 # Its row has the new name too.
 - assertVisible: ".*${output.bot.renamed}.*"
 # The row's touch and hold renames it too.
@@ -146,7 +146,10 @@ onFlowComplete:
             LINK: codync-dev://plugins
             FROM: "Message · @ to pick.*"
             EXPECT: "Credentials"
-      - runFlow: subflows/show-threads.yaml
+      # The tab as it was left: the thread, not the list.
+      - tapOn:
+          text: "Threads(, .*)?"
+          waitToSettleTimeoutMs: 300
       - tapOn:
           id: "thread-more"
       - tapOn: "Open chat"

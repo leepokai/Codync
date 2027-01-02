@@ -86,13 +86,13 @@ impl Changed {
             Change::Created => "created",
             Change::Modified => "modified",
         };
-        format!("- {} ({change})", truncate(&self.path, LINE))
+        format!("- {} ({change})", truncate(super::checked(&self.path), LINE))
     }
 }
 
 impl Command {
     fn line(&self) -> String {
-        self.ended.listed(&truncate(&self.line, LINE))
+        self.ended.listed(&truncate(super::checked(&self.line), LINE))
     }
 }
 
@@ -173,7 +173,7 @@ fn commands(tools: &[Entry]) -> Vec<Command> {
 
 /// A running dev server, with the ports it listens on.
 fn running((name, ports): &(String, Vec<u16>)) -> String {
-    let name = truncate(name, LINE);
+    let name = truncate(super::checked(name), LINE);
     let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
     match ports.as_slice() {
         [] => format!("dev server {name}"),

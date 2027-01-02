@@ -132,7 +132,8 @@ own tools stay on; a plan thread, and a bot under an access ceiling, get the rea
   `background`, the command goes on as a **job** the bot reads and stops with `remote_job`; a job nobody read for a day
   stops, and every job of a bot stops when its grant loses shell or any folder the job's sandbox was started with,
   and every job it started with the sandbox off stops when the sandbox is turned back on.
-  Cancelling the tool stops the command; a lost connection leaves it running as a job.
+  Cancelling the tool stops the command; a connection lost meanwhile (either computer slept, or was
+  [silent for 30 s](../design/codync-network.md#how-two-computers-reach-each-other)) leaves it running as a job.
 - **Copy** (`remote_copy`): a file or folder between this computer and another, or two others, in 160 KiB pieces (at
   most 2 GiB and 20 000 files a copy, 30 minutes). A
   folder's git-ignored entries, links and `.git` are left out, the first 20 named in the answer (each copies by its

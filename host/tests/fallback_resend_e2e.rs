@@ -136,7 +136,7 @@ async fn a_message_rewound_while_it_waits_never_goes_out_again() {
     time_passes(&mut host, "rest.custom%").await;
     host.reply(&bot, "Later").await;
     let prompts = prompts(&host, &bot, "primary");
-    assert!(!prompts.iter().skip(1).any(|p| p.ends_with("Take me back\n</user_message>")), "{prompts:?}");
+    assert!(!prompts.iter().skip(1).any(|p| p.contains("Take me back")), "{prompts:?}");
 }
 
 #[tokio::test]

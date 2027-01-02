@@ -1,4 +1,5 @@
 use super::*;
+use crate::node::Woke;
 use crate::node::testing::agent;
 use crate::types::Connector;
 use serde_json::json;
@@ -169,6 +170,22 @@ async fn a_connection_a_letter_finds_stale_stays_open_for_a_call_running_on_it()
     let _ = go_tx.send(());
     assert_eq!(calling.next().await, Ok(Frame::Chunk(b"two".to_vec())));
     assert_eq!(calling.next().await, Ok(Frame::Done(json!("ok"))));
+    end(root, [desk, laptop]).await;
+}
+
+#[tokio::test]
+async fn a_computer_that_wakes_says_how_many_calls_it_cut() {
+    let (root, desk, laptop) = pair("woke").await;
+    // It has asked the desk too: neither opens another connection, so the call goes over the one kept.
+    laptop.peers().await.expect("the laptop hears the desk");
+    let mut calls = laptop.calls().expect("the first taker");
+    let calling = desk.call("laptop", Call::new(caller(), "bash", json!({}))).await.expect("taken");
+    let _running = calls.recv().await.expect("a call");
+    assert_eq!(*desk.woke().borrow(), None, "it hasn't slept");
+    let slept = Duration::from_mins(1);
+    desk.inner.let_go(slept);
+    assert_eq!(*desk.woke().borrow(), Some(Woke { slept, connections: 1, calls: 1 }));
+    assert!(matches!(calling.finish(0).await, Err(CallError::Lost(_))));
     end(root, [desk, laptop]).await;
 }
 

@@ -1,6 +1,8 @@
 //! Computers on this machine, connected directly (no relay, no internet).
 
-use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Letter, Message, Node, Reach, Role, Sent};
+use codync_network::{
+    Address, Agent, AgentKind, Call, Caller, CloudMember, Connector, Letter, Message, Node, Reach, Role, Sent,
+};
 use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::mpsc::Receiver;
@@ -149,6 +151,37 @@ async fn letters_for_an_away_computer_wait() {
     let (laptop, mut inbox) = Node::start(&laptop_dir, &Connector::Private).await.unwrap();
     offer(&laptop, "coder");
     assert_eq!(next(&mut inbox).await.body, "when you're back");
+    for dir in [desk_dir, laptop_dir] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// A computer too busy to do anything for a while (here both, and this test with them) didn't sleep: its connections
+/// still work, so what one asks the other goes on.
+#[tokio::test]
+async fn a_computer_that_was_only_busy_still_gets_its_answer() {
+    let (desk_dir, laptop_dir) = (temp_dir("busy-desk"), temp_dir("busy-laptop"));
+    let (desk, _) = Node::start(&desk_dir, &Connector::Private).await.unwrap();
+    desk.create("desk").unwrap();
+    offer(&desk, "lead");
+    let (laptop, _) = Node::start(&laptop_dir, &Connector::Private).await.unwrap();
+    offer(&laptop, "coder");
+    laptop.join(&desk.invite().unwrap(), "laptop").await.unwrap();
+    // Once both have asked each other, neither opens another connection, so the call goes over the one they keep.
+    laptop.peers().await.unwrap();
+    desk.peers().await.unwrap();
+    let mut calls = laptop.calls().unwrap();
+    let lead = Caller { agent: "lead".into(), session: "turn-1".into() };
+    let asked = desk.call("laptop", Call::new(lead, "bash", serde_json::json!({}))).await.unwrap();
+    let running = calls.recv().await.unwrap();
+
+    // Longer than the 10 s by which a look at the clock may be late, shorter than the 15 s a silent connection lasts.
+    std::thread::sleep(Duration::from_millis(10_500));
+    // Both look at their clocks now.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    let sent = running.done(serde_json::json!("green")).await;
+    assert_eq!(asked.finish(0).await, Ok((serde_json::json!("green"), vec![])), "sent: {sent:?}");
     for dir in [desk_dir, laptop_dir] {
         let _ = std::fs::remove_dir_all(dir);
     }

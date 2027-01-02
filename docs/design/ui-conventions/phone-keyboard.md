@@ -24,7 +24,7 @@ A window of its own would not be heard, so lint refuses one: `own_window` in `ap
 
 Left out, because they see to their keyboard themselves:
 
-- **A chat's and a thread's message box**: dragging the messages leaves the keyboard up on Android, and takes it along under the finger on iPhone. The box over an artifact is not left out; only a tap there is [the artifact's own](../../features/artifacts/viewer.md#message-button-and-box).
+- **A chat's and a thread's message box**: dragging the messages leaves the keyboard up on Android, and takes it along under the finger on iPhone. A sheet over the box puts the keyboard away as it opens. On Android it stays away. On iPhone it comes back as the sheet closes, or earlier: opening the model panel's agent menu brings it up with the panel still open (iOS 27.2). It is the box's there too, so the first drag closes the sheet and the keyboard stays, until something in the sheet itself is typed in. A new thread's box and the one over an artifact are not left out; only a tap on the artifact is [the artifact's own](../../features/artifacts/viewer.md#message-button-and-box).
 - **Typing on the remote screen or in the bot's browser**: a drag there is the computer's.
 - **A text longer than its box** (a routine's instructions past eight lines): a drag on it scrolls the text. Beside it, the drag puts the keyboard away.
 

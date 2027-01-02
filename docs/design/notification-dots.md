@@ -120,7 +120,8 @@ sign-in and another holds the task's message, that one.
   has the highest dot of the pages under it, and its menu shows each page's.
 - **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
   has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on More too, where the
-  Bots tab then speaks for that one alone. So each dot leads to where its bot is one tap away.
+  Bots tab then speaks for that one alone; on Threads it is the highest dot of the threads the tab doesn't show. So each dot
+  leads to where its bot or thread is one tap away.
 - **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the
   threads the user started in it; else the highest status mark the group's rows show (failed or stopped, then
   working; a row that needs the user with its status shown is under **Needs you**, not in a group), which by default means only the user's own working threads (a spinner); with **Show bot

@@ -480,10 +480,10 @@ public struct ChatOnTabs {
     /// Whether a page opened from the chat stands over it or a call is on, for the tabs' row to give way. Set to false, that
     /// page closes.
     let covered: Binding<Bool>
-    /// Counts the taps on the chat's own tab, which bring it to its newest message.
+    /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
 
-    public init(covered: Binding<Bool>, returns: Int) {
+    public init(covered: Binding<Bool>, returns: Int = 0) {
         self.covered = covered
         self.returns = returns
     }

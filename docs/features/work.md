@@ -1612,7 +1612,8 @@ restart only logs, so a hang that returns at start can't restart the host, and r
 A beat that came 5 seconds or more after it was due is a host that can't keep up with its bots: logged and counted
 once per run (`host_fell_behind`), never restarted. On Windows, whose clock runs on while the computer sleeps, only the
 wait for the emit lock counts, not blocked workers.
-A nap of the thread that runs long by the wall clock means the computer slept: the wait starts over.
+A nap of the thread that runs long by the wall clock means the computer slept, or was too busy to end it: either way
+the wait starts over.
 `CODYNC_WATCHDOG_STALL_SECS` sets the stall and turns the watchdog on outside the service; a debug build with
 `CODYNC_WATCHDOG_TEST_HANG` stops beating (`watchdog_e2e`), and on a Mac is killed instead of aborted: an abort leaves
 a crash report, and macOS shows its "quit unexpectedly" window, at every run.

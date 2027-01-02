@@ -22,7 +22,7 @@ private struct KeptKeyboard: UIViewRepresentable {
 
 /// Finds the `UITextView` behind a SwiftUI `TextField(axis: .vertical)` it is the background of, once it has its place in
 /// a window and again after each update (SwiftUI may replace it). The hooks that reach the field's UIKit side use it
-/// (`pastesImages`, `commandCapsules`, `keepsKeyboard`).
+/// (`pastesImages`, `commandCapsules`, `keepsCaretInView`, `keepsKeyboard`).
 final class FieldTextViewFinder: UIView {
     var found: ((UITextView) -> Void)?
     /// The text view found last; searched again only once it has left the window.

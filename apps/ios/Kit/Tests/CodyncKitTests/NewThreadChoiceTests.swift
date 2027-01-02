@@ -72,6 +72,20 @@ private func reference(_ bot: String, on computer: ComputerID = laptop) -> BotRe
         #expect(onHaiku.pick(for: back).model.id == "haiku" && onHaiku.setup(for: back, takesPlace: true) == ThreadSetup(cwd: "/p/app"))
     }
 
+    @Test func withoutABotItRunsOnWhatWasPickedElseAsTheLastOneThere() {
+        let claude = ThreadPick(login: AgentLogin(backend: "claude"), model: ThreadSetup.Model(id: nil))
+        let gpt = ThreadPick(login: AgentLogin(backend: "codex", loginProfile: "work"), model: ThreadSetup.Model(id: "gpt-5", options: ["effort": "high"]))
+        let plan = ThreadSetup.Approval(mode: "plan"), open = NewThreadChoice(computerId: laptop, cwd: "/p/notes")
+        let last = ThreadSetup(backend: "codex", loginProfile: "work", model: gpt.model, approval: plan)
+        #expect(open.plainPick(last: nil, first: claude) == claude && open.plainApproval(last: nil) == nil)
+        #expect(open.plainPick(last: last, first: claude) == gpt && open.plainApproval(last: last) == plan)
+        let picked = open.choosing(claude, approval: nil)
+        #expect(picked.plainPick(last: last, first: gpt) == claude && picked.plainApproval(last: last) == nil, "the last one's mode was its agent's")
+        #expect(picked.forNext == open, "the computer keeps it, for its other devices too")
+        let withBot = NewThreadChoice(computerId: laptop, botId: "b1", model: gpt)
+        #expect(withBot.forNext == withBot)
+    }
+
     @Test func eachAccountKeepsItsLastNewThread() throws {
         let suite = "CodyncTests.\(UUID().uuidString)"
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }

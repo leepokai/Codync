@@ -211,9 +211,19 @@ pub fn rollover_due(c: &Conversation, at: Threshold, idle: &Idle, now: i64) -> b
     c.last_turn > 0 && !c.rollover_declined && idle.starts_over_cold(c, large, now)
 }
 
-/// What a summary must keep. The caller adds what it leaves out (what the caller gives the agent again after the
-/// summary), and sends both with every compaction it starts, and in the opening for the ones the harness starts itself.
-pub const KEEP: &str = "When your context is summarized, keep word for word the user's latest request and every \"don't\" or \"不要\" they said; keep exact paths, URLs and ids, and the worktree, branch and pull request you work in; keep each job you still run in the background, with its id, what it is for and what to do when it ends; keep decisions with their reasons, open tasks with their next step, who said what in group chats, and what a thread is about.";
+/// What a summary keeps, for every agent. The caller adds what it leaves out (what the caller gives the agent again
+/// after the summary), and sends both with every compaction it starts, and in the opening for the ones the harness
+/// starts itself. It asks for no summary: the harness's own prompt does, before it. An earlier summary is kept as
+/// written, since one condensed again at each compaction loses a little more every time.
+pub const KEEP: &str = r#"When your context is summarized:
+- Keep what is still true in an earlier summary as written. Drop what is finished. Condense only what came after it.
+- Keep word for word the user's latest request and every "don't" or "不要" they said.
+- Keep decisions with their reasons, and open tasks with their next step.
+- Keep exact paths, URLs and ids; the worktree, branch and pull request; which checks passed, on which commit.
+- Keep each job still running in the background: its id, what it is for, what to do when it ends.
+- Keep who said what in group chats, and what a thread is about.
+- Leave out file contents, diffs and logs. Name the file or command that shows them again.
+- If the project or the user says what a summary keeps, follow that first."#;
 
 /// The most of one message a handoff repeats. A longer one (a pasted log, a document) is cut: carried whole it
 /// would fill the new conversation it starts, and `search_history` still reads it.

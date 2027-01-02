@@ -423,15 +423,15 @@ fn assemble(
 const GIVEN_AGAIN: &[Tag] =
     &[Tag::CodyncInstructions, Tag::AgentProfile, Tag::BotProfile, Tag::BotSkills, Tag::BotMemory, Tag::WarmPatch];
 
-/// What a summary keeps and leaves out, the same for every agent: Claude's `/compact`, Codex's `compact_prompt` and
-/// the opening (for an agent whose compact command takes no text, or a compaction the harness starts itself). The
-/// tags are named bare, as the opening names its tags, so the opening's escaping leaves them as written. Guidance,
-/// not a guarantee: the instructions given again still say they replace earlier ones.
+/// What a summary keeps and leaves out, the same for every agent: after Claude's `/compact`, in the prompt Codex
+/// summarizes with, and in the opening (for an agent whose compact command takes no text, or a compaction the harness
+/// starts itself). The tags are named bare, as the opening names its tags, so the opening's escaping leaves them as
+/// written. Guidance, not a guarantee: the instructions given again still say they replace earlier ones.
 pub fn keep_list() -> String {
     let names: Vec<&str> = GIVEN_AGAIN.iter().map(|tag| tag.name()).collect();
     let (last, rest) = names.split_last().expect("GIVEN_AGAIN names tags");
     format!(
-        "{} Leave out what Codync's {} and {last} tags hold: Codync gives them to you again after the summary.",
+        "{}\n- Leave out what Codync's {} and {last} tags hold. Codync gives them to you again after the summary.",
         codync_mem::compaction::KEEP,
         rest.join(", ")
     )

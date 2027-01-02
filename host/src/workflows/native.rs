@@ -204,7 +204,7 @@ fn step_end(row: &Value) -> Option<u64> {
         .as_u64()
         .and_then(|ms| start.checked_add(ms))
         .or_else(|| row["endedAt"].as_u64())
-        .or_else(|| needs_terminal_progress(row).then(|| row["lastProgressAt"].as_u64()).flatten())?;
+        .or_else(|| row["lastProgressAt"].as_u64().filter(|_| needs_terminal_progress(row)))?;
     // Preserve the adapter's exact integer range on clients using JavaScript.
     (start <= end && end <= 9_007_199_254_740_991).then_some(end)
 }

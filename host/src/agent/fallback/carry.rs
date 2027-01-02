@@ -540,6 +540,19 @@ mod tests {
     }
 
     #[test]
+    fn an_older_limit_fits_past_a_large_input_unless_the_ledger_uses_that_room() {
+        let mut input = chat(8, "step");
+        input[0].text = "Do not merge".into();
+        input[2].text = "bulky".repeat(200);
+        let budget = Some(220);
+        let plain = catch_up(&input, None, None, budget).unwrap();
+        assert!(plain.contains("Do not merge") && !plain.contains("bulky"));
+        let work = ledger();
+        let busy = catch_up(&input, Some(&work), None, budget).unwrap();
+        assert!(!busy.contains("Do not merge") && busy.contains(&work.to_string()) && busy.contains("step 7"));
+    }
+
+    #[test]
     fn clipping_a_single_quote_warns_even_when_all_inputs_fit() {
         for (index, size) in [(0, EARLIER_QUOTE), (6, QUOTE)] {
             let mut input = chat(8, "ok");

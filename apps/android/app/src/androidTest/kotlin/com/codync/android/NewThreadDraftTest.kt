@@ -28,11 +28,12 @@ class NewThreadDraftTest {
     private var plains by mutableStateOf(emptySet<String>())
     /** What its computers have under way (`AppState.busy`). */
     private var busy by mutableStateOf(emptySet<String>())
+    @Volatile private var keyboardIsUp = false
     private val box get() = compose.onNodeWithContentDescription("What should it work on?")
 
     @Test fun aNewThreadsWordsGoAlongToAnotherComputerAndItsOwnWait() = withScoutAndPacer { scouts, pacers ->
         write(pacers, "Update the notes")
-        box.performTextInput("Fix the tests")
+        write(scouts, "Fix the tests")
         pick("Pacer")
         holds("Fix the tests")
         waits(scouts, "Update the notes")
@@ -58,12 +59,20 @@ class NewThreadDraftTest {
         choices.forEach { it.assertIsEnabled() }
     }
 
+    /** It has no messages to read while one is typed, so the keyboard goes as on any other page (iOS `KeyboardAwayTests`). */
+    @Test fun aDragDownPutsItsKeyboardAway() = withScoutAndPacer { _, _ ->
+        box.performClick().assertIsFocused()
+        compose.waitUntil(5_000) { keyboardIsUp }
+        compose.onRoot().performTouchInput { swipeDown(startY = height * 0.15f, endY = height * 0.35f) }
+        box.assertIsNotFocused()
+        compose.waitUntil(5_000) { !keyboardIsUp }
+    }
+
     @Test fun withoutABotItCanLeaveAComputerThatWentAway() {
         plains = setOf(previewComputer.id, other.id)
         withScoutAndPacer { mine, others ->
             pick("Other computer", from = "thread-folder")
-            box.performTextInput("Fix the tests")
-            waits(others, "Fix the tests")
+            write(others, "Fix the tests")
             compose.runOnUiThread { plains = setOf(previewComputer.id) }
             pick("Fixture computer", from = "thread-folder")
             holds("Fix the tests")
@@ -71,6 +80,7 @@ class NewThreadDraftTest {
         }
     }
 
+    /** Not typed in the box: that brings the keyboard, and a tap on a choice can miss it while the keyboard still lifts it. */
     private fun write(on: AppStore, words: String) = compose.runOnUiThread { on.editDraft(NEW_THREAD_DRAFT, words) }
 
     private fun waits(on: AppStore, words: String?) = compose.runOnIdle { assertEquals(words, on.state.value.drafts[NEW_THREAD_DRAFT]?.text) }
@@ -88,13 +98,17 @@ class NewThreadDraftTest {
      */
     private fun withScoutAndPacer(test: (AppStore, AppStore) -> Unit) = compose.withPreviewAccounts(previewComputer, other) { accounts ->
         val (scouts, pacers) = listOf(previewComputer, other).map { requireNotNull(accounts.store(it.id)) }
+        // As from another tab: what the test before this one picked is gone.
+        compose.runOnUiThread { accounts.leaveThreads(); accounts.startThread() }
         compose.setContent {
+            val app by accounts.state.collectAsState()
             val states = listOf(scouts to "Scout", pacers to "Pacer").map { (store, bot) ->
                 store.state.collectAsState().value.copy(actualConnection = LinkState.Ready(HostRoute.Direct), bots = listOf(Bot(bot, bot)), busy = busy)
             }
+            val starts = ThreadStarts(states.map { WorkingBot(it, it.bots.single()) }, states.filter { it.computer.id in plains })
             Hosted {
-                NewThreadPage(states.map { WorkingBot(it, it.bots.single()) }, states.filter { it.computer.id in plains }, states, last = null, accounts,
-                    back = {}, opened = {})
+                HearsKeyboard { keyboardIsUp = it }
+                NewThreadPage(app.copy(lastNewThread = null), starts, states, accounts, ChatOnTabs({}), typing = false, typed = {})
             }
         }
         test(scouts, pacers)

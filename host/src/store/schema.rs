@@ -598,6 +598,9 @@ impl Store {
             agents TEXT NOT NULL);",
         )?;
         c.execute_batch(crate::workflows::native::TABLES)?;
+        if !c.prepare("SELECT 1 FROM pragma_table_info('native_workflow_runs') WHERE name='branch'")?.exists([])? {
+            c.execute_batch("ALTER TABLE native_workflow_runs ADD COLUMN branch TEXT;")?;
+        }
         c.execute_batch(crate::workflows::definitions::TABLES)?;
         c.execute_batch(crate::workflows::definitions::location::TABLES)?;
         c.execute_batch(super::archive::TABLES)?;

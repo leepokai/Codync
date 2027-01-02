@@ -58,7 +58,7 @@ class RosterListTest {
     }
 
     @Test fun aBotRenamedIntoAnOpenSearchShowsInTheListThatKeepsItsRows() {
-        val held = HeldRows(ListLine::key)
+        val held = HeldRows<List<ListLine>> { now, held -> now.standingAs(held, ListLine::key) }
         fun found(vararg bots: Bot) = foundLines(listOf(block("mac", *bots)), "New").let { held.inPlace(it, rowsThere(it)) }
         assertEquals(listOf("bot:mac/a"), keys(found(Bot("a", "New plan"), Bot("b", "Old"))))
         assertEquals(listOf("bot:mac/a", "bot:mac/b"), keys(found(Bot("a", "New plan"), Bot("b", "New name"))))

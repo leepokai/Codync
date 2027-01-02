@@ -149,9 +149,12 @@ import com.kyant.shapes.Capsule
     }) { Text(tr(level), style = Type.body, color = Palette.secondary) }
 }
 
-/** One rule, read-only: rules are changed on the computer. */
+/** One rule, read-only, and under it what it says of a part that names nobody now: rules are changed on the computer. */
 @Composable private fun RuleRow(network: NetworkInfo, rule: NetworkRule) {
-    Text(network.describe(rule, translator()), style = Type.body, color = Palette.text)
+    Column(verticalArrangement = Arrangement.spacedBy(Space.s2)) {
+        Text(network.describe(rule, translator()), style = Type.body, color = Palette.text)
+        rule.note(translator())?.let { Text(it, style = Type.caption, color = Palette.secondary) }
+    }
 }
 
 /** One computer: its name and role, whether it answers, and the bots it offers. */

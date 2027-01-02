@@ -19,6 +19,8 @@ class ComputerScreensTest : Screens() {
     @Test fun `extensions-search`() = screen { tap("tab-more"); keyboard(); type("release") }
     @Test fun browsers() = screen { tap("tab-more"); tap("Browser") }
     @Test fun network() = screen(1500) { tap("tab-more"); tap("Network") }
+    /** A rule each for a computer, a bot here and a bot there that are gone, after one that names somebody. */
+    @Test fun `network-rules`() = screen(1200, twist = { answer("networkView", RULES) }) { tap("tab-more"); tap("Network") }
     @Test fun `network-agents`() = screen(2100, twist = { answer("networkView", NETWORK) }) { tap("tab-more"); tap("Network"); tap("Older sessions: 1") }
     @Test fun `screen-off`() = screen(twist = { tell(SCREEN.replace("\"capture\": true", "\"capture\": false")) }) { look() }
     @Test fun `screen-failed`() = screen(twist = { control() }) { look() }
@@ -134,6 +136,14 @@ class ComputerScreensTest : Screens() {
                 {"from": "cloud:*", "to": "*", "access": "ask", "default": true, "defaultLevel": "ask"}]},
                 {"kind": "session", "rows": [{"from": "session:*", "to": "*", "access": "auto", "default": true, "defaultLevel": "ask"}]},
                 {"kind": "local", "access": "allow", "defaultLevel": "allow", "detail": "Your own threads and bots on this computer."}]}"""
+        const val RULES = """{"joined": true, "networks": [{"id": "home", "name": "home", "role": "owner", "defaultAccess": "auto",
+            "computers": [{"name": "macbook-pro", "role": "owner", "me": true, "online": true, "agents": [{"id": "scout", "name": "Scout"}]},
+                {"name": "build-box", "role": "member", "online": true, "agents": [{"id": "builder", "name": "Builder"}]}],
+            "rules": [{"fromComputer": "build-box", "fromAgent": "builder", "toAgent": "scout", "access": "allow"},
+                {"fromComputer": "workshop-laptop", "access": "allow", "missing": "fromComputer"},
+                {"fromComputer": "build-box", "toAgent": "reviewer", "access": "ask", "missing": "toAgent"},
+                {"fromComputer": "build-box", "fromAgent": "lead", "access": "deny", "missing": "fromAgent"}]}],
+            "accessRules": [{"kind": "computer", "network": "home", "defaultAccess": "auto", "defaultLevel": "auto", "rows": []}]}"""
         const val MARKET = """{"nextCursor": "2", "items": [{"name": "com.example/calendar", "title": "Calendar", "description": "Read and plan your week", "website": "https://calendar.example.com", "options": [
             {"id": "npm", "kind": "npm", "label": "npm · @example/calendar", "inputs": [{"name": "CALENDAR_KEY", "description": "From your calendar's settings", "secret": true, "required": true}]},
             {"id": "remote", "kind": "remote", "label": "Remote · mcp.example.com", "inputs": []}]}]}"""

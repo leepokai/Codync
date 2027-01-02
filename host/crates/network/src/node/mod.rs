@@ -93,6 +93,7 @@ struct Inner {
     outbox: Mutex<Vec<outbox::Queued>>,
     /// Why a computer that answers put off the last letter it was sent ([`Node::puts_off`]).
     put_off: Mutex<HashMap<EndpointId, String>>,
+    deferred_answer: AtomicBool,
     /// How the letters that waited went, newest kept ([`outbox`]).
     went: Mutex<VecDeque<(String, Went)>>,
     inbox: mpsc::Sender<Message>,
@@ -161,6 +162,7 @@ impl Node {
             asked: Mutex::default(),
             outbox: Mutex::default(),
             put_off: Mutex::default(),
+            deferred_answer: AtomicBool::new(false),
             went: Mutex::default(),
             inbox: tx,
             conns: Mutex::default(),
@@ -541,6 +543,11 @@ impl Node {
     pub fn puts_off(&self, computer: &str) -> Option<String> {
         let id = self.inner.member(computer).ok()?;
         locked(&self.inner.put_off).get(&id).cloned()
+    }
+
+    /// Whether a verified final reply waited for pair capacity since the last check.
+    pub fn take_deferred_answer(&self) -> bool {
+        self.inner.deferred_answer.swap(false, Ordering::Relaxed)
     }
 
     /// Stops answering and closes the endpoint (leaving a network, or quitting).

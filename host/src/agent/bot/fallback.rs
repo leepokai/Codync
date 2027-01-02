@@ -1157,6 +1157,17 @@ mod tests {
         assert!(recap.contains("mid-turn reply") && !recap.contains("live input"));
         let delta = actor.catch_up_text(prior.seq, None).unwrap();
         assert!(delta.contains("mid-turn reply") && !delta.contains("live input") && !delta.contains("earlier"));
+        let returning = Destination::Returning(prior.seq);
+        actor.recap("claude", None, Change::Agent, returning).unwrap();
+        assert!(actor.note_agent_window(32_000));
+        actor.recap("claude", None, Change::Agent, returning).unwrap();
+        let events = crate::analytics::tests::drained(&hub);
+        let windows: Vec<_> = events
+            .iter()
+            .filter(|e| e["event"] == "handoff_carried" && e["properties"]["kind"] == "catch_up")
+            .map(|e| e["properties"]["window_known"].as_bool())
+            .collect();
+        assert_eq!(windows, [Some(false), Some(true)]);
         let key = section::bookmark(&hub.store, &actor.base, &[prior]).unwrap();
         assert!(recap.contains(&key), "{recap}");
         let page =
@@ -1202,6 +1213,17 @@ mod tests {
             assert_eq!(text.matches("submit once").count(), 1);
             assert!(text.contains("outcome is unknown"));
         }
+        actor.relay.attempt = Some(Attempt::new(lane.clone(), batch.to_vec(), "go".into()));
+        actor.prompt_goes_out();
+        actor.relay.recovered = None;
+        actor.relay_turn(&lane, &batch, "go").await;
+        let _ = actor.carry_in();
+        let carried = actor.relay.carried.take().unwrap();
+        assert_eq!(carried.matches("submit once").count(), 1);
+        assert!(carried.contains("outcome is unknown"));
+        actor.relay_turn(&lane, &[joined], "next").await;
+        let _ = actor.carry_in();
+        assert!(actor.relay.carried.is_none());
         let boundary = hub.store.entry(&older).unwrap().seq;
         hub.store.kv_set(&section::fresh_key(&lane.chat), &boundary.to_string()).unwrap();
         for ids in [[&last, &older], [&older, &last]] {

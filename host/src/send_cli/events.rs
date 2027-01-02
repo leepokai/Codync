@@ -1,6 +1,7 @@
 //! The host's event stream as the apps read it: bot snapshots, approval cards and the tracked bot's chat.
 
-use super::{Failure, redact};
+use super::Failure;
+use crate::local_api::{Key, Unreached};
 use futures::StreamExt;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -99,16 +100,13 @@ impl Drop for BotFeed {
 
 impl BotFeed {
     /// Opens the event stream and reads its catch-up.
-    pub async fn connect(base: &str, token: &str) -> Result<Self, Failure> {
-        let request = crate::http().get(format!("{base}/events?since=0&client=cli-send")).bearer_auth(token).send();
-        let response = tokio::time::timeout(Duration::from_secs(20), request)
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .ok_or_else(|| Failure::host(crate::local_api::NOT_RUNNING))?;
+    pub async fn connect(base: &str, key: &Key) -> Result<Self, Failure> {
+        let request = key.send(crate::http().get(format!("{base}/events?since=0&client=cli-send")));
+        let response =
+            tokio::time::timeout(Duration::from_secs(20), request).await.unwrap_or(Err(Unreached::TimedOut))?;
         if !response.status().is_success() {
             let body: Value = response.json().await.unwrap_or_default();
-            return Err(Failure::host(redact(body["error"].as_str().unwrap_or("the host refused"), token)));
+            return Err(Failure::host(key.redact(body["error"].as_str().unwrap_or("the host refused"))));
         }
         let (sender, receiver) = watch::channel(State::default());
         let writer = sender.clone();

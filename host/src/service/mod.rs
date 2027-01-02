@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 mod addresses;
@@ -103,16 +103,37 @@ fn wait_for_host_exit() -> Result<()> {
 /// listener on `127.0.0.1` alone.
 fn ensure_port_free(port: u16) -> Result<()> {
     for addr in [bind::load()?, std::net::Ipv4Addr::LOCALHOST.into()] {
-        std::net::TcpListener::bind((addr, port)).map_err(|e| {
-            anyhow::anyhow!(
-                "port {port} is taken by another program ({e}), such as another user's Codync host: install on a free port with `codync-host install --port <port>` and open it with `codync-host tui --port <port>`"
-            )
-        })?;
+        std::net::TcpListener::bind((addr, port)).map_err(|e| anyhow::anyhow!(port_taken(port, &e.to_string())))?;
     }
     Ok(())
 }
 
+/// What to do when another program has `port`; `why` says how that shows.
+pub(crate) fn port_taken(port: u16, why: &str) -> String {
+    format!(
+        "port {port} is taken by another program ({why}), such as another user's Codync host: install on a free port with `codync-host install --port <port>` and open it with `codync-host tui --port <port>`"
+    )
+}
+
 pub const DEFAULT_PORT: u16 = crate::environment::Environment::current().port();
+
+/// Where the commands and Claude Code's status line find this user's host when nobody names its port, and where it is
+/// installed again: where it last started ([`note_port`]).
+pub fn port() -> u16 {
+    static PORT: LazyLock<u16> = LazyLock::new(|| {
+        // None before a host started here, or one this user can't read: the usual port is the best guess then.
+        let noted = std::fs::read_to_string(data_dir().join("port")).ok();
+        noted.and_then(|port| port.trim().parse().ok()).unwrap_or(DEFAULT_PORT)
+    });
+    *PORT
+}
+
+/// Notes `port` as this user's host's, for [`port`].
+pub fn note_port(port: u16) -> Result<()> {
+    let file = data_dir().join("port");
+    std::fs::write(&file, port.to_string()).with_context(|| format!("writing {}", file.display()))
+}
+
 /// Marker between our command and a wrapped user status line.
 const STATUSLINE_MARK: &str = " statusline --";
 /// What follows [`STATUSLINE_MARK`] in the current form (`--command=<one quoted word>`); without it the
@@ -166,8 +187,7 @@ fn create_parent(file: &Path) -> Result<()> {
 /// Held by the daemon for its entire lifetime. OS advisory locks are released
 /// after a crash, so a stale lock file never prevents recovery.
 pub fn lock_host() -> Result<std::fs::File> {
-    let path = data_dir().join("host.lock");
-    create_parent(&path)?;
+    let path = make_data_dir().context("creating the data directory")?.join("host.lock");
     let file = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(path)?;
     fs2::FileExt::try_lock_exclusive(&file)
         .context("another codync-host is already running for this data directory")?;

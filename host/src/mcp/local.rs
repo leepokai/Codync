@@ -5,6 +5,7 @@
 
 use super::stderr;
 use crate::agent::server_notice;
+use crate::local_api::Key;
 use crate::market::unavailable::Stage;
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -34,15 +35,14 @@ enum Relayed {
 
 /// Runs connector `connector` for `bot`'s chat on stdio until the agent closes it.
 pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> Result<()> {
-    let token = tokio::task::spawn_blocking(super::local_token).await.unwrap_or_default();
-    let token = token.trim();
+    let key = Key::of_tools();
     let mut agent = BufReader::new(tokio::io::stdin()).lines();
-    let (stage, error, unanswered) = match start(&connector, token, port).await {
+    let (stage, error, unanswered) = match start(&connector, &key, port).await {
         Ok(child) => {
             let listed = super::listed::Listed::Connector { id: connector.clone() };
-            let listing = super::listed::Recorder::new(listed, port, token);
-            match relay(child, &mut agent, listing, || answered(&connector, token, port)).await? {
-                Relayed::Ended(status) => exit(&connector, status),
+            let listing = super::listed::Recorder::new(listed, port, key.clone());
+            match relay(child, &mut agent, listing, || answered(&connector, &key, port)).await? {
+                Relayed::Ended(status) => exit(&connector, status).await,
                 Relayed::Silent { why, unanswered } => (Stage::Exited, why, unanswered),
             }
         }
@@ -51,7 +51,7 @@ pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> R
     tracing::warn!(connector, ?stage, error, "a connector isn't running; serving it with no tools");
     if let Some(bot) = &bot {
         let body = json!({"botId": bot, "id": connector, "stage": stage, "error": error});
-        if let Err(error) = super::host_call(port, token, "connectorFailed", &body, Duration::from_secs(10)).await {
+        if let Err(error) = super::host_call(port, &key, "connectorFailed", &body, Duration::from_secs(10)).await {
             tracing::warn!(error = format!("{error:#}"), "couldn't tell the host a connector isn't running");
         }
     }
@@ -60,18 +60,14 @@ pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> R
 
 /// Tells the host connector `connector` answered, so its failures in a row start over (`connectorRan`); in the
 /// background, as the relay goes on.
-fn answered(connector: &str, token: &str, port: u16) {
-    let (body, token) = (json!({"id": connector}), token.to_owned());
-    tokio::spawn(async move {
-        if let Err(error) = super::host_call(port, &token, "connectorRan", &body, Duration::from_secs(10)).await {
-            tracing::debug!(error = format!("{error:#}"), "couldn't tell the host a connector answered");
-        }
-    });
+fn answered(connector: &str, key: &Key, port: u16) {
+    super::notes::send(port, key, "connectorRan", json!({"id": connector}));
 }
 
 /// Ends this process as the command ended. Not by returning: `tokio::io::stdin` reads on a blocking thread the
 /// runtime waits for on shutdown, so with the agent still there this would look alive until its next message.
-fn exit(connector: &str, status: ExitStatus) -> ! {
+async fn exit(connector: &str, status: ExitStatus) -> ! {
+    super::notes::sent().await;
     if status.success() {
         std::process::exit(0);
     }
@@ -80,9 +76,9 @@ fn exit(connector: &str, status: ExitStatus) -> ! {
 }
 
 /// The connector's command, started with its keys; why not when it can't be.
-async fn start(connector: &str, token: &str, port: u16) -> Result<Child, (Stage, String)> {
+async fn start(connector: &str, key: &Key, port: u16) -> Result<Child, (Stage, String)> {
     let credentials = |e: &dyn std::fmt::Display| (Stage::Credentials, format!("its keys couldn't be read: {e}"));
-    let res = super::host_call(port, token, "connectorRuntime", &json!({"id": connector}), RUNTIME_WAIT)
+    let res = super::host_call(port, key, "connectorRuntime", &json!({"id": connector}), RUNTIME_WAIT)
         .await
         .map_err(|e| credentials(&e))?;
     if !res.status().is_success() {

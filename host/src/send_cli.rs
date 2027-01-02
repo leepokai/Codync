@@ -4,7 +4,7 @@
 mod events;
 mod wait;
 
-use crate::tui::net::Client;
+use crate::local_api::{Key, NOT_RUNNING, Unreached};
 use anyhow::Result;
 use events::BotFeed;
 use serde::{Deserialize, Serialize};
@@ -40,7 +40,7 @@ pub struct SendArgs {
     #[arg(long, value_name = "ENTRY-ID")]
     reply_to: Option<String>,
     /// Local host port (development builds use their own default).
-    #[arg(long, default_value_t = crate::service::DEFAULT_PORT)]
+    #[arg(long, default_value_t = crate::service::port())]
     port: u16,
 }
 
@@ -68,6 +68,12 @@ impl Failure {
 
     fn usage(message: impl Into<String>) -> Self {
         Self { exit: Exit::Usage, message: message.into() }
+    }
+}
+
+impl From<Unreached> for Failure {
+    fn from(e: Unreached) -> Self {
+        Self::host(if matches!(e, Unreached::NotYours(_)) { e.to_string() } else { NOT_RUNNING.to_owned() })
     }
 }
 
@@ -136,16 +142,16 @@ impl Report {
         self.notices.push(text);
     }
 
-    fn emit(&self, args: &SendArgs, token: &str) -> Exit {
+    fn emit(&self, args: &SendArgs, key: &Key) -> Exit {
         if args.json {
             let Ok(text) = serde_json::to_string(self) else {
                 eprintln!("couldn't encode the send result");
                 return Exit::Failed;
             };
-            println!("{}", redact(&text, token));
+            println!("{}", key.redact(&text));
         } else if args.wait {
             if let Some(reply) = &self.reply {
-                println!("{}", redact(reply.trim_end_matches(['\r', '\n']), token));
+                println!("{}", key.redact(reply.trim_end_matches(['\r', '\n'])));
             }
         } else {
             println!("id={} seq={} turn={}", self.entry_id, self.entry_seq, self.turn);
@@ -177,8 +183,8 @@ async fn execute(args: &SendArgs) -> Result<Exit, Failure> {
         .await
         .map_err(|_| Failure::usage("couldn't read the message"))??;
     let base = format!("http://127.0.0.1:{}", args.port);
-    let token = Client::new(&base, None).token().ok_or_else(|| Failure::host(crate::local_api::NOT_RUNNING))?;
-    let mut feed = BotFeed::connect(&base, &token).await?;
+    let key = Key::own_for(&base).await?;
+    let mut feed = BotFeed::connect(&base, &key).await?;
     let bots = feed.bots();
     let bot = resolve_bot(&args.bot, &bots)?;
     if args.wait && bot["kind"] == "group" {
@@ -193,10 +199,10 @@ async fn execute(args: &SendArgs) -> Result<Exit, Failure> {
     if let Some(id) = &args.reply_to {
         body["replyTo"] = id.as_str().into();
     }
-    let answer = send(&base, &token, &body).await?;
+    let answer = send(&base, &key, &body).await?;
     let mut report = Report::accepted(bot, &answer["entry"], started)?;
     if args.wait
-        && let Err(e) = wait::reply(args, &token, &mut feed, &mut report).await
+        && let Err(e) = wait::reply(args, &key, &mut feed, &mut report).await
     {
         // The message was accepted: the result still says which one, and why the wait ended.
         let (elapsed, approval) = feed.timing();
@@ -204,36 +210,31 @@ async fn execute(args: &SendArgs) -> Result<Exit, Failure> {
         report.waited_for_approval_seconds = approval.as_secs_f64();
         report.status = Status::Failed;
         report.stop_reason = Some(StopReason::Error);
-        report.note(redact(&e.message, &token));
-        report.emit(args, &token);
+        report.note(key.redact(&e.message));
+        report.emit(args, &key);
         return Ok(e.exit);
     }
-    Ok(report.emit(args, &token))
+    Ok(report.emit(args, &key))
 }
 
 /// Sends the message. The host keeps one message per `clientNonce`, so one whose answer never came back (the host was
 /// restarting, or the connection dropped) is sent again with the same nonce; one the host refused is not.
-async fn send(base: &str, token: &str, body: &Value) -> Result<Value, Failure> {
+async fn send(base: &str, key: &Key, body: &Value) -> Result<Value, Failure> {
     let mut attempts = 1;
     loop {
-        let sent = crate::http()
-            .post(format!("{base}/api/send"))
-            .bearer_auth(token)
-            .json(body)
-            .timeout(Duration::from_secs(20))
-            .send()
-            .await;
-        let answer = match sent {
+        let call = crate::http().post(format!("{base}/api/send")).json(body).timeout(Duration::from_secs(20));
+        let answer = match key.send(call).await {
             Ok(res) if !res.status().is_success() => {
                 let refused: Value = res.json().await.unwrap_or_default();
-                return Err(Failure::host(redact(refused["error"].as_str().unwrap_or("the host refused"), token)));
+                return Err(Failure::host(key.redact(refused["error"].as_str().unwrap_or("the host refused"))));
             }
             Ok(res) => res.json::<Value>().await.ok(),
+            Err(e @ Unreached::NotYours(_)) => return Err(e.into()),
             Err(_) => None,
         };
         match answer {
             Some(answer) => return Ok(answer),
-            None if attempts == 3 => return Err(Failure::host(crate::local_api::NOT_RUNNING)),
+            None if attempts == 3 => return Err(Failure::host(NOT_RUNNING)),
             None => attempts += 1,
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -276,9 +277,4 @@ fn resolve_bot<'a>(query: &str, bots: &'a [Value]) -> Result<&'a Value, Failure>
             Err(Failure::usage(format!("ambiguous bot name; use an ID: {}", ids.join(", "))))
         }
     }
-}
-
-/// `text` without this computer's API token, which nothing the command prints may reveal.
-fn redact(text: &str, token: &str) -> String {
-    text.replace(token, "[redacted]")
 }

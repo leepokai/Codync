@@ -1716,6 +1716,7 @@
   "Couldn't restore drafts: {error}": "Impossible de restaurer les brouillons : {error}",
   "The Codync host isn't set up on this computer yet.": "L'hôte Codync n'est pas encore configuré sur cet ordinateur.",
   "The Codync host on this port isn't yours: it refuses your token ({path}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "L'hôte Codync sur ce port n'est pas le vôtre : il refuse votre jeton ({path}), il appartient donc à un autre utilisateur ou à une autre installation. Démarrez le vôtre sur un port libre avec `codync-host install --port <port>`, puis lancez `codync-host tui --port <port>`.",
+  "Another user's program has this port, such as a Codync host of theirs. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "Un programme d'un autre utilisateur occupe ce port, par exemple son hôte Codync. Démarrez le vôtre sur un port libre avec `codync-host install --port <port>`, puis lancez `codync-host tui --port <port>`.",
   "This host answers only the programs its own user runs. Run this as that user, without sudo.": "Cet hôte ne répond qu'aux programmes lancés par son propre utilisateur. Exécutez ceci avec cet utilisateur, sans sudo.",
   "{path} isn't a private folder.": "{path} n'est pas un dossier privé.",
   "Opened {title} in the browser": "{title} ouvert dans le navigateur",

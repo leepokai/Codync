@@ -3,6 +3,7 @@
 //! `subscriptions/listen` for task ids becomes a stream of `notifications/tasks` on stdout, fed by `tasks_watch`.
 
 use super::{Ack, WAIT_REPLY, host_call, network_body};
+use crate::local_api::Key;
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
@@ -47,7 +48,7 @@ impl From<Unreached> for Value {
 /// name (as its `tools/call` did).
 async fn host(
     port: u16,
-    token: &str,
+    key: &Key,
     client: &str,
     params: &Value,
     tool: &str,
@@ -57,7 +58,7 @@ async fn host(
     body["name"] = tool.into();
     body["arguments"] = args;
     body["tasks"] = true.into();
-    let res = host_call(port, token, "agentCall", &body, WAIT_REPLY).await.map_err(|e| Unreached(e.to_string()))?;
+    let res = host_call(port, key, "agentCall", &body, WAIT_REPLY).await.map_err(|e| Unreached(e.to_string()))?;
     let ok = res.status().is_success();
     let v = res.json::<Value>().await.map_err(|e| Unreached(e.to_string()))?;
     if ok {
@@ -67,7 +68,7 @@ async fn host(
 }
 
 /// `tasks/get`, `tasks/update` or `tasks/cancel`.
-pub(super) async fn method(port: u16, token: &str, client: &str, method: &str, params: &Value) -> Result<Value, Value> {
+pub(super) async fn method(port: u16, key: &Key, client: &str, method: &str, params: &Value) -> Result<Value, Value> {
     if let Some(refusal) = super::refuse_bot(std::env::var_os(super::BOT_ENV)) {
         return Err(json!({"code": -32000, "message": refusal["content"][0]["text"]}));
     }
@@ -81,7 +82,7 @@ pub(super) async fn method(port: u16, token: &str, client: &str, method: &str, p
         }
         _ => ("tasks_cancel", json!({"taskId": params["taskId"]})),
     };
-    let mut v = host(port, token, client, params, tool, args).await??;
+    let mut v = host(port, key, client, params, tool, args).await??;
     v["resultType"] = "complete".into();
     Ok(v)
 }
@@ -91,7 +92,7 @@ pub(super) async fn method(port: u16, token: &str, client: &str, method: &str, p
 /// result) once they have all ended. Other notification kinds aren't offered: this server's tools never change.
 pub(super) async fn listen(
     port: u16,
-    token: &str,
+    key: &Key,
     client: &str,
     id: &Value,
     params: &Value,
@@ -109,7 +110,7 @@ pub(super) async fn listen(
     let first = if wanted.is_empty() {
         json!({"tasks": []})
     } else {
-        host(port, token, client, params, "tasks_watch", json!({"tasks": wanted, "waitSecs": 0})).await??
+        host(port, key, client, params, "tasks_watch", json!({"tasks": wanted, "waitSecs": 0})).await??
     };
     let mut watching = Vec::new();
     let tasks = first["tasks"].as_array().cloned().unwrap_or_default();
@@ -121,7 +122,7 @@ pub(super) async fn listen(
         let started = tokio::time::Instant::now();
         let args = json!({"tasks": watching.iter().map(|(id, cursor)| json!({"taskId": id, "cursor": cursor})).collect::<Vec<_>>(),
             "waitSecs": WATCH_SECS});
-        match host(port, token, client, params, "tasks_watch", args).await {
+        match host(port, key, client, params, "tasks_watch", args).await {
             Ok(Ok(v)) => {
                 let gone: Vec<&str> = v["gone"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                 watching.retain(|(id, _)| !gone.contains(&id.as_str()));

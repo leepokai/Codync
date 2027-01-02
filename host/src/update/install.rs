@@ -1,4 +1,5 @@
 use super::{Stage, release};
+use crate::local_api::{self, Unreached};
 use crate::service;
 use anyhow::{Context, Result, bail, ensure};
 use std::{future::Future, path::Path, time::Duration};
@@ -37,21 +38,13 @@ pub fn require_standalone(executable: &Path) -> Result<()> {
     }
 }
 
-/// What the host on `port` says of itself, once it has started.
-pub async fn health(port: u16) -> Option<serde_json::Value> {
-    answer(port).await.filter(|(ok, health)| *ok && health["starting"] != true).map(|(_, health)| health)
-}
-
-/// `/health`'s answer, and whether it is a success. A host that is still starting says so with `starting`, as a success
-/// or not (`api::Startup`).
-async fn answer(port: u16) -> Option<(bool, serde_json::Value)> {
-    let response = crate::http()
-        .get(format!("http://127.0.0.1:{port}/health"))
-        .timeout(Duration::from_secs(2))
-        .send()
-        .await
-        .ok()?;
-    Some((response.status().is_success(), response.json().await.ok()?))
+/// What the host on `port` says of itself, once it has started; an error when another user's program has the port.
+pub async fn health(port: u16) -> Result<Option<serde_json::Value>> {
+    match local_api::health(port).await {
+        Ok((true, health)) if health["starting"] != true => Ok(Some(health)),
+        Err(taken @ Unreached::NotYours(_)) => Err(taken.into()),
+        _ => Ok(None),
+    }
 }
 
 /// How long the updater waits for a moment when a restart cuts nothing off: a turn only just starting, or a stop or a
@@ -62,7 +55,7 @@ const SETTLES: Duration = Duration::from_mins(1);
 pub async fn settled(port: u16, limit: Duration) -> Result<()> {
     let deadline = tokio::time::Instant::now() + limit;
     loop {
-        let current = health(port).await.context("cannot confirm that an update would interrupt nothing")?;
+        let current = health(port).await?.context("cannot confirm that an update would interrupt nothing")?;
         if current["busy"] == false {
             return Ok(());
         }
@@ -97,19 +90,22 @@ pub(super) async fn runs(
     let mut deadline = tokio::time::Instant::now() + silent;
     let mut first = None;
     loop {
-        let answer = answer(port).await;
-        if let Some((_, health)) = answer.as_ref().filter(|(_, health)| health["starting"] == true) {
+        let answer = local_api::health(port).await;
+        if let Some((_, health)) = answer.as_ref().ok().filter(|(_, health)| health["starting"] == true) {
             if first.get_or_insert_with(|| health["process"].clone()) == &health["process"] {
                 deadline = limit.min(tokio::time::Instant::now() + silent);
             }
-        } else if let Some((true, health)) = answer
+        } else if let Ok((true, health)) = &answer
             && health["version"] == version
             && health["binaryHash"] == hash
             && identity.is_none_or(|id| health["computerId"] == id)
         {
             return Ok(());
         }
-        ensure!(tokio::time::Instant::now() < deadline, "the updated host did not become healthy in time");
+        if tokio::time::Instant::now() >= deadline {
+            let why = answer.err().map(|why| format!(": {why}")).unwrap_or_default();
+            bail!("the updated host did not become healthy in time{why}");
+        }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }
@@ -164,7 +160,11 @@ pub async fn apply(release: &release::Release, target: &Path, port: u16, force: 
     if managed {
         service::require_executable(target)?;
     }
-    let old_health = health(port).await;
+    let old_health = match health(port).await {
+        // Only the executable is replaced, maybe one that several users run: whose host has the port is no matter.
+        Err(_) if !managed => None,
+        health => health?,
+    };
     if !force && old_health.is_some() {
         settled(port, SETTLES).await.context(Stage::Busy)?;
     }

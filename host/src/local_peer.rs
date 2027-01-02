@@ -1,6 +1,8 @@
-//! Whose program holds the other end of a connection on this computer. Several people may use one computer, each with a
-//! host of their own, and a host may hear from a program another user runs: it asks the system before it answers
-//! (`api::peer`).
+//! Whose program holds the other end of a connection on this computer. Several people may use one computer, and a port
+//! belongs to whoever's program took it first: a command may find another user's host on its port, and a host a caller
+//! another user runs. So each end asks the system first: a command before it calls (`local_api`), the host before it
+//! answers (`api::peer`). It asks about the one connection, not about who listens: a port changes hands between two
+//! looks, a connection a program has taken doesn't.
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -16,11 +18,15 @@ use macos as system;
 #[cfg(windows)]
 use windows as system;
 
+#[cfg(windows)]
+pub(crate) use windows::show_user;
+
 use socket2::{SockAddr, Socket};
 use std::io;
 use std::mem::MaybeUninit;
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
+use tokio::net::TcpStream;
 
 /// How long to look for a caller's end of its connection: it has been there since it called, unless it hung up.
 const LOOK: Duration = Duration::from_millis(250);
@@ -40,6 +46,14 @@ fn is_open(end: &Socket) -> bool {
     // On Windows only reading tells; elsewhere what came before the end can still be read.
     let read = end.peek(&mut [MaybeUninit::uninit()]);
     end.peer_addr().is_ok() && !read.is_err_and(|error| error.kind() != io::ErrorKind::WouldBlock)
+}
+
+/// Ends when the program at the other end of `stream` closes it; what it sends before that is left to read.
+pub(crate) async fn gone(stream: &TcpStream) {
+    let mut byte = [0];
+    if let Ok(1..) = stream.peek(&mut byte).await {
+        std::future::pending::<()>().await;
+    }
 }
 
 /// Who holds the far end of a [`Link`].
@@ -90,6 +104,11 @@ impl Link {
             tokio::time::sleep(pause).await;
             pause = (pause * 2).min(Duration::from_millis(100));
         }
+    }
+
+    /// The port at the far end.
+    pub fn port(self) -> u16 {
+        self.far.port()
     }
 }
 

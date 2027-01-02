@@ -15,7 +15,7 @@ mod setup;
 #[derive(clap::Args)]
 pub struct NetworkArgs {
     /// The running host's port (also after the action).
-    #[arg(long, global = true, default_value_t = crate::service::DEFAULT_PORT)]
+    #[arg(long, global = true, default_value_t = crate::service::port())]
     port: u16,
     /// Which network, by name, when this computer is in several (for create and join: the new
     /// network's name; join takes the invite's otherwise).

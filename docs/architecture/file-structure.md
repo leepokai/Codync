@@ -15,7 +15,7 @@ Codync/
 │   │   ├── *_cli.rs           # Subcommands with their own module: cloud, network (+ network_cli/setup.rs: `network setup`), send (+ send_cli/: event feed, --wait)
 │   │   ├── hub.rs, store/     # Shared state + event fan-out / SQLite persistence (schema, model, bots, entries, devices)
 │   │   ├── service/           # Data dir, launchd/systemd/Windows install, keep-awake
-│   │   ├── usage/, mcp.rs     # usage/: which agents' plan limits are read and shown (readers: crates/agent/src/usage/); mcp.rs: built-in stdio MCP servers; mcp/remote.rs: remote connector proxy; mcp/local.rs: a local connector's command, with the no-tools fallback
+│   │   ├── usage/, mcp.rs     # usage/: which agents' plan limits are read and shown (readers: crates/agent/src/usage/); mcp.rs: built-in stdio MCP servers; mcp/remote.rs: remote connector proxy; mcp/local.rs: a local connector's command, with the no-tools fallback; mcp/notes.rs: what a server tells the host in the background
 │   │   ├── screen/            # Remote screen: helper protocol, helper socket, viewers (phones, desktop app), bot computer use (cua-driver)
 │   │   ├── api/               # Dispatch (mod.rs), HTTP/SSE routes (http.rs, events.rs), method groups (bots.rs, host.rs, marketplace.rs, remote.rs), caller permissions (devices.rs)
 │   │   ├── agent/             # ACP client, harness discovery, registry, sign-in, setup PTYs, bot actor, new bot defaults (new_bot.rs), MCP servers a chat goes without told in it (server_notice.rs)
@@ -97,7 +97,7 @@ Codync/
 
 | Responsibility | Source entry points |
 |---|---|
-| CLI and background service | `host/src/main.rs`, `service/`, `watchdog.rs` (a host that stops answering is restarted), `logging.rs` (the default log filter and `host.log` rotation, [logging](../guides/logging.md)); subcommands `cloud_cli.rs` (`ask.rs` reads a secret or a yes or no for them), `network_cli.rs` (+ `network_cli/setup.rs`, `setup/hooks.rs`: `network setup` writes the MCP server and hooks into each coding agent's config), `send_cli.rs` (+ `send_cli/events.rs`, `wait.rs`) |
+| CLI and background service | `host/src/main.rs`, `local_api.rs` (+ `local_api/`: calls to the host), `service/`, `watchdog.rs` (a host that stops answering is restarted), `logging.rs` (the default log filter and `host.log` rotation, [logging](../guides/logging.md)); subcommands `cloud_cli.rs` (`ask.rs` reads a secret or a yes or no for them), `network_cli.rs` (+ `network_cli/setup.rs`, `setup/hooks.rs`: `network setup` writes the MCP server and hooks into each coding agent's config), `send_cli.rs` (+ `send_cli/events.rs`, `wait.rs`) |
 | API, caller permissions, event ordering | `host/src/api/` (`peer.rs`, with `local_peer.rs`: whose program calls), `hub.rs` |
 | What a test's host goes without (Codync's own schedules, the agents' own MCP servers, the download of bots' browser) | `host/src/test_host.rs`, `agent/own_servers.rs` |
 | Workflows (a graph on this computer, separate from a bot's routines) | `host/src/workflows/`; desktop `apps/desktop/src/renderer/views/workflows/`; iPhone `apps/ios/Kit/Sources/CodyncUI/Workflows/`; Android `apps/android/app/` workflow screens; terminal `host/src/tui/manage/workflows.rs`, `view/workflows.rs` |

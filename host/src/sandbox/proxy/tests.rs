@@ -107,8 +107,8 @@ async fn a_name_that_leads_into_this_computer_is_refused_though_it_is_listed() {
     assert_eq!(blocked.err(), Some(Blocked::Private));
 }
 
-#[tokio::test]
-async fn a_listed_port_of_this_computer_answers_through_the_proxy_and_another_doesnt() {
+/// A gate to a server of this computer, which answers with the first line it is asked, and the server's port.
+async fn gate_to_a_server() -> (Gate, u16) {
     let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let there = server.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -120,9 +120,15 @@ async fn a_listed_port_of_this_computer_answers_through_the_proxy_and_another_do
             client.write_all(answer.as_bytes()).await.unwrap();
         }
     });
-    let mut open = Arc::into_inner(gate(Network::ModelOnly, &[])).unwrap();
-    open.ports.push(there);
-    let (_proxy, port) = serve(&Arc::new(open)).await;
+    let mut gate = Arc::into_inner(gate(Network::ModelOnly, &[])).unwrap();
+    gate.ports.push(there);
+    (gate, there)
+}
+
+#[tokio::test]
+async fn a_listed_port_of_this_computer_answers_through_the_proxy_and_another_doesnt() {
+    let (gate, there) = gate_to_a_server().await;
+    let (_proxy, port) = serve(&Arc::new(gate)).await;
     let answer = send(port, &format!("GET http://127.0.0.1:{there}/a HTTP/1.1\r\n\r\n")).await;
     assert!(answer.ends_with("GET /a HTTP/1.1"), "{answer}");
     let tunnel = send(port, &format!("CONNECT localhost:{there} HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n")).await;
@@ -130,6 +136,34 @@ async fn a_listed_port_of_this_computer_answers_through_the_proxy_and_another_do
     let blocked = send(port, "CONNECT localhost:1 HTTP/1.1\r\n\r\n").await;
     assert!(blocked.starts_with("HTTP/1.1 403") && blocked.contains("port 1 of this computer"), "{blocked}");
     assert!(send(port, "GET / HTTP/1.1\r\nHost: evil.net\r\n\r\n").await.starts_with("HTTP/1.1 400"));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn only_the_programs_of_this_user_get_through_the_proxy() {
+    let Some(other) = common::as_another_user("curl") else { return };
+    let (gate, there) = gate_to_a_server().await;
+    let (_proxy, port) = serve(&Arc::new(gate)).await;
+    let (proxy, url) = (format!("http://127.0.0.1:{port}"), format!("http://127.0.0.1:{there}/a"));
+    let said = async |curl: std::process::Command| {
+        let mut curl = tokio::process::Command::from(curl);
+        let out = curl.args(["-s", "--noproxy", "", "--proxy", &proxy, &url]).output().await.expect("curl runs");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert_eq!(said(std::process::Command::new("curl")).await, "GET /a HTTP/1.1");
+    assert!(!said(other).await.contains("GET /a"), "another user's program reached the server");
+}
+
+#[tokio::test]
+async fn a_program_that_hung_up_counts_as_nobodys() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    drop(TcpStream::connect(listener.local_addr().unwrap()).await.unwrap());
+    let (client, _) = listener.accept().await.unwrap();
+    client.readable().await.unwrap();
+    let gate = gate(Network::ModelOnly, &[]);
+    // Windows still names the program that made it: there its request is read, and the end of it is an error.
+    drop(gate.handle(client).await);
+    assert!(gate.told.locked().is_empty());
 }
 
 #[tokio::test]

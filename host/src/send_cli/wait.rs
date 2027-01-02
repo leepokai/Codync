@@ -1,17 +1,13 @@
 //! `--wait`: follows the turn that answers the sent message until the bot settles, and never stops it.
 
 use super::events::{BotFeed, Progress, Settled};
-use super::{Failure, Report, SendArgs, Status, StopReason, redact};
+use super::{Failure, Report, SendArgs, Status, StopReason};
+use crate::local_api::Key;
 use serde_json::Value;
 use std::collections::HashSet;
 use std::time::Duration;
 
-pub(super) async fn reply(
-    args: &SendArgs,
-    token: &str,
-    feed: &mut BotFeed,
-    report: &mut Report,
-) -> Result<(), Failure> {
+pub(super) async fn reply(args: &SendArgs, key: &Key, feed: &mut BotFeed, report: &mut Report) -> Result<(), Failure> {
     let mut printed = HashSet::new();
     loop {
         let progress = feed.progress(&report.entry_id)?;
@@ -20,7 +16,7 @@ pub(super) async fn reply(
         if let Some(turn) = progress.turn {
             report.turn = turn;
         }
-        print_new(&progress, report, token, &mut printed);
+        print_new(&progress, report, key, &mut printed);
         if finish(&progress, report) {
             return Ok(());
         }
@@ -47,7 +43,7 @@ pub(super) async fn reply(
 }
 
 /// Says, once each, the approvals the bot waits for and the notices of the answering turn.
-fn print_new(progress: &Progress, report: &mut Report, token: &str, printed: &mut HashSet<String>) {
+fn print_new(progress: &Progress, report: &mut Report, key: &Key, printed: &mut HashSet<String>) {
     for card in progress.approvals.iter().filter(|_| progress.pending) {
         if let Some(id) = card["id"].as_str()
             && printed.insert(id.to_owned())
@@ -55,14 +51,14 @@ fn print_new(progress: &Progress, report: &mut Report, token: &str, printed: &mu
             let title =
                 card["data"]["title"].as_str().or_else(|| card["data"]["command"].as_str()).unwrap_or("Use a tool");
             let summary: String = title.lines().next().unwrap_or("Use a tool").chars().take(180).collect();
-            eprintln!("waiting for approval: {}", redact(&summary, token));
+            eprintln!("waiting for approval: {}", key.redact(&summary));
         }
     }
     for notice in turn_entries(progress, report.entry_seq).filter(|e| e["kind"] == "notice") {
         if let (Some(id), Some(text)) = (notice["id"].as_str(), notice["data"]["text"].as_str())
             && printed.insert(id.to_owned())
         {
-            report.note(redact(text, token));
+            report.note(key.redact(text));
         }
     }
 }

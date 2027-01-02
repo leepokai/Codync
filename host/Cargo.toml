@@ -48,6 +48,8 @@ gethostname = "1.1.0"
 getrandom = "0.4"
 hkdf = "0.13.0"
 httparse = "1.10"
+# Already built for reqwest; connections to this user's own host, each checked first (`local_api::direct`).
+hyper-util = { version = "0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 if-addrs = "0.15.0"
 percent-encoding = "2.3"
 portable-pty = "0.9.0"
@@ -117,7 +119,7 @@ keyring = { version = "3.6.3", features = ["windows-native"] }
 windows-registry = "0.101.0"
 # A project's folder linked into a bot's folder without Developer Mode (agent/project_settings/links.rs).
 junction = { version = "2.1.0", default-features = false }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation", "Win32_System_RemoteDesktop", "Win32_Storage_FileSystem", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_Security_Authorization", "Win32_System_SystemInformation", "Win32_System_RemoteDesktop", "Win32_Storage_FileSystem", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }
 
 [lints]
 workspace = true

@@ -53,7 +53,7 @@ impl Managed {
     }
 
     fn remote(&self) -> Remote {
-        Remote::new(self.port, "fixture".into(), "remote".into())
+        Remote::new(self.port, Key::given("fixture"), "remote".into())
     }
 
     async fn send(&self, remote: &Remote) -> Result<()> {

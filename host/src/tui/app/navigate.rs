@@ -114,12 +114,12 @@ impl App {
         }
     }
 
-    /// `I` installs and starts the host here: offered while this computer's host can't be reached, not when one
-    /// answers but refuses this user's token (another user's host on the port, which a new install can't take).
+    /// `I` installs and starts the host here: offered while this computer's host can't be reached, not when
+    /// the port is somebody else's (`net::is_port_taken`), which a new install can't take.
     pub(in crate::tui) fn offers_install(&self) -> bool {
         self.bots.is_empty()
             && self.on_this_computer
-            && self.error.as_deref().is_some_and(|e| !crate::tui::net::is_token_refused(e))
+            && self.error.as_deref().is_some_and(|e| !crate::tui::net::is_port_taken(e))
     }
 
     /// `codync-host install` on this TUI's port with this same binary, for when nothing is listening yet.

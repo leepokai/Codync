@@ -31,7 +31,7 @@ async fn a_running_proxy_follows_an_edit_without_the_old_session_but_never_to_a_
     for replacement in [&old_url, &new_url] {
         *target.locked() =
             json!({"url":old_url,"connectorUrl":old_url,"headers":{"X-Key":"old-key"},"authRevision":"before"});
-        let remote = Remote::new(address.port(), "fixture".into(), "remote".into());
+        let remote = Remote::new(address.port(), Key::given("fixture"), "remote".into());
         remote.target(false, Edited::Adopt).await.unwrap();
         *target.locked() =
             json!({"url":replacement,"connectorUrl":replacement,"headers":{"X-Key":"new-key"},"authRevision":"after"});
@@ -86,7 +86,7 @@ async fn a_server_that_needs_its_session_asks_for_a_restart_after_an_edit() {
         )
         .route("/mcp", routing::post(stateful));
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let remote = Remote::new(address.port(), "fixture".into(), "remote".into());
+    let remote = Remote::new(address.port(), Key::given("fixture"), "remote".into());
     let message = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
     let mut session = Some("opened".to_owned());
     remote.forward(&message, &mut session).await.unwrap();

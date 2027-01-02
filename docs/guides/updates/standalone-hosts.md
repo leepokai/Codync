@@ -12,7 +12,9 @@ codync-host update --auto on
 codync-host update --auto off
 ```
 
-Use `--port` for a host on a nondefault port. `--force` explicitly allows a manual
+It goes to the port this user's host last started on ([the port](../../architecture/connections/on-one-computer.md#the-port));
+`--port` names another. When another user's program has that port, the update of an installed service
+stops and says so. `--force` explicitly allows a manual
 update to interrupt bots. Stop a manually launched host before replacing it.
 Automatic updates are on by default (`--auto off` turns them off) for a release
 binary that the installed background service runs; Homebrew and app-bundled hosts

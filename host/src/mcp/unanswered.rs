@@ -4,7 +4,7 @@
 
 use super::Server;
 use crate::analytics::reported::{App, Reported, Track};
-use std::time::Duration;
+use crate::local_api::Key;
 
 /// What the agent reads for a call to `server`'s tool `name`, from `bot` (empty for a session that isn't a bot), whose
 /// answer never came (`why`).
@@ -88,13 +88,8 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
 }
 
 /// Counts it (`tool_call_unanswered`), off the call's path: a host this slow may not take it either.
-pub(super) fn report(port: u16, token: &str, server: Server) {
-    let (body, token) = (Track::body(App::Mcp, Reported::ToolCallUnanswered { server }), token.to_owned());
-    tokio::spawn(async move {
-        if let Err(e) = super::host_call(port, &token, "track", &body, Duration::from_secs(10)).await {
-            tracing::debug!(error = format!("{e:#}"), "an unanswered tool call wasn't counted");
-        }
-    });
+pub(super) fn report(port: u16, key: &Key, server: Server) {
+    super::notes::send(port, key, "track", Track::body(App::Mcp, Reported::ToolCallUnanswered { server }));
 }
 
 #[cfg(test)]

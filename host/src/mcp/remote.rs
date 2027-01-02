@@ -1,6 +1,7 @@
 //! A remote connector behind a local stdio MCP server, with the sign-in the host gives it.
 
 use crate::LockExt;
+use crate::local_api::Key;
 use crate::market::health::State;
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -12,10 +13,10 @@ use tokio::sync::mpsc;
 /// connector with the headers and fresh sign-in token the host gives it. Speaks streamable
 /// HTTP, and falls back to the older HTTP+SSE transport when the server doesn't.
 pub async fn serve_remote(connector: String, port: u16) -> Result<()> {
-    let token = super::local_token();
+    let key = Key::of_tools();
     let mut listing =
-        super::listed::Recorder::new(super::listed::Listed::Connector { id: connector.clone() }, port, token.trim());
-    let remote = Remote::new(port, token.trim().to_owned(), connector);
+        super::listed::Recorder::new(super::listed::Listed::Connector { id: connector.clone() }, port, key.clone());
+    let remote = Remote::new(port, key, connector);
     // Both transports answer through one writer: the SSE one answers from its own stream.
     let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
     let writer = tokio::spawn(async move {
@@ -71,12 +72,13 @@ pub async fn serve_remote(connector: String, port: u16) -> Result<()> {
     }
     drop(tx);
     writer.await??;
+    super::notes::sent().await;
     Ok(())
 }
 
 struct Remote {
     port: u16,
-    token: String,
+    key: Key,
     connector: String,
     // Sessions and legacy posting endpoints belong to the first connection this proxy used: the one the agent
     // initialized against.
@@ -199,10 +201,10 @@ enum Edited {
 }
 
 impl Remote {
-    fn new(port: u16, token: String, connector: String) -> Self {
+    fn new(port: u16, key: Key, connector: String) -> Self {
         Self {
             port,
-            token,
+            key,
             connector,
             endpoint: std::sync::Mutex::new(None),
             heard: std::sync::Mutex::new(Heard::default()),
@@ -224,26 +226,17 @@ impl Remote {
         };
         let body =
             json!({"id": self.connector, "authRevision": revision, "epoch": epoch, "state": state, "status": status});
-        let sent = crate::http()
-            .post(format!("http://127.0.0.1:{}/api/connectorHealth", self.port))
-            .bearer_auth(&self.token)
-            .json(&body)
-            .timeout(Duration::from_secs(10))
-            .send()
-            .await;
-        if let Err(e) = sent {
+        if let Err(e) = self.key.post(self.port, "connectorHealth", &body, Duration::from_secs(10)).await {
             eprintln!("couldn't tell the Codync host how the connector answered: {e}");
         }
     }
 
     /// The connector's URL and headers, with a fresh sign-in token (`stale` forces a refresh).
     async fn target(&self, stale: bool, edited: Edited) -> Result<Target> {
-        let res = crate::http()
-            .post(format!("http://127.0.0.1:{}/api/connectorTarget", self.port))
-            .bearer_auth(&self.token)
-            .json(&json!({"id": self.connector, "stale": stale}))
-            .timeout(Duration::from_secs(30))
-            .send()
+        let body = json!({"id": self.connector, "stale": stale});
+        let res = self
+            .key
+            .post(self.port, "connectorTarget", &body, Duration::from_secs(30))
             .await
             .map_err(|e| anyhow::anyhow!("can't reach the Codync host: {e}"))?;
         let ok = res.status().is_success();
@@ -384,6 +377,7 @@ impl Remote {
                 // ponytail: the session lives on this stream, so losing it ends the proxy and the
                 // agent sees the server exit. Reconnect and re-initialize if that proves too blunt.
                 eprintln!("{connector}: the server closed its event stream");
+                super::notes::sent().await;
                 std::process::exit(1);
             });
             return Ok((endpoint, reader));

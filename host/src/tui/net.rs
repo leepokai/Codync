@@ -16,6 +16,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use super::app::{After, Msg};
 use super::l10n::{fill, tr};
 use super::manage::Reply;
+use crate::local_api::{Key, Unreached};
 
 /// Methods that start an agent or download something: they can take minutes.
 const SLOW: [&str; 11] = [
@@ -35,6 +36,8 @@ const SLOW: [&str; 11] = [
 ];
 
 pub const NOT_INSTALLED: &str = "The Codync host isn't set up on this computer yet.";
+/// What another user's program on the port means, whether or not a host of this user's ran here before.
+const ANOTHER_USERS: &str = "Another user's program has this port, such as a Codync host of theirs. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.";
 /// What a host that answers on the port but refuses this user's token file means (`token_refused`).
 const TOKEN_REFUSED: &str = "The Codync host on this port isn't yours: it refuses your token ({path}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.";
 
@@ -45,9 +48,10 @@ pub(in crate::tui) fn token_refused() -> String {
     fill(TOKEN_REFUSED, &[("path", &file)])
 }
 
-/// Whether `error` is `call`'s answer from a host that refuses this user's token.
-pub fn is_token_refused(error: &str) -> bool {
-    TOKEN_REFUSED.split_once('{').is_some_and(|(start, _)| error.starts_with(start))
+/// Whether `call` failed with `error` because the port is somebody else's: another user's program has it, or a host that
+/// refuses this user's token.
+pub fn is_port_taken(error: &str) -> bool {
+    error == ANOTHER_USERS || TOKEN_REFUSED.split_once('{').is_some_and(|(start, _)| error.starts_with(start))
 }
 
 /// How long a command keeps trying while the host can't be reached (it is restarting, say).
@@ -56,8 +60,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 #[derive(Clone)]
 pub struct Client {
     base: Arc<str>,
-    /// `None`: this computer's token file, read on every use so an install mid-session is picked up.
-    token: Option<Arc<str>>,
+    /// The key given for `base`. `None`: this computer's, read on every use so an install mid-session is picked up.
+    given: Option<Key>,
     /// Highest rev seen; the stream reconnects from here (0 = full catch-up).
     pub rev: Arc<AtomicI64>,
     /// A test's host, asked in place of one over the network.
@@ -73,7 +77,7 @@ impl Client {
     pub fn new(base: &str, token: Option<&str>) -> Self {
         Self {
             base: base.trim_end_matches('/').into(),
-            token: token.map(Into::into),
+            given: token.map(Key::given),
             rev: Arc::default(),
             #[cfg(test)]
             played: None,
@@ -85,14 +89,8 @@ impl Client {
         Self { played: Some(Arc::new(host)), ..Self::new("", None) }
     }
 
-    pub fn token(&self) -> Option<String> {
-        match &self.token {
-            Some(t) => Some(t.to_string()),
-            None => std::fs::read_to_string(crate::service::data_dir().join("token"))
-                .ok()
-                .map(|t| t.trim().to_owned())
-                .filter(|t| !t.is_empty()),
-        }
+    fn key(&self) -> Option<Key> {
+        self.given.clone().or_else(Key::own)
     }
 
     pub async fn call(&self, method: &str, body: &Value) -> Result<Value, String> {
@@ -107,33 +105,37 @@ impl Client {
         } else {
             body
         };
-        let token = self.token().ok_or(NOT_INSTALLED)?;
+        let key = match &self.given {
+            Some(key) => key.clone(),
+            None => Key::own_for(&self.base).await.map_err(|e| match e {
+                Unreached::NotYours(_) => ANOTHER_USERS,
+                _ => NOT_INSTALLED,
+            })?,
+        };
         let started = std::time::Instant::now();
         let res = loop {
-            let sent = crate::http()
+            let call = crate::http()
                 .post(format!("{}/api/{method}", self.base))
-                .bearer_auth(&token)
                 .json(body)
-                .timeout(Duration::from_secs(if SLOW.contains(&method) { 11 * 60 } else { 60 }))
-                .send()
-                .await;
-            match sent {
+                .timeout(Duration::from_secs(if SLOW.contains(&method) { 11 * 60 } else { 60 }));
+            match key.send(call).await {
                 Ok(res) => break res,
                 // Nothing was sent, so any command is safe to repeat while the host comes back.
                 // `hello` is the probe that says why it can't be reached, so it answers at once.
-                Err(e) if e.is_connect() && method != "hello" && started.elapsed() < PATIENCE => {
+                Err(Unreached::NotListening(_)) if method != "hello" && started.elapsed() < PATIENCE => {
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
-                Err(e) if e.is_timeout() => {
+                Err(Unreached::TimedOut) => {
                     return Err("The computer didn't respond in time. Check the result before retrying.".to_owned());
                 }
+                Err(Unreached::NotYours(_)) if self.given.is_none() => return Err(ANOTHER_USERS.to_owned()),
                 Err(_) => {
                     return Err(fill(&tr("Can't reach {address}."), &[("address", &self.base)]));
                 }
             }
         };
         let status = res.status();
-        if status == reqwest::StatusCode::UNAUTHORIZED && self.token.is_none() {
+        if status == reqwest::StatusCode::UNAUTHORIZED && self.given.is_none() {
             return Err(token_refused());
         }
         let ok = status.is_success();
@@ -145,15 +147,14 @@ impl Client {
     /// from a thread and runtime of its own, since the panicking thread may be driving this one.
     pub fn report_panic(&self, info: &std::panic::PanicHookInfo<'_>) {
         use crate::analytics::errors::{Process, Report};
-        let (Some(token), Ok(body)) = (self.token(), serde_json::to_value(Report::panic(info, Process::Tui))) else {
+        let (Some(key), Ok(body)) = (self.key(), serde_json::to_value(Report::panic(info, Process::Tui))) else {
             return;
         };
         let url = format!("{}/api/reportError", self.base);
         let _ = std::thread::spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-            let sent =
-                reqwest::Client::new().post(url).bearer_auth(token).json(&body).timeout(Duration::from_secs(3)).send();
-            let _ = rt.block_on(sent);
+            let call = reqwest::Client::new().post(url).json(&body).timeout(Duration::from_secs(3));
+            let _ = rt.block_on(key.send_apart(call));
         })
         .join();
     }
@@ -232,9 +233,9 @@ impl Client {
         });
         let c = self.clone();
         tokio::spawn(async move {
-            let Some(token) = c.token() else { return };
-            let res = crate::http().get(format!("{}/term/{id}", c.base)).bearer_auth(token).send().await;
-            let Ok(res) = res.and_then(reqwest::Response::error_for_status) else {
+            let Some(key) = c.key() else { return };
+            let res = key.send(crate::http().get(format!("{}/term/{id}", c.base))).await;
+            let Some(res) = res.ok().filter(|res| res.status().is_success()) else {
                 let _ = tx.send(Msg::Term(id, json!({"type": "exit", "code": -1})));
                 return;
             };
@@ -290,8 +291,8 @@ impl Client {
             loop {
                 let since = c.rev.load(Ordering::Relaxed);
                 let url = format!("{}/events?since={since}&client=tui", c.base);
-                if let Some(token) = c.token()
-                    && let Ok(res) = crate::http().get(url).bearer_auth(token).send().await
+                if let Some(key) = c.key()
+                    && let Ok(res) = key.send(crate::http().get(url)).await
                     && res.status().is_success()
                 {
                     if tx.send(Msg::Online(true)).is_err() || tx.send(Msg::Connected { since }).is_err() {
@@ -436,7 +437,7 @@ mod tests {
             std::fs::write(dir.join("token"), "not-the-hosts").unwrap();
         }
         let from_file = super::Client::new(&base, None).call("hello", &serde_json::json!({})).await.unwrap_err();
-        assert!(super::is_token_refused(&from_file), "{from_file}");
+        assert!(super::is_port_taken(&from_file), "{from_file}");
         assert!(from_file.contains("--port"), "{from_file}");
         // A token given on the command line keeps the host's own answer.
         let given = super::Client::new(&base, Some("t")).call("hello", &serde_json::json!({})).await;

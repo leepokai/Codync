@@ -11,17 +11,20 @@ public struct NewThreadChoice: Codable, Hashable, Sendable {
     /// With a bot, a folder on another computer in place of one here.
     public var remote: RemoteFolder?
     public var place: ThreadPlace?
-    /// With a bot, the model picked, on the agent and login its threads started on then. Without one the computer keeps it (`lastPlainThread`).
+    /// The model picked: with a bot, on the agent and login its threads started on then; without one, with its agent and login.
     public var model: ThreadPick?
+    /// Without a bot, the mode it works in once a `model` was picked; nil: the agent's Auto mode.
+    public var approval: ThreadSetup.Approval?
 
     public init(computerId: ComputerID, botId: String? = nil, cwd: String? = nil, remote: RemoteFolder? = nil, place: ThreadPlace? = nil,
-                model: ThreadPick? = nil) {
+                model: ThreadPick? = nil, approval: ThreadSetup.Approval? = nil) {
         self.computerId = computerId
         self.botId = botId
         self.cwd = cwd
         self.remote = remote
         self.place = place
         self.model = model
+        self.approval = approval
     }
 
     /// What the page opens with: `last`'s while its bot, or without one its computer, is among those that can start a thread;
@@ -33,6 +36,30 @@ public struct NewThreadChoice: Codable, Hashable, Sendable {
     }
 
     public func isWith(_ bot: BotReference) -> Bool { bot.computerId == computerId && bot.botId == botId }
+
+    /// What the next one starts from: without a bot the computer keeps what it ran on (`lastPlainThread`).
+    public var forNext: NewThreadChoice {
+        var next = self
+        if botId == nil { (next.model, next.approval) = (nil, nil) }
+        return next
+    }
+}
+
+/// A new thread without a bot, as its page has it. `last`: what the last one on that computer ran on (`lastPlainThread`).
+public extension NewThreadChoice {
+    /// What it runs on: what was picked, else what the last one did, else `first`.
+    func plainPick(last: ThreadSetup?, first: ThreadPick) -> ThreadPick { model ?? last.flatMap(ThreadPick.init(last:)) ?? first }
+
+    /// Its mode, which goes with the agent; nil: that one's Auto mode.
+    func plainApproval(last: ThreadSetup?) -> ThreadSetup.Approval? {
+        model == nil ? last.flatMap { ThreadPick(last: $0) == nil ? nil : $0.approval } : approval
+    }
+
+    func choosing(_ pick: ThreadPick, approval: ThreadSetup.Approval?) -> NewThreadChoice {
+        var next = self
+        (next.model, next.approval) = (pick, approval)
+        return next
+    }
 }
 
 /// A new thread with this bot, as its page has it.

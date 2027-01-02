@@ -194,6 +194,19 @@ private func task(_ id: String, _ status: String = "done", thread: Bool = true, 
         #expect(phone.accounts.newThread == nil, "without a word it starts over")
     }
 
+    @Test func theAgentModelAndModePickedWithoutABotStayWithTheWordsToo() async throws {
+        let phone = Phone()
+        defer { phone.close() }
+        await phone.connect(task("t1"))
+        let gpt = ThreadPick(login: AgentLogin(backend: "codex", loginProfile: "work"), model: ThreadSetup.Model(id: "gpt-5", options: ["effort": "high"]))
+        let plan = ThreadSetup.Approval(mode: "plan")
+        phone.accounts.startThread()
+        phone.accounts.newThread = NewThreadChoice(computerId: phone.computer.id).choosing(gpt, approval: plan)
+        phone.store.setComposerDraft("Fix the login", for: BotStore.newThreadDraft)
+        phone.relaunch()
+        #expect(phone.accounts.newThread?.model == gpt && phone.accounts.newThread?.approval == plan)
+    }
+
     @Test func aThreadDroppedOrItsBotOrComputerRemovedLeavesTheTab() async throws {
         let phone = Phone()
         defer { phone.close() }

@@ -82,7 +82,7 @@ public extension AccountStore {
         let (botId, taskId) = try await store.startThread(botId: choice.botId, text: text, setup: setup)
         // Words typed since are for the next one.
         store.clearComposerDraft(BotStore.newThreadDraft, sent: text)
-        (lastNewThread, newThread) = (choice, nil)
+        (lastNewThread, newThread) = (choice.forNext, nil)
         let began = ThreadReference(computerId: store.computer.id, botId: botId, name: .task(taskId))
         // The place is its own from now on: left meanwhile, the tab comes back to it.
         if shownThread == nil { (startsThread, lastThread, thread) = (true, began, nil) }

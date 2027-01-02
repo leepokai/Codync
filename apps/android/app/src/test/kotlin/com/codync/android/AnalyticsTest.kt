@@ -108,6 +108,10 @@ class AnalyticsTest {
         assertEquals("more_searched", AnalyticsEvent.MoreSearched(MoreSearch.Skill).name)
         assertEquals("""{"outcome":"skill"}""", json(AnalyticsEvent.MoreSearched(MoreSearch.Skill)))
         assertEquals("""{"outcome":"failed","error":"unreachable"}""", json(AnalyticsEvent.MoreSearched(MoreSearch.Failed, MoreSearchError.Unreachable)))
+        assertEquals("group_placed", AnalyticsEvent.GroupPlaced(GroupPlacement.Made(chosen = true), computers = 2).name)
+        assertEquals("""{"outcome":"made","chosen":true,"computers":2}""", json(AnalyticsEvent.GroupPlaced(GroupPlacement.Made(chosen = true), computers = 2)))
+        assertEquals("""{"outcome":"blocked","why":"account","computers":3}""",
+            json(AnalyticsEvent.GroupPlaced(GroupPlacement.Blocked(GroupBarrier.Account), computers = 3)))
         assertEquals("connector_connect_tapped", AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.Setup).name)
         assertEquals("""{"from":"extensions","step":"sign_in"}""", json(AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.SignIn)))
         assertEquals("connector_connect_finished", AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Chat, ConnectOutcome.Connected).name)

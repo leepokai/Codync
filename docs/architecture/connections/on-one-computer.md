@@ -5,7 +5,7 @@ description: Read before you call the host from a program on its own computer, o
 
 What programs on the host's own computer (commands, bots' tool servers, the terminal UI, the desktop app, SSH tunnels) go by. Phones and other computers come in through the encrypted channel, which asks none of this ([connections and accounts](../connections.md)).
 
-Several people may use one computer, each with a host of their own, so a host may hear from another user's program. When a call brings a token it knows, the host asks the system whose program holds the other end of the connection (`api::Peer`, once per connection). It answers its own user's programs and the system's; any other hears `403`, "this host answers only the programs its own user runs…" (`local_token_rejected`, `reason` `user`).
+Several people may use one computer, each with a host of their own, so a host may hear from another user's program. When a call brings a token it knows, the host asks the system whose program holds the other end of the connection (`api::Peer`, once per connection). It answers its own user's programs and the system's; any other hears `403`, "This host answers only the programs its own user runs…" (`local_token_rejected`, `reason` `user`).
 
 ## The question
 

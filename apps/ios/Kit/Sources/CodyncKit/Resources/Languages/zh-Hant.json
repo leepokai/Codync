@@ -1713,6 +1713,7 @@
   "Couldn't restore drafts: {error}": "無法還原草稿：{error}",
   "The Codync host isn't set up on this computer yet.": "這台電腦還沒有設定 Codync Host。",
   "The Codync host on this port isn't yours: it refuses your token ({path}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "這個連接埠上的 Codync Host 不是你的：它拒絕你的權杖（{path}），所以屬於另一位使用者或另一份安裝。請用 `codync-host install --port <port>` 在空閒的連接埠啟動自己的，再執行 `codync-host tui --port <port>`。",
+  "This host answers only the programs its own user runs. Run this as that user, without sudo.": "這個 Host 只回應它自己的使用者執行的程式。請用那位使用者執行，不要加 sudo。",
   "{path} isn't a private folder.": "{path} 不是只有你能存取的資料夾。",
   "Opened {title} in the browser": "已在瀏覽器中開啟 {title}",
   "Couldn't open the browser.": "無法開啟瀏覽器。",

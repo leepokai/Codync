@@ -143,8 +143,7 @@ fn unauthorized() -> ApiError {
 }
 
 /// What another user's program hears.
-const OTHER_USER: &str =
-    "this host answers only the programs its own user runs: run this as that user, and without sudo";
+const OTHER_USER: &str = "This host answers only the programs its own user runs. Run this as that user, without sudo.";
 
 struct ApiError(StatusCode, String);
 
@@ -409,6 +408,25 @@ mod tests {
             assert_eq!(status(method, json!({})), Some(StatusCode::FORBIDDEN), "{method}");
         }
         assert_eq!(status("manageCall", json!({"name": "list_team"})), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_program_turned_away_is_counted_once_for_each_reason() {
+        let (hub, dir) = temp_hub();
+        // Nobody is at its other end, so it isn't this user's.
+        let caller = Peer::at("127.0.0.1:50000");
+        let status = async |token: &str| {
+            let headers = HeaderMap::from_iter([("authorization".parse().unwrap(), token.parse().unwrap())]);
+            authorized(&hub, &headers, &caller).await.err().map(|refused| refused.0)
+        };
+        for _ in 0..2 {
+            assert_eq!(status("Bearer test").await, Some(StatusCode::FORBIDDEN), "this host's token");
+            assert_eq!(status("Bearer another").await, Some(StatusCode::UNAUTHORIZED));
+        }
+        let counted = hub.analytics.take_events().into_iter().filter(|event| event["event"] == "local_token_rejected");
+        let reasons: Vec<_> = counted.map(|event| event["properties"]["reason"].clone()).collect();
+        assert_eq!(reasons, ["user", "token"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

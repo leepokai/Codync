@@ -922,7 +922,7 @@ const compactCommand = {
 // What a summary keeps, as Codync words it in every opening and sends with a compaction (`chat::context::keep_list`).
 const KEEPS = /When your context is summarized:\n(?:- [^\n]+\n?)+/u;
 const keeps = (text) => KEEPS.exec(text)?.[0].trim();
-// What a project says of its own summaries: Claude Code reads it in CLAUDE.md, Codex as `compact_prompt`.
+// What a project says of its own summaries, in its CLAUDE.md or AGENTS.md, and to Codex as `compact_prompt` too.
 const OWN_SUMMARY = "UPSTREAM-OWN-SUMMARY: end with the word kiwi";
 // The requests for a summary since a compaction was asked for: the message that asks, and all that comes before it.
 const summaryAsks = [];
@@ -965,28 +965,31 @@ const summaryPrompt = {
     const whole = ({ asked, opened }) => {
       if (keeps(asked) !== opened) throw new Error(`the prompt says of what a summary keeps only: ${asked.slice(-1500)}`);
     };
+    const said = (bot) => put(bot.cwd, t.backend === "codex" ? "AGENTS.md" : "CLAUDE.md", `# Compact instructions\n\n${OWN_SUMMARY}\n`);
+    const holds = (how, { before }) => {
+      if (!before.includes(OWN_SUMMARY)) throw new Error(`${how} doesn't hold the project's own instructions`);
+    };
     if (t.backend === "codex") {
-      const plain = await ask({}, () => {}, command);
+      const plain = await ask({}, said, command);
       whole(plain);
+      holds("/compact", plain);
       if (!/summary of this conversation/u.test(plain.asked.split(plain.opened)[0])) throw new Error(`nothing asks for a summary: ${plain.asked.slice(0, 600)}`);
       const own = await ask({}, (bot) => {
         put(bot.cwd, ".codex/config.toml", `compact_prompt = ${JSON.stringify(OWN_SUMMARY)}\n`);
         appendFileSync(path.join(t.home, ".codex/config.toml"), `\n[projects.${JSON.stringify(bot.cwd)}]\ntrust_level = "trusted"\n`);
       }, command);
       if (own.asked !== `${OWN_SUMMARY}\n\n${own.opened}`) throw new Error(`the project's own prompt isn't the one before what a summary keeps: ${own.asked.slice(0, 600)}`);
-      return "asked for a summary, the project's own way where it has one, with all it keeps";
+      return "asked for a summary with all it keeps and the project's own instructions, the project's own way where it has one";
     }
-    const said = (bot) => put(bot.cwd, "CLAUDE.md", `# Compact instructions\n\n${OWN_SUMMARY}\n`);
     const typed = await ask({}, said, command);
     whole(typed);
+    holds("/compact", typed);
     // Past this size Claude Code compacts by itself, before the turn's next request: all but the newest messages.
     const itself = await ask({ mode: "bypassPermissions", compaction: 100_000 }, said, async (bot) => {
       await hello(bot);
       completed(await t.send(bot.id, `${mark}-FULL: run the command`).done);
     });
-    for (const [how, { before }] of Object.entries({ "/compact": typed, "its own compaction": itself })) {
-      if (!before.includes(OWN_SUMMARY)) throw new Error(`${how} doesn't hold the project's own instructions`);
-    }
+    holds("its own compaction", itself);
     return "/compact and its own compaction hold all a summary keeps and the project's own instructions";
   },
 };

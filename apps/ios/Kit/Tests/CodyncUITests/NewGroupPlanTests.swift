@@ -103,7 +103,7 @@ import UIKit
             var row: CGRect?
             #expect(await until(10) {
                 window.layoutIfNeeded()
-                guard let list = window.firstList, list.numberOfSections == 4, list.numberOfItems(inSection: 3) == 4 else { return false }
+                guard let list = window.first(UICollectionView.self), list.numberOfSections == 4, list.numberOfItems(inSection: 3) == 4 else { return false }
                 row = list.layoutAttributesForItem(at: IndexPath(item: 3, section: 3))?.frame
                 return (row?.minY ?? 0) > 0
             })
@@ -133,7 +133,7 @@ import UIKit
             var top: CGFloat?
             #expect(await until(10) {
                 window.layoutIfNeeded()
-                top = window.firstList?.layoutAttributesForItem(at: IndexPath(item: 0, section: 1))?.frame.minY
+                top = window.first(UICollectionView.self)?.layoutAttributesForItem(at: IndexPath(item: 0, section: 1))?.frame.minY
                 return (top ?? 0) > 0
             })
             return top
@@ -171,13 +171,9 @@ import UIKit
         #expect(await until(10) {
             window.layoutIfNeeded()
             let notes = UICollectionView.elementKindSectionFooter
-            guard let list = window.firstList, list.numberOfSections == 2,
+            guard let list = window.first(UICollectionView.self), list.numberOfSections == 2,
                   let why = list.layoutAttributesForSupplementaryElement(ofKind: notes, at: IndexPath(item: 0, section: 1))?.frame else { return false }
             return why.height > 0 && list.bounds.contains(CGPoint(x: why.midX, y: why.minY + 40))
         })
     }
-}
-
-private extension UIView {
-    var firstList: UICollectionView? { self as? UICollectionView ?? subviews.lazy.compactMap(\.firstList).first }
 }

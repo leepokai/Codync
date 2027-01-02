@@ -120,8 +120,8 @@ export function DropdownMenu({ items, children, className, style, title, disable
 /** Picks one value: the current choice in a pill with a chevron, opening a Codync menu. */
 export function ChoicePicker<T extends string | number>({ selection, options, onChange, fill, fits = false, verbatim = false }: {
   selection: T
-  /** `leading`: a picture before the label, in the menu and on the picker (an agent's logo). `disabled`: not to be
-   * picked now, the `detail` saying why. */
+  /** `leading`: a picture before the label, in the menu and on the picker (an agent's logo). `disabled`: listed,
+   * but not to be picked now. */
   options: { id: T; label: string; detail?: string; leading?: ReactNode; disabled?: boolean }[]
   onChange: (id: T) => void
   fill?: string

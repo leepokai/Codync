@@ -51,12 +51,17 @@ public struct NewGroupView: View {
         }
         .background(Palette.background)
         .task(id: plan.offer.asks) {
-            for store in stores where plan.offer.asks.contains(store.computer.id) { asked[store.computer.id] = await store.groupCandidates() }
+            // All at once: a computer that is slow to answer holds no other back.
+            await withDiscardingTaskGroup { group in
+                for store in stores where plan.offer.asks.contains(store.computer.id) { group.addTask { await ask(store) } }
+            }
         }
         .onChange(of: plan.barriers, initial: true) { _, barriers in
             for barrier in barriers where counted.insert(barrier).inserted { capture(.blocked(barrier), plan) }
         }
     }
+
+    private func ask(_ store: BotStore) async { asked[store.computer.id] = await store.groupCandidates() }
 
     private func toggle(_ bot: NewGroupOffer.Choice.ID) {
         Motion.animate {

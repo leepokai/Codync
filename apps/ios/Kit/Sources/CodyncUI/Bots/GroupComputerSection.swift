@@ -69,7 +69,8 @@ struct GroupComputerSection: View {
     }
 
     private static func connect(_ computer: String, orChoose: Bool) -> String {
-        L10n.fill(L10n.tr(orChoose ? "Connect {computer} to create the group, or choose another computer." : "Connect {computer} to create the group."), ["computer": computer])
+        guard orChoose else { return GroupHomes.Bar.away(computer: computer).words }
+        return L10n.fill(L10n.tr("Connect {computer} to create the group, or choose another computer."), ["computer": computer])
     }
 }
 

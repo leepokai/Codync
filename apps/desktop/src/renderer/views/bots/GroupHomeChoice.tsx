@@ -23,7 +23,7 @@ export function GroupHomeNote({ offer, home }: { offer: NewGroupOffer; home: Gro
   const tr = useTr()
   const works = (computer: string) => fill(tr('The group works only while {computer} is on and awake.'), { computer })
   const connect = (computer: string, others: boolean) =>
-    fill(tr(others ? 'Connect {computer} to create the group, or choose another computer.' : 'Connect {computer} to create the group.'), { computer })
+    others ? fill(tr('Connect {computer} to create the group, or choose another computer.'), { computer }) : barWords({ kind: 'away', computer }, tr)
   const { computer, options, bar } = home
   const shown = computer ? (computer.live ? works(computer.name) : connect(computer.name, options.some((one) => one.live))) : bar && barWords(bar, tr)
 

@@ -39,11 +39,18 @@ export class NewGroupPlan {
   /** The bots of the computer it is made on, and the others by the address that one knows them by. */
   get members(): Required<Pick<GroupDraft, 'members' | 'remoteMembers'>> {
     const { computer } = this.home
-    const picks = computer ? this.choices.map((choice) => choice.pick) : []
+    if (!computer) return { members: [], remoteMembers: [] }
+    const picks = this.choices.map((choice) => choice.pick)
     return {
-      members: picks.filter((pick) => pick.computer === computer?.id).map((pick) => pick.bot),
-      remoteMembers: picks.flatMap((pick) => (pick.computer === computer!.id ? [] : (this.offer.homes.address(pick, computer!) ?? []))).map((id) => ({ id })),
+      members: picks.filter((pick) => pick.computer === computer.id).map((pick) => pick.bot),
+      remoteMembers: picks.filter((pick) => pick.computer !== computer.id).flatMap((pick) => this.offer.homes.address(pick, computer) ?? []).map((id) => ({ id })),
     }
+  }
+
+  /** What there is to say under the bots: why some can't join, each reason once, then what one of another computer needs. */
+  notes(tr: (text: string) => string): string[] {
+    const reasons = new Set([...this.bars.values()].map((bar) => barWords(bar, tr)))
+    return [...reasons, ...(this.members.remoteMembers.length ? [tr('A bot on another computer takes part once you allow it there.')] : [])]
   }
 
   /** What keeps the picked bots from being a group now, or others from joining them. */

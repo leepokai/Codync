@@ -26,7 +26,7 @@ export function NewBotView({ computer }: { computer: ComputerChoice | null }) {
   }, store.connection.kind === 'online')
 
   return (
-    <CreateSheet title="New bot" creation={creation} on={computer ? <OnComputer><ChoicePicker selection={computer.selection} options={computer.options} onChange={computer.onChange} verbatim /></OnComputer> : null}>
+    <CreateSheet title="New bot" creation={creation} on={computer ? <OnComputer><ChoicePicker {...computer} verbatim /></OnComputer> : null}>
       <ScrollPage align="center" gap={20} className="create-body">
         <CharacterAvatar shape={draft.avatarShape} color={draft.avatarColor} size={96} />
         <TextInput

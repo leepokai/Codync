@@ -61,8 +61,6 @@ export function NewGroupView({ stores }: { stores: BotStore[] }) {
     }
   }, home.computer?.live === true)
 
-  const reasons = [...new Set([...plan.bars.values()].map((bar) => barWords(bar, tr)))]
-
   /** A bot to pick, ticked once it is. One that can't be leads to why, which is read out with it. */
   const row = (choice: Choice, { computer }: Place) => {
     const on = picked.includes(choice.id)
@@ -98,7 +96,7 @@ export function NewGroupView({ stores }: { stores: BotStore[] }) {
         <CardSection>
           <GroupNameField name={name} prompt={defaultName || tr('Name your group')} autoFocus onChange={setName} onReturn={creation.submit} />
         </CardSection>
-        <MembersSection ref={notes} notes={plan.members.remoteMembers.length ? [...reasons, tr('A bot on another computer takes part once you allow it there.')] : reasons}>
+        <MembersSection ref={notes} notes={plan.notes(tr)}>
           {shown.length ? null : <Text tone="secondary">{tr(`No bots yet. Create a bot first.`)}</Text>}
           {shown.flatMap((place) => [
             offer.several ? (

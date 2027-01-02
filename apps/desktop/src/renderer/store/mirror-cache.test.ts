@@ -90,8 +90,10 @@ const cacheWithoutEntries = { stamp: 'stamp', hostId: 'host', rev: 8, bots: [], 
 test('the first mirror write drops an oversized cache copy no app can read', async () => {
   const storage = memoryStorage()
   storage.data.set('codync-mirror-local-stale', `not json${'x'.repeat(2_000_000)}`)
+  storage.data.set('codync-mirror-local-shape', JSON.stringify({ unexpected: 'x'.repeat(2_000_000) }))
   assert.equal(await writeOutcome(storage, 'codync-mirror-local-test', cacheWithoutEntries, new Map(), new Map()), 'saved')
   assert.equal(storage.data.has('codync-mirror-local-stale'), false)
+  assert.equal(storage.data.has('codync-mirror-local-shape'), false)
 })
 
 test('the first mirror write bounds an oversized cache no active computer saves anymore', async () => {

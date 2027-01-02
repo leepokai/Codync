@@ -21,9 +21,9 @@ succeed, the app reports `mirror_cache_save_failed` once for that computer mirro
 `other`, never message content.
 
 The first mirror write in a renderer also bounds oversized mirror copies already on the device, including one whose
-computer no longer attaches here. An oversized copy that no longer parses as JSON is removed: the app could not read
-it even before bounding. Parseable copies keep their metadata, bots and unsent local messages, and their hosted entries
-are capped by the same rule.
+computer no longer attaches here. An oversized copy that no longer parses as JSON, or no longer has the cache's bot and
+entry arrays, is removed: the app could not read it even before bounding. Readable copies keep their metadata, bots and
+unsent local messages, and their hosted entries are capped by the same rule.
 
 `historyBots` records bots whose cached entries were cut off before the beginning of host history. It lets relaunched
 sessions keep paging older history even when none of that bot's entries fit in the cache. Taking over or resetting a

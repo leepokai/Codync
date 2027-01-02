@@ -37,7 +37,10 @@ function boundExistingMirrorCaches(storage: MirrorCacheStorage, current: string)
       continue
     }
     const record = cache as { bots?: unknown; entries?: unknown }
-    if (!record || typeof record !== 'object' || !Array.isArray(record.bots) || !Array.isArray(record.entries)) continue
+    if (!record || typeof record !== 'object' || !Array.isArray(record.bots) || !Array.isArray(record.entries)) {
+      storage.removeItem(key)
+      continue
+    }
     try {
       const cachedBots = record.bots as Bot[]
       const cachedEntries = record.entries as Entry[]

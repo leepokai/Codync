@@ -74,6 +74,16 @@ On a minimal Linux system or container the host needs the system's certificates:
 
 Each user of a computer has a Codync host of their own, and it answers only the programs that user runs. Run the command as the user whose host it is, without `sudo`. Over SSH, sign in as that user. If you do, and you come through an SSH tunnel to a Mac, turn Tailscale SSH off there and use macOS's own SSH server. See [SSH computers in the desktop app](/docs/remote-access#ssh-computers-in-the-desktop-app).
 
+## "Port 19222 is taken by another program"
+
+A command says this, with "it belongs to another user", when something you didn't start has the port: another user's Codync, or a program the system runs. Each user of a computer needs a port of their own for Codync. As your own user, install yours on a free one:
+
+```sh
+codync-host install --port 19223
+```
+
+After that your commands find it by themselves. See [Install](/docs/linux-servers#install).
+
 ## Remote screen or computer use doesn't work
 
 - **"Codync Screen is not running"** in the desktop app: on that computer, open Codync → **Settings → Computer access** and set it up again. See [Set up computer access](/docs/computer-use#set-up-computer-access).

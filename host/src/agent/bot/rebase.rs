@@ -7,7 +7,8 @@
 //! with Codync's recap instead. Every compaction Codync starts is one: the user's own (`/compact`), the *Summarize
 //! long chats* threshold's, and the one condition's ([`Actor::check_rebase`]), checked on every input that can
 //! change it. Where the agent still runs work, which the stop would end, the condition's is a compaction in place
-//! instead (`in_place`).
+//! instead (`in_place`). What changed brings none by itself: once the cache is gone, the next turn reopens the session
+//! with it (`Actor::takes_changes`).
 
 use super::{Actor, Adapter, Done, FreeRestart, Queued};
 use crate::analytics::{self, IdleBy, RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia};
@@ -16,7 +17,7 @@ use crate::prompt::PatchKind;
 use crate::store::{Lane, now_ms};
 use codync_agent::events::CompactionState;
 use codync_mem::cache_ttl::CacheTtl;
-use codync_mem::compaction::{self as rules, Cache, Conversation, Idle, When};
+use codync_mem::compaction::{self as rules, Cache, Conversation, Due, Idle, When};
 use tokio::sync::mpsc;
 
 /// A rebase decided on: what started it, the cache it runs on, and what it folds in (read as it starts).
@@ -98,13 +99,14 @@ impl Actor {
 
     /// The rebase condition ([the
     /// rule](../../../../docs/architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition)): the bot at
-    /// rest, *Compact while idle* on and not already tried on these inputs, and either the conversation past its size
-    /// once its time is up, or changes to fold and the cache about to expire or gone. When it holds, the rebase goes
-    /// first in the queue (a waiting turn runs behind it) and the attempt is recorded before it starts; when only the
-    /// bot's work holds it, `rebase` says so once. One due for its size that only work the agent runs holds is a
-    /// compaction in place, right away. A rollover that is due goes first: its new session is rendered fresh. Nobody
-    /// asked for one that comes with time alone (`IdleTick`, `Wake`), so a test's host starts none
-    /// (`Hub::built_in_schedules`). Whether it queued one, or began one in place.
+    /// rest, *Compact while idle* on and not already tried on these inputs, and the conversation past its size once its
+    /// time is up. A change to the bot brings none, but the few its agent's next start can't bring either
+    /// ([`Self::only_rebased`]), once the cache is about to expire or gone. When it holds, the rebase goes first in the
+    /// queue (a waiting turn runs behind it) and the attempt is recorded before it starts; when only the bot's work
+    /// holds it, or too little new since the last compaction, `rebase` says so once. One due for its size that only work
+    /// the agent runs holds is a compaction in place, right away. A rollover that is due goes first: its new session is
+    /// rendered fresh. Nobody asked for one that comes with time alone (`IdleTick`, `Wake`), so a test's host starts
+    /// none (`Hub::built_in_schedules`). Whether it queued one, or began one in place.
     pub(super) async fn check_rebase(&mut self, cause: RebaseCause) -> bool {
         if matches!(cause, RebaseCause::IdleTick | RebaseCause::Wake) && !self.hub.built_in_schedules() {
             return false;
@@ -120,26 +122,34 @@ impl Actor {
             return false;
         }
         let (mut c, idle, now) = (self.conversation(&sid), self.idle(), now_ms());
-        let (size, changes) = (idle.due_for_size(&c, cause.returning(), now), idle.due_for_changes(&c, now));
-        if !(size || changes)
+        let (due, changes) = (idle.due_for_size(&c, cause.returning(), now), idle.due_for_changes(&c, now));
+        if (due == Due::No && !changes)
             || handoff::pending(&self.hub.store, &self.cfg.id).is_some()
             || (rules::rollover_due(&c, self.threshold(), &idle, now) && !self.answers_later())
         {
             return false;
         }
-        let patches = if changes { self.waiting_patches(&sid).await } else { Vec::new() };
-        if !size && patches.is_empty() {
+        let patches = if changes { self.only_rebased(&sid).await } else { Vec::new() };
+        if due == Due::No && patches.is_empty() {
             return false;
         }
-        let rebase = Rebase { patches, ..Rebase::due(cause, &c, &idle, size, now) };
-        if let Some(held) = self.rebase_held(cause).await {
+        let (size, little_new) = (due == Due::Yes, due == Due::LittleNew && patches.is_empty());
+        let rebase = Rebase { patches, ..Rebase::due(cause, &c, &idle, size || little_new, now) };
+        let via = if self.compact_command().is_some() { RebaseVia::Compact } else { RebaseVia::Fresh };
+        let held = self.rebase_held(cause).await;
+        if little_new {
+            if held.is_none() {
+                self.report_little_new(&sid, &rebase, via);
+            }
+            return false;
+        }
+        if let Some(held) = held {
             if held == RebaseHeld::Background && size && self.compacts_in_place(&sid) {
                 // Its patches stay warm: it folds none in.
                 return self.compact_in_place(Rebase { patches: Vec::new(), ..rebase }, &sid).await;
             }
             if !std::mem::replace(&mut c.rebase_held, true) {
                 self.save_conversation(&sid, &c);
-                let via = if self.compact_command().is_some() { RebaseVia::Compact } else { RebaseVia::Fresh };
                 self.report(&rebase, via, RebaseOutcome::Skipped(held));
             }
             return false;
@@ -196,6 +206,17 @@ impl Actor {
         }
     }
 
+    /// The changes waiting for session `sid` that its agent's next start can't bring, so that only a rebase does: every
+    /// one where the running agent can't reopen the session, else its instructions where they are to be rendered anew
+    /// (`Snapshot::stale`), as an agent may hold on to the ones a session opened with until it is compacted.
+    async fn only_rebased(&self, sid: &str) -> Vec<PatchKind> {
+        if !self.reopens() {
+            return self.waiting_patches(sid).await;
+        }
+        let stale = context::load(&self.hub.store, self.cfg.owner(), sid).is_some_and(|snapshot| snapshot.stale);
+        if stale { vec![PatchKind::Instructions] } else { Vec::new() }
+    }
+
     /// The warm patches other than memory's own that wait for session `sid`, read without taking any: its
     /// instructions (paragraphs it predates, or a re-render it waits for), its profile, a memory switch, its computers,
     /// its connectors or a server set that differs from the one it opened with, and settings the agent reads as it
@@ -228,11 +249,12 @@ impl Actor {
         kinds
     }
 
-    /// Whether a change may wait for a rebase of this session, the one answer every one that would reads
-    /// (`tools_change`, a warm reopen's servers): one can run here at all ([`Self::folds`]), and its cache ends soon
-    /// enough to wait for (`Idle::folds_changes`). Anywhere else a change applies now.
-    pub(super) fn can_rebase(&self) -> bool {
-        self.folds() && self.idle().folds_changes()
+    /// Whether a change may wait for the cache of this session to go, the one answer every one that would reads
+    /// (`tools_change`, a warm reopen's servers): it comes in then, as the agent reopens the session or, where it can't,
+    /// with a rebase ([`Self::folds`]), and that is soon enough to wait for (`Idle::changes_wait`). Anywhere else a
+    /// change applies now.
+    pub(super) fn changes_wait(&self) -> bool {
+        self.folds() && self.idle().changes_wait()
     }
 
     /// Whether the condition can rebase this session: the bot's own chat, and an agent that can reopen its session
@@ -241,12 +263,12 @@ impl Actor {
         self.rebases() && (self.reopens() || self.compact_command().is_none())
     }
 
-    /// Whether a tool given to this chat waits while its session's cache is warm, told as a warm patch meanwhile:
-    /// where a rebase will fold it in, and in a thread or group chat, whose session is append-only
+    /// Whether a tool given to this chat waits while its session's cache is warm, told as a warm patch meanwhile: where
+    /// any change may, and in a thread or group chat, whose session is append-only
     /// (docs/architecture/prompt-format.md#append-only) and takes the tools as they are once its cache is gone. One taken
     /// away never waits.
     pub(super) fn tools_wait(&self) -> bool {
-        self.cfg.is_thread() || self.can_rebase()
+        self.cfg.is_thread() || self.changes_wait()
     }
 
     /// Whether the running agent can reopen its session after it stops (an agent not running is taken to): one that
@@ -402,6 +424,15 @@ impl Actor {
         {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't mark the rebase");
         }
+    }
+
+    /// Session `sid` is past the size at its time, and only too little new since its last compaction leaves it as it
+    /// is: `rebase`, the one that would have run, says so once an absence.
+    pub(super) fn report_little_new(&self, sid: &str, rebase: &Rebase, via: RebaseVia) {
+        let mut c = self.conversation(sid);
+        c.little_new = true;
+        self.save_conversation(sid, &c);
+        self.report(rebase, via, RebaseOutcome::Skipped(RebaseHeld::LittleNew));
     }
 
     pub(super) fn report(&self, rebase: &Rebase, via: RebaseVia, outcome: RebaseOutcome) {

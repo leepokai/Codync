@@ -1,17 +1,18 @@
 //! *Compact while idle*: when a conversation its user left is compacted, and from what size on.
 //!
-//! Two things bring it, each by its own clock. The conversation's size: at the time and from the size the user chose for
-//! the bot, or the recommended ones where they chose none. And the changes waiting to be folded into its opening: by
-//! its cache alone, so a time the user chose never holds a change back.
+//! Its size alone brings it: at the time and from the size the user chose for the bot, or the recommended ones where
+//! they chose none. By the recommended size, one that was compacted already waits for [`LARGE`] tokens of new work. A
+//! change to the bot brings none: it comes in as its agent reopens the session, by the cache alone
+//! ([`CacheTtl::lets_changes_in`]).
 
-use super::{Conversation, HOUR_MS, MINUTE_MS, Threshold};
+use super::{Conversation, HOUR_MS, LARGE, MINUTE_MS, Threshold};
 use crate::cache_ttl::CacheTtl;
 
 /// How long before its cache may expire a conversation is compacted.
 const BEFORE_EXPIRY_MS: i64 = 5 * MINUTE_MS;
 /// A cache kept less than this expires before compacting ahead of it pays off.
 const WORTH_COMPACTING_MS: i64 = 30 * MINUTE_MS;
-/// The longest a cache puts off a compaction, or a change that waits for one: a longer one is read as this.
+/// The longest a cache puts off a compaction, or a change that waits for it to go: a longer one is read as this.
 const LONGEST_WAIT_MS: i64 = HOUR_MS;
 
 /// The bot's switch, with the time and the size its user chose; none is the recommended one.
@@ -70,6 +71,17 @@ impl When {
     }
 }
 
+/// What its size says of compacting a conversation now ([`Idle::due_for_size`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Due {
+    /// Its time hasn't come, or it is short of the size.
+    No,
+    /// Its time has come, but too little was added since the last compaction for another to pay off: that one left
+    /// nearly as much. Said once an absence ([`Conversation::little_new`]).
+    LittleNew,
+    Yes,
+}
+
 /// What decides when one conversation is compacted while idle: the switch with its own time and size, and what is known
 /// of its cache. When the user has it summarized as it grows ([`Threshold`]) has no say: that is for a conversation in
 /// use, whose cache makes a long one cheap to carry on with, and one left until its cache goes is paid for whole again.
@@ -103,33 +115,55 @@ impl Idle {
         self.compaction.after().map_or_else(|| When::recommended(self.ttl), When::Idle)
     }
 
-    /// The context use in a window of `window` tokens (0: not known yet) from which it is compacted: the user's size,
-    /// else the recommended one.
-    fn size(&self, window: u64) -> u64 {
-        self.compaction.size().map_or(self.pays_from, |own| Threshold::held(own, window))
-    }
-
-    /// Whether `c` is compacted for its size alone now. `returning`: its user is back, their message waiting for this.
-    pub fn due_for_size(&self, c: &Conversation, returning: bool, now: i64) -> bool {
-        let Some(away) = self.away(c, now) else { return false };
+    /// What `c`'s size says of compacting it now: the one answer for a chat its user left and for a thread that waits for
+    /// its own work. `returning`: its user is back, their message waiting for this. At the recommended time, one whose
+    /// cache is surely gone by now (the computer slept, the bot was busy) isn't made up for: the summary would read all
+    /// of it at full price.
+    pub fn due_for_size(&self, c: &Conversation, returning: bool, now: i64) -> Due {
+        let Some(away) = self.away(c, now) else { return Due::No };
         let time_is_up = match self.when() {
-            When::Idle(after) => away >= after,
+            When::Idle(after) => away >= after && (self.own_time() || !self.ttl.cold(away)),
             When::Return(after) => returning && away >= after,
             When::Unknown => false,
         };
-        time_is_up && self.large(c, now)
+        match self.by_size(c, now) {
+            _ if !time_is_up => Due::No,
+            Due::LittleNew if c.little_new => Due::No,
+            due => due,
+        }
     }
 
-    /// Whether `c` is compacted now if changes wait to be folded into its opening: at the recommended time whatever the
-    /// user chose, in the last minutes of its cache or once that is surely gone, back or not.
+    /// What `c`'s size says whatever the time. A size of the user's own is followed as they chose it, and can be less
+    /// than a compaction leaves: what the last one left is measured against what is in use now (the loop guard). By the
+    /// recommended one, a compacted conversation waits for [`LARGE`] more than that one left, whoever ran it: the second
+    /// frees as much as the first then, and work kept by one summary isn't summarized again for nothing.
+    fn by_size(&self, c: &Conversation, now: i64) -> Due {
+        if let Some(own) = self.compaction.size() {
+            let due = c.used >= Threshold::held(own, c.size) && c.thrashing(c.used, now).is_none();
+            return if due { Due::Yes } else { Due::No };
+        }
+        match c.after {
+            _ if c.used < self.pays_from => Due::No,
+            Some(left) if c.used < left + LARGE => Due::LittleNew,
+            _ => Due::Yes,
+        }
+    }
+
+    /// Whether `c`'s size alone brings its compaction, once its time has come.
+    pub fn large(&self, c: &Conversation, now: i64) -> bool {
+        self.by_size(c, now) == Due::Yes
+    }
+
+    /// Whether `c` is compacted now for changes its agent can't take as it next starts: at the recommended time whatever
+    /// the user chose, in the last minutes of its cache or once that is surely gone, back or not.
     pub fn due_for_changes(&self, c: &Conversation, now: i64) -> bool {
         let Some(after) = self.changes_after() else { return false };
         self.away(c, now).is_some_and(|away| away >= after)
     }
 
-    /// Whether a change may wait for a compaction to fold it in: on, and that comes within the hour. Where it doesn't,
-    /// the change applies now.
-    pub fn folds_changes(&self) -> bool {
+    /// Whether a change may wait for the cache of its conversation to go: on, and that comes within the hour. Where it
+    /// doesn't, the change applies now.
+    pub fn changes_wait(&self) -> bool {
         self.compaction != IdleCompaction::Off && self.changes_after().is_some_and(|after| after <= LONGEST_WAIT_MS)
     }
 
@@ -139,13 +173,6 @@ impl Idle {
             When::Idle(after) | When::Return(after) => Some(after),
             When::Unknown => None,
         }
-    }
-
-    /// Whether `c` is past the size, and compacting it again would help (the loop guard). A size of the user's own can
-    /// be less than a compaction leaves, so what the last one left is measured against what is in use now.
-    pub fn large(&self, c: &Conversation, now: i64) -> bool {
-        let trigger = if self.own_size() { c.used } else { Threshold::early(c.size) };
-        c.used >= self.size(c.size) && c.thrashing(trigger, now).is_none()
     }
 
     /// Whether a cold cache starts `c` over: never where the user chose when it is compacted, which a new conversation
@@ -190,20 +217,51 @@ mod tests {
         Idle { compaction: IdleCompaction::Off, ..idle(ttl) }
     }
 
-    /// Whether `c` is compacted for its size, idle `minutes` with nobody back yet.
-    fn after(idle: &Idle, c: &Conversation, minutes: i64) -> bool {
+    /// What the size of `c` says once it is idle `minutes` with nobody back yet.
+    fn says(idle: &Idle, c: &Conversation, minutes: i64) -> Due {
         idle.due_for_size(c, false, NOW + minutes * MINUTE_MS)
     }
 
+    /// Whether `c` is compacted for its size, idle `minutes` with nobody back yet.
+    fn after(idle: &Idle, c: &Conversation, minutes: i64) -> bool {
+        says(idle, c, minutes) == Due::Yes
+    }
+
+    /// From which minute idle a large conversation is compacted, and from which it isn't any more; none within three
+    /// days is never. `returning`: its user is back.
+    fn minutes(idle: &Idle, returning: bool) -> Option<(i64, Option<i64>)> {
+        let (c, last) = (large(), 3 * 24 * 60);
+        let due = |minute: &i64| idle.due_for_size(&c, returning, NOW + minute * MINUTE_MS) == Due::Yes;
+        let from = (0..=last).find(due)?;
+        Some((from, (from..=last).find(|minute| !due(minute))))
+    }
+
     #[test]
-    fn a_large_conversation_is_compacted_in_the_last_minutes_of_its_cache_or_once_that_was_missed() {
+    fn each_cache_has_its_moment_and_one_surely_gone_is_not_made_up_for() {
+        let between = |warm: i64, cold: Option<i64>| {
+            CacheTtl::between(warm * MINUTE_MS, cold.map(|minutes| minutes * MINUTE_MS), Source::Default)
+        };
+        let day = 24 * 60;
+        // What is known of the cache; with nobody back, the minutes idle between which it is compacted; as they return.
+        let (never, always) = (None, None);
+        let table = [
+            ("an hour", HOUR, Some((55, Some(60))), Some((55, Some(60)))),
+            ("five minutes", FIVE, never, Some((5, always))),
+            ("30 minutes to a day", CODEX, Some((25, Some(day))), Some((25, Some(day)))),
+            ("a day at most", between(5, Some(day)), never, Some((day, always))),
+            ("two hours at least", between(120, None), Some((55, always)), Some((55, always))),
+            ("a day", between(day, Some(day)), Some((55, Some(day))), Some((55, Some(day)))),
+            ("nothing", CacheTtl::unknown(), never, never),
+        ];
+        for (known, ttl, nobody, back) in table {
+            assert_eq!((minutes(&idle(ttl), false), minutes(&idle(ttl), true)), (nobody, back), "{known}");
+        }
+    }
+
+    #[test]
+    fn a_conversation_is_compacted_only_when_large_used_on_and_not_tried_yet() {
         let hour = idle(HOUR);
-        assert_eq!(hour.when(), When::Idle(55 * MINUTE_MS));
-        assert!(!after(&hour, &large(), 54) && after(&hour, &large(), 55));
-        assert!(after(&hour, &large(), 9 * 60), "a computer asleep through it: made up for");
-        let codex = idle(CODEX);
-        assert_eq!(codex.when(), When::Idle(25 * MINUTE_MS), "before its minimum ends");
-        assert!(after(&codex, &large(), 180), "past it, not yet surely gone");
+        assert!(after(&hour, &large(), 56));
         let small = Conversation { used: 60_000, ..large() };
         assert!(!after(&hour, &small, 56), "quick to read again");
         let tried = Conversation { rebase_tried: true, ..large() };
@@ -212,23 +270,44 @@ mod tests {
         assert!(!after(&off(HOUR), &large(), 56), "switched off");
     }
 
-    #[test]
-    fn a_long_cache_is_waited_for_an_hour_at_most() {
-        let day = CacheTtl::between(DAY_MS, Some(DAY_MS), Source::Observed);
-        assert_eq!(idle(day).when(), When::Idle(55 * MINUTE_MS));
+    /// `c` with `left` tokens after a compaction, its host's (`by_host`) or its agent's own, and `used` by now.
+    fn compacted(by_host: bool, left: u64, used: u64) -> Conversation {
+        let mut c = large();
+        c.compacted(by_host, NOW - HOUR_MS);
+        c.usage(left, 1_000_000);
+        c.turn_ended(NOW);
+        c.used = used;
+        c
     }
 
     #[test]
-    fn a_short_cache_is_compacted_as_the_user_comes_back_and_an_unknown_one_never() {
-        let five = idle(FIVE);
-        assert_eq!(five.when(), When::Return(5 * MINUTE_MS));
-        let back = |minutes: i64| five.due_for_size(&large(), true, NOW + minutes * MINUTE_MS);
-        assert!(!back(4), "still cached");
-        assert!(back(5) && !after(&five, &large(), 5), "with its message waiting, not before");
-        assert!(!after(&five, &large(), 24 * 60));
-        let unknown = idle(CacheTtl::unknown());
-        assert_eq!(unknown.when(), When::Unknown);
-        assert!(!unknown.due_for_size(&large(), true, NOW + 30 * DAY_MS), "nothing says it went");
+    fn one_compacted_before_waits_for_as_much_new_work_whoever_ran_it() {
+        let hour = idle(HOUR);
+        for by_host in [true, false] {
+            let at = |left: u64, used: u64| says(&hour, &compacted(by_host, left, used), 56);
+            assert_eq!((at(40_000, 139_999), at(40_000, 140_000)), (Due::LittleNew, Due::Yes), "{by_host}");
+            assert_eq!(at(5_000, 99_000), Due::No, "short of the size itself: {by_host}");
+            assert_eq!((at(130_000, 229_000), at(130_000, 230_000)), (Due::LittleNew, Due::Yes), "{by_host}");
+        }
+        let mut often = compacted(true, 30_000, 130_000);
+        often.host_compactions = vec![NOW - HOUR_MS; 5];
+        assert!(after(&hour, &often, 56), "no count holds it: each had its 100k of new work");
+        let c = compacted(true, 40_000, 120_000);
+        assert_eq!(says(&hour, &c, 54), Due::No, "not before its time");
+        assert_eq!(says(&off(HOUR), &c, 56), Due::No);
+        assert!(!hour.large(&c, NOW) && hour.large(&compacted(true, 40_000, 140_000), NOW));
+    }
+
+    #[test]
+    fn holding_too_little_new_is_said_once_an_absence() {
+        let hour = idle(HOUR);
+        let mut c = compacted(true, 40_000, 120_000);
+        assert_eq!(says(&hour, &c, 56), Due::LittleNew);
+        c.little_new = true;
+        c.new_input();
+        assert_eq!(says(&hour, &c, 57), Due::No, "a message that comes doesn't say it again");
+        c.turn_ended(NOW);
+        assert_eq!(says(&hour, &c, 56), Due::LittleNew, "the next absence does");
     }
 
     #[test]
@@ -236,33 +315,30 @@ mod tests {
         for ttl in [HOUR, FIVE, CODEX, CacheTtl::unknown()] {
             let two_hours = own(ttl, Some(2 * HOUR_MS), None);
             assert_eq!(two_hours.when(), When::Idle(2 * HOUR_MS));
-            assert!(!after(&two_hours, &large(), 119) && after(&two_hours, &large(), 120), "{ttl:?}");
-            assert!(!two_hours.due_for_size(&large(), true, NOW + 90 * MINUTE_MS), "nor as a message comes: {ttl:?}");
-            assert!(two_hours.due_for_size(&large(), true, NOW + 5 * HOUR_MS), "a missed one goes first: {ttl:?}");
+            for returning in [false, true] {
+                assert_eq!(minutes(&two_hours, returning), Some((120, None)), "a missed one is made up for: {ttl:?}");
+            }
+            let c = compacted(true, 40_000, 120_000);
+            assert_eq!(says(&two_hours, &c, 120), Due::LittleNew, "their time, and the recommended size: {ttl:?}");
         }
         assert!(after(&own(HOUR, Some(10 * MINUTE_MS), None), &large(), 10), "sooner than recommended too");
     }
 
     #[test]
     fn the_size_is_the_users_own_else_the_recommended_one() {
-        assert_eq!(idle(HOUR).size(1_000_000), 100_000);
-        assert_eq!(own(HOUR, None, Some(150_000)).size(1_000_000), 150_000);
-        assert_eq!(own(HOUR, None, Some(50_000)).size(1_000_000), 50_000, "smaller than recommended too");
+        // From how much in use a conversation in a window of `size` is compacted.
+        let from = |idle: &Idle, size: u64| {
+            let used = |tokens: &u64| after(idle, &Conversation { used: *tokens, size, ..large() }, 56);
+            (0..=1_000_000).step_by(10_000).find(used)
+        };
+        assert_eq!(from(&idle(HOUR), 1_000_000), Some(100_000));
+        assert_eq!(from(&own(HOUR, None, Some(150_000)), 1_000_000), Some(150_000));
+        assert_eq!(from(&own(HOUR, None, Some(50_000)), 1_000_000), Some(50_000), "smaller than recommended too");
         let own = own(HOUR, None, Some(900_000));
-        assert_eq!(own.size(200_000), 160_000, "held to a smaller window");
-        assert_eq!(own.size(0), 900_000, "as chosen until the window is known");
+        assert_eq!(from(&own, 200_000), Some(160_000), "held to a smaller window");
+        assert_eq!(from(&own, 0), Some(900_000), "as chosen until the window is known");
         let pricey = Idle { pays_from: 130_000, ..idle(HOUR) };
-        assert_eq!(pricey.size(1_000_000), 130_000);
-        assert!(!after(&pricey, &large(), 56), "120k is short of it");
-    }
-
-    #[test]
-    fn a_size_of_the_users_own_decides_when_the_conversation_is_large() {
-        let c = Conversation { used: 60_000, ..large() };
-        let small = own(HOUR, None, Some(50_000));
-        assert!(after(&small, &c, 56) && !after(&idle(HOUR), &c, 56));
-        assert!(!after(&small, &Conversation { used: 40_000, ..c.clone() }, 56));
-        assert!(!after(&own(HOUR, None, Some(200_000)), &large(), 56), "120k is short of it");
+        assert_eq!(from(&pricey, 1_000_000), Some(130_000));
     }
 
     #[test]
@@ -297,12 +373,12 @@ mod tests {
 
     #[test]
     fn a_change_waits_only_where_the_cache_ends_within_the_hour() {
-        assert!(idle(HOUR).folds_changes() && idle(CODEX).folds_changes());
-        assert!(idle(FIVE).folds_changes(), "folded in once it is gone");
-        assert!(!idle(CacheTtl::unknown()).folds_changes(), "nothing says when it goes");
+        assert!(idle(HOUR).changes_wait() && idle(CODEX).changes_wait());
+        assert!(idle(FIVE).changes_wait(), "until it is gone");
+        assert!(!idle(CacheTtl::unknown()).changes_wait(), "nothing says when it goes");
         let at_most_a_day = CacheTtl::between(5 * MINUTE_MS, Some(DAY_MS), Source::Default);
-        assert!(!idle(at_most_a_day).folds_changes(), "a tool would wait a day for it");
-        assert!(!off(HOUR).folds_changes());
-        assert!(!own(CacheTtl::unknown(), Some(10 * MINUTE_MS), None).folds_changes(), "the time is the size's alone");
+        assert!(!idle(at_most_a_day).changes_wait(), "a tool would wait a day for it");
+        assert!(!off(HOUR).changes_wait());
+        assert!(!own(CacheTtl::unknown(), Some(10 * MINUTE_MS), None).changes_wait(), "the time is the size's alone");
     }
 }

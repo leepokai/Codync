@@ -99,7 +99,7 @@ impl Threshold {
     }
 
     /// [`Threshold::Early`]'s [`trigger`](Self::trigger).
-    pub(super) fn early(window: u64) -> u64 {
+    fn early(window: u64) -> u64 {
         (window / 4 * 3).min(TURN_END_CAP)
     }
 

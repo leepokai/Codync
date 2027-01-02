@@ -143,6 +143,30 @@ async fn a_thread_that_waits_for_its_work_is_compacted_once_a_wait_and_one_that_
     assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "it waits for no work");
 }
 
+/// The rule a chat goes by, in a thread too: a long wait after a summary isn't summarized again for little.
+#[tokio::test]
+async fn a_thread_compacted_before_waits_on_as_it_is_until_it_holds_100k_more() {
+    let mut fixture = thread("little-new").await;
+    let actor = &mut fixture.actor;
+    let holds = |actor: &mut Actor, used: u64| {
+        left(actor, used, 56);
+        let mut c = actor.conversation(SID);
+        (c.compactions, c.after) = (1, Some(60_000));
+        actor.save_conversation(SID, &c);
+    };
+    holds(actor, 150_000);
+    for _ in 0..3 {
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await);
+    }
+    let rebases = events(actor, "rebase");
+    assert_eq!(rebases.len(), 1, "said once: {rebases:?}");
+    let told = |key: &str| rebases[0][key].clone();
+    assert_eq!((told("held"), told("via"), told("chat")), (json!("little_new"), json!("in_place"), json!("thread")));
+    assert_eq!((told("jobs"), told("context_tokens")), (json!(1), json!(150_000)));
+    holds(actor, 160_000);
+    assert!(actor.check_rebase(RebaseCause::IdleTick).await, "100k more than it left");
+}
+
 #[tokio::test]
 async fn work_that_ends_meanwhile_is_answered_in_the_compacted_session() {
     let mut fixture = thread("ends-meanwhile").await;

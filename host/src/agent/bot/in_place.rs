@@ -3,7 +3,7 @@
 //! that work with it, so only the first half of one runs: the agent's own compact command, sent beside the work. It is
 //! no turn of the chat's: the process goes on, and the work keeps its ids. What ends meanwhile waits in the agent for
 //! the summary, and the turn it then begins about that answers in the compacted session. What changed since the session
-//! opened stays in its warm patches, for a rebase once nothing runs.
+//! opened waits on, until the agent can start again with nothing running.
 
 use super::background_tasks::own_turn_wait;
 use super::compaction::{AGENT_COMPACTS, SUMMARIZING};
@@ -15,6 +15,7 @@ use crate::hub::BotStatus;
 use crate::store::{Lane, now_ms};
 use anyhow::anyhow;
 use codync_agent::acp;
+use codync_mem::compaction::Due;
 use serde_json::json;
 use std::time::Instant;
 use tokio::sync::{mpsc, oneshot};
@@ -70,7 +71,7 @@ pub(super) async fn answer(in_place: &mut Option<InPlace>) -> Done {
 impl Actor {
     /// [`Self::check_rebase`] in a thread, which is never rebased: its session is spent with its task, and the stop
     /// would end the work that task waits on. Between turns, while it waits on that work and on nothing else, it is
-    /// compacted in place, by its own idle time and size.
+    /// compacted in place, by its own idle time and size, and again only as a chat is.
     pub(super) async fn check_waiting_thread(&mut self, cause: RebaseCause) -> bool {
         let looks = matches!(cause, RebaseCause::IdleTick | RebaseCause::Wake) && self.cfg.in_box();
         if !looks || !self.at_rest() || self.held() {
@@ -78,10 +79,22 @@ impl Actor {
         }
         let Some(sid) = self.session_id.clone().filter(|sid| self.compacts_in_place(sid)) else { return false };
         let (c, idle, now) = (self.conversation(&sid), self.idle(), now_ms());
+        let due = idle.due_for_size(&c, false, now);
         // What it waits on is asked last: telling a command from a server reads every port that listens.
-        idle.due_for_size(&c, false, now)
-            && self.waits_on_background().await
-            && self.compact_in_place(Rebase::due(cause, &c, &idle, true, now), &sid).await
+        if due == Due::No || !self.waits_on_background().await {
+            return false;
+        }
+        let rebase = Rebase::due(cause, &c, &idle, true, now);
+        if due == Due::LittleNew {
+            self.report_little_new(&sid, &rebase, RebaseVia::InPlace(self.work_beside()));
+            return false;
+        }
+        self.compact_in_place(rebase, &sid).await
+    }
+
+    /// The work the agent reports running now, which a compaction in place runs beside.
+    fn work_beside(&self) -> WorkBeside {
+        WorkBeside { jobs: self.hub.runtime(&self.cfg.id).background.len(), lost: 0 }
     }
 
     /// Whether the agent can compact session `sid` beside the work it runs: with a command of its own whose answer says
@@ -107,7 +120,7 @@ impl Actor {
         self.rebase_attempted(sid);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         self.compaction_notice = None;
-        let beside = WorkBeside { jobs: self.hub.runtime(&self.cfg.id).background.len(), lost: 0 };
+        let beside = self.work_beside();
         let sent = conn.acp.session(sid).prompt(json!([{"type": "text", "text": command}])).await;
         let (tx, answer) = oneshot::channel();
         match sent {

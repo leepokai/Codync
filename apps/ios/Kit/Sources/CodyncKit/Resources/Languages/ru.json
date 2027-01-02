@@ -1236,7 +1236,6 @@
   "{name} couldn't answer here: {error}": "{name} не может ответить здесь: {error}",
   "Kept this conversation.": "Этот разговор продолжается.",
   "This conversation is long and has gone quiet, so your next message starts a fresh one carrying this summary.": "Этот разговор длинный и давно затих, поэтому ваше следующее сообщение начнёт новый сеанс с этой сводкой.",
-  "You've been away a while and this conversation has been summarized several times, so your next message starts a fresh one carrying this summary.": "Вас давно не было, а этот разговор уже несколько раз сжимали, поэтому ваше следующее сообщение начнёт новый сеанс с этой сводкой.",
   "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary.": "Сжатие этого разговора больше не освобождает достаточно места, поэтому ваше следующее сообщение начнёт новый сеанс с этой сводкой.",
   "Started a fresh conversation with this summary.": "Новый сеанс начат с этой сводкой.",
   "This conversation already moved on.": "Этот разговор уже пошёл дальше.",

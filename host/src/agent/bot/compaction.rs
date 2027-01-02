@@ -552,11 +552,9 @@ impl Actor {
         if c.last_turn == 0 {
             return;
         }
-        let (now, idle) = (now_ms(), self.idle());
-        let due = rules::rollover_due(&c, self.threshold(), &idle, now);
+        let due = rules::rollover_due(&c, self.threshold(), &self.idle(), now_ms());
         if due && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
-            let reason = if idle.ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
-            self.draft_handoff(&sid, reason);
+            self.draft_handoff(&sid, handoff::Reason::Cold);
         }
     }
 

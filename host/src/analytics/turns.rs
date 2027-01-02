@@ -820,6 +820,8 @@ pub enum RebaseHeld {
     Threads,
     /// An agent taken over from the last host waits to be replaced.
     Adopted,
+    /// Past the size, but too little was added since its last compaction (`codync_mem::compaction::Due::LittleNew`).
+    LittleNew,
 }
 
 /// How a rebase came out (`rebase`'s `outcome`).

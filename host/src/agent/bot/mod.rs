@@ -609,7 +609,8 @@ struct Actor {
     #[handoff(derived = "set and read as one turn ends")]
     rebase_ended: Option<(rebase::Rebase, bool)>,
     /// A setting the agent reads only as it starts changed while its process runs (its own memory, session messaging,
-    /// the size it compacts at): a warm patch for the rebase to fold in; the next start takes it either way.
+    /// the size it compacts at): it waits for the cache of the session to go (`takes_changes`), and the next start takes
+    /// it either way.
     #[handoff(derived = "not handed over: a taken-over agent starts again before its next turn (`restart_when_free`)")]
     settings_waiting: bool,
     /// When the actor last ticked, by the wall clock: a gap is the computer waking (`rebase::tend_wake`).

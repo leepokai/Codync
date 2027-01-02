@@ -2,10 +2,10 @@
 //! change](../../../../docs/features/context-and-memory/changes-in-a-session.md)): now (the agent restarts into the
 //! same session before its next turn, with its launch settings and servers as they are now: a tool taken away,
 //! permissions, credentials, a repair, tools on an agent that defers them, a connection the conversation waits on), or
-//! at the rebase, the session going on as it opened meanwhile (a tool given to an agent that loads its tools upfront
-//! while its cache is warm, a setting the agent reads only as it starts) ([a tool
+//! later, the session going on as it opened until its cache has gone (a tool given to an agent that loads its tools
+//! upfront while its cache is warm, a setting the agent reads only as it starts) ([a tool
 //! given](../../../../docs/features/context-and-memory/changes-in-a-session.md#a-tool-given)). A change waits only
-//! where a rebase can come (`Actor::can_rebase`); anywhere else it applies now.
+//! where that comes soon enough (`Actor::changes_wait`); anywhere else it applies now.
 
 /// What changed in the bot's connectors, or in one of Codync's own servers it switches (computer use, team
 /// management, Codync's memory, the project's linked servers).
@@ -58,31 +58,32 @@ pub(super) enum Apply {
     /// now (`restart_before_turn`). On an agent that defers its MCP tools the cached prefix stays, and the agent tells
     /// the model of the new tools itself, so Codync sends no patch.
     Now,
-    /// The session goes on as it opened until the rebase folds the change in: a new tool's server set differs from
-    /// the one it opened with (and a connector's `connectors` warm patch says so, `market::told`), a setting the
-    /// agent reads as it starts waits as a `settings` one.
-    AtRebase,
+    /// The session goes on as it opened until its cache has gone: the first turn after that reopens it with the change
+    /// (`Actor::takes_changes`), as a rebase does that comes before. Until then a new tool's server set differs from the
+    /// one it opened with (and a connector's `connectors` warm patch says so, `market::told`), and a setting the agent
+    /// reads as it starts waits as a `settings` one.
+    Later,
 }
 
 /// How a change of tools reaches a session on an agent that defers its MCP tools behind tool search (`defers`), which
-/// may wait for the rebase or not (`waits`: its cache is warm, an unknown TTL counting as warm, and a rebase can come
-/// to it, `Actor::can_rebase`).
+/// may wait for its cache to go or not (`waits`: it may still be there, an unknown TTL counting as warm, and the chat's
+/// tools wait for that, `Actor::tools_wait`).
 pub(super) fn reach(change: Change, defers: bool, waits: bool) -> Apply {
     match change {
         Change::None => Apply::Nothing,
         Change::Removed | Change::Asked | Change::App => Apply::Now,
         Change::Added | Change::Back if defers || !waits => Apply::Now,
-        Change::Added | Change::Back => Apply::AtRebase,
+        Change::Added | Change::Back => Apply::Later,
     }
 }
 
 /// A setting the agent reads only as it starts, with no part in its prompt or tools (its own memory where it resumes,
-/// Claude Code's session messaging, the size it compacts at): it waits for the rebase where one can come (`can_rebase`,
-/// `Actor::can_rebase`), else the agent restarts for it.
-pub(super) fn setting(changed: bool, can_rebase: bool) -> Apply {
-    match (changed, can_rebase) {
+/// Claude Code's session messaging, the size it compacts at): it waits for the chat to be left alone where changes do
+/// (`waits`, `Actor::changes_wait`), else the agent restarts for it.
+pub(super) fn setting(changed: bool, waits: bool) -> Apply {
+    match (changed, waits) {
         (false, _) => Apply::Nothing,
-        (true, true) => Apply::AtRebase,
+        (true, true) => Apply::Later,
         (true, false) => Apply::Now,
     }
 }
@@ -100,9 +101,9 @@ mod tests {
         let added = Change::of(&ids(&["gh"]), &ids(&["gh", "linear"]));
         assert_eq!(added, Change::Added);
         assert_eq!(reach(added, true, true), Apply::Now, "Claude Code announces the tools itself");
-        assert_eq!(reach(added, false, true), Apply::AtRebase, "an upfront agent keeps its tool list while warm");
+        assert_eq!(reach(added, false, true), Apply::Later, "an upfront agent keeps its tool list while warm");
         assert_eq!(reach(added, false, false), Apply::Now, "nothing to keep once the cache is gone");
-        assert_eq!(reach(Change::Back, false, true), Apply::AtRebase);
+        assert_eq!(reach(Change::Back, false, true), Apply::Later);
         assert_eq!(reach(Change::Back, true, true), Apply::Now);
     }
 
@@ -123,11 +124,11 @@ mod tests {
         assert_eq!(Change::switched(false, true), Change::Added);
         assert_eq!(Change::switched(true, true), Change::None);
         assert_eq!(reach(Change::switched(true, false), false, true), Apply::Now, "computer use off goes now");
-        assert_eq!(reach(Change::switched(false, true), false, true), Apply::AtRebase, "on, upfront and warm");
+        assert_eq!(reach(Change::switched(false, true), false, true), Apply::Later, "on, upfront and warm");
         assert_eq!(reach(Change::switched(false, true), true, true), Apply::Now, "on, deferring");
-        assert_eq!((setting(true, true), setting(false, true)), (Apply::AtRebase, Apply::Nothing));
-        assert_eq!(setting(true, false), Apply::Now, "no rebase can come: the agent restarts for it");
-        assert_eq!(reach(Change::Added, false, false), Apply::Now, "nothing would fold it in");
+        assert_eq!((setting(true, true), setting(false, true)), (Apply::Later, Apply::Nothing));
+        assert_eq!(setting(true, false), Apply::Now, "nothing waits here: the agent restarts for it");
+        assert_eq!(reach(Change::Added, false, false), Apply::Now, "no end of the cache to wait for");
     }
 
     #[test]

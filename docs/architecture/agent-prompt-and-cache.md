@@ -117,11 +117,10 @@ sends the model its stored history of the first two turns plus the new message.
 **Example.** The user turns a GitHub connector on for a Claude bot in the middle of a conversation: the agent restarts
 into the same session with the new server, Claude Code tells the model the GitHub tools are available, the cache is
 read as before, and Codync adds nothing. The same on an upfront agent: no restart while warm; a warm patch says the
-connector is on, and its tools arrive at the next rebase. That wait needs a rebase that can come: with *Compact while
-idle* off, a TTL that never says when the cache goes (unknown `cold_after` and no `warm_for` of 30 minutes or more),
-or an agent that can't reopen its session, the change restarts the agent before the next turn instead, and a warm
-reopen sends the current servers (`Actor::can_rebase`, read by `agent::bot::tools_change`). A thread or group chat never
-has a rebase: there the tool waits, told the same way, until that session's cache is gone (`Actor::tools_wait`).
+connector is on, and its tools come with the first turn after the cache has gone. Where that can't be waited for (*Compact
+while idle* off, a TTL that never says when the cache goes, an agent that can't reopen its session), the change restarts
+the agent before the next turn instead (`Actor::changes_wait`, read by `agent::bot::tools_change`;
+[how each waits](../features/context-and-memory/changes-in-a-session.md#later)).
 
 ## 5. Warm patch
 
@@ -131,12 +130,12 @@ only as a note with its next message (memory, memory switches, computers and con
 holds them.
 
 **Built** (phase 4): `PatchKind` in `host/src/prompt/attrs.rs`; every kind but `settings` is sent (that one only
-waits for the rebase). Memory, memory switches, computers and connectors go in front of
+waits). Memory, memory switches, computers and connectors go in front of
 the message, the profile and the instructions after it, where they were before they moved onto `warm_patch`. Each
 kind keeps its ledger (memory's revisions and switches, `snapshot.announced` and `snapshot.told`, the computers told,
 `market::told` for connectors), is said once its turn went through and again after a compaction. An agent stopped
-while the cache holds reopens with the servers its session opened with (`agent::bot::opened_servers`), where a rebase
-can come to it; a connector turned on while warm arrives at the rebase ([section 6](#6-the-rebase)). Codync counts
+while the cache holds reopens with the servers its session opened with (`agent::bot::opened_servers`), where changes
+wait; a connector turned on while warm comes once it has gone ([section 7](#7-when-the-rebase-runs-one-condition)). Codync counts
 only Claude Code as deferring MCP tools (`Adapter::defers_mcp_tools`): nothing Codex reports says whether its model
 supports `tool_search`, so Codex counts as upfront.
 
@@ -153,7 +152,7 @@ old picture. Why not rewrite the instructions: that is the turn that writes ever
 
 ## 6. The rebase
 
-Warm patches pile up in a long session, and the opening they correct grows stale. **The rebase** folds them back in.
+**The rebase** makes a long session small again, and folds the warm patches that piled up back into its opening.
 It is **one action, the same for every agent**, always the same sequence, with no "only if something changed" branch:
 
 1. **Compact, with everything old unchanged**: the agent's own compact command (`/compact`, `/compress`, …,
@@ -218,39 +217,40 @@ the first moment all three hold, and before the turn when a message or another t
    none of the bot's threads working, no agent taken over from the last host still to replace, no compaction the agent
    runs by itself. Held, it is reported once (`rebase`, `outcome: skipped`, `held`), or
    [only compacts, beside the work](#every-compaction-is-a-rebase). A stopped agent is started for it.
-2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size
-   ([section 8](#8-idle-compaction-is-the-rebase)).
-3. **Its time has come**, each by its own clock:
-   - *a warm patch*: the cache about to expire or already cold: past `warm_for` minus five minutes when `warm_for` is
-     at least 30 minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl));
-   - *the size*: the user's own *Idle time*, else the recommended one: the same five minutes before the cache expires,
-     and for a cache not sure to last 30 minutes (a five-minute one, or one with only its longest life known), once it
-     is cold and a turn is about to begin in the chat. *Why not earlier:* a short one expires before compacting ahead
-     would pay off, and once it's cold a summary saves nothing until someone needs the chat again.
+2. **Enough to gain**: a context past the idle-compaction size ([section 8](#8-idle-compaction-is-the-rebase)), and for a
+   chat compacted before, by anyone, 100k more than that left.
+3. **Its time has come**: the user's own *Idle time*, else the recommended one: past `warm_for` minus five minutes where
+   `warm_for` is at least 30 minutes (read at most up to an hour), until `cold_after` ([section 9](#9-live-ttl)). For a
+   cache not sure to last 30 minutes (a five-minute one, or one with only its longest life known), once it is cold and a
+   turn is about to begin in the chat. *Why not earlier:* a short one expires before compacting ahead would pay off, and
+   once it's cold a summary saves nothing until someone needs the chat again.
+
+**A change brings none** (decided 2027-01-02). A tool or setting that waits [comes with the first turn after the cache
+has gone](../features/context-and-memory/changes-in-a-session.md#later), in the same session. *Why:* reopening it is all
+that takes, and the whole chat is read again then anyway. A summary made only for a change cost tokens and lost detail.
 
 **Why one condition covers every case:**
 
-- *A sleeping computer*: it missed the moment before expiry; on wake, or at the next message, the cache is cold and
-  the condition holds.
-- *A busy bot*: not at rest until after expiry; when its turn or thread ends, the condition holds (cold).
-- *A change made while the cache was already cold*: the warm patch is added, the check runs, the condition holds.
-- *An agent whose TTL is unknown*: it is never "about to expire" or "cold", so it stays on warm patches until a turn
-  teaches its TTL. It never throws a warm cache away on a guess. An *Idle time* the user picks needs no TTL.
-- *A memory-only change*: memory alone never triggers it; the bot reads memory when it matters.
+- *A sleeping computer*: it missed the moment before expiry. Surely cold by then, the chat is left as it is: a summary
+  would read all of it at full price. Where the cache may still be there, it runs on wake or before the next message.
+- *A busy bot*: not at rest until after expiry; the same once its thread ends.
+- *A chat compacted before*: another summary so soon frees little, and boils the last one down again.
+- *An agent whose TTL is unknown*: it is never "about to expire" or "cold", so none runs until a turn teaches its TTL. An
+  *Idle time* the user picks needs no TTL.
 
 **Worked timeline** (a Claude bot, one-hour cache, 120k context):
 
 | Time | Event | Condition |
 |---|---|---|
 | 10:00 | Turn ends; the last model call was 10:00 | at rest, context large, cache warm until 11:00: not yet |
-| 10:20 | The user turns a connector on (upfront agent) | a `connectors` warm patch waits; still warm: not yet |
+| 10:20 | The user turns a connector on (upfront agent) | its tools wait for the cache to go; still warm: not yet |
 | 10:55 | Idle tick: `warm_for` − 5 min | all three hold: the rebase runs, reading the cache |
-| 10:56 | Rebase done: a ~6k session with the connector's tools | nothing to fold |
+| 10:56 | Rebase done: a ~6k session with the connector's tools | nothing to gain |
 | 14:00 | The user writes | the next turn writes the small new front once |
+| 14:55 | Idle tick | short of 100k more than the summary left: not again |
 
-The same bot with the Mac asleep from 10:30 to 14:00: at 14:00 the message arrives, the cache is cold, the condition
-holds, and the rebase runs before the message's turn (the compaction now pays a full write, which only a missed
-moment costs).
+The same bot with the Mac asleep from 10:30 to 14:00: at 14:00 the cache is cold, so no summary comes first. The
+message's turn reopens the session with the connector's tools and writes the chat to a new cache once.
 
 ## 8. Idle compaction is the rebase
 
@@ -266,9 +266,8 @@ moment costs).
   is a sound choice there; left until the cache goes, it is paid for whole again. *Example:* with *Summarize long
   chats* at 400K, a 180K chat left for two hours is compacted at 55 minutes. If it waited for 400K, every such return
   would write 180K again ([what was measured](../reference/prompt-caches.md#held-against-real-use)).
-- **A time of the user's own moves only what the size brings.** *Why:* a change waiting to be folded in would
-  otherwise wait for hours; it keeps the cache's clock. With such a time a cold chat isn't started over with a summary
-  card either: that would come before the moment they chose.
+- **A time of the user's own is kept to**, also once the cache is gone. With one, a cold chat isn't started over with a
+  summary card either: that would come before the moment they chose.
 - **No agent waits in memory for it.** The idle stop goes on as before, and the agent is started again for the
   compaction when its time comes, or as the computer wakes past it.
 - **The compaction is always the agent's official command**, and the settings row says which truthfully: "On · Codync
@@ -332,9 +331,10 @@ costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps
 
 1. **A tool given while the cache is warm**: deferring agents take it now (a restart into the same session, the
    agent's own notice tells the model; no Codync warm patch for a tool-only change); upfront agents get a warm patch,
-   and the tool arrives at the rebase. A connection the bot itself asked for applies now on every agent. Taking a tool
+   and the tool once the cache has gone. A connection the bot itself asked for applies now on every agent. Taking a tool
    away is a safety boundary and always applies now.
-2. **One action, one condition**: the rebase above, run by the condition above, the same for every agent.
+2. **One action, one condition**: the rebase above, run by the condition above, the same for every agent, for the chat's
+   size alone.
 3. *Dropped.* It separated a rebase from a compaction that keeps the old prompt. Now every compaction Codync
    triggers is a rebase, but for one [beside running work](#every-compaction-is-a-rebase).
 4. **Two per-bot switches**: *Compact while idle* on by default, with its time and size recommended until the user

@@ -441,8 +441,8 @@ doubles the write cost on API billing.
 | Trigger | When | Why |
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
-| **Rebase** | At rest, main lane only, when either has come ([the condition](../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition)): a warm patch other than memory waits, and the cache is at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`; or `used` is past the idle size, at the bot's *Idle time* (recommended: that same moment, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
-| **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
+| **Rebase** | At rest, main lane only ([the condition](../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition)): `used` is past the idle size, and 100k past what the last compaction left, at the bot's *Idle time* (recommended: `warm_for` − 5 min until `cold_after`, with `warm_for` ≥ 30 min and read at most an hour, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
+| **Rollover** | Returning with a cold cache and `used ≥ 100k`, or the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
 These are Early's rules. Each bot whose agent reports its context use has a **Summarize long chats** setting (`compaction` in its
@@ -456,7 +456,7 @@ default is Auto: the host stays out and the harness compacts on its own.
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
 
-The rebase for size follows none of them: *Compact while idle* has a time and a size of its own, the recommended ones
+The rebase follows none of them: *Compact while idle* has a time and a size of its own, the recommended ones
 (100k for most providers) until the user picks others
 ([its settings](../features/context-and-memory.md#idle-time-and-chat-size)). Their own *Chat size* also holds the cold
 rollover off below it, and their own *Idle time* turns it off: a new conversation would come before the moment they
@@ -464,14 +464,15 @@ chose.
 
 A size also becomes the agent's own threshold when it starts, so it compacts there itself, mid-turn too: Claude
 Code's `autoCompactWindow` (left out under its 100k minimum), Codex's `model_auto_compact_token_limit`. Auto, Early
-and Near the limit leave the agent's own setting; the agent reads a change as it starts, so it waits for the rebase. Claude Code
+and Near the limit leave the agent's own setting; the agent reads a change as it starts, so it [waits for the cache to
+go](../features/context-and-memory/changes-in-a-session.md#later). Claude Code
 compacts somewhat before its window (it keeps room for the reply, about 33k by its code), so with a size its own
 compaction usually comes first and the host's end-of-turn one (and its dream flush) runs less often
 ([how it is passed](../features/context-and-memory.md)).
 
 The 40k headroom is the compaction turn itself (its prompt and a summary of about 20k). Below 50k, the summary and
-the opening alone would trip the trigger every few turns. The long-absence rollover (8 hours, 3 compactions) and
-the loop guard apply to every setting but Auto. The apps take the sizes from `compactionTokens`
+the opening alone would trip the trigger every few turns. The loop guard applies to every setting but Auto. The apps
+take the sizes from `compactionTokens`
 (`{min, max, step, presets}`: the bounds a typed size is rounded and held to, and the 100k multiples a menu
 lists), which the host sends once the bot's own agent (not a fallback) has reported the chat's window (kept per
 login in `fallback.window.<bot>.<login>`); before that a Claude Code or Codex bot offers only the three choices.

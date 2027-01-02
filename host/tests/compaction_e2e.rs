@@ -583,9 +583,11 @@ async fn an_idle_chat_is_compacted_once_at_the_users_own_time_and_size() {
     assert_eq!(compactions(&host, &bot), 1, "{:?}", host.prompts(&bot));
 }
 
-/// The agent is due to start again with a larger size, which the compaction's own start brings: it doesn't hold it.
+/// A summary that left the chat this full had its size raised (#1626), which the agent takes as it next starts: the user's
+/// next message brings it. Until then the chat is compacted neither for that change nor for its size, as another summary
+/// would free nothing.
 #[tokio::test]
-async fn an_idle_chat_whose_size_was_raised_is_still_compacted() {
+async fn an_idle_chat_whose_size_was_raised_gets_it_with_the_next_message_and_no_other_compaction() {
     let host = host_with_its_clock().await;
     let bot = claude_bot(&host, "instructions_agent.py", "claude").await;
     host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
@@ -595,8 +597,67 @@ async fn an_idle_chat_whose_size_was_raised_is_still_compacted() {
 
     left_alone_after(&host, &bot, "COMPACT_NOW USAGE 154000 SIZE 1000000", 154_000, 130).await;
     assert!(says_raised(&host, &bot).await);
-    common::eventually("the idle chat is compacted", Duration::from_secs(20), async || compactions(&host, &bot) == 1)
+    reaches_agent(&host, &bot, "back").await;
+    assert_eq!(compactions(&host, &bot), 0, "{:?}", host.prompts(&bot));
+    let loads = host.requests(&bot, "session/load");
+    let settings = &loads.last().expect("the session reopened")["params"]["_meta"]["claudeCode"]["options"]["settings"];
+    assert_eq!(settings["autoCompactWindow"], 290_000);
+}
+
+/// By the recommended size a chat isn't compacted over and over for little: one compacted before is left as it is until it
+/// holds 100k more than that left, then compacted once more.
+#[tokio::test]
+async fn an_idle_chat_compacted_before_waits_for_100k_more() {
+    let host = host_with_its_clock().await;
+    let bot = claude_bot(&host, "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
+    offered(&host, &bot).await;
+    // Each turn reports an hour's cache, so the chat is due from 55 minutes on.
+    let left = async |used: u64, minutes: u64| {
+        left_alone_after(&host, &bot, &format!("USAGE {used} SIZE 1000000 WROTE 1h"), used, minutes).await;
+    };
+    let compacted = async |times: usize| {
+        common::eventually("the idle chat is compacted", Duration::from_secs(20), async || {
+            compactions(&host, &bot) == times
+        })
         .await;
+    };
+
+    left(150_000, 57).await;
+    compacted(1).await;
+    left(30_000, 1).await;
+    left(120_000, 57).await;
+    common::eventually("it is looked at and left alone", Duration::from_secs(20), async || {
+        conversation(&host.home, &bot)["littleNew"] == true
+    })
+    .await;
+    assert_eq!(compactions(&host, &bot), 1, "90k more than the 30k that were left: {:?}", host.prompts(&bot));
+
+    left(130_000, 57).await;
+    compacted(2).await;
+}
+
+/// What an agent reads only as it starts waits while the chat's cache lasts, and comes with the first message after that:
+/// in the same conversation, which is never compacted for it.
+#[tokio::test]
+async fn a_size_that_waited_comes_once_the_cache_is_gone_without_a_compaction() {
+    let host = Host::start().await;
+    let bot = claude_bot(&host, "instructions_agent.py", "claude").await;
+    host.reply(&bot, "USAGE 10000 SIZE 1000000 WROTE 1h").await;
+    offered(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "compaction": 300_000})).await;
+
+    left_alone(&host, &bot, 150_000, 50).await;
+    host.reply(&bot, "back within the hour").await;
+    assert_eq!(host.requests(&bot, "initialize").len(), 1, "the warm session keeps its process");
+
+    left_alone(&host, &bot, 150_000, 61).await;
+    host.reply(&bot, "back later").await;
+    let loads = host.requests(&bot, "session/load");
+    assert_eq!((host.requests(&bot, "initialize").len(), loads.len()), (2, 1), "started again, the session reopened");
+    let settings = &loads[0]["params"]["_meta"]["claudeCode"]["options"]["settings"];
+    assert_eq!(settings["autoCompactWindow"], 300_000);
+    assert_eq!((host.requests(&bot, "session/new").len(), compactions(&host, &bot)), (1, 0), "nothing was summarized");
 }
 
 /// The recommended time follows the most exact source there is: what the provider's pages say until a turn of the chat

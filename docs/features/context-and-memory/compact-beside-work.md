@@ -7,7 +7,7 @@ A chat or thread that only waits for its own background work is compacted before
 
 ## When
 
-[*Compact while idle*](../context-and-memory.md#idle-time-and-chat-size) is on, its time is up, the chat is past its size, and the agent has a compact command.
+[*Compact while idle*](../context-and-memory.md#idle-time-and-chat-size) is on, its time is up, the chat is past its size (one compacted before: with 100K more than that left), and the agent has a compact command.
 
 | | A bot's own chat | A thread |
 |---|---|---|
@@ -21,12 +21,12 @@ So a five-minute cache, compacted only as a turn comes back, brings one in a thr
 
 1. The agent's command goes out in the process that runs the work, on Claude Code with the keep-list. Codex has that in its config, any other agent in its opening. The list asks for each job, its id and what to do when it ends, since Claude Code tells a compacted session of its commands and workflows again, not of its subagents.
 2. It is no turn: no reply, no alert, no line when it fails. The chat, or the thread's task, reads "Summarizing the earlier conversation…".
-3. What changed since the session opened stays in warm patches, for a rebase once nothing runs.
+3. What changed since the session opened [waits on](changes-in-a-session.md#later), until the agent can start again with nothing running.
 4. What ends meanwhile waits in the agent for the summary, and the turn it then begins about it answers in the compacted session. A message waits too, ten minutes at most. Both answered at once are one reply, a paragraph each.
 5. No handoff card comes in a chat that waits for more than commands (`Actor::answers_later`): the answer belongs in this conversation.
 6. It doesn't [tie the agent](../../architecture/agent-shim.md) to a host that stops: the next one hears its end as a compaction of the agent's own.
 
-**One a wait.** It is noted before it starts, and only a turn, a message or a change allows the next. The loop guard (three a day) holds too. In a chat, Stop ends it within 15 seconds and its commands go on, but Claude Code (2.1.354) ends its own workflows and subagents at any Stop, a turn's too. Stopping a thread stops all its work.
+**One a wait.** It is noted before it starts, and only a turn, a message or a change allows the next. With a size of the user's own the loop guard (three a day) holds too. In a chat, Stop ends it within 15 seconds and its commands go on, but Claude Code (2.1.354) ends its own workflows and subagents at any Stop, a turn's too. Stopping a thread stops all its work.
 
 ## Limits
 

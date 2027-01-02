@@ -85,8 +85,8 @@ values! {
         Computers => "computers",
         /// The bot's connectors: turned on, paused or back, with tools that arrive later (`market::told`).
         Connectors => "connectors",
-        /// A setting the agent reads when it starts, which waits for the rebase: a reason of `rebase`, nothing told
-        /// (docs/features/context-and-memory/changes-in-a-session.md).
+        /// A setting the agent reads when it starts, which waits for the cache to go: said by a `rebase` that folds it
+        /// in, nothing told (docs/features/context-and-memory/changes-in-a-session.md).
         Settings => "settings",
     }
 }

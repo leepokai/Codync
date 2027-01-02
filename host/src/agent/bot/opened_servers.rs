@@ -1,10 +1,10 @@
 //! The MCP server set each session opened with, kept in `kv` as `context.servers.<bot>.<session>`: each server's
 //! name and, for Codync's own, its arguments, never a port or a token. An agent stopped while its session's cache
 //! still holds (its idle stop, a crash, a host restart) reopens with that set, so the tool list the cache holds stays
-//! as it was; a server added since waits for the conversation to be folded in (a set that differs from the current one
-//! is a warm patch to fold, `Actor::waiting_patches`), and one taken away never comes back
+//! as it was; a server added since waits for that cache to go (`Actor::takes_changes`: the next start then opens with
+//! the current set and records it), and one taken away never comes back
 //! ([warm reopen](../../../../docs/features/context-and-memory/changes-in-a-session.md#warm-reopen)). A rebase forgets
-//! the session's record, so it reopens with the current set and records that ([`forget_session`]).
+//! the session's record, so it reopens with the current set whatever its cache ([`forget_session`]).
 
 use crate::store::Store;
 use serde::{Deserialize, Serialize};

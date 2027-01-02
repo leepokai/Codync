@@ -14,6 +14,8 @@ struct BotListView: View {
     @Environment(AccountStore.self) private var accounts
     /// The rows while the drawer is open: nothing moves under the finger but what the user moves.
     @State private var held = HeldRows<[RosterLine], [AnyHashable]>()
+    /// The status groups its bots stand in meanwhile.
+    @State private var statuses = HeldStatuses()
     @State private var editing: EditTarget?
     @State private var editingGroup: GroupTarget?
     /// A bot to delete, once confirmed at its row.
@@ -114,6 +116,7 @@ struct BotListView: View {
             Analytics.shared.capture(.listLayoutChanged(.bots, option: .activity, on: on))
             // The new order shows as soon as the computers have it.
             held.release()
+            statuses.release()
             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { for store in ordering { store.setAutoOrder(on) } }
         })
     }
@@ -152,7 +155,7 @@ struct BotListView: View {
     /// One place up (-1) or down (+1) among the bots it moves with, as the rows show them (VoiceOver).
     private func moveBot(_ item: RosterItem, by offset: Int) {
         apply(MergedRoster.moving(item.ref, by: offset, in: scopeItems(scope(item.ref.computerId)), shown: lines.compactMap(\.botRef),
-                                  byStatus: byStatus))
+                                  byStatus: statusGroup))
     }
 
     /// Moves a computer one place up (-1) or down (+1) among the shown ones.
@@ -165,12 +168,25 @@ struct BotListView: View {
     /// The rows as they show.
     private var lines: [RosterLine] { held.inPlace(rows, as: arrangement) }
 
-    private func hold() { if app.drawer.shows(.bots) { held.hold(rows, as: arrangement) } }
+    private func hold() {
+        guard app.drawer.shows(.bots) else { return }
+        if byStatus { statuses.hold(accounts.roster(of: shownIDs)) } else { statuses.release() }
+        held.hold(rows, as: arrangement)
+    }
 
-    /// Which bots there are and how the user has them laid out.
+    /// The group a bot stands in with Group by status on.
+    private var statusGroup: ((RosterItem) -> StatusGroup)? {
+        guard byStatus else { return nil }
+        return { [statuses] in statuses.group(of: $0) }
+    }
+
+    /// Which rows there are (a search finds others once a bot is renamed, a pinned workflow comes with its computer's) and how the
+    /// user has them laid out.
     private var arrangement: [AnyHashable] {
         let bots = accounts.roster(of: shownIDs).map { [$0.ref.computerId, $0.ref.botId, $0.bot.section ?? "", $0.bot.pinned ? "pinned" : ""] }
-        return [Set(bots), Set(hiddenItems(shownStores).map(\.ref)), accounts.computers.map(\.id), hiddenComputers, collapsedComputers,
+        let rows = self.rows
+        return [Set(bots), Set(rows.compactMap(\.botRef)), rows.compactMap(\.workflowRow), Set(hiddenItems(shownStores).map(\.ref)),
+                accounts.computers.map(\.id), hiddenComputers, collapsedComputers,
                 collapsedRosterSections, sectionOrderData, openHidden, byComputer, byStatus, pinRevision, query ?? ""]
     }
 
@@ -242,7 +258,7 @@ struct BotListView: View {
     /// first computer that has it.
     private func sectionLines(_ scope: ComputerID) -> [RosterLine] {
         let roster = scopeItems(scope).filter { !$0.bot.pinned }
-        let lines = RosterSection.lines(roster, folded: foldedSections, order: sectionOrder.saved(on: scope), byStatus: byStatus) { $0.bot }
+        let lines = RosterSection.lines(roster, folded: foldedSections, order: sectionOrder.saved(on: scope), byStatus: statusGroup) { $0.bot }
         return lines.compactMap { line -> RosterLine? in
             switch line {
             case let .header(section):
@@ -342,9 +358,10 @@ struct BotListView: View {
             if shown {
                 // Another page may have pinned a workflow meanwhile.
                 pinRevision += 1
-                held.hold(rows, as: arrangement)
+                hold()
             } else {
                 held.release()
+                statuses.release()
                 query = nil
             }
         }
@@ -421,7 +438,7 @@ struct BotListView: View {
             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { accounts.move(id, to: old[to]) }
         case let .bot(item, _):
             let dropped = MergedRoster.dropping(item.ref, in: after.compactMap(\.botRef), list: scopeItems(scope(item.ref.computerId)),
-                                                byStatus: byStatus)
+                                                byStatus: statusGroup)
             // The merged-list bug: a drop refused (stays at 0 since its fix). Search shows only some of the bots it moves among.
             if merged && dropped == nil && (query ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
                 Analytics.shared.capture(.botDragRefused(grouped: false))

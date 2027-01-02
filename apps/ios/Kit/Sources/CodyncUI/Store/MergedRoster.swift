@@ -90,12 +90,12 @@ public enum MergedRoster {
     /// The list after a drop of `moved` where `order` (the bots on screen, top first) puts it among the
     /// bots it moves with (`isRosterPeer`, whichever computer they're on); every other bot keeps its place.
     /// Dropped among others (another section, the pinned bots), it goes first or last of its own. Nil
-    /// unless `order` holds all of them (search, a folded section). `byStatus` (Group by status): only its
+    /// unless `order` holds all of them (search, a folded section). `byStatus` (Group by status: a bot's group): only its
     /// status group's bots move, among their own places in `list`, so the groups never reach the order kept.
     public static func dropping(_ moved: BotReference, in order: [BotReference], list: [RosterItem],
-                                byStatus: Bool = false) -> [RosterItem]? {
-        guard let bot = list.first(where: { $0.ref == moved })?.bot else { return nil }
-        let isPeer = { (item: RosterItem) in item.bot.isRosterPeer(of: bot, byStatus: byStatus) }
+                                byStatus: ((RosterItem) -> StatusGroup)? = nil) -> [RosterItem]? {
+        guard let item = list.first(where: { $0.ref == moved }) else { return nil }
+        let isPeer = { self.isPeer($0, of: item, byStatus: byStatus) }
         let peers = Dictionary(list.filter(isPeer).map { ($0.ref, $0) }) { first, _ in first }
         let placed = order.compactMap { peers[$0] }
         guard placed.count == peers.count, Set(placed.map(\.ref)).count == peers.count else { return nil }
@@ -103,13 +103,19 @@ public enum MergedRoster {
         return list.map { isPeer($0) ? next.next() ?? $0 : $0 }
     }
 
+    private static func isPeer(_ item: RosterItem, of other: RosterItem, byStatus group: ((RosterItem) -> StatusGroup)?) -> Bool {
+        guard item.bot.isRosterPeer(of: other.bot) else { return false }
+        guard let group, !item.bot.pinned, item.bot.section == nil else { return true }
+        return group(item) == group(other)
+    }
+
     /// One place up (-1) or down (+1) among the bots it moves with (VoiceOver's Move up / Move down), as they stand in
     /// `shown` (the bots on screen, top first: an open list keeps its rows, `HeldRows`), one it doesn't show after them.
     public static func moving(_ moved: BotReference, by offset: Int, in list: [RosterItem], shown: [BotReference] = [],
-                              byStatus: Bool = false) -> [RosterItem]? {
-        guard let bot = list.first(where: { $0.ref == moved })?.bot else { return nil }
+                              byStatus: ((RosterItem) -> StatusGroup)? = nil) -> [RosterItem]? {
+        guard let item = list.first(where: { $0.ref == moved }) else { return nil }
         let places = Dictionary(shown.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
-        var peers = list.filter { $0.bot.isRosterPeer(of: bot, byStatus: byStatus) }.map(\.ref).enumerated()
+        var peers = list.filter { isPeer($0, of: item, byStatus: byStatus) }.map(\.ref).enumerated()
             .sorted { (places[$0.element] ?? .max, $0.offset) < (places[$1.element] ?? .max, $1.offset) }.map(\.element)
         guard let i = peers.firstIndex(of: moved), peers.indices.contains(i + offset) else { return nil }
         peers.swapAt(i, i + offset)

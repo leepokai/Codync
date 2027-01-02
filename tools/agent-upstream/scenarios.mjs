@@ -919,6 +919,78 @@ const compactCommand = {
   },
 };
 
+// What a summary keeps, as Codync words it in every opening and sends with a compaction (`chat::context::keep_list`).
+const KEEPS = /When your context is summarized:\n(?:- [^\n]+\n?)+/u;
+const keeps = (text) => KEEPS.exec(text)?.[0].trim();
+// What a project says of its own summaries: Claude Code reads it in CLAUDE.md, Codex as `compact_prompt`.
+const OWN_SUMMARY = "UPSTREAM-OWN-SUMMARY: end with the word kiwi";
+// The requests for a summary since a compaction was asked for: the message that asks, and all that comes before it.
+const summaryAsks = [];
+
+/** What the model reads as an agent summarizes a chat: a prompt that asks for a summary, Codync's words on what it keeps,
+ * whole, and the project's own. Claude Code adds Codync's to its own prompt on `/compact` and has them in the opening when
+ * it compacts by itself; Codex, whose prompt a `compact_prompt` replaces on a model that isn't OpenAI's, gets one that
+ * asks for a summary before them, or the project's (`native/codex/summary.rs`, a row of codex.md). */
+const summaryPrompt = {
+  name: "summary-prompt",
+  agents: ["claude", "codex"],
+  model: (request, { mark, after }) => {
+    const ask = request.messages.findLastIndex((m) => m.role === "user");
+    const asked = textOf(request.messages[ask]?.content);
+    if (/detailed summary of the conversation/iu.test(asked) || (keeps(asked) && !asked.includes(mark))) {
+      summaryAsks.push({ asked, before: request.messages.slice(0, ask).map((m) => textOf(m.content)).join("\n") });
+      return { content: `<summary>${CHAT_SUMMARY}</summary>` };
+    }
+    // Past the size the bot is set to compact at, in the middle of its turn.
+    return mark.endsWith("-FULL") && !toolResult(after) ? { ...shellCall(request, "echo full"), usage: LONG_CHAT } : { content: "ok" };
+  },
+  async run(t, mark) {
+    // The one request for a summary of a chat that `write` put its project's files in, once `compact` has it summarized.
+    const ask = async (settings, write, compact) => {
+      const bot = await t.bot(settings);
+      write(bot);
+      summaryAsks.length = 0;
+      await compact(bot);
+      if (summaryAsks.length !== 1) throw new Error(`${summaryAsks.length} requests for a summary`);
+      const [{ asked, before }] = summaryAsks;
+      const opened = keeps(before);
+      if (!opened) throw new Error(`no opening says what a summary keeps: ${before.slice(0, 600)}`);
+      return { asked, before, opened };
+    };
+    const hello = async (bot) => completed(await t.send(bot.id, `${mark}: hello. ${FOX}`).done);
+    const command = async (bot) => {
+      await hello(bot);
+      completed(await t.send(bot.id, "/compact").done, await t.history(bot.id));
+    };
+    const whole = ({ asked, opened }) => {
+      if (keeps(asked) !== opened) throw new Error(`the prompt says of what a summary keeps only: ${asked.slice(-1500)}`);
+    };
+    if (t.backend === "codex") {
+      const plain = await ask({}, () => {}, command);
+      whole(plain);
+      if (!/summary of this conversation/u.test(plain.asked.split(plain.opened)[0])) throw new Error(`nothing asks for a summary: ${plain.asked.slice(0, 600)}`);
+      const own = await ask({}, (bot) => {
+        put(bot.cwd, ".codex/config.toml", `compact_prompt = ${JSON.stringify(OWN_SUMMARY)}\n`);
+        appendFileSync(path.join(t.home, ".codex/config.toml"), `\n[projects.${JSON.stringify(bot.cwd)}]\ntrust_level = "trusted"\n`);
+      }, command);
+      if (own.asked !== `${OWN_SUMMARY}\n\n${own.opened}`) throw new Error(`the project's own prompt isn't the one before what a summary keeps: ${own.asked.slice(0, 600)}`);
+      return "asked for a summary, the project's own way where it has one, with all it keeps";
+    }
+    const said = (bot) => put(bot.cwd, "CLAUDE.md", `# Compact instructions\n\n${OWN_SUMMARY}\n`);
+    const typed = await ask({}, said, command);
+    whole(typed);
+    // Past this size Claude Code compacts by itself, before the turn's next request: all but the newest messages.
+    const itself = await ask({ mode: "bypassPermissions", compaction: 100_000 }, said, async (bot) => {
+      await hello(bot);
+      completed(await t.send(bot.id, `${mark}-FULL: run the command`).done);
+    });
+    for (const [how, { before }] of Object.entries({ "/compact": typed, "its own compaction": itself })) {
+      if (!before.includes(OWN_SUMMARY)) throw new Error(`${how} doesn't hold the project's own instructions`);
+    }
+    return "/compact and its own compaction hold all a summary keeps and the project's own instructions";
+  },
+};
+
 /** A command the model sends to the background in a thread (whose Claude session reports such work): its task is
  * reported, and its end too (#774, a row of claude-code.md). */
 const background = {
@@ -1695,6 +1767,7 @@ export const SCENARIOS = [
   openingMode,
   compaction,
   compactCommand,
+  summaryPrompt,
   background,
   ownTurn,
   compactBeside,

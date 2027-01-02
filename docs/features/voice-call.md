@@ -27,7 +27,7 @@ way open with a sentence or two, read aloud like any reply and part of the call 
   hears the microphone. Opening the socket or data channel isn't enough.
 - Desktop: the capsule sits 16 CSS pixels below the window top and explicitly excludes itself
   from Electron's window-drag region so the gear, mute and end buttons receive mouse clicks.
-  The iPhone places its capsule below native navigation; the terminal has no call controls.
+  Another chat ends the call. The iPhone places its capsule below native navigation.
 - Speech → text with Apple's recognizers ([on-device speech](on-device-speech.md)) in the language
   picked under Voice chat → Language (`callLanguage`; empty follows the system's first language a
   recognizer has, from `Locale.preferredLanguages`; `Locale.current` comes last, since it is English in the
@@ -192,9 +192,8 @@ The gear's first section is **Voice engine**. Each client remembers what the run
 started with; `engineChoice`). When the voice settings close and that
 differs, the call ends that engine and starts the new one without hanging up: same call, one "Voice chat" line
 at the end, cloud minutes counted up to the switch, mute kept, a fallback notice cleared. A call that fell back
-to On device tries the picked cloud engine again the same way. Desktop and Android check whenever a voice
-settings view closes (desktop: the gear, Settings; Android: the gear, the computer's card in Computer
-management); on the iPhone only the gear is open during a call.
+to On device tries the picked cloud engine again the same way. Every client checks whenever a voice settings view
+closes: the gear's, the desktop's Settings, and on the phones those of the computer's card in Computer management.
 On Windows and Linux, an old/default On device call preference first selects a configured provider
 and remembers it. The picker offers only OpenAI and Gemini.
 
@@ -476,8 +475,8 @@ carries audio and talks to these methods:
 ### The call outside the app
 
 - iPhone: the app owns the call's audio session (`CallAudioSession`): each engine activates it as its audio starts
-  and releases it as it stops (OpenAI's WebRTC manages its own with the same options); interruptions and route
-  changes come from `AVAudioSession` notifications (above). CallKit carried the call in a build that never shipped and
+  and releases it as it stops (OpenAI's WebRTC manages its own with the same options), and a dictation meanwhile leaves
+  it as it is; interruptions and route changes come from `AVAudioSession` notifications (above). CallKit carried the call in a build that never shipped and
   was taken out: [CallKit (archived)](../archive/callkit.md).
 - iPhone Live Activity: while a call is on, the bot's activity shows it (`ContentState.call`: connecting, listening,
   speaking, paused; `callStartedAt` for its length) and the bot's latest progress line from the computer until its

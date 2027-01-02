@@ -24,12 +24,11 @@ struct BotsTab: View {
         if accounts.selectionIsRemoved {
             RemovedComputerPage()
         } else if let chat = accounts.selection, !accounts.selectionIsGone, let store = accounts.store(for: chat.computerId) {
-            ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack,
+            ChatView(botId: chat.botId, tabs: ChatOnTabs(covered: Bindable(app).chatCovered, readsBack: Bindable(app).chatReadsBack, keyboardIsUp: app.keyboardIsUp,
                                                          returns: app.toStart[.bots, default: 0]))
                 .safeAreaBar(edge: .top, spacing: 0) {
                     if !app.drawer.stands { NoticesOverChat(outdated: accounts.outdated(of: shown, beside: chat.computerId)) }
                 }
-                .onTabRow()
                 .environment(store)
         } else {
             NoChatPage(shown: shown)
@@ -64,12 +63,12 @@ private struct UpdateNotices: View {
 /// `UpdateNotices` under a chat's bar. The chat keeps most of the page: more of them scroll, and they give way to a keyboard.
 private struct NoticesOverChat: View {
     let outdated: [BotStore]
-    @Environment(\.keyboardIsUp) private var keyboardIsUp
+    @Environment(AppStore.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            if !keyboardIsUp {
+            if !app.keyboardIsUp {
                 CappedHeight(max: 320) {
                     ViewThatFits(in: .vertical) {
                         UpdateNotices(outdated: outdated)
@@ -79,7 +78,7 @@ private struct NoticesOverChat: View {
                 .transition(.opacity)
             }
         }
-        .animation(Motion.reduced(Motion.layout, reduceMotion), value: keyboardIsUp)
+        .animation(Motion.reduced(Motion.layout, reduceMotion), value: app.keyboardIsUp)
     }
 }
 
@@ -106,8 +105,10 @@ private struct NoChatPage: View {
         let outdated = accounts.outdated(of: shown)
         ScrollView {
             if !app.drawer.stands {
-                UpdateNotices(outdated: outdated)
-                if outdated.isEmpty { EmptyRoster(shown: shown).padding(.horizontal, Space.s16) }
+                VStack(spacing: 0) {
+                    UpdateNotices(outdated: outdated)
+                    if outdated.isEmpty { EmptyRoster(shown: shown).padding(.horizontal, Space.s16) }
+                }
             }
         }
         .scrollEdgeEffectStyle(.soft, for: .top)

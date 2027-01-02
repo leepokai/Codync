@@ -151,8 +151,7 @@ private class ThreadRowActions(val accounts: AccountStore, private val drawer: D
         } else if (sections.rows.isNotEmpty()) {
             val lines = threadListLines(sections, layout.folded, counted = layout.grouping == ThreadGrouping.Status, layout.showsAll)
             ThreadLines(lines, place, top, chosen, layout, actions, sections.rows.size) { shown.forEach { accounts.store(it.computer.id)?.loadOlderThreads() } }
-        } else if (shown.any(AppState::awaitsBots)) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(28.dp) }
-        else EmptyState("checklist", "No threads right now", Modifier.fillMaxSize(), message = "Tasks your bots work on show up here.")
+        } else NoThreads(waits = shown.any(AppState::awaitsBots), Modifier.fillMaxSize())
     }
     WorkQuestionDialogs(question) { question = null }
     NameDialog(naming, "Thread name", { naming = null })
@@ -178,9 +177,13 @@ private val WorkingBot.showsStatus: Boolean get() = state.showsBotThreadStatus
 
 /** The first page of each computer's older threads, again whenever a computer starts them over. */
 @Composable private fun LoadsFirstOlderThreads(shown: List<AppState>, accounts: AccountStore) {
-    val unread = shown.filter { it.wantsFirstOlderThreads && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }.map { it.computer.id }
+    val unread = unreadOlderThreads(shown)
     LaunchedEffect(unread) { unread.forEach { accounts.store(it)?.loadOlderThreads() } }
 }
+
+/** The [shown] computers whose older threads the list has yet to read: none while its tab is hidden, where it stays composed and asks for nothing. */
+@Composable internal fun unreadOlderThreads(shown: List<AppState>): List<String> = if (!LocalTabShown.current) emptyList() else
+    shown.filter { it.wantsFirstOlderThreads && it.actualConnection is LinkState.Ready && threadKeepDays(it.hello) != null }.map { it.computer.id }
 
 /** The filter menu's own options: how the threads are grouped, and beside that how each group's are ordered. */
 private fun layoutOptions(layout: ThreadListLayout): List<MenuItem> {

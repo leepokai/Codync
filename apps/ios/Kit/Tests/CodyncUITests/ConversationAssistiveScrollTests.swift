@@ -9,6 +9,8 @@ import UIKit
     var newest: CGFloat = 60
     var sent = false
     var following = true
+    /// The row of tabs gave way to it.
+    var readsBack = false
     /// How often the list took a scroll back.
     var undone = 0
 }
@@ -21,7 +23,8 @@ private struct ScrolledChatView: View {
             ConversationRow("message-\(i)", isUserMessage: chat.sent && i == chat.count - 1) {
                 Text("Message \(i)").frame(height: i == chat.count - 1 ? chat.newest : 60)
             }
-        }, following: $chat.following)
+        }, following: $chat.following, readsBack: $chat.readsBack)
+            .environment(\.tabRowTop, 72)
     }
 }
 
@@ -98,6 +101,7 @@ private enum AssistiveMove: CaseIterable { case atOnce, animated, page }
     // Less than it moved: rows out of sight are counted taller than they are until they are laid out.
     #expect(shown.list.endOffset - shown.list.contentOffset.y > 300)
     #expect(!shown.chat.following)
+    #expect(!shown.chat.readsBack, "the tabs stay where they were heard")
 
     let place = try shown.place()
     for change in [{ shown.chat.count += 1 }, { shown.chat.newest = 300 }] {

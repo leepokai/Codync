@@ -116,7 +116,7 @@ extension BotStore {
             turn: 0, data: data, createdAt: Int64(Date.now.timeIntervalSince1970 * 1000), updatedAt: 0
         )
         upsert(local)
-        storage.lastComputerId = computer.id
+        UsageWidgets.select(computer.id, in: storage)
         if let bot = bots[botId] { onSent?(bot, .sending) }
         // The relay mailbox holds text only: files, and the call a message was said in, wait for the computer.
         if canQueue, files.isEmpty, call == nil, let remote = transport as? any RemoteTransport {

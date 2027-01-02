@@ -131,6 +131,12 @@ custom_rules:
     regex: 'navigationDestination\([^{]*\{(?![^}]*\.overTabRow\(\))'
     message: "Put .overTabRow() on the pushed page. A page pushed by another one doesn't get the room its first page leaves for the row of tabs, which then covers its last lines."
     severity: error
+  keyboard_in_environment:
+    name: The keyboard in the environment
+    regex: '\.environment\([^\n]*(?i:keyboard|safeAreaInsets)'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "Read it where it is used: a GeometryReader, or AppStore.keyboardIsUp. The environment goes on to the tabs and to every sheet over a page, which start over when it changes while a field lets go of the keyboard: a tab's page stays blank, and a sheet loses what was typed."
+    severity: error
   disable_without_reason:
     name: Disable without a reason
     # A swiftlint:disable (on its own line or after code) on a file's first line or under a line that isn't a comment.

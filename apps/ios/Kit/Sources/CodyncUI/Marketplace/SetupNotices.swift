@@ -59,8 +59,7 @@ private struct SetupNoticeRow: View {
                     Image(systemName: "shippingbox").fixedTextSize().foregroundStyle(Palette.secondary)
                 }
             }
-            .frame(width: 32, height: 32)
-            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
+            .rowTile(Palette.bubbleAgent)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(L10n.fill(L10n.tr(title), ["name": backend?.name ?? "Node.js"])).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text)

@@ -9,7 +9,7 @@ app's theme, and their glass holds enough of the app's own ground for the app's 
 
 | | The ground (`glass`): light, dark | How much of it |
 |---|---|---|
-| iPhone | `#ffffff`, `#1c1c1c` | 80 %, as the system glass's tint (`glassOverPage`) |
+| iPhone | `#ffffff`, `#1c1c1c` | 80 % tint for the box (`glassOverPage`). The folded button uses system glass with no added tint. |
 | Android | `#ffffff`, `#1c1c1c` | 93 % (`LocalGlassOverPage`) |
 | Desktop | `#ffffff`, `#2d2d2d` | 92 % (`--glass`) |
 

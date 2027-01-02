@@ -10,13 +10,13 @@ private struct Reader {
     var offset: CGFloat = 5000
     var end: CGFloat = 5000
 
-    init() { reading.move(to: offset, end: end) }
+    init() { reading.move(to: offset, start: 0, end: end) }
 
     /// The finger moves the conversation `by`, up when less than nothing, in steps as a scroll has them.
     mutating func move(_ by: CGFloat) {
         for _ in 0..<10 {
             offset += by / 10
-            reading.move(to: offset, end: end)
+            reading.move(to: offset, start: 0, end: end)
         }
     }
 }
@@ -55,6 +55,16 @@ private struct Reader {
     #expect(!reader.reading.isOn, "a reply grew")
 }
 
+/// Back at its first message, the list sprang back from the pull past it, and the tabs came in with that.
+@Test func aListThatSpringsBackIsNotTheWayDown() {
+    var reader = Reader()
+    reader.move(-5060)
+    reader.move(60)
+    #expect(reader.reading.isOn)
+    reader.move(30)
+    #expect(!reader.reading.isOn)
+}
+
 @MainActor @Observable private final class Page {
     var following = true
     var readsBack = false
@@ -68,13 +78,11 @@ private struct PageView: View {
 
     var body: some View {
         ConversationList(rows: (0..<40).map { i in ConversationRow("message-\(i)") { Text("Message \(i)").frame(height: 60) } },
-                         following: $page.following, readsBack: $page.readsBack)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+                         following: $page.following, readsBack: $page.readsBack, keyboardIsUp: page.hasKeyboard)
+            .pageEnd(onTabs: true, spacing: 0, readsBack: $page.readsBack) {
                 Color.clear.frame(height: 48).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { page.box = $0 }
-                    .overTabs(readsBack: $page.readsBack)
             }
-            .environment(\.tabRowRoom, 38)
-            .environment(\.keyboardIsUp, page.hasKeyboard)
+            .environment(\.tabRowTop, 72)
     }
 }
 

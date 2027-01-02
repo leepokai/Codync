@@ -55,6 +55,14 @@ test('a Connect tap sets up, installs, or finishes the saved connector', () => {
   assert.equal(tapStep({ kind: 'settle', connector: installed() }), 'install')
 })
 
+test('Connect signs in again once the server refused the sign-in the connector holds', () => {
+  const step = (connector: InstalledConnector) => tapStep({ kind: 'settle', connector })
+  assert.equal(step({ ...installed('signedIn'), needsReconnect: true }), 'sign_in')
+  assert.equal(step({ ...installed('signedIn'), needsReconnect: false }), 'install')
+  assert.equal(step({ ...installed('none'), needsReconnect: true }), 'install', 'a refused key has no sign-in page')
+  assert.equal(step(installed('signedIn')), 'install', 'a host without needsReconnect says nothing of a refusal')
+})
+
 test('Connect waits for required keys, except to retry a saved connector', () => {
   const keyed = option('npm', { inputs: [{ name: 'KEY', secret: true, required: true }, { name: 'URL', secret: false, required: true, default: 'x' }] })
   const notConnected = { kind: 'notConnected' } as const

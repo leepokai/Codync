@@ -11,6 +11,9 @@ import kotlinx.serialization.SerialName
     /** The sign-in ended or the server refused the saved key: Reconnect (older hosts leave it out). */
     val needsReconnect: Boolean = false, val health: ConnectorHealth? = null) {
     val needsSignIn: Boolean get() = auth == "signedOut"
+    /** Whether Connect opens the sign-in page: it never signed in, or its server refused the sign-in it holds, which
+     *  checking it again can't mend. */
+    val connectSignsIn: Boolean get() = needsSignIn || (auth == "signedIn" && needsReconnect)
     /** How it signs in, as `connectorDetails` names it: `oauth`, `key` (saved keys) or `none`. */
     val signIn: String get() = when {
         auth == "signedIn" || auth == "signedOut" -> "oauth"

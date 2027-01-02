@@ -49,12 +49,14 @@ struct ConversationList: View {
     var refresh: (() async -> Void)?
     /// Whether the reader goes back through it (`ReadingBack`), for the row of tabs to give way.
     var readsBack: Binding<Bool>?
+    /// A keyboard stands in that row's place.
+    var keyboardIsUp = false
     @State private var pull = PullToRefresh()
-    @Environment(\.tabRowRoom) private var tabRowRoom
-    @Environment(\.keyboardIsUp) private var keyboardIsUp
+    @Environment(\.tabRowTop) private var tabRowTop
+    @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
 
-    /// Nobody, where nothing gives way: without the row, or with a keyboard in its place.
-    private var told: Binding<Bool>? { keyboardIsUp || tabRowRoom == 0 ? nil : readsBack }
+    /// Nobody, where nothing gives way: without the row, with a keyboard in its place, or with VoiceOver, for which it stays where it was heard.
+    private var told: Binding<Bool>? { keyboardIsUp || tabRowTop == 0 || hasVoiceOver ? nil : readsBack }
 
     var body: some View {
         // The list itself stays inside the safe area (so its rows never see one) and reaches out past it. Its
@@ -302,7 +304,7 @@ private struct ConversationCollection: UIViewRepresentable {
             setFollowing(view.followingAfterScroll(from: lastOffset))
             if !view.following, parent?.readsBack != nil {
                 let was = reading.isOn
-                reading.move(to: y, end: view.endOffset)
+                reading.move(to: y, start: -view.adjustedContentInset.top, end: view.endOffset)
                 if reading.isOn != was { sayReading() }
             }
             if !view.following, y + scrollView.adjustedContentInset.top < scrollView.bounds.height / 2 {

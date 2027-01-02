@@ -84,8 +84,8 @@ internal val LocalRowWillToggle = compositionLocalOf<() -> Unit> { {} }
         // A row by the end leaves the list at the end: it follows again, as on iOS.
         follow.following = !list.canScrollForward
     }
-    // What gave way is back under a keyboard, at the newest message, and once the list or its tab is no longer in front.
-    val told = reading.takeIf { LocalTabShown.current && !keyboardUp() }
+    // What gave way is back under a keyboard, at the newest message, and once the list or its tab is no longer in front. TalkBack keeps it there.
+    val told = reading.takeIf { LocalTabShown.current && !keyboardUp() && !screenReaderOn() }
     DisposableEffect(told) { onDispose { told?.stop() } }
     LaunchedEffect(told, follow.following) { if (follow.following) told?.stop() }
     val scope = rememberCoroutineScope()

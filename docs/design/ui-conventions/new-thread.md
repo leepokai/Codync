@@ -5,7 +5,7 @@ description: Read when changing the page a thread starts from on iPhone or Andro
 # A new thread on the phones
 
 The Threads tab's page while a new thread stands in it ([when that is](phone-navigation.md#threads)). It is a chat nothing
-was said in yet, under the drawer's button alone.
+was said in yet, under the drawer's button alone, or under nothing in a [wide window](phone-navigation.md#a-wide-window).
 
 - **In the middle** who it is with: the bot's avatar (72 points; without a bot the agent's logo, 56) and **New thread
   with &lt;bot or agent&gt;** (title2, semibold). It shows whole, 8 clear of the bar and of the pills, or not at all:
@@ -62,7 +62,7 @@ the last thread started on that desktop was, else with **No bot**, else with the
 
 - A bot picked in its menu, or by a group's `+`, starts as it is set up, as on the phones. Each `+` opens the page anew, also over
   one that is open with that very bot (what is in the box stays); in the menu, the bot it is with already changes nothing.
-- While a thread is on its way (`BotStore.startingThreads`), a `+` leaves its page as it was sent, with Send off: it shows the
+- While a thread is on its way (`BotStore.startingThreads`), every `+` leaves its page as it was sent, with Send off: it shows the
   thread once the computer answers, or why it didn't start (the app says so where that page was left, for another bot's or
   another page). What was typed or attached meanwhile waits in the box for the next thread, without what went.
 - With a bot it starts on what the bot's threads start on (`threadsAgent`, as on the phones): with Thread settings on, its

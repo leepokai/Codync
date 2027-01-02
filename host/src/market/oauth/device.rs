@@ -4,7 +4,7 @@
 
 use super::{OAuth, post_form, store_tokens, text, token_post, update};
 use crate::hub::Hub;
-use crate::market::Connector;
+use crate::market::{Connector, requests};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -63,6 +63,13 @@ pub(super) async fn start(
     app: &App,
     token_endpoint: String,
 ) -> Result<Value> {
+    // Phone CI opens the browser and comes back without signing in. Repeated real code requests can get
+    // HTTP 400 from GitHub. The stand-in can neither receive credentials nor change the connector.
+    #[cfg(debug_assertions)]
+    if std::env::var_os("CODYNC_TEST_DEVICE_GRANT").is_some_and(|value| value == "1") {
+        let code = format!("TEST-{}", &uuid::Uuid::new_v4().simple().to_string()[..4]);
+        return Ok(json!({"url": "https://example.org/", "callback": "host", "code": code}));
+    }
     let endpoint =
         text(&meta["device_authorization_endpoint"]).ok_or_else(|| anyhow!("{} has no sign-in with a code", c.name))?;
     let (status, v) = post_form(&endpoint, &[("client_id", app.client_id), ("scope", &app.scopes.join(" "))])
@@ -135,6 +142,7 @@ async fn poll(hub: Arc<Hub>, target: Target, oauth: OAuth, device_code: String, 
                     return;
                 }
                 crate::market::health::clear(&hub.store, id);
+                requests::connected(&hub, id, requests::Check::Due);
                 return;
             }
             Step::Wait(next) => interval = next,

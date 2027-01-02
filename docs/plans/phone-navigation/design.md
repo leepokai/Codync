@@ -110,7 +110,7 @@ Each puts the drawer and the pages in the way aside. Android restores the tab af
 
 ## iPad
 
-The tabs stay in the system's bar along the top, with their names. Wide enough for both: the list stands beside the page, always open, and there is no menu button. An Android tablet has the same.
+The tabs stay in the system's bar along the top, with their names. Wide enough for both: the list stands beside the page, always open, and there is no menu button. An Android tablet has its list there too, and keeps the row of tabs at the bottom.
 
 ## Accessibility
 

@@ -5,6 +5,7 @@ import Foundation
 /// message events come from the computer's host instead. Every value is a count, a boolean or a
 /// name from these enums: nothing typed by the user can get in.
 public enum AnalyticsEvent: Equatable, Sendable {
+    case widgetOutsideStatusRecovered
     /// nil = couldn't be read; left out.
     case appOpened(notifications: Notifications? = nil, widgets: Int? = nil)
     case onboardingStepViewed(OnboardingStep)
@@ -213,8 +214,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case newThreadOpened(NewThreadPlace)
     /// The thread the Threads tab was to show isn't on its computer any more: where it came from.
     case threadGone(AwaitedThread)
-    /// A search on the More tab: what a tap opened from it, or how it was closed when nothing was.
-    case moreSearched(MoreSearch)
+    /// A search on the More tab: what a tap opened from it, or how it was closed when nothing was; `error` only with `failed`.
+    case moreSearched(MoreSearch, error: MoreSearchError? = nil)
     /// The notice that a bot would keep two memories (its harness's own and Codync's), answered: turned on or not.
     case memoryBothOnAnswered(confirmed: Bool)
     /// Something from another app's share sheet handed to a bot, or why it wasn't; never names or content.
@@ -389,8 +390,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum NewThreadPlace: String, Sendable { case drawer, tab }
     /// `launch`: the one shown last; `notification`: a tapped one's.
     public enum AwaitedThread: String, Sendable { case launch, notification }
-    /// `left`: closed over results; `nothing`: closed without any.
-    public enum MoreSearch: String, Sendable { case workflow, agent, skill, connector, left, nothing }
+    /// `left`: closed over results; `nothing`: closed without any; `failed`: closed while something couldn't be answered.
+    public enum MoreSearch: String, Sendable { case workflow, agent, skill, connector, left, nothing, failed }
+    /// `unreachable`: the computer couldn't be reached; `catalog`: it could, but got no skills or connectors to list.
+    public enum MoreSearchError: String, Sendable { case unreachable, catalog }
     public enum ConversationFold: String, Sendable { case talks, records, steps }
     public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
@@ -583,6 +586,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
 
     var name: String {
         switch self {
+        case .widgetOutsideStatusRecovered: "widget_outside_status_recovered"
         case .appOpened: "app_opened"
         case .onboardingStepViewed: "onboarding_step_viewed"
         case .onboardingCompleted: "onboarding_completed"
@@ -697,6 +701,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
 
     var properties: [String: Analytics.Value] {
         switch self {
+        case .widgetOutsideStatusRecovered: return [:]
         case let .appOpened(notifications, widgets):
             var p: [String: Analytics.Value] = [:]
             p["notifications"] = notifications.map { .string($0.rawValue) }
@@ -721,7 +726,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["list": .string(list.rawValue), "by": .string(by.rawValue), "ended": .string(ended.rawValue)]
         case let .newThreadOpened(by): return ["by": .string(by.rawValue)]
         case let .threadGone(from): return ["from": .string(from.rawValue)]
-        case let .moreSearched(outcome): return ["outcome": .string(outcome.rawValue)]
+        case let .moreSearched(outcome, error):
+            var p: [String: Analytics.Value] = ["outcome": .string(outcome.rawValue)]
+            p["error"] = error.map { .string($0.rawValue) }
+            return p
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]
         case let .needsYouOpened(target): return ["target": .string(target.rawValue)]

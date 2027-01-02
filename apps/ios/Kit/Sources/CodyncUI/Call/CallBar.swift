@@ -7,22 +7,25 @@ public extension EnvironmentValues {
 }
 
 /// The place of the bar of the call under way (`AccountStore.call`), empty without one: floating over a conversation's top, which stays
-/// readable and usable under it, and taking its own room on any other page. `chat`: the bot whose chat the page is.
+/// readable and usable under it, and taking its own room on any other page. A sheet has none: the page under it does. `chat`: the
+/// bot whose chat the page is.
 public struct CallBarSlot: View {
     let chat: BotReference?
     @Environment(AccountStore.self) private var accounts
     @Environment(\.openBot) private var openBot
+    @Environment(\.inSheet) private var inSheet
+    @Environment(\.standsBehind) private var standsBehind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(chat: BotReference? = nil) { self.chat = chat }
 
     public var body: some View {
         ZStack {
-            if let call = accounts.call {
+            if !inSheet, let call = accounts.call {
                 let elsewhere = call.bot != chat
                 CallBar(call: call, openChat: elsewhere ? { openBot(call.bot) } : nil) { accounts.endCall() }
                     .environment(call.store)
-                    .onAppear { if elsewhere { call.showsElsewhere() } }
+                    .onChange(of: elsewhere && !standsBehind, initial: true) { _, shows in if shows { call.showsElsewhere() } }
                     .id(call.id)
                     .padding(.vertical, Space.s4)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -67,7 +70,6 @@ private struct CallBar: View {
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: call.notice)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: session?.download == nil)
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: session?.searchResult?.html)
-        .onChange(of: settings) { _, open in if !open { call.switchEngine() } }
         .codyncSheet(isPresented: $settings) { VoiceChatSettingsView() }
     }
 

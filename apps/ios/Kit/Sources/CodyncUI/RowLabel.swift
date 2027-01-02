@@ -44,3 +44,10 @@ public struct RowSymbol: View {
 
     public var body: some View { Image(systemName: name).font(.system(size: 17)).frame(width: 26) }
 }
+
+extension View {
+    /// A row's icon on a tile of its own, `ground` told apart from what the row stands on.
+    func rowTile(_ ground: Color = Palette.surface) -> some View {
+        frame(width: 32, height: 32).background(ground, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
+    }
+}

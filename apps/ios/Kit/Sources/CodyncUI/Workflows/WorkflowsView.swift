@@ -92,8 +92,7 @@ public struct WorkflowSummaryLine: View {
                 .resizable()
                 .frame(width: 18, height: 18)
                 .foregroundStyle(Palette.text)
-                .frame(width: 32, height: 32)
-                .background(onCard ? Palette.background : Palette.surface, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
+                .rowTile(onCard ? Palette.background : Palette.surface)
             VStack(alignment: .leading, spacing: Space.s2) {
                 Text(workflow.title).font(.body.weight(.medium)).foregroundStyle(Palette.text).lineLimit(1)
                 if let location = workflow.location {

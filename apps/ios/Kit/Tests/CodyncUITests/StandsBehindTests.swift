@@ -8,6 +8,8 @@ import UIKit
     @Observable final class Place {
         var tab = 0
         var opened = false
+        /// Whose pages these are: each account's are drawn anew, as the app's root draws them.
+        var account = 0
     }
 
     private struct Tabs: View {
@@ -49,6 +51,7 @@ import UIKit
                 // As wide as the window leaves it, as every page of the app is: the stage measures itself by it.
                 Color.clear
             }
+            .id(place.account)
         }
     }
 
@@ -66,6 +69,24 @@ import UIKit
         drawer.close(.left)
         #expect(await until { !place.opened })
         #expect(await until { !drawer.isLeft }, "the next sheet stays")
+    }
+
+    /// An account is left as a page is for a link, and its list goes in the same moment: the next account's hears of links too.
+    @Test func aLinkClosesASheetOfTheListBesideThePageAfterTheAccountChangedToo() async {
+        let place = Place(), drawer = Drawer()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 1366))
+        window.rootViewController = UIHostingController(rootView: ListBesidePage(place: place, drawer: drawer))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        #expect(await until { drawer.stands })
+        drawer.close(.left)
+        place.account = 1
+        #expect(await until { !drawer.isLeft })
+        place.opened = true
+        #expect(await until(10) { window.rootViewController?.presentedViewController != nil })
+        drawer.close(.left)
+        #expect(await until { !place.opened })
     }
 
     @Test func theKeyboardMakesWayForTheDrawerHoweverItOpens() async {

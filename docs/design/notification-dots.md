@@ -83,18 +83,10 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 | Approval (a tool, Manage the team, a dev server, a workflow) | Yes | A press only; typing doesn't answer it | Its turn ends, Stop, a host restart; Codync's own also after 270 s unanswered |
 | Plan start | No: the plan thread's turn ended | A press, the option typed, or `/start` | Any other message (the user wants changes), a new plan version, the plan is stopped, a host restart (the agent may ask again) |
 | Open a plan thread? | No | A press only | A host restart |
+| An agent that says nothing ([silent turns](../features/chat-messages/silent-turns.md)) | No: its turn may still be at work | A press only | The agent says something, its turn ends, Stop, a host restart |
 | Agent sign-in | The turn failed or a fallback took it over; the messages no agent answered wait on the card | Signing in (anywhere) | Nobody needs the sign-in any more: the bot runs other agents, one above a fallback answered, its task is over ([the rule](../features/marketplace/sign-in-cards.md)); a restart keeps any other |
 | Folder trust ([folder trust](../features/folder-trust.md)) | The turn failed; the messages wait on the card | Trust or Not now (a press on any client, `y`/`n` in the terminal UI) | Never by itself (no 24-hour expiry), and a restart keeps it |
-| Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, its connector or app is removed (`market::requests::connector_removed`), or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
-
-Removing a connector cancels the requests that name it, and the requests to install it from the registry, which name
-only the registry's entry. An answer whose check still runs then no longer counts: the card stays cancelled and the
-bot isn't resumed (`market::requests::finish`). Limits:
-
-- A request to install the connector, or to connect its app, is cancelled although it could still be answered; a bot
-  that still needs it has to ask again.
-- One registry entry can be installed twice, run in different ways (hosted and as a package, say). Removing either
-  copy cancels the open requests to install that entry, though the other copy stays.
+| Password, login, connector or app request | No: the bot ends its turn | Filling it in; a connector also by setting it up anywhere else | Its bot asks for the same again, takes it back or is gone, its connector or app is removed, or 24 hours without an answer ([the rule](../features/marketplace/request-cards.md)); a restart keeps it |
 
 A card in a plan thread counts on its bot (the bot's dot and the icon's number). A task row that needs the user names
 the card in the bot's chat it waits on (`work[].card`): its newest waiting card by task or thread, or, when that is a
@@ -117,6 +109,9 @@ sign-in and another holds the task's message, that one.
     in **Needs you** either: it sits in its group or under Recent like any other row, and Group by status puts it
     under Done.
   - The failed or stopped mark is the coral `dotFailed` on every thread row, not the saturated danger red.
+- **The name beside a dot**: a bot's name and a thread's title are semibold while their row has a dot (not a seen
+  failure's dimmed mark), on the phones and the desktop. Not in the terminal: there every bot's name is bold, dot or not,
+  and a thread's title is bold on the row the cursor is on.
 - **Tab, rail and section dots**: the Threads tab (phones) and the Threads rail entry (desktop), the Bots tab, a folded
   section heading, a computer heading: the highest-priority dot of what's inside, no count; none when all is seen. The
   Threads dot counts only threads the user started. The Bots tab counts the bots' chats, not a workflow pinned there. The phones' More tab has the
@@ -126,7 +121,8 @@ sign-in and another holds the task's message, that one.
 - **The phones' tab in front has none**: its page shows what it would say. The [drawer's button](ui-conventions/phone-navigation.md#the-drawer)
   has the highest dot of the bots the tab doesn't show: on Bots all but the one whose chat it is, and on More too, where the
   Bots tab then speaks for that one alone; on Threads it is the highest dot of the threads the tab doesn't show. So each dot
-  leads to where its bot or thread is one tap away.
+  leads to where its bot or thread is one tap away. In a [wide window](ui-conventions/phone-navigation.md#a-wide-window)
+  there is no button: the list beside the page has those dots on its rows.
 - **Folded Threads headings** (a folder, routine, bot or computer group of the Threads list): the highest dot of the
   threads the user started in it; else the highest status mark the group's rows show (failed or stopped, then
   working; a row that needs the user with its status shown is under **Needs you**, not in a group), which by default means only the user's own working threads (a spinner); with **Show bot
@@ -178,7 +174,8 @@ records `dots.since`; what came before it counts as seen.
 ## Push
 
 - **Amber and red always push**: a card waiting on the user (a bot-started thread's card through its bot's chat), a
-  failed turn or a failed thread the user started.
+  failed turn or a failed thread the user started. The card of [an agent that says
+  nothing](../features/chat-messages/silent-turns.md#the-ways-out) pushes nothing.
 - **Levels** decide whether to send a push, never whether it shows a dot: [levels](push-and-live-activity.md#levels).
 - **One card, one push**: a turn that ends while the choice card it raised still waits doesn't also push that it is
   done (`alert_skipped`). Nor does a compaction Codync starts by itself.

@@ -25,11 +25,7 @@ struct ThreadListView: View {
             if found?.isEmpty == true {
                 EmptyState(title: "No results", systemImage: "magnifyingglass")
             } else if found == nil, sections.items.isEmpty {
-                if accounts.awaitsBots {
-                    Spinner(size: 28).frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    EmptyState(title: "No threads right now", systemImage: "checklist", message: "Tasks your bots work on show up here.")
-                }
+                NoThreads(awaited: accounts.awaitsBots)
             } else {
                 ThreadList(sections: sections, found: found, shown: accounts.shownThread,
                            store: { accounts.store(for: $0.ref.computerId) }, open: { app.choose($0) },
@@ -112,9 +108,7 @@ struct ThreadListView: View {
         })
     }
 
-    private var shownStores: [BotStore] {
-        ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown.compactMap { accounts.store(for: $0) }
-    }
+    private var shownStores: [BotStore] { accounts.shownStores(hidden: hiddenComputers) }
 
     /// One grouping of the list's four, one at a time: unchecking it groups nothing.
     private func group(_ by: ThreadGrouping, _ title: String, _ option: AnalyticsEvent.ListOption) -> some View {
@@ -122,5 +116,18 @@ struct ThreadListView: View {
             Analytics.shared.capture(.listLayoutChanged(.threads, option: option, on: on))
             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { grouping = (on ? by : .none).rawValue }
         }))
+    }
+}
+
+/// In the place of threads, in the list and on the tab's page: a computer is still to send them (`awaited`), or there are none.
+struct NoThreads: View {
+    let awaited: Bool
+
+    var body: some View {
+        if awaited {
+            Spinner(size: 28).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            EmptyState(title: "No threads right now", systemImage: "checklist", message: "Tasks your bots work on show up here.")
+        }
     }
 }

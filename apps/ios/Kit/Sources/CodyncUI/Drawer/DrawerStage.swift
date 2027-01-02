@@ -50,8 +50,8 @@ public struct DrawerStage<Bots: View, Threads: View, Page: View>: View {
         .onGeometryChange(for: CGSize.self) {
             CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.top + $0.safeAreaInsets.bottom)
         } action: { drawer.fit($0) }
-        // Its list was told by then (`standsBehind`).
-        .onChange(of: drawer.isLeft) { drawer.isLeft = false }
+        // Its list was told by then (`standsBehind`). From the start: as an account is left, the stage it was set for goes too.
+        .onChange(of: drawer.isLeft, initial: true) { drawer.isLeft = false }
         .gesture(DrawerSwipe(drawer: drawer))
     }
 

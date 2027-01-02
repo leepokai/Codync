@@ -147,9 +147,10 @@ struct BotListView: View {
         }
     }
 
-    /// One place up (-1) or down (+1) among the bots it moves with (VoiceOver).
+    /// One place up (-1) or down (+1) among the bots it moves with, as the rows show them (VoiceOver).
     private func moveBot(_ item: RosterItem, by offset: Int) {
-        apply(MergedRoster.moving(item.ref, by: offset, in: scopeItems(scope(item.ref.computerId)), byStatus: byStatus))
+        apply(MergedRoster.moving(item.ref, by: offset, in: scopeItems(scope(item.ref.computerId)), shown: lines.compactMap(\.botRef),
+                                  byStatus: byStatus))
     }
 
     /// Moves a computer one place up (-1) or down (+1) among the shown ones.

@@ -35,12 +35,13 @@ private final class Finger: UITouch {
 /// A phone's page with something typed in its field.
 @MainActor private final class TypedPage {
     let window: UIWindow
-    let controller = UIViewController()
+    let controller: UIViewController
     let away = KeyboardAway()
     let field: UIView & UITextInput
 
-    init(field: UIView & UITextInput = UITextField(), keyboardUp: Bool = true) {
+    init(field: UIView & UITextInput = UITextField(), in controller: UIViewController = UIViewController(), keyboardUp: Bool = true) {
         self.field = field
+        self.controller = controller
         window = phoneWindow(controller)
         field.frame = CGRect(x: 20, y: 80, width: 350, height: 44)
         controller.view.addSubview(field)
@@ -106,6 +107,49 @@ private final class Finger: UITouch {
         page.controller.view.addSubview(picked)
         picked.selectedRange = NSRange(location: 0, length: 4)
         #expect(page.heard(on: picked).isEmpty, "the drag moves an end of what is picked")
+    }
+
+    /// The ✓ of a half-height sheet: the sheet goes down with the keyboard, out from under the finger.
+    @Test func aTapOnAControlIsTheControls() {
+        let page = TypedPage()
+        defer { page.close() }
+        func shown(_ control: UIControl) -> UIControl {
+            page.controller.view.addSubview(control)
+            return control
+        }
+        let button = shown(UIButton(primaryAction: UIAction { _ in })), symbol = UIView()
+        button.addSubview(symbol)
+        #expect(page.heard(on: button) == [.drag])
+        #expect(page.heard(on: symbol) == [.drag], "what is in it is the button too")
+        let menu = UIButton()
+        menu.menu = UIMenu(children: [UIAction(title: "Rename") { _ in }])
+        menu.showsMenuAsPrimaryAction = true
+        #expect(page.heard(on: shown(menu)) == [.drag], "it opens a menu")
+        button.isEnabled = false
+        #expect(page.heard(on: button) == [.tap, .drag], "there is nothing to press")
+        #expect(page.heard(on: shown(UIControl())) == [.tap, .drag], "nobody hears it pressed")
+    }
+
+    /// The system's own bar, asked where a finger comes down: the ✓ SwiftUI puts there, and the title beside it, which the bar
+    /// draws as a control too.
+    @Test func inASystemBarOnlyTheButtonsKeepTheKeyboard() async throws {
+        let page = TypedPage(in: UIHostingController(rootView: NavigationStack {
+            Color.clear
+                .navigationTitle(Text(verbatim: "Choose workspace"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { IconButton("Save", systemImage: "checkmark") {}.environment(\.inSystemBar, true) }
+                }
+        }))
+        defer { page.close() }
+        page.field.frame.origin.y = 300
+        func heard(at x: (CGRect) -> CGFloat) -> [KeyboardGesture]? {
+            guard let bar = page.window.first(UINavigationBar.self) else { return nil }
+            let place = bar.convert(CGPoint(x: x(bar.bounds), y: bar.bounds.midY), to: page.window)
+            return page.window.hitTest(place, with: nil).map(page.heard)
+        }
+        #expect(await until { heard { $0.maxX - 38 } == [.drag] }, "the ✓")
+        #expect(heard { $0.midX } == [.tap, .drag], "the title")
     }
 
     /// A terminal doesn't say that something is typed in it: the keyboard's coming does.
@@ -230,8 +274,8 @@ private final class Finger: UITouch {
         #expect(await until { window.gestureRecognizers?.filter { $0.delegate is KeyboardAway }.count == 2 })
     }
 
-    /// A chat is read and scrolled while a message is typed; an artifact has its page's height back.
-    @Test func aChatsMessageBoxKeepsItsKeyboardAndAnArtifactsDoesNot() async throws {
+    /// A chat is read and scrolled while a message is typed; an artifact has its page's height back, and a new thread has nothing to read.
+    @Test func onlyAChatsMessageBoxKeepsItsKeyboard() async throws {
         let (storage, suite) = context()
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in FakeRemote(.ready(.relay)) }
@@ -247,9 +291,13 @@ private final class Finger: UITouch {
 
         let artifact = Artifact(id: "a1", botId: "b1", title: "Weekly report", size: 1, sha256: "", createdAt: 1, updatedAt: 1, entryId: "e9")
         let message = try await field(of: ArtifactMessage(botId: "b1", artifact: artifact, drafted: true))
+        let start = ComposerStart(draftKey: BotStore.newThreadDraft, ready: true, takesKeyboard: .constant(false)) { _ in }
+        let newThread = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil), start: start))
         let chat = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil)))
         #expect(await until { KeyboardAway.leftOut.contains(chat) })
-        #expect(!KeyboardAway.leftOut.contains(message), "shown first, so it would be left out by now")
+        for other in [message, newThread] {
+            #expect(!KeyboardAway.leftOut.contains(other), "shown first, so it would be left out by now")
+        }
     }
 
     /// A hook in the window before it has its place looks for the field where the field isn't. Nothing about the one that

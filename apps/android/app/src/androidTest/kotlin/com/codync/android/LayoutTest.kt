@@ -1,5 +1,6 @@
 package com.codync.android
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,13 +45,16 @@ class LayoutTest {
         })
     /** Reached, and able to start a thread: the Threads tab waits for nothing. */
     private val starting = state.copy(hello = buildJsonObject { put("startThread", true) })
+    /** It waits behind others, so there is nothing to load yet. */
+    private val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
+    private val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
     private val computers = hasContentDescription("Computers,", substring = true)
     /** Bot 1's chat, longer than the screen. */
-    private val long: AppState get() {
+    private val long = run {
         val now = System.currentTimeMillis()
         val said = (1L..40L).map { Entry("said-$it", it, "bot-1", rev = it, kind = "agent", createdAt = now + it,
             data = buildJsonObject { put("text", "Answer $it"); put("author", "bot-1"); put("final", true) }) }
-        return state.copy(entries = said, historyEnd = mapOf("bot-1" to HistoryEnd.Complete))
+        state.copy(entries = said, historyEnd = mapOf("bot-1" to HistoryEnd.Complete))
     }
 
     @Test fun theBotListShowsFiveRowsAndKeepsActionsOnDemand() = compose.withPreviewAccounts(computer) { accounts ->
@@ -186,11 +190,7 @@ class LayoutTest {
     /** No drawer closes there and no tab changes over the list, which is all that closes its menus elsewhere. */
     @Test fun aLinkClosesWhatTheListBesideThePageHasOpen() = compose.withPreviewAccounts(computer) { accounts ->
         val context = mutableStateOf(app)
-        compose.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 1000.dp))) {
-                Hosted { CodyncApp(context.value, mapOf(computer.id to starting), accounts) }
-            }
-        }
+        compose.setContent { Wide { CodyncApp(context.value, mapOf(computer.id to starting), accounts) } }
         val ofTheBar = compose.onNodeWithText("New group chat")
         val ofARow = compose.onNodeWithText("Edit profile")
         fun openBars() = compose.onNodeWithContentDescription("New").performClick()
@@ -206,6 +206,63 @@ class LayoutTest {
         openBars()
         ofTheBar.assertIsDisplayed()
     }
+
+    /** Nobody closes that list, which is when it takes up what came and moved elsewhere. */
+    @Test fun theListBesideThePageCatchesUpByItself() = compose.withPreviewAccounts(computer) { accounts ->
+        fun working(vararg titles: String) = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = titles.mapIndexed { at, title ->
+            WorkTask("task-$at", title = title, status = WorkStatus.Waiting, createdAt = at + 1L)
+        })))
+        val roster = mutableStateOf(working("Fix the login"))
+        compose.setContent { Wide { CodyncApp(app, mapOf(computer.id to roster.value), accounts) } }
+        compose.onNode(tab("Threads")).performClick()
+        compose.onNodeWithText("Fix the login").assertIsDisplayed()
+        val newer = compose.onAllNodesWithText("Write the notes")
+        compose.runOnUiThread { roster.value = working("Fix the login", "Write the notes") }
+        compose.waitForIdle()
+        newer.assertCountEquals(0)
+        // Once nobody has touched the app for 10 seconds.
+        compose.waitUntil(60_000) { newer.fetchSemanticsNodes().isNotEmpty() }
+        newer.onFirst().assertIsDisplayed()
+    }
+
+    @Test fun theListAndThePageBesideItSayNothingTwice() = compose.withPreviewAccounts(computer) { accounts ->
+        val asked = app.copy(access = mapOf("studio" to AccessTicket("request", Long.MAX_VALUE, "123456", "studio", "key")))
+        val outdated = starting.copy(bots = emptyList(), hello = buildJsonObject { put("version", "2.0.0") })
+        compose.setContent { Wide { CodyncApp(asked, mapOf(computer.id to outdated), accounts) } }
+        val inTheList = hasAnyAncestor(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Bot list"))
+        // Each is found once: what has to be known first in the list, what waits for an answer on the page.
+        compose.onNodeWithText("Update Codync on Acceptance computer").assertIsDisplayed().assert(inTheList)
+        compose.onNodeWithText("Approve on Your computer").assertIsDisplayed().assert(!inTheList)
+    }
+
+    /** There a page's header has nothing at its start, only what stands at its end. */
+    @Test fun aPagesTitleKeepsTheMiddleBesideTheList() {
+        val second = Computer("fixture-computer-00002", "Second computer", "fixture")
+        compose.withPreviewAccounts(computer, second) { accounts ->
+            compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
+            compose.setContent {
+                // What the tab shows is the account's.
+                val live by accounts.state.collectAsState()
+                Wide {
+                    CodyncApp(app.copy(computers = listOf(computer, second), threads = live.threads),
+                        mapOf(computer.id to busy, second.id to state.copy(computer = second, bots = emptyList())), accounts)
+                }
+            }
+            fun place(node: SemanticsNodeInteraction) = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            // The second of the three tabs stands in the page's middle.
+            val middle = place(compose.onNode(tab("Threads"))).center.x
+            // A header's button, which would move the title by half its width.
+            val slack = place(compose.onNodeWithContentDescription("New")).width / 4
+            compose.onNode(tab("Threads")).performClick()
+            assertEquals(middle, place(compose.onNodeWithTag("thread-title")).center.x, slack)
+            compose.onNode(tab("More")).performClick()
+            assertEquals(middle, place(compose.onNode(isHeading() and hasText("More"))).center.x, slack)
+        }
+    }
+
+    /** In a window with room for the list beside the page. */
+    @Composable private fun Wide(content: @Composable () -> Unit) =
+        DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(DpSize(900.dp, 1000.dp))) { Hosted(content) }
 
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
         // A cold start: the link is counted while the account loads, before the tabs first show.
@@ -257,10 +314,6 @@ class LayoutTest {
             val shown = state.copy(workflows = listOf(WorkflowSummary("weekly", "Weekly release")), workflow = live.workflow)
             Hosted { CodyncApp(app, mapOf(computer.id to shown), accounts) }
         }
-        fun back() {
-            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            compose.mainClock.advanceTimeBy(1_000)
-        }
         compose.onNode(tab("More")).performClick()
         compose.onNodeWithTag("card-extensions").assertIsDisplayed()
         val box = compose.onNode(hasSetTextAction())
@@ -282,6 +335,30 @@ class LayoutTest {
         back()
         compose.onNodeWithContentDescription("Close search").assertDoesNotExist()
         compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+    }
+
+    @Test fun aLinksPageHasTheCardsUnderItWhereASearchWasLeftOpen() = compose.withPreviewAccounts(computer) { accounts ->
+        val context = mutableStateOf(app)
+        compose.setContent { Hosted { CodyncApp(context.value, mapOf(computer.id to state), accounts) } }
+        compose.onNode(tab("More")).performClick()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+        // As above: the clock is stepped by hand, once the tab shows.
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasSetTextAction()).performTextInput("r")
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithTag("card-extensions").assertDoesNotExist()
+        compose.runOnUiThread { context.value = app.copy(navigationRequest = 1, navigationPage = LinkPage.Marketplace) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Credentials").assertIsDisplayed()
+        back()
+        compose.onNodeWithText("Credentials").assertDoesNotExist()
+        compose.onNodeWithTag("card-extensions").assertIsDisplayed()
+    }
+
+    /** The system's Back, while the clock is stepped by hand. */
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(1_000)
     }
 
     @Test fun theTabsStayUnderTheirChatAndGiveWayToAPageOverItAndToTheKeyboard() = compose.withPreviewAccounts(computer) { accounts ->
@@ -309,8 +386,7 @@ class LayoutTest {
     }
 
     @Test fun theTabsGiveWayToTheBoxWhileAChatIsReadBackAndTheMessagesStayUnderTheFinger() = compose.withPreviewAccounts(computer) { accounts ->
-        val chat = long
-        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to chat), accounts) } }
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to long), accounts) } }
         val bots = compose.onNode(tab("Bots"))
         fun top(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.top
         fun settle() = compose.mainClock.advanceTimeBy(1_000)
@@ -360,9 +436,6 @@ class LayoutTest {
     }
 
     @Test fun theThreadsTabKeepsItsThreadWhileANewOneIsLeftWithoutAWord() = compose.withPreviewAccounts(computer) { accounts ->
-        // It waits behind others, so there is nothing to load yet.
-        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
-        val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
         compose.runOnUiThread { accounts.show(ThreadReference(computer.id, "bot-1", ThreadReference.Name.Task(waits.id))) }
         compose.setContent {
             // What the tab shows is the account's.
@@ -413,8 +486,6 @@ class LayoutTest {
 
     @Test fun aNewThreadsBoxIsEmptyOnceItsWordsWentWithTheThreadTheyStarted() = compose.withPreviewAccounts(computer) { accounts ->
         val store = requireNotNull(accounts.store(computer.id))
-        val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
-        val busy = starting.copy(bots = listOf(Bot("bot-1", "Bot 1", work = listOf(waits))))
         val box = compose.onNodeWithContentDescription("What should it work on?")
         fun holds(words: String) = box.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(words)))
         fun type(words: String) {
@@ -457,13 +528,14 @@ class LayoutTest {
         val waits = WorkTask("t1", title = "Fix the login", status = WorkStatus.Waiting, createdAt = 1)
         val busy = starting.copy(bots = starting.bots.map { if (it.id == "bot-1") it.copy(work = listOf(waits)) else it })
         val shown = mutableStateOf(busy)
+        val removed = mutableStateOf<ShownChat?>(null)
         compose.runOnUiThread { accounts.showChats(emptyList()) }
         compose.setContent {
             // Which page shows is the account's.
             val live by accounts.state.collectAsState()
             Hosted {
-                CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage),
-                    mapOf(computer.id to shown.value), accounts)
+                CodyncApp(app.copy(chats = live.chats, threads = live.threads, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage,
+                    removedChat = removed.value), mapOf(computer.id to shown.value), accounts)
             }
         }
         val bar = compose.onNodeWithContentDescription("End call")
@@ -503,6 +575,15 @@ class LayoutTest {
         compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
         bar.assertIsDisplayed()
         callButton.assertIsDisplayed()
+        // In place of a chat whose computer was removed meanwhile.
+        fun remove(chat: ShownChat?) {
+            compose.runOnUiThread { removed.value = chat }
+            settle()
+        }
+        remove(ShownChat("removed-computer-0001", "bot-9"))
+        compose.onNodeWithText("This computer was removed").assertIsDisplayed()
+        bar.assertIsDisplayed()
+        remove(null)
         turnTo("More")
         face.performClick()
         settle()

@@ -371,8 +371,7 @@ struct WorkflowNodeLine: View {
                 .font(.subheadline.weight(.semibold))
                 .fixedTextSize()
                 .foregroundStyle(Palette.text)
-                .frame(width: 32, height: 32)
-                .background(Palette.surface, in: RoundedRectangle(cornerRadius: Radius.tile(32), style: .continuous))
+                .rowTile()
         }
     }
 

@@ -123,9 +123,9 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
     val startCall = rememberStartVoice(bot.id, state, store) { micDenied = true }
     // Whether this phone is on a call with this bot, and hears it: no more of it, as how loud it is would draw the chat again each time.
     val call = LocalCall.current
-    val here = ShownChat(state.computer.id, bot.id)
-    val calling by remember(call, here) { derivedStateOf { call.value?.isWith(here) == true } }
-    val hearing by remember(call, here) { derivedStateOf { call.value?.let { it.isSpeaking && it.isWith(here) } == true } }
+    val chat = ShownChat(state.computer.id, bot.id)
+    val calling by remember(call, chat) { derivedStateOf { call.value?.isWith(chat) == true } }
+    val hearing by remember(call, chat) { derivedStateOf { call.value?.let { it.isSpeaking && it.isWith(chat) } == true } }
     // "Talk to Codync" asked for a call here: taken even during a call, which goes on, so it can't start one after it, and never behind
     // another tab.
     LaunchedEffect(state.callRequest, onScreen) { if (onScreen && store.takeCallRequest(bot.id) && call.value == null) startCall() }
@@ -189,16 +189,18 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
         reportFind(matches.isNotEmpty())
     }
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
+        // What the page ends in comes down as one.
+        val pageEnd = Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading)
         // Down to just above the header's bottom; the bottom one stops under Jump to latest.
         ScrollEdge(Edge.Top, top + 34.dp)
-        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading))
-        if (tabs?.room != null) TabRowGround(tabRowGap(), Modifier.align(Alignment.BottomCenter).comesDown(tabs.reading))
+        ScrollEdge(Edge.Bottom, with(density) { composerHeight.toDp() } + 4.dp, pageEnd)
+        if (tabs?.room != null) TabRowGround(tabRowGap(), pageEnd)
         val openTitle = { if (bot.kind == "group") editGroup(bot) else details = DetailsRequest() }
         ChatHeader(bot, state, store, tabs, openFind, openTitle.takeIf { bot.conversation == null })
         // The call and the find bar float over the chat under the header, as on iOS; the chat stays readable and usable.
         Box(Modifier.padding(top = header).onSizeChanged { noticesHeight = it.height }) { tabs?.notices?.invoke() }
         Column(Modifier.padding(top = top + Space.s4), verticalArrangement = Arrangement.spacedBy(Space.s8)) {
-            CallBarSlot(chat = here)
+            CallBarSlot(chat = chat)
             AnimatedVisibility(find != null,
                 enter = fadeIn(Motion.fade()) + slideInVertically(Motion.layoutOffset) { -it }, exit = fadeOut(Motion.fade()) + slideOutVertically(Motion.layoutOffset) { -it }) {
                 find?.let { current ->
@@ -208,8 +210,7 @@ internal data class ChatOnTabs(val leading: (@Composable () -> Unit)?, val room:
             }
         }
         // Measured with what is under it (a keyboard too), so the last message clears that as well.
-        Column(Modifier.align(Alignment.BottomCenter).comesDown(tabs?.reading).fillMaxWidth().onSizeChanged { composerHeight = it.height }
-            .staysUnder(header).overTabs(tabs?.room)) {
+        Column(pageEnd.fillMaxWidth().onSizeChanged { composerHeight = it.height }.staysUnder(header).overTabs(tabs?.room)) {
             tabs?.requests?.invoke()
             // A bot's own chat only: a group has no work of its own.
             if (bot.kind != "group") WorkCapsule(bot, stopping = workKey(bot.id) in state.busy, open = { details = DetailsRequest() },

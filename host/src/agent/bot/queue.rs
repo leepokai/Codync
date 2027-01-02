@@ -8,13 +8,13 @@ use super::opened_servers;
 use super::steer::Otherwise;
 use super::tools_change::{self, Apply, Change as ToolsChange};
 use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_PROMPT, Seg};
-use crate::agent::fallback::carry::Change;
+use crate::agent::fallback::carry::{Change, Cut};
 use crate::agent::own_memory;
 use crate::analytics::RebaseCause;
 use crate::chat::group::{GroupTurn, TurnKind};
 use crate::chat::work::{self, Failure, Outcome};
 use crate::chat::{memory, rounds};
-use crate::hub::BotStatus;
+use crate::hub::{BotStatus, Runtime};
 use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
 use anyhow::{Result, anyhow};
@@ -92,6 +92,9 @@ impl Actor {
                 {
                     self.take_card_down(&card);
                 }
+            }
+            Cmd::Decision { entry_id, choice, reply, .. } if self.silence.asks_on(&entry_id) => {
+                self.answer_silence(&choice, reply).await;
             }
             Cmd::Decision { entry_id, choice, by, reply } => {
                 reply.answer(|| {
@@ -456,8 +459,8 @@ impl Actor {
     /// Stops the running turn, for the user's Stop.
     pub(super) async fn stop_turn(&mut self) {
         self.stop_requested = true;
-        // A turn already stopping to go on in another mode ends too (`apply_mode`).
-        self.stopped_for_mode = false;
+        // A turn already stopping to go on ends too (`go_on`).
+        self.stopped_to = None;
         // A host that dies from here neither resumes the turn nor takes its agent over: what the user stopped stays
         // stopped. Both are written before the stop goes out.
         self.set_inflight(false);
@@ -467,6 +470,7 @@ impl Actor {
 
     /// Has the agent end the running turn: its open cards go, its process too when it doesn't end in time.
     pub(super) async fn wind_down(&mut self) {
+        self.silence_over(crate::analytics::SilenceEnd::Stopped);
         self.keep_row().await;
         let deadline = *self.cancel_deadline.get_or_insert_with(|| Instant::now() + CANCEL_GRACE);
         self.files.cancel();
@@ -688,6 +692,8 @@ impl Actor {
         text: String,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) {
+        // Not in the queue any more, and not in a turn yet (`revive`).
+        self.turn_all_entries = ids.to_vec();
         let in_chat = lane == Lane::main(&self.cfg.id);
         // A handoff waiting in the chat starts a new conversation with this message, as does one already taken
         // for a turn that couldn't start.
@@ -813,15 +819,15 @@ impl Actor {
         let inflight = Inflight::load(&self.hub.store, &self.cfg.id).map(|turn| turn.under_row_now(&self.hub.store));
         let follow_up = inflight.and_then(|turn| turn.follow_up);
         let hold = inflight.and_then(|turn| turn.hold);
+        // Under way again, which its mark says no more: an actor that breaks here isn't at rest (`revive`).
+        self.turn = self.goes_on.map(|(turn, _)| turn).or_else(|| Some(self.hub.store.max_turn(&lane.chat)));
         self.set_inflight(false);
         self.resume_chain(inflight.map_or(0, |turn| turn.hops));
         let cut_off = self.kept_turn();
         let unsent = cut_off.as_ref().is_some_and(|turn| turn.unsent);
         if self.session_id.is_none() && !unsent {
-            // Its next turn reads what this one had of its records.
-            crate::chat::team::conclusion::read_over(&self.hub, &self.cfg.id, false);
-            self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
-            return;
+            let cut = self.goes_on.take().map(|(_, cut)| cut);
+            return self.cut_off_for_good(cut);
         }
         self.turn_carried = hold;
         self.own_row = inflight.is_some_and(|turn| turn.own_row);
@@ -859,6 +865,29 @@ impl Actor {
                 self.start_error(e, done_tx).await;
             }
         }
+    }
+
+    /// The turn that was cut off can't go on, as its agent has no session that knows it. `cut`: what cut it off, for one
+    /// the chat is to hear of.
+    pub(super) fn cut_off_for_good(&mut self, cut: Option<Cut>) {
+        if let Some(cut) = cut {
+            self.tell_lost(cut);
+        }
+        self.rebase_dropped();
+        self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
+        let why = if cut == Some(Cut::Broke) { work::BROKE } else { work::CUT_OFF };
+        self.turn_over(Outcome::Failed(Failure::Restart, why.into()));
+        self.let_go();
+    }
+
+    /// The turn is over and what it came to told: nothing of it is left running, or says so.
+    pub(super) fn let_go(&mut self) {
+        self.turn = None;
+        // Its next turn reads what this one had of its records.
+        self.end_host_turn(false);
+        self.set_inflight(false);
+        self.hub.end_turn(&self.cfg.id);
+        self.hub.set_runtime(&self.id(), Runtime::rest);
     }
 
     /// `turn`, which the last host was starting as it stopped, starts again: its messages, or a follow-up's words.
@@ -1009,7 +1038,7 @@ pub(super) mod turbo_tests {
     }
 
     /// Something of a talk that wakes `actor`'s chat, held to `access`.
-    fn brings(actor: &Actor, access: Access) {
+    pub(in crate::agent::bot) fn brings(actor: &Actor, access: Access) {
         use crate::store::rounds::records::{How, News};
         let news = News { hops: 1, ..News::new(How::Now, "Bo", "It builds.".into(), access) };
         let home = &actor.cfg.id;

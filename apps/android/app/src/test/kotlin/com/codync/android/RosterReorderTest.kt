@@ -10,12 +10,13 @@ import org.junit.Test
 /** Moving a bot in the open list, which keeps its rows in their places while messages move the bots on their computer. */
 class RosterReorderTest {
     private val saved = mutableListOf<List<String>>()
+    private val refusals = mutableListOf<() -> Unit>()
 
     /** The list opened as a, b, c; since then a message put c first on its computer. */
     private fun reorder(roster: List<String> = listOf("c", "a", "b")) = RosterReorder().apply {
         this.roster = roster.map { Bot(it) }
         held = listOf("a", "b", "c")
-        save = { saved += it }
+        save = { ids, refused -> saved += ids; refusals += refused }
         for (id in roster) heights[id] = 100
     }
     private fun RosterReorder.shownIds() = shown(roster).map(Bot::id)
@@ -62,6 +63,16 @@ class RosterReorderTest {
         list.roster = listOf("b", "a", "c").map { Bot(it) }
         list.shownIds()
         assertNull(list.order)
+    }
+
+    @Test fun aMoveTheComputerDidntTakeShowsNoLonger() {
+        val list = reorder()
+        list.step("a", 1)
+        list.step("a", 1)
+        refusals[0]()
+        assertEquals("the later move waits for its own answer", listOf("b", "c", "a") to 2, list.shownIds() to list.moves)
+        refusals[1]()
+        assertEquals("as its computer has them, in the open list too", listOf("c", "a", "b") to 3, list.shownIds() to list.moves)
     }
 
     @Test fun botsThatDontMoveAmongEachOtherKeepTheirPlacesInTheUsersOrder() {

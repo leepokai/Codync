@@ -26,6 +26,11 @@ onFlowComplete:
     direction: UP
     timeout: 60000
 - assertNotVisible: "Reply 12"
+# Read back, the chat has the tabs' place: a little way down again they return.
+- swipe:
+    start: 50%, 60%
+    end: 50%, 50%
+    duration: 1000
 # The second tap on Threads is for its page alone.
 - tapOn:
     id: "tab-threads"
@@ -36,7 +41,7 @@ onFlowComplete:
 - tapOn:
     id: "tab-bots"
 - extendedWaitUntil:
-    visible: "Message 1"
+    visible: "Message 2"
     timeout: 10000
 - assertNotVisible: "Reply 12"
 - takeScreenshot: ${maestro.platform}-tab-start-other-page

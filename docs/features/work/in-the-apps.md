@@ -80,7 +80,8 @@ counts as having 3 seats.
 
 ## Every bot's work
 
-The phones' **Threads** tab and the desktop's Threads page list every bot's threads
+The drawer of the phones' **Threads** tab ([the tab](../../design/ui-conventions/phone-navigation.md#threads)) and the
+desktop's Threads page list every bot's threads
 ([threads open beside the user](../../design/ui-conventions.md#threads-open-beside-the-user)). In the terminal `E` from
 the roster opens the page of every bot with a live or waiting task or a plan not started yet: a heading per bot, in the
 roster's order, over its Threads rows and its numbered Event box rows, with the keys above. `↵` on a name opens that
@@ -96,6 +97,16 @@ own status with a host that doesn't send it: the avatar's mood and needs-you bad
 island and tray, the iPhone's Live Activity and the widgets, Android's ongoing notification and widgets. So a bot whose
 chat is idle shows working while its tasks work. An update that comes by push carries the status only: the line needs
 the app.
+
+**Known gaps of the phones' Threads list:**
+
+- **It can stop early at [older threads](../work.md#older-threads).** It asks for the next page as its end comes into
+  view, and again each time the number of its threads changes. A page whose threads are all listed already, as after a
+  day on which many ended, changes nothing, so the list stays there until its end has left the view and come back. Tried
+  on Android (`ThreadsView.kt`), read in the code on iPhone (`ThreadList.swift`). The desktop asks again after every page
+  (`ListEnd`).
+- **The count beside a heading of Group by status** is in the heading's `secondary` ink on iPhone. On Android, on the
+  desktop and in the iPhone's own bot list it is in `tertiary`.
 
 ## A thread's page
 
@@ -133,7 +144,9 @@ How each client opens one and what its header holds: [conversation details](../.
   **Queued**, and in the tray over the box on the phones, as a chat's.
 - **A thread that takes no message** has no box and one quiet line where its result has another owner: *Read only:
   another bot's request*, or *a routine's run* on a host before `hello.routineRunsTalk`; **Stop** is beside it while it
-  runs. A thread that is gone has neither.
+  runs. A thread that is gone has neither. Known limit on the phones' **Threads** tab (read in the code): one dropped on
+  another device while the tab has it stays as it was last seen, its box too, until another one is opened
+  (Android `ThreadsPlace.page`, iPhone `ThreadChatView.current`).
 
 In the terminal the box takes the keys with `i` or `↵` and gives them back with `Esc`, so the page's letters type while
 it has them; `↵` sends, `⇧↵` or `^j` starts a new line, and what waits takes the chat's `S` (now), `D` (remove) and

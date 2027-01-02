@@ -109,6 +109,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tasks::Task;
 
 /// An ended task stays in its box this long, then goes to the [`archive`] with its thread, kept until the user's
@@ -122,6 +123,8 @@ const MAX_REPORT: usize = 8_000;
 const POINTER_MAX: usize = 200;
 /// Why a task that a host restart cut off, and that can't pick up, didn't finish.
 pub const CUT_OFF: &str = "the computer's Codync restarted while it worked";
+/// Why a task failed that Codync itself broke in (`agent::bot::revive`).
+pub const BROKE: &str = "something went wrong in Codync while it worked";
 /// Why a task whose thread's turn never began didn't finish; the error follows.
 const NOT_STARTED: &str = "it could not start: ";
 
@@ -196,6 +199,7 @@ impl Report {
 }
 
 /// How a thread's turn ended (from its actor).
+#[derive(Clone)]
 pub enum Outcome {
     Done(Option<String>),
     /// It ended normally while work it left runs in the background: work its agent reports
@@ -805,6 +809,16 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
 /// are, and what the turn said is kept as progress. Nor when the turn said nothing to report: the host asks for the
 /// report once ([`phase::Phase::Settling`]). Whether its agent and session stay for either.
 pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
+    finish(hub, cfg, outcome, SAVE_AGAIN)
+}
+
+/// How long until an end that couldn't be saved is tried again, each time: a database another program holds is free
+/// after a moment, a full disk only once somebody clears it. The hourly look (`sweep`) takes up what never was.
+const SAVE_AGAIN: &[Duration] =
+    &[Duration::from_secs(1), Duration::from_secs(10), Duration::from_mins(1), Duration::from_mins(10)];
+
+/// [`finished`]; `again`: when to try again if the end can't be saved.
+fn finish(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, again: &'static [Duration]) -> bool {
     let hung = hub.work.hung.locked().remove(&cfg.id);
     // The host stopped it, not the user: its task owes a report and has none. One that came after all stands.
     let outcome = if hung && !matches!(outcome, Outcome::Done(Some(_))) { Outcome::Done(None) } else { outcome };
@@ -823,6 +837,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
     let next = move |hub: &Arc<Hub>| dispatch::run(hub, &owner, Some(&thread));
     let left = matches!(outcome, Outcome::Waiting { .. });
+    let unsaved = outcome.clone();
     let mut goes_on = false;
     let mut settled = None;
     let mut asked = None;
@@ -897,11 +912,29 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
         }
         Err(error) => {
             host_error!(hub, "couldn't save a task's end", error: &error, thread = %cfg.id);
+            finish_later(hub, cfg, unsaved, again);
             next(hub);
         }
     }
     // Its agent stays for the request it was just sent, as for the work it left running.
     goes_on && (left || settled.is_some())
+}
+
+/// The end of thread `cfg`'s task couldn't be saved, so its bot would never hear of it: tried again after the first of
+/// `again`, unless a turn of the thread ran since, whose end is its task's.
+fn finish_later(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome, again: &'static [Duration]) {
+    let Some((wait, later)) = again.split_first() else { return };
+    // Unit tests drive the box without a runtime: they have no later.
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let (weak, cfg, last) = (Arc::downgrade(hub), cfg.clone(), hub.runtime(&cfg.id).ended);
+    runtime.spawn(async move {
+        tokio::time::sleep(*wait).await;
+        let Some(hub) = weak.upgrade() else { return };
+        let busy = dispatch::thread_state(&hub, &cfg.id, None) == dispatch::ThreadState::Busy;
+        if !busy && hub.runtime(&cfg.id).ended == last {
+            finish(&hub, &cfg, outcome, later);
+        }
+    });
 }
 
 /// Side session `cfg` has nothing left to do for now: its round goes on, and the worktree it worked in, when its thread's
@@ -1712,12 +1745,13 @@ pub fn entries(hub: &Hub, bot: &str, id: &str, limit: i64) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::chat::team::Hold;
 
-    /// A box that won't save says what SQLite ran into, never only that it failed (`HostError` `cause`).
-    #[test]
-    fn a_task_end_that_wont_save_is_reported_with_its_cause() {
+    /// Thread `thread-1` of `b1`, whose store is on a disk where something else gets at it too.
+    fn thread_on_disk() -> (Arc<Hub>, BotConfig, rusqlite::Connection) {
         let dir = std::env::temp_dir().join(format!("codync-work-cause-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("a folder");
         let db = dir.join("t.db");
@@ -1727,10 +1761,14 @@ mod tests {
         hub.store.save_bot(&cfg).expect("saved");
         let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
         hub.store.save_bot(&thread).expect("saved");
-        rusqlite::Connection::open(&db)
-            .expect("open")
-            .execute_batch("ALTER TABLE kv RENAME TO kv_gone")
-            .expect("broken");
+        (hub, thread, rusqlite::Connection::open(&db).expect("open"))
+    }
+
+    /// A box that won't save says what SQLite ran into, never only that it failed (`HostError` `cause`).
+    #[test]
+    fn a_task_end_that_wont_save_is_reported_with_its_cause() {
+        let (hub, thread, disk) = thread_on_disk();
+        disk.execute_batch("ALTER TABLE kv RENAME TO kv_gone").expect("broken");
 
         finished(&hub, &thread, Outcome::Done(Some("All green.".into())));
 
@@ -1738,6 +1776,43 @@ mod tests {
         let report =
             reports.iter().find(|r| r.value == "couldn't save a task's end").expect("the failure was reported");
         assert_eq!(report.cause, Some("sqlite:error"));
+    }
+
+    /// Nothing else would tell its bot for an hour, and then only that the work was lost.
+    #[tokio::test(start_paused = true)]
+    async fn a_task_end_that_wont_save_is_saved_once_it_can_be() {
+        let (hub, thread, disk) = thread_on_disk();
+        put_working_for_test(&hub.store, "b1", "thread-1");
+        disk.execute_batch("ALTER TABLE kv RENAME TO kv_gone").expect("broken");
+        finished(&hub, &thread, Outcome::Done(Some("All green.".into())));
+        // Tried once more meanwhile, in vain too.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        disk.execute_batch("ALTER TABLE kv_gone RENAME TO kv").expect("whole again");
+        let task = || tasks::load(&hub.store, "b1").remove(0);
+        assert_eq!(task().status, Status::Working);
+
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!((task().status, task().result.as_deref()), (Status::Done, Some("All green.")));
+    }
+
+    /// What its thread has come to since is the task's end, not what couldn't be saved.
+    #[tokio::test(start_paused = true)]
+    async fn a_task_end_that_wouldnt_save_is_let_go_once_its_thread_goes_on() {
+        use crate::hub::BotStatus;
+        for (since, status, ended) in [("its next turn runs", BotStatus::Working, 1), ("one ended", BotStatus::Idle, 2)]
+        {
+            let (hub, thread, disk) = thread_on_disk();
+            let _actor = hub.attach_bot_for_test("thread-1");
+            put_working_for_test(&hub.store, "b1", "thread-1");
+            let turn = |status, ended| hub.set_runtime("thread-1", |r| (r.status, r.ended) = (status, Some(ended)));
+            turn(BotStatus::Idle, 1);
+            disk.execute_batch("ALTER TABLE kv RENAME TO kv_gone").expect("broken");
+            finished(&hub, &thread, Outcome::Done(Some("All green.".into())));
+            disk.execute_batch("ALTER TABLE kv_gone RENAME TO kv").expect("whole again");
+            turn(status, ended);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(tasks::load(&hub.store, "b1")[0].status, Status::Working, "{since}");
+        }
     }
 
     /// A thread's task ended and the one that follows it works there before the first one's end is handed on (its
@@ -1772,7 +1847,7 @@ mod tests {
                 if !waits(id) {
                     return true;
                 }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
             false
         };

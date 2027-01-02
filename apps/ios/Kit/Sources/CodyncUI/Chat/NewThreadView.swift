@@ -40,16 +40,14 @@ public struct NewThreadView: View {
         return ThreadPick(login: login, model: ThreadSetup.Model(id: nil))
     }
 
-    private func isConnected(_ id: ComputerID) -> Bool { accounts.store(for: id)?.connection == .online }
-
     /// The bots it can be with now.
-    private var offered: [RosterItem] { bots.filter { isConnected($0.ref.computerId) } }
+    private var offered: [RosterItem] { bots.filter { accounts.store(for: $0.ref.computerId)?.connection == .online } }
 
     /// Who it is with and where it works, once something was picked or typed; until then as the last one, while that can be.
     private var choice: NewThreadChoice? {
         if let picked = accounts.newThread, accounts.store(for: picked.computerId) != nil { return picked }
         // With nothing connected yet it opens as it will be.
-        let able = offered.isEmpty && !plains.contains { isConnected($0.computer.id) } ? bots : offered
+        let able = offered.isEmpty && !plains.contains { $0.connection == .online } ? bots : offered
         return .first(last: accounts.lastNewThread, bots: able.map(\.ref), lead: able.first(where: \.bot.lead)?.ref, plains: plains.map(\.computer.id))
     }
     /// The computer it starts on.
@@ -64,10 +62,7 @@ public struct NewThreadView: View {
             .overlay { intro }
             .coordinateSpace(.named(Self.middle))
             .background(Palette.background)
-            // As a tap on a chat: the keyboard goes, which had the tabs' place.
-            .contentShape(Rectangle())
-            .onTapGesture { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-            .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+            .pageEnd(onTabs: true, spacing: 0) { footer }
             .safeAreaInset(edge: .top, spacing: 0) { CallBarSlot() }
             .threadBar {
                 // Unseen: VoiceOver finds the intro's words here while that has no room. Without a bot no pill says the agent's name.
@@ -157,7 +152,6 @@ public struct NewThreadView: View {
                         .padding(.bottom, Space.s8)
                 }
             }
-            .overTabs()
         }
     }
 

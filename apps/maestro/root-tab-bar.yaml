@@ -1,7 +1,9 @@
 # The phones' row of tabs stands under each tab's first page: a bot's chat, and on Threads a new thread, which a tap on the
 # tab in front gives without the keyboard, so the row stays. A page opened over one takes the row away: thread-asker.yaml.
+# Started again, the app opens on that chat, the one used last, not on the list's first bot. A link to another tab
+# takes the keyboard along.
 # The phone must already be signed in and paired with the host (a worktree's sandbox,
-# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bot there:
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bots there:
 #   node tools/maestro-run.mjs --flows root-tab-bar.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
@@ -22,6 +24,18 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar
+# A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does.
+- swipe:
+    start: 30%, 40%
+    end: 85%, 40%
+    duration: 300
+- extendedWaitUntil:
+    visible:
+      id: "close-drawer"
+    timeout: 10000
+- takeScreenshot: root-tab-bar-swiped-open
+- runFlow: subflows/close-drawer.yaml
+- assertVisible: "Ask ${output.bot.name}"
 # Threads opens on the thread shown last, or on a new one: tapped again, on a new one either way.
 - tapOn: "Threads(, .*)?"
 - waitForAnimationToEnd:
@@ -33,7 +47,7 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar-new-thread
-# The keyboard has the row's place until a tap on the page puts it away, as one on a chat does.
+# The keyboard has the row's place until a tap beside the box puts it away, or a drag down.
 - tapOn: "What should it work on\\?"
 - extendedWaitUntil:
     notVisible:
@@ -45,8 +59,37 @@ onFlowComplete:
     visible:
       id: "tab-more"
     timeout: 20000
+- tapOn: "What should it work on\\?"
+- runFlow: subflows/keyboard-up.yaml
+- swipe:
+    start: "50%,20%"
+    end: "50%,45%"
+- runFlow: subflows/keyboard-gone.yaml
+- assertVisible:
+    id: "tab-more"
 # Left without a word, the new thread gives way: Bots shows the chat again, as it was.
 - tapOn: "Bots(, .*)?"
 - extendedWaitUntil:
     visible: "${output.bot.name}, view details"
     timeout: 10000
+# Started again, it opens on that chat.
+- runFlow: subflows/start-app.yaml
+- extendedWaitUntil:
+    visible: "${output.bot.name}, view details"
+    timeout: 60000
+- assertVisible: "Ask ${output.bot.name}"
+- takeScreenshot: root-tab-bar-started-again
+# A link that leads to another tab while a message is typed takes the keyboard along, and what was typed stays.
+- tapOn: "Ask ${output.bot.name}"
+- runFlow: subflows/keyboard-up.yaml
+- inputText: "Half a sentence"
+- openLink: codync-dev://plugins
+- extendedWaitUntil:
+    visible:
+      id: "tab-more"
+      selected: true
+    timeout: 30000
+- runFlow: subflows/keyboard-gone.yaml
+- tapOn:
+    id: "tab-bots"
+- assertVisible: "Half a sentence"

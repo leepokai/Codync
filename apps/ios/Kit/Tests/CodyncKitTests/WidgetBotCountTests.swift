@@ -23,3 +23,20 @@ func botsWidgetCountLeavesGroupRoomsOut(familyName: String) throws {
         == pixels(AccessoryWidgetCard(kind: .bots, family: family, bots: bots)),
         "7 bots and a room read as 7 bots, not 8")
 }
+
+@Test func widgetsFollowThreadStatusWhileTheChatStaysIdle() throws {
+    var bot = try member("bot")
+    var shown = WidgetBotState(bot, computerId: "mac")
+    for status in ["working", "needsYou", "failed", "idle"] {
+        bot.outside = .init(status: status)
+        let next = WidgetBotState(bot, computerId: "mac")
+        #expect(shown != next)
+        #expect(next.status == status)
+        #expect(shown.recoversOutsideChange(bot, computerId: "mac") == (status != "idle"))
+        #expect(!next.recoversOutsideChange(bot, computerId: "mac"))
+        #expect(!shown.recoversOutsideChange(bot, computerId: "other"))
+        shown = next
+    }
+    bot.lastMessage = "A new chat preview"
+    #expect(shown == WidgetBotState(bot, computerId: "mac"))
+}

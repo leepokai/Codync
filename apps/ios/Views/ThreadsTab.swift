@@ -19,36 +19,35 @@ struct ThreadsTab: View {
     }
 
     @ViewBuilder private var page: some View {
-        let bots = accounts.threadBots(in: roster)
-        let plains = accounts.plainThreadStores(hidden: hiddenComputers)
         switch accounts.threadsPage {
         case let .thread(target):
             if let store = accounts.store(for: target.of.ref.computerId) {
-                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered, readsBack: Bindable(app).threadReadsBack),
+                ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered, readsBack: Bindable(app).threadReadsBack,
+                                                        keyboardIsUp: app.keyboardIsUp),
                                openChat: { app.openChat(of: target.of, at: $0) })
-                    .onTabRow()
                     .environment(store)
             }
-        case .new where !bots.isEmpty || !plains.isEmpty:
-            NewThreadView(bots: bots, plains: plains, typing: Bindable(app).typesThread).onTabRow()
         case .new:
-            waiting(for: accounts.awaitsBots)
+            let bots = accounts.threadBots(in: roster)
+            let plains = accounts.plainThreadStores(hidden: hiddenComputers)
+            if bots.isEmpty, plains.isEmpty {
+                waiting(for: accounts.awaitsBots)
+            } else {
+                NewThreadView(bots: bots, plains: plains, typing: Bindable(app).typesThread)
+                    // A thread that went away under a page opened from it takes that page along.
+                    .onAppear { app.threadCovered = false }
+            }
         case .awaited:
             waiting(for: true).task(id: accounts.awaited) { await accounts.findThread() }
         }
     }
 
     /// A computer is still to send what the page shows; or none can start a thread.
-    private func waiting(for sent: Bool) -> some View {
-        Group {
-            if sent {
-                Spinner(size: 28).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                EmptyState(title: "No threads right now", systemImage: "checklist", message: "Tasks your bots work on show up here.")
-            }
-        }
-        .background(Palette.background)
-        .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
-        .overTabRow()
+    private func waiting(for awaited: Bool) -> some View {
+        NoThreads(awaited: awaited)
+            .background(Palette.background)
+            .listTitle(L10n.tr("Threads"), over: .words(accounts.connectionSummary(hidden: hiddenComputers)))
+            .overTabRow()
+            .onAppear { app.threadCovered = false }
     }
 }

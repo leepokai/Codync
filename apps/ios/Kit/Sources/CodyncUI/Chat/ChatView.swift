@@ -76,7 +76,7 @@ public struct ChatView: View {
         let shown = revealed?.step == findReveal ? nil : find?.index(in: matches).map { matches[$0] }
         return transcript(items, shown: shown)
         .background(Palette.background)
-        .safeAreaInset(edge: .bottom) {
+        .pageEnd(onTabs: tabs != nil, readsBack: tabs?.readsBack) {
             VStack(spacing: Space.s6) {
                 if let mismatch = model.mismatch {
                     // Nothing sent now could be read on the other side.
@@ -99,10 +99,9 @@ public struct ChatView: View {
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
-            .overTabs(tabs != nil, readsBack: tabs?.readsBack)
         }
         .overlay(alignment: .top) {
-            VStack(spacing: Space.s4) {
+            VStack(spacing: 0) {
                 CallBarSlot(chat: reference)
                 if let open = find {
                     // Not `Binding($find)`: its force unwrap crashes when the closing bar's binding updates once more.
@@ -479,17 +478,19 @@ public struct ChatView: View {
 
 /// What a chat has from the tabs it is the first page of.
 public struct ChatOnTabs {
-    /// Whether a page opened from the chat stands over it or a call is on, for the tabs' row to give way. Set to false, that
-    /// page closes.
+    /// Whether a page opened from the chat stands over it, for the tabs' row to give way. Set to false, that page closes.
     let covered: Binding<Bool>
     /// Whether its conversation is read back, for the row to give way too.
     let readsBack: Binding<Bool>
+    /// A keyboard is on the screen, in the row's place.
+    let keyboardIsUp: Bool
     /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
 
-    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, returns: Int = 0) {
+    public init(covered: Binding<Bool>, readsBack: Binding<Bool>, keyboardIsUp: Bool, returns: Int = 0) {
         self.covered = covered
         self.readsBack = readsBack
+        self.keyboardIsUp = keyboardIsUp
         self.returns = returns
     }
 }
@@ -788,7 +789,7 @@ extension ChatView {
         return ConversationList(rows: rows, following: $following, reveal: reveal, nearTop: { showEarlier() }, refresh: {
             model.restartStream()
             _ = try? await model.ready()
-        }, readsBack: tabs?.readsBack)
+        }, readsBack: tabs?.readsBack, keyboardIsUp: tabs?.keyboardIsUp == true)
     }
 
     private var moreOnComputer: Bool {

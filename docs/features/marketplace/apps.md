@@ -22,7 +22,8 @@ endpoint as a custom connector with `x-consumer-api-key: ck_…`.
 | No Composio | A card to install the connector from the registry |
 | A saved [Platform key](#the-platform-key) | A card for the app itself, whose sign-in the host starts (`composioConnect`) |
 
-- The connector counts however it was added: from the registry, or by its URL (`composio::installed`). Working means that
+- The connector counts however it was added: from the registry, or by its URL (`composio::is_entry`), which also completes
+  a card that waits to install the registry's. Working means that
   no sign-in is missing and that its server didn't refuse it last (`health::needs_reconnect`): one saved with neither a
   sign-in nor a key counts too, until the server refuses it.
 - The card for the connector is an ordinary connection or secret request, so every client can complete it. Its text is
@@ -66,9 +67,6 @@ could not be completed, its page didn't open and Remove failed.
 - **A refused key gets no field when the connector has several headers** and none of them is `x-consumer-api-key`
   (`refused_key`): the card is the ordinary one, whose Connect only checks the old key again. **Reconnect** in
   Extensions takes the new one.
-- **A card that installs Composio takes only the registry's.** Adding Composio by its URL while the card waits doesn't
-  complete it (`requests::finish`: "this connector does not match the request"), and its Connect would add the registry's
-  beside it. A bot that asks again is answered by what the computer has by then; the first card expires after its 24 hours.
 - **The prefix still decides in one place**, `tools_change::Change::of`: a connector that has such an id, turned on in a
   bot's settings, reaches its session at once, as an app does, where another connector may
   [wait](../context-and-memory/changes-in-a-session.md#a-tool-given).

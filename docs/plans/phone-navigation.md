@@ -1,7 +1,7 @@
 ---
 description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved.
 status: building
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Phone navigation: three tabs, a drawer and a card page
@@ -17,6 +17,7 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 - 2026-12-31: Three tabs, Bots, Threads and More, drawn as icons alone with their names for VoiceOver and TalkBack. Why: the row under the message box must stay low, and three marks are told apart without words.
 - 2026-12-31: The bot list and the thread list move into one drawer at the left, under the header they have today. Why: a list is a way to a conversation, and the conversation is what people open the app for.
 - 2026-12-31: Bots opens the last bot's chat and Threads the last thread, each a tab's first page with the tabs under it. ＋, or a second tap on Threads, gives a new thread, and so does a phone without any. Why: both tabs then work by one rule.
+- 2026-12-31: A call is the account's, no longer its chat's: another tab, chat or thread leaves it alone, and its bar is at the top of every page. Why: with three tabs that open on conversations people turn from page to page more than before, and on the iPhone a call ended as its chat left the screen.
 - 2026-12-31: The top right of a thread's page stays as it was: its pull request's state, then one capsule with its plan, Try again, the usage ring and ⋯. No ＋ there: a new thread comes from ＋ over the list, or a second tap on Threads. Why: how a thread stands has to be seen without opening anything, so a state that can be shown stays on the page and doesn't go into a menu. This takes back #1915, which had put the pull request and the plan over the message box and the usage into ⋯.
 - 2026-12-31: The third tab is a page of four cards in two columns: Workflows, Browser, Network, Extensions. Why: four things used now and then don't each need a tab, and Network was three taps deep.
 - 2026-12-31: The page that adds agents, connectors and skills is called Marketplace on every client, no longer Extensions. Why: the phones' third tab has that name, and one word for two places can't be explained. Replaced the same day by the next.
@@ -46,11 +47,11 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
 | A page of cards takes the place of the Workflows and Browser tabs, with one choice of computer for them; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | built | #1969 |
-| A search box over that row on More, for what its cards hold | building | |
+| A search box over that row on More, for what its cards hold | built | #1997 |
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | built | #1924 |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | building | |
-| The thread list's rows as the bot list has them | building | |
+| The thread list's rows as the bot list has them | built | #1987 |
 | A thread's top right as it was before #1915 | built | #1945 |
 | Threads the same way as Bots, on the iPhone: the last thread, its list in the drawer with ＋ over it | building | |
 | The same on Android | building | |

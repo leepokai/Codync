@@ -1,14 +1,15 @@
-//! The watchdog's look at every running turn ([watchdog](../../../../docs/features/work.md#watchdog)): every five minutes,
-//! code alone reads each one's steps. A thread whose turn repeats one tool call, keeps failing or has shown nothing new for
-//! an hour is flagged on the page its work was handed out from, where its bot's fork looks at it (`rounds::watchdog`), at
-//! most once a look, or as seldom as the bot's `limits.watchdogWakes` says when the user turned that on. The bot's chat
-//! hears only what that fork hands it, or that nobody could look. A fork's own turn is looked at the same way, once: the
-//! fork of whoever asked it something looks, and in a talk the user opened the page just says so. A card of a thread that
-//! has waited on the user for two hours reminds them, once. Only a turn is looked at that way: a thread whose work runs in
-//! the background, or that waits on someone, is never taken for stuck. A routine's run isn't watched so: its result has an
-//! owner other than the bot's chat. Every working task's report the host asked for (`settling`) is held to its deadline,
-//! and one in no phase at all is reported as a bug. On the same beat, apart from the look, `overlap` finds threads whose
-//! changes would conflict.
+//! The watchdog's look at every running turn ([watchdog](../../../../docs/features/work.md#watchdog)): every five
+//! minutes, code alone reads each one's steps. A thread whose turn repeats one tool call, keeps failing or has shown
+//! nothing new for long, whether a call of its is open or not, is flagged on the page its work was handed out from,
+//! where its bot's fork looks at it (`rounds::watchdog`), at most once a look, or as seldom as the bot's
+//! `limits.watchdogWakes` says when the user turned that on. The bot's chat hears only what that fork hands it, or that
+//! nobody could look. A fork's own turn is looked at the same way, once: the fork of whoever asked it something looks,
+//! and in a talk the user opened the page just says so. A card of a thread that has waited on the user for two hours
+//! reminds them, once. Only a turn is looked at that way: a thread whose work runs in the background, or that waits on
+//! someone, is never taken for stuck. A routine's run isn't watched so: its result has an owner other than the bot's
+//! chat. Every working task's report the host asked for (`settling`) is held to its deadline, and one in no phase at
+//! all is reported as a bug. On the same beat, apart from the look, `overlap` finds threads whose changes would
+//! conflict.
 
 use super::phase::{self, Phase};
 use super::plan::start::is_plan_card;
@@ -38,8 +39,13 @@ const LOOP: usize = 6;
 /// Failed tool calls in a row in a turn.
 const FAILS: usize = 5;
 const MINUTE: i64 = 60_000;
-/// A turn with no new or changed step this long is quiet.
-const QUIET: i64 = 60 * MINUTE;
+/// A turn with no new or changed step this long is quiet: several times longer than any working turn measured
+/// (docs/features/chat-messages/silent-turns.md).
+const QUIET: i64 = 30 * MINUTE;
+/// How many times as long while a tool call is open: a long build shows nothing either.
+const IN_A_CALL: i64 = 2;
+/// How long a turn that should give its report may show nothing new before it is stopped.
+const HUNG: i64 = 60 * MINUTE;
 /// A card that has waited on the user this long reminds them, once.
 const CARD: i64 = 120 * MINUTE;
 /// A thread's newest entries a look reads.
@@ -54,8 +60,10 @@ enum Signal {
     Looping(String),
     /// Its turn's last [`FAILS`] tool calls failed: their titles, oldest first.
     Failing(Vec<String>),
-    /// Its turn has shown no new step for so many minutes, with no tool call running.
+    /// Its turn has shown no new step for so many minutes, with no tool call open.
     Quiet(i64),
+    /// The same, with this tool call open.
+    LongCall(String, i64),
 }
 
 impl Signal {
@@ -65,6 +73,15 @@ impl Signal {
             Self::Looping(_) => "looping",
             Self::Failing(_) => "failing",
             Self::Quiet(_) => "quiet",
+            Self::LongCall(..) => "long_call",
+        }
+    }
+
+    /// Since when nothing came of the turn, where that is what is wrong with it at `now`.
+    fn silent_since(&self, now: i64) -> Option<i64> {
+        match self {
+            Self::Looping(_) | Self::Failing(_) => None,
+            Self::Quiet(minutes) | Self::LongCall(_, minutes) => Some(now - minutes * MINUTE),
         }
     }
 
@@ -74,6 +91,9 @@ impl Signal {
             Self::Looping(_) => format!("{name} looks stuck: the same step {LOOP} times in a row"),
             Self::Failing(titles) => format!("{name} looks stuck: its last {} steps failed", titles.len()),
             Self::Quiet(minutes) => format!("{name} looks stuck: nothing new for {minutes} minutes"),
+            Self::LongCall(_, minutes) => {
+                format!("{name} looks stuck: a step has shown nothing new for {minutes} minutes")
+            }
         }
     }
 
@@ -86,6 +106,9 @@ impl Signal {
                 format!("its last {} tool calls failed ({})", titles.len(), titles.join(", "))
             }
             Self::Quiet(minutes) => format!("its turn has shown no new step for {minutes} minutes"),
+            Self::LongCall(title, minutes) => {
+                format!("its tool call \"{title}\" hasn't ended, and nothing new has come for {minutes} minutes")
+            }
         }
     }
 }
@@ -166,6 +189,12 @@ impl Memory {
             *seen = (step, now);
         }
         now - seen.1.max(awake) >= limit
+    }
+
+    /// Whether to look at `thread`, which has shown nothing since `since`, at `now`: again only once its silence has
+    /// lasted twice as long as at the last look in it. A build that takes hours is as fine at the next one.
+    fn looks_again(&self, thread: &str, since: i64, now: i64) -> bool {
+        self.woke.get(thread).is_none_or(|&looked| now - since >= 2 * (looked - since))
     }
 }
 
@@ -330,7 +359,7 @@ fn hold_to_phase(
                 return false;
             }
             let step = phase::reporting(hub, thread).then(|| last_step(hub, thread)).flatten();
-            let hung = memory.hung(thread, step, awake, now, report_limit());
+            let hung = memory.hung(thread, step, awake, now, limit("CODYNC_WORK_HUNG_SECS", HUNG));
             if let Some(step) = step.filter(|_| hung) {
                 memory.reporting.remove(thread);
                 drop(memory);
@@ -360,18 +389,19 @@ fn hold_to_phase(
     }
 }
 
-/// How long a turn that should give its report may show nothing new: [`QUIET`], or `CODYNC_WORK_HUNG_SECS` for the
-/// end-to-end test.
-fn report_limit() -> i64 {
-    std::env::var("CODYNC_WORK_HUNG_SECS").ok().and_then(|s| s.parse::<i64>().ok()).map_or(QUIET, |secs| secs * 1000)
+/// `limit`, or what `name` sets instead, in seconds, for the end-to-end test.
+fn limit(name: &str, limit: i64) -> i64 {
+    std::env::var(name).ok().and_then(|s| s.parse::<i64>().ok()).map_or(limit, |secs| secs * 1000)
 }
 
-/// When `thread`'s transcript last changed. None: it couldn't be read, and nothing is known to hang.
+/// When `thread`'s transcript last changed, 0 while it holds no step: a message to it is none. None: it couldn't be read,
+/// and nothing is known to hang.
 pub(super) fn last_step(hub: &Hub, thread: &str) -> Option<i64> {
-    hub.store
-        .last_change(thread)
+    let changed = hub.store.last_change(thread);
+    changed
         .inspect_err(|error| tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's steps"))
-        .ok()?
+        .ok()
+        .map(Option::unwrap_or_default)
 }
 
 /// What looks wrong with `thread` now, in `phase`, if anything: only a running turn is looked at, the one writing its
@@ -396,7 +426,9 @@ fn steps(hub: &Hub, chat: &str) -> Option<Vec<Entry>> {
 fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<Signal> {
     // A thread between turns has nothing running to look at.
     let start = turn?;
-    let steps: Vec<&Entry> = entries.iter().filter(|e| e.created_at >= start).collect();
+    // What is written to it meanwhile waits for the turn, and is none of its steps.
+    let step = |e: &&Entry| e.created_at >= start && e.kind != EntryKind::User.as_str();
+    let steps: Vec<&Entry> = entries.iter().filter(step).collect();
     let calls: Vec<&Entry> = steps.iter().copied().filter(|e| e.kind == EntryKind::Tool.as_str()).collect();
     let last = |n: usize| calls.get(calls.len().saturating_sub(n)..).filter(|last| last.len() == n);
     let title = |e: &Entry| codync_agent::acp::truncate(e.data["title"].as_str().unwrap_or_default(), TITLE);
@@ -417,10 +449,14 @@ fn signal(entries: &[Entry], turn: Option<i64>, awake: i64, now: i64) -> Option<
     {
         return Some(Signal::Failing(failed.iter().map(|e| title(e)).collect()));
     }
-    // A tool call still running (a long build) is not silence.
-    let running = calls.iter().any(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")));
     let shown = steps.iter().map(|e| e.updated_at).max().unwrap_or(start).max(start).max(awake);
-    (!running && now - shown >= QUIET).then(|| Signal::Quiet((now - shown) / MINUTE))
+    let (silent, quiet) = (now - shown, limit("CODYNC_WORK_QUIET_SECS", QUIET));
+    // The newest one that hasn't ended: a subagent's own call says more than the one that runs it.
+    let open = calls.iter().rfind(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")));
+    match open {
+        Some(call) => (silent >= quiet * IN_A_CALL).then(|| Signal::LongCall(title(call), silent / MINUTE)),
+        None => (silent >= quiet).then_some(Signal::Quiet(silent / MINUTE)),
+    }
 }
 
 /// The first of a thread's `cards` (in its bot's chat, waiting on the user, not reminded of yet, oldest first) that
@@ -477,12 +513,15 @@ fn act(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, signal: Option<Sig
 }
 
 /// Has `cfg`'s fork look at `task`, whose `thread` looks stuck, on the page the work was handed out from. Answers what to
-/// count: the look, or what held it back the first time in a row; none while an earlier look goes on, or when there is no
-/// page to look on (logged).
+/// count: the look, or what held it back the first time in a row; none while an earlier look goes on or is enough for now
+/// ([`Memory::looks_again`]), or when there is no page to look on (logged).
 fn wake(hub: &Hub, cfg: &BotConfig, task: &Task, thread: &str, signal: &Signal, now: i64) -> Option<Action> {
     let turn = StuckTurn::Work { task: task.id.clone(), thread: thread.to_owned() };
     let page = super::page_of(hub, &cfg.id, task);
     if page.as_ref().is_some_and(|page| rounds::is_watched(hub, page, &cfg.id, &turn)) {
+        return None;
+    }
+    if signal.silent_since(now).is_some_and(|since| !hub.work.watch.locked().looks_again(thread, since, now)) {
         return None;
     }
     if let Some(skip) = held(hub, cfg, thread, now) {
@@ -575,7 +614,7 @@ mod tests {
     #[test]
     fn a_report_turn_hangs_only_after_an_hour_of_looks_without_a_step() {
         let mut memory = Memory::default();
-        let mut hung = |step: Option<i64>, awake: i64, now: i64| memory.hung("thread-1", step, awake, now, QUIET);
+        let mut hung = |step: Option<i64>, awake: i64, now: i64| memory.hung("thread-1", step, awake, now, HOUR);
         assert!(!hung(Some(1), 0, 10 * HOUR), "its last step was long ago, but it was only now seen to wait on no one");
         assert!(!hung(Some(1), 0, 11 * HOUR - 1));
         assert!(hung(Some(1), 0, 11 * HOUR));
@@ -623,22 +662,41 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_silent_for_an_hour_is_quiet_unless_a_call_runs_or_the_user_is_asked() {
-        let silent = vec![entry(EntryKind::Agent, NOW - 61 * MINUTE, json!({"text": "Building…"}))];
-        assert_eq!(look_at(&silent), Some(Signal::Quiet(61)));
+    fn a_turn_silent_for_half_an_hour_is_quiet_unless_the_user_is_asked() {
+        let silent = vec![entry(EntryKind::Agent, NOW - 31 * MINUTE, json!({"text": "Building…"}))];
+        assert_eq!(look_at(&silent), Some(Signal::Quiet(31)));
         // Something changed since: a step's update counts as much as a new one.
         let updated = vec![Entry { updated_at: NOW - MINUTE, ..silent[0].clone() }];
         assert_eq!(look_at(&updated), None);
-        // A long build is not stuck.
-        let building = calls(&[("cargo build", "in_progress")]);
-        let building = vec![Entry { created_at: NOW - 2 * HOUR, updated_at: NOW - 2 * HOUR, ..building[0].clone() }];
-        assert_eq!(look_at(&building), None);
+        // What the user writes to it waits for the turn.
+        let asked = entry(EntryKind::User, NOW - MINUTE, json!({"text": "Still there?", "status": "queued"}));
+        assert_eq!(look_at(&[silent[0].clone(), asked]), Some(Signal::Quiet(31)));
         // A thread waiting on the user, or between turns, has nothing to say.
         assert_eq!(signal(&silent, None, START, NOW), None);
-        // The computer woke 10 minutes ago: the hour counts from there.
+        // The computer woke 10 minutes ago: the half hour counts from there.
         assert_eq!(signal(&silent, Some(START), NOW - 10 * MINUTE, NOW), None);
         // A turn that never showed a step is timed from its start.
         assert_eq!(look_at(&[]), Some(Signal::Quiet(180)));
+    }
+
+    /// A tool call of the turn, open since `minutes` before now.
+    fn open_call(title: &str, minutes: i64) -> Entry {
+        entry(EntryKind::Tool, NOW - minutes * MINUTE, json!({"title": title, "status": "in_progress"}))
+    }
+
+    #[test]
+    fn a_call_left_open_is_looked_at_after_an_hour_with_nothing_new() {
+        let seen = |steps: &[Entry]| look_at(steps).map(|signal| signal.evidence());
+        assert_eq!(seen(&[open_call("cargo build", 59)]), None, "a long build shows nothing either");
+        let stuck = "its tool call \"cargo build\" hasn't ended, and nothing new has come for 75 minutes";
+        assert_eq!(seen(&[open_call("cargo build", 75)]).as_deref(), Some(stuck));
+        let building = Entry { updated_at: NOW - MINUTE, ..open_call("cargo build", 75) };
+        assert_eq!(seen(&[building]), None, "it printed something since");
+        // A subagent's own call says more than the one that runs it.
+        let within = look_at(&[open_call("Review the change", 90), open_call("npm test", 80)]).expect("stuck");
+        assert!(within.evidence().contains("\"npm test\""), "{within:?}");
+        assert_eq!(within.line("Ann"), "Ann looks stuck: a step has shown nothing new for 80 minutes");
+        assert_eq!(within.name(), "long_call");
     }
 
     #[test]
@@ -684,9 +742,9 @@ mod tests {
         assert_eq!(counted(Action::Skipped(Skip::NearLimit), "quiet"), held);
     }
 
-    /// Bot `b1` with a working task on `thread-1` (`source`: its kind, none for its own), whose turn has made the
-    /// same call six times.
-    fn looping(source: Option<Value>) -> Arc<Hub> {
+    /// Bot `b1` with a working task on `thread-1` (`source`: its kind, none for its own), whose turn has shown nothing
+    /// yet.
+    fn working(source: Option<Value>) -> Arc<Hub> {
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", "/nowhere")).expect("saved");
         let mut task = json!({"id": "i1", "title": "Work", "brief": "x", "status": "working", "order": 1,
@@ -699,6 +757,12 @@ mod tests {
             rt.status = BotStatus::Working;
             rt.started_at = Some(0);
         });
+        hub
+    }
+
+    /// [`working`], on a turn that has made the same call six times.
+    fn looping(source: Option<Value>) -> Arc<Hub> {
+        let hub = working(source);
         for _ in 0..LOOP {
             let call = json!({"title": "Read build.log", "status": "completed"});
             hub.store.insert_entry(&Lane::main("thread-1"), EntryKind::Tool, 1, &call).expect("a step");
@@ -751,6 +815,55 @@ mod tests {
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::Idle);
         look(&hub, 0);
         assert_eq!((task().status, task().failure), (Status::Failed, Some(crate::chat::work::Failure::NoReport)));
+    }
+
+    /// The task of `thread-1` owes its report.
+    fn owes_its_report(hub: &Hub) {
+        tasks::change(hub, "b1", |tasks| {
+            tasks[0].settling = Some(phase::Settling::now(phase::SettleWhy::NoText));
+            Ok(())
+        })
+        .expect("saved");
+    }
+
+    /// The turn before it ended without a word or a step, and what the thread was written is neither.
+    #[tokio::test]
+    async fn a_report_turn_that_never_showed_a_step_is_stopped_after_an_hour_too() {
+        let hub = working(None);
+        owes_its_report(&hub);
+        hub.store.insert_entry(&Lane::main("thread-1"), EntryKind::User, 1, &json!({"text": "x"})).expect("saved");
+        let mut sent = hub.attach_bot_for_test("thread-1");
+        let task = tasks::load(&hub.store, "b1").remove(0);
+        let goes_on = |now| hold_to_phase(&hub, "b1", &task, "thread-1", Some(Phase::Settling), 0, now);
+        let seen = now_ms();
+        assert!(goes_on(seen) && goes_on(seen + HOUR - 1));
+        assert!(sent.try_recv().is_err(), "it may still be at work");
+        assert!(!goes_on(seen + HOUR));
+        assert!(matches!(sent.try_recv(), Ok(Cmd::StopHung { step: 0 })));
+    }
+
+    #[test]
+    fn a_message_neither_keeps_a_hung_report_going_nor_starts_its_hour_over() {
+        let hub = looping(None);
+        owes_its_report(&hub);
+        look(&hub, 0);
+        let timed = || hub.work.watch.locked().reporting.get("thread-1").copied();
+        let hangs = timed().expect("its turn should give the report");
+        std::thread::sleep(Duration::from_millis(5));
+        let asks = json!({"text": "Still there?", "status": "queued"});
+        hub.store.insert_entry(&Lane::main("thread-1"), EntryKind::User, 2, &asks).expect("saved");
+        look(&hub, 0);
+        assert_eq!(timed(), Some(hangs), "timed from the same look, at the same step");
+        // The bot's own turn runs, so the dispatcher starts nothing here.
+        hub.set_runtime("b1", |rt| rt.status = BotStatus::Working);
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
+        let stopped = || super::super::finished(&hub, &thread, super::super::Outcome::Stopped);
+        stopped();
+        assert!(super::super::hung_at(&hub, "thread-1", hangs.0), "and stopped, however many wait behind it");
+        stopped();
+        let settled = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "thread_settled");
+        let settled: Vec<_> = settled.map(|e| e["properties"]["action"].clone()).collect();
+        assert_eq!(settled, ["hung"], "counted once: the first one's user stopped it");
     }
 
     #[test]
@@ -862,6 +975,33 @@ mod tests {
         hub.set_runtime("thread-1", |rt| rt.started_at = Some(now_ms()));
         look(&hub, 0);
         assert!(!hub.work.watch.locked().tried.contains("thread-1"), "fine again");
+    }
+
+    /// What a build that takes hours costs: a few looks, not one every five minutes.
+    #[tokio::test]
+    async fn a_silent_turn_is_looked_at_again_only_once_its_silence_has_doubled() {
+        let quiet = entry(EntryKind::Agent, START, json!({"text": "Thinking…"}));
+        let open = Entry { created_at: START, updated_at: START, ..open_call("cargo build", 0) };
+        for (step, looked_at) in [(open, vec![60, 120, 240, 480]), (quiet, vec![30, 60, 120, 240, 480])] {
+            let hub = looping(None);
+            hub.rounds.hold();
+            let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-1", "Mika", "/nowhere") };
+            hub.store.save_bot(&thread).expect("saved");
+            let (cfg, task) = (bot("b1", "Mika", "/nowhere"), tasks::load(&hub.store, "b1").remove(0));
+            let page = super::super::with_thread(&hub, "b1", &task).expect("their page");
+            let mut looks = Vec::new();
+            for minutes in (0..=9 * 60).step_by(5) {
+                let now = START + minutes * MINUTE;
+                let seen = signal(std::slice::from_ref(&step), Some(START), START, now);
+                act(&hub, &cfg, &task, "thread-1", seen, now);
+                if !flagged(&hub, &page).1.is_empty() {
+                    looks.push(minutes);
+                    // It found the build fine.
+                    hub.change_rounds(|c| c.side(&page, 1, "b1", |_, side| side.watches.clear())).expect("saved");
+                }
+            }
+            assert_eq!(looks, looked_at);
+        }
     }
 
     /// A fork's turn that loops: whoever asked it looks, once a turn; in the user's own talk its page says so.

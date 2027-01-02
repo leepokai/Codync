@@ -98,7 +98,7 @@ Codync/
 | Responsibility | Source entry points |
 |---|---|
 | CLI and background service | `host/src/main.rs`, `service/`, `watchdog.rs` (a host that stops answering is restarted), `logging.rs` (the default log filter and `host.log` rotation, [logging](../guides/logging.md)); subcommands `cloud_cli.rs` (`ask.rs` reads a secret or a yes or no for them), `network_cli.rs` (+ `network_cli/setup.rs`, `setup/hooks.rs`: `network setup` writes the MCP server and hooks into each coding agent's config), `send_cli.rs` (+ `send_cli/events.rs`, `wait.rs`) |
-| API, caller permissions, event ordering | `host/src/api/`, `hub.rs` |
+| API, caller permissions, event ordering | `host/src/api/` (`peer.rs`, with `local_peer.rs`: whose program calls), `hub.rs` |
 | What a test's host goes without (Codync's own schedules, the agents' own MCP servers, the download of bots' browser) | `host/src/test_host.rs`, `agent/own_servers.rs` |
 | Workflows (a graph on this computer, separate from a bot's routines) | `host/src/workflows/`; desktop `apps/desktop/src/renderer/views/workflows/`; iPhone `apps/ios/Kit/Sources/CodyncUI/Workflows/`; Android `apps/android/app/` workflow screens; terminal `host/src/tui/manage/workflows.rs`, `view/workflows.rs` |
 | SQLite transcript, bots, lanes and sessions | `host/src/store/` (`entries.rs`, `bots.rs`, `model.rs`, `devices.rs`, `schema.rs`, `rounds.rs`) |

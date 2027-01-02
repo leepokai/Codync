@@ -23,7 +23,7 @@ in the run snapshot and never replaces an earlier binding. Neither method is ava
 
 Claude Code keeps control of its own Workflow tool. For native Claude sessions the host records observed
 background workflow starts, phase and agent updates, and ends separately from runnable definitions.
-The four clients opt in to the latest 50 observations with `workflows({includeNative: true})`. Only the list and `workflowRun` understand the `claude:` prefix. Opening a row goes directly to the observed run, with no editing or execution controls. An interrupted observation says Interrupted.
+The four clients opt in to the latest 50 observations with `workflows({includeNative: true})`. Only the list and `workflowRun` understand the `claude:` prefix. Opening a row goes directly to the observed run, with no editing or execution controls. An interrupted observation says Interrupted. While a run is live, an agent update such as `progress` or an unfamiliar nonterminal state keeps the step running. An explicit terminal state wins. After the run ends, an unfinished step shows Interrupted.
 `workflowNativeRuns` pages 50 summaries using the previous page’s last sequence as `before`.
 `workflowNativeRun` takes a run id. These records have no run, retry, permission or stop operation.
 Only reported properties are shown. The adapter discards prompt and output previews. Each update retains

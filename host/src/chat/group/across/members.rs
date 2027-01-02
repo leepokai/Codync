@@ -26,22 +26,46 @@ const LATER: Duration = Duration::from_mins(1);
 const SOON_FOR: Duration = Duration::from_mins(10);
 
 /// Makes what a client sent as `cfg`'s remote members ready to save over `before`: one that was there stays as it was,
-/// and a new one is looked up by its address.
+/// and a new one is looked up by its address, with its network or without.
 pub fn settle(hub: &Hub, cfg: &mut BotConfig, before: &[RemoteMember]) -> Result<()> {
+    let known = |id: &str| before.iter().find(|member| member.id == id).cloned();
     let mut settled: Vec<RemoteMember> = Vec::new();
     for sent in std::mem::take(&mut cfg.remote_members) {
-        if settled.iter().any(|member| member.id == sent.id) {
-            continue;
-        }
-        let member = match before.iter().find(|member| member.id == sent.id) {
-            Some(member) => member.clone(),
-            None => found(hub, &sent.id)?,
+        let member = match known(&sent.id) {
+            Some(member) => member,
+            None => found(hub, &sent.id).map(|new| known(&new.id).unwrap_or(new))?,
         };
-        settled.push(member);
+        if settled.iter().all(|other| other.id != member.id) {
+            settled.push(member);
+        }
     }
     ensure!(settled.len() <= MAX, "A group holds at most {MAX} bots of other computers.");
     cfg.remote_members = settled;
     Ok(())
+}
+
+/// Makes or changes a group as a client asked, with `save`. Refused for a bot [`Unheard`] of here, asks the other
+/// computers what they offer and tries once more: a computer tells of a bot it just made only when it is asked, while
+/// an app that reaches that computer too knows the bot already. `save` changes nothing until [`settle`] took them all.
+pub async fn asking_others(
+    hub: &Arc<Hub>,
+    save: impl Fn(&Arc<Hub>) -> Result<Value> + Send + Sync + 'static,
+) -> Result<Value> {
+    let save = Arc::new(save);
+    let attempt = || {
+        let (hub, save) = (hub.clone(), save.clone());
+        tokio::task::spawn_blocking(move || save(&hub))
+    };
+    let unheard = |saved: &Result<Value>| saved.as_ref().is_err_and(anyhow::Error::is::<Unheard>);
+    let mut saved = attempt().await?;
+    if unheard(&saved) {
+        hub.network.ask_others().await;
+        saved = attempt().await?;
+        if unheard(&saved) {
+            analytics::group_remote_member(hub, GroupMember::Unknown);
+        }
+    }
+    saved
 }
 
 /// The bots of the user's other computers that a group of this one can take in, by the address each joins with, for the
@@ -61,6 +85,19 @@ pub async fn candidates(hub: &Hub) -> Value {
     json!({"bots": bots.collect::<Vec<_>>()})
 }
 
+/// Why [`found`] has no bot by this address: its computer, known here, told of none when it was last asked. Every other
+/// reason stays one whatever the computers answer now.
+#[derive(Debug)]
+struct Unheard(String);
+
+impl std::fmt::Display for Unheard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} is no Codync bot", self.0)
+    }
+}
+
+impl std::error::Error for Unheard {}
+
 /// The bot of another computer with this `address`.
 fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
     let Recipient::There(target) = hub.network.recipient(address)? else {
@@ -70,17 +107,19 @@ fn found(hub: &Hub, address: &str) -> Result<RemoteMember> {
     let peer = calls::peer_named(&slot, &target.address.computer);
     let peer = peer.ok_or_else(|| anyhow!("no computer called {} here", target.address.computer))?;
     let bot = peer.agents.iter().find(|agent| agent.id == target.address.agent && agent.kind == AgentKind::Codync);
-    let bot = bot.ok_or_else(|| anyhow!("{address} is no Codync bot"))?;
+    let bot = bot.ok_or_else(|| Unheard(address.to_owned()))?;
     ensure!(own_computers::is_own(hub, &peer.id.to_string()), NOT_OWN);
+    // As `candidates` writes it, however the client did.
+    let id = hub.network.address_text(&target);
     Ok(RemoteMember {
-        id: address.to_owned(),
+        face: Face::of(&id),
+        id,
         network: target.network,
         key: peer.id.to_string(),
         computer: peer.name.clone(),
         bot: bot.id.clone(),
         name: shown(&bot.name),
         about: shown(&bot.about),
-        face: Face::of(address),
         state: Invited::Asking,
     })
 }

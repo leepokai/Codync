@@ -2,7 +2,7 @@
 //! sign-in through `codync-hostw.exe`, which keeps it running without a console
 //! window (`src/bin/codync-hostw.rs`).
 
-use super::{current_exe, data_dir, wait_for_host_exit};
+use super::{current_exe, make_data_dir, wait_for_host_exit};
 use anyhow::{Context, Result, bail, ensure};
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -93,7 +93,7 @@ pub fn require_executable(expected: &Path) -> Result<()> {
 pub fn install(port: u16) -> Result<()> {
     let supervisor = current_exe().context("locating the codync-host binary")?.with_file_name(SUPERVISOR);
     ensure!(supervisor.is_file(), "{} is missing; reinstall Codync", supervisor.display());
-    std::fs::create_dir_all(data_dir()).context("creating the data directory")?;
+    make_data_dir().context("creating the data directory")?;
     stop()?;
     super::ensure_port_free(port)?;
     let args = ["serve".to_owned(), "--port".to_owned(), port.to_string()];

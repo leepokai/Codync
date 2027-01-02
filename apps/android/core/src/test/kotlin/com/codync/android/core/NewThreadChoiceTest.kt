@@ -42,6 +42,24 @@ class NewThreadChoiceTest {
         assertEquals(ThreadPlace.Worktree, bot.setup(away.copy(place = ThreadPlace.Worktree), takesPlace = true)?.place)
     }
 
+    @Test fun `without a bot it runs on what was picked, else as the last one there`() {
+        val claude = ThreadPick(Login("claude"), ThreadSetup.Model())
+        val gpt = ThreadPick(Login("codex", "work"), ThreadSetup.Model("gpt-5", mapOf("effort" to "high")))
+        val plan = ThreadSetup.Approval("plan")
+        val open = NewThreadChoice("laptop", cwd = "/p/notes")
+        val last = ThreadSetup(backend = "codex", loginProfile = "work", model = gpt.model, approval = plan)
+        assertEquals(claude, open.plainPick(null, claude))
+        assertNull(open.plainApproval(null))
+        assertEquals(gpt, open.plainPick(last, claude))
+        assertEquals(plan, open.plainApproval(last))
+        val picked = open.copy(model = claude)
+        assertEquals(claude, picked.plainPick(last, gpt))
+        assertNull("the last one's mode was its agent's", picked.plainApproval(last))
+        assertEquals("the computer keeps it, for its other devices too", open, picked.copy(approval = plan).forNext)
+        val withBot = NewThreadChoice("laptop", "b1", model = gpt)
+        assertEquals(withBot, withBot.forNext)
+    }
+
     @Test fun `side by side names no place until one is picked`() {
         val choice = NewThreadChoice("laptop", "b1")
         assertNull(bot(""""projects":["/p/app"],"projectGitRepos":[true],"worktreeMode":"sideBySide"""").place(choice))

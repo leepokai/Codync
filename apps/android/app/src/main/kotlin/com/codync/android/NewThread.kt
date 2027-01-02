@@ -113,18 +113,13 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
     // Null for no bot, or for one that went away with its computer.
     val bot = starts.bots.firstOrNull { it.on == choice.bot }
     val plain = box.takeIf { choice.botId == null }
-    // Without a bot, what it runs on, and the mode the last one started in, while on its agent (null: the agent's Auto mode).
-    // Another computer starts from its own.
-    val initial = defaultAgent(plain)
-    var agent by remember(plain?.computer?.id) { mutableStateOf(initial) }
-    var approval by remember(plain?.computer?.id) { mutableStateOf<ThreadSetup.Approval?>(null) }
-    // It starts on what the last one without a bot did on that computer (while that can still run), unless the user picked
-    // already (iOS `NewThreadView`, desktop `ThreadStart`).
-    LaunchedEffect(plain?.computer?.id) {
-        val setup = (if (plain == null) null else store.lastPlainThread()) ?: return@LaunchedEffect
-        val ran = ThreadPick.lastOf(setup) ?: return@LaunchedEffect
-        if (agent == initial) { agent = ran; approval = setup.approval }
-    }
+    // Without a bot, what it runs on and its mode: as the last one on that computer, until the user picks (iOS `NewThreadView`,
+    // desktop `ThreadStart`).
+    var lastPlain by remember(plain?.computer?.id) { mutableStateOf<ThreadSetup?>(null) }
+    LaunchedEffect(plain?.computer?.id) { if (plain != null) lastPlain = store.lastPlainThread() }
+    val agent = choice.plainPick(lastPlain, defaultAgent(plain))
+    val approval = choice.plainApproval(lastPlain)
+    fun pick(pick: ThreadPick, mode: ThreadSetup.Approval?) = choose(choice.copy(model = pick, approval = mode))
     val shown = bot?.bot?.pick(choice) ?: agent
     // On its way it goes as it was sent, so its choices can't change.
     val starting = startThreadKey(choice.botId) in box.busy
@@ -166,10 +161,10 @@ private val AppStore.newThreadDraft: String get() = state.value.drafts[NEW_THREA
             options = shown.model.options, choose = { id, options -> choose(bot.bot.choosing(ThreadSetup.Model.of(id, options), choice)) },
             fast = null, setFast = null, bot = null, seats = readySeats(box, shown.login).filter { it.login == shown.login })
         else if (plain != null) ModelPanel(box, store, backend = agent.login.backend, loginProfile = agent.login.loginProfile, model = agent.model.id,
-            options = agent.model.options, choose = { id, options -> agent = agent.copy(model = ThreadSetup.Model.of(id, options)) },
+            options = agent.model.options, choose = { id, options -> pick(agent.copy(model = ThreadSetup.Model.of(id, options)), approval) },
             fast = null, setFast = null, bot = null, seats = readySeats(box, agent.login), mode = approval.let { if (it == null) AgentMode.AUTO else it.mode },
-            setMode = { approval = ThreadSetup.Approval(it) },
-            pickSeat = { if (it.backend != agent.login.backend) approval = null; agent = ThreadPick(it, ThreadSetup.Model()) })
+            setMode = { pick(agent, ThreadSetup.Approval(it)) },
+            pickSeat = { pick(ThreadPick(it, ThreadSetup.Model()), approval.takeIf { _ -> it.backend == agent.login.backend }) })
     }
 }
 

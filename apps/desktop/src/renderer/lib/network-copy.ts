@@ -93,6 +93,20 @@ export function ruleLine(rule: NetworkRule, net: Network, tr: (s: string) => str
   return fill(tr(RULE_LINES[rule.access] ?? RULE_LINES.deny), { from, to })
 }
 
+/** What a rule says of its part that names nobody now, by that part (`missing`, as the host finds it). */
+const MISSING: Record<string, string> = {
+  fromComputer: "No effect: {computer} isn't in this network.",
+  toAgent: 'No effect: no bot here is called {bot}.',
+  fromAgent: '{computer} offers no bot called {bot}.',
+}
+
+/** "No effect: laptop isn't in this network.", through `tr`; null while every part of the rule names someone. */
+export function ruleNote(rule: NetworkRule, tr: (s: string) => string): string | null {
+  const template = rule.missing && MISSING[rule.missing]
+  if (!template) return null
+  return fill(tr(template), { computer: rule.fromComputer, bot: rule.missing === 'toAgent' ? rule.toAgent : rule.fromAgent })
+}
+
 /** The rules with `i` moved by `by` (−1 up, +1 down); unchanged at either end. */
 export function moved(rules: NetworkRule[], i: number, by: -1 | 1): NetworkRule[] {
   const j = i + by

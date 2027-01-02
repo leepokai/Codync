@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Network, NetworkComputer, NetworkRule } from '@shared/network'
-import { beforeCeilings, botsTemplate, connectorFor, levelsFor, moved, presenceTitle, ruleLine, rulesFooter, sessionDotTitle, sessionStateTitle, tierTitle } from './network-copy.ts'
+import { beforeCeilings, botsTemplate, connectorFor, levelsFor, moved, presenceTitle, ruleLine, ruleNote, rulesFooter, sessionDotTitle, sessionStateTitle, tierTitle } from './network-copy.ts'
 
 const computer = (c: Partial<NetworkComputer>): NetworkComputer => ({
   name: 'laptop', role: 'member', me: false, online: false, agents: [], canRemove: false, canPromote: false, ...c,
@@ -48,6 +48,15 @@ test('rules read with the bots by name, and move within the list', () => {
   const rules = [rule({ toAgent: 'a' }), rule({ toAgent: 'b' })]
   assert.deepEqual(moved(rules, 1, -1).map((r) => r.toAgent), ['b', 'a'])
   assert.equal(moved(rules, 0, -1), rules)
+})
+
+test('a rule says which of its parts names nobody now, and whether it still has an effect', () => {
+  const note = (missing?: string) => ruleNote(rule({ fromComputer: 'laptop', fromAgent: 'lead', toAgent: 'writer', missing }), (s) => s)
+  assert.equal(note('fromComputer'), "No effect: laptop isn't in this network.")
+  assert.equal(note('toAgent'), 'No effect: no bot here is called writer.')
+  assert.equal(note('fromAgent'), 'laptop offers no bot called lead.')
+  assert.equal(note(), null)
+  assert.equal(note('later'), null, "a part this app doesn't know says nothing")
 })
 
 test('a session says what its agent does and how it gets its mail, and a rule to it only allows or denies', () => {

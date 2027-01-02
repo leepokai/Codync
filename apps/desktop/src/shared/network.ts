@@ -27,6 +27,9 @@ export interface NetworkRule {
   toAgent: string
   /** What the sender may have a bot here do, the most trusted first; `auto` and `ask` are ceilings on how the bot works for it. */
   access: 'allow' | 'auto' | 'ask' | 'deny'
+  /** The part of it that names nobody now, as the host finds it: with its computer or its bot here gone it has no effect;
+   *  a bot its computer doesn't offer may still write. Absent while every part names someone, and on hosts before 2.68.0. */
+  missing?: 'fromComputer' | 'fromAgent' | 'toAgent' | (string & {})
 }
 
 /** One network this computer is in. */

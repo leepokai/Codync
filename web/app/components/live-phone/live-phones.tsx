@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, MotionConfig } from "framer-motion";
+import { motion, MotionConfig } from "framer-motion";
 import Phone from "../phone";
 import { approvalReply, initialChats, scriptedReply, type Chat, type Entry } from "./data";
 import { ease } from "../motion";
-import { Roster, SCREEN, StatusBar, Thread } from "./screens";
+import { DRAWER, fieldStrong, Roster, SCREEN, StatusBar, Thread } from "./screens";
 
-/** iOS push/pop: the new screen slides in over the old one, which drifts left. */
-const push = { type: "spring", duration: 0.5, bounce: 0 } as const;
+/** Motion.drawer: the page moving off the bot list and back over it. */
+const aside = { type: "spring", duration: 0.36, bounce: 0 } as const;
 
 /** Lays out the 402 x 874 pt screen and scales it to the frame's width. */
 function Screen({ children, label }: { children: React.ReactNode; label: string }) {
@@ -33,16 +33,48 @@ function Screen({ children, label }: { children: React.ReactNode; label: string 
   );
 }
 
-type Nav = { chat: string | null; dir: 1 | -1 };
+/** Drawer.swift: the bot list lies under the chat at its left, which moves aside as a whole under a veil. */
+function Stage({ list, page, open, close }: { list: React.ReactNode; page: React.ReactNode; open: boolean; close?: () => void }) {
+  return (
+    <div className="absolute inset-0 overflow-hidden bg-white">
+      <motion.div inert={!open} className="absolute inset-y-0 left-0" style={{ width: DRAWER }} initial={false} animate={{ x: open ? 0 : -34 }} transition={aside}>
+        {list}
+      </motion.div>
+      <motion.div
+        className="absolute inset-0 overflow-hidden rounded-l-[50px] bg-white shadow-[0_0_0_0.5px_#E6E6E6]"
+        initial={false}
+        animate={{ x: open ? DRAWER : 0 }}
+        transition={aside}
+      >
+        <div inert={open} className="absolute inset-0">
+          {page}
+        </div>
+        <motion.button
+          type="button"
+          aria-label="Close"
+          inert={!open || !close}
+          onClick={close}
+          className="absolute inset-0 z-40"
+          style={{ background: fieldStrong }}
+          initial={false}
+          animate={{ opacity: open ? 1 : 0 }}
+          transition={aside}
+        />
+      </motion.div>
+    </div>
+  );
+}
 
 export default function LivePhones() {
   const [chats, setChats] = useState<Chat[]>(initialChats);
-  const [front, setFront] = useState<Nav>({ chat: "pacer", dir: 1 });
+  const [chosen, setChosen] = useState("pacer");
+  /** Whether the front phone's bot list is open. */
+  const [open, setOpen] = useState(false);
   const latest = useRef(chats);
-  const shown = useRef<string | null>("pacer");
+  const shown = useRef(chosen);
   useEffect(() => {
     latest.current = chats;
-    shown.current = front.chat;
+    shown.current = chosen;
   });
   const timers = useRef<number[]>([]);
   const turns = useRef<Record<string, number>>({});
@@ -121,45 +153,25 @@ export default function LivePhones() {
       ),
     }));
 
-  const open = (setNav: (n: Nav) => void) => (id: string) => {
+  const choose = (id: string) => {
     update(id, (c) => ({ ...c, unread: 0 }));
-    setNav({ chat: id, dir: 1 });
+    setChosen(id);
+    setOpen(false);
   };
 
-  const screen = (nav: Nav, setNav: (n: Nav) => void) => {
-    const chat = chats.find((c) => c.id === nav.chat);
-    return (
-      <AnimatePresence initial={false} custom={nav.dir}>
-        <motion.div
-          key={nav.chat ?? "roster"}
-          custom={nav.dir}
-          className="absolute inset-0 shadow-[-8px_0_24px_rgba(0,0,0,0.06)]"
-          variants={{
-            enter: (d: number) => ({ x: d > 0 ? "100%" : "-30%", zIndex: d > 0 ? 2 : 0 }),
-            center: { x: 0, zIndex: 1 },
-            exit: (d: number) => ({ x: d > 0 ? "-30%" : "100%", zIndex: d > 0 ? 0 : 2 }),
-          }}
-          initial="enter"
-          animate="center"
-          exit="exit"
-          transition={push}
-        >
-          {chat ? (
-            <Thread
-              chat={chat}
-              chats={chats}
-              back={() => setNav({ chat: null, dir: -1 })}
-              send={(t) => send(chat.id, t)}
-              respond={(e, o) => respond(chat.id, e, o)}
-              stop={() => stop(chat.id)}
-            />
-          ) : (
-            <Roster chats={chats} open={open(setNav)} />
-          )}
-        </motion.div>
-      </AnimatePresence>
-    );
-  };
+  const chat = chats.find((c) => c.id === chosen)!;
+  const list = <Roster chats={chats} chosen={chosen} open={choose} />;
+  const page = (
+    <Thread
+      key={chat.id}
+      chat={chat}
+      chats={chats}
+      openList={() => setOpen(true)}
+      send={(t) => send(chat.id, t)}
+      respond={(e, o) => respond(chat.id, e, o)}
+      stop={() => stop(chat.id)}
+    />
+  );
 
   // Same markup on server and client; MotionConfig drops the movement under reduced motion.
   const enter = (delay: number, y: number) => ({ initial: { opacity: 0, y }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.9, delay, ease } });
@@ -170,7 +182,7 @@ export default function LivePhones() {
         <Phone>
           <Screen label="Codync iPhone app demo: bot list">
             {/* Rows tapped here open their chat in the front phone. */}
-            <Roster chats={chats} open={open(setFront)} />
+            <Stage list={list} page={page} open />
             <StatusBar />
           </Screen>
         </Phone>
@@ -178,7 +190,7 @@ export default function LivePhones() {
       <motion.div {...enter(0.25, 60)} className="absolute top-[10%] right-0 z-10 w-[58%]">
         <Phone>
           <Screen label="Codync iPhone app demo: chat">
-            {screen(front, setFront)}
+            <Stage list={list} page={page} open={open} close={() => setOpen(false)} />
             <StatusBar />
           </Screen>
         </Phone>

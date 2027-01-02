@@ -5,6 +5,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 mod gitleaks;
 mod personal;
@@ -41,6 +42,30 @@ pub fn added(before: Option<&str>, after: &str) -> Option<&'static str> {
 /// that is kept whole, where a secret is no reason to drop the rest. A card or national ID number stays: one timestamp
 /// in ten passes a card's checksum, and a log is full of them.
 pub fn mask(text: &str) -> Cow<'_, str> {
+    mask_part(text, 0..text.len())
+}
+
+/// The `part` of `text` as [`mask`] leaves it: a secret that only begins or ends in the part is seen by what is around
+/// it, as half of one is none any rule knows.
+pub fn mask_part(text: &str, part: Range<usize>) -> Cow<'_, str> {
+    let mut hidden = secret_lines(text);
+    hidden.retain(|lines| lines.start < part.end && lines.end > part.start);
+    if hidden.is_empty() {
+        return Cow::Borrowed(&text[part]);
+    }
+    let mut masked = String::with_capacity(part.len());
+    let mut shown = part.start;
+    for lines in hidden {
+        masked.push_str(&text[shown..lines.start.max(shown)]);
+        masked.push_str(MASKED);
+        shown = lines.end.min(part.end);
+    }
+    masked.push_str(&text[shown..part.end]);
+    masked.into()
+}
+
+/// The lines of `text` that hold a key, a token or a password, each stretch of them apart from the next.
+fn secret_lines(text: &str) -> Vec<Range<usize>> {
     let keys = gitleaks::findings(text).into_iter().map(|(_, value)| value);
     let passwords = personal::passwords(text).into_iter().map(str::to_owned);
     // Each once, however many lines of the log repeat it.
@@ -52,22 +77,15 @@ pub fn mask(text: &str) -> Cow<'_, str> {
         .flat_map(|value| text.match_indices(value.as_str()))
         .map(|(at, value)| (line_start(at), line_end(at + value.len())))
         .collect();
-    if lines.is_empty() {
-        return text.into();
-    }
-    let mut masked = String::with_capacity(text.len());
-    let mut shown = 0;
+    let mut stretches: Vec<Range<usize>> = Vec::new();
     for (start, end) in lines {
-        // Two secrets on one line, or a value inside a block: the line went with the first.
-        if start < shown {
-            continue;
+        match stretches.last_mut() {
+            // Secrets that share a line (a password before a key block) are one stretch, up to where the last ends.
+            Some(before) if start < before.end => before.end = before.end.max(end),
+            _ => stretches.push(start..end),
         }
-        masked.push_str(&text[shown..start]);
-        masked.push_str(MASKED);
-        shown = end;
     }
-    masked.push_str(&text[shown..]);
-    masked.into()
+    stretches
 }
 
 #[cfg(test)]
@@ -170,6 +188,21 @@ mod tests {
         );
         assert_eq!(mask(&log), "building\n[withheld]\n1767312000008 tests passed\n[withheld]\n[withheld]\ndone");
         assert!(matches!(mask("nothing to hide\n"), Cow::Borrowed(_)));
+    }
+
+    /// The stretch to hide is as long as the longest of the secrets that share a line.
+    #[test]
+    fn a_key_block_goes_whole_whatever_else_is_on_its_first_or_last_line() {
+        let github = made_up("ghp_", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+        let [header, body, footer] = pem();
+        for (before, after) in [
+            ("password is hunter22 ".to_owned(), String::new()),
+            (format!("{github} "), format!(" {github}")),
+            (String::new(), format!("{header}\n{body}\n{footer}")),
+        ] {
+            let log = format!("building\n{before}{header}\n{body}\n{footer}{after}\ndone");
+            assert_eq!(mask(&log), "building\n[withheld]\ndone", "{before}…{after}");
+        }
     }
 
     #[test]

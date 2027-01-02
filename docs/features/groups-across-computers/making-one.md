@@ -17,7 +17,7 @@ The rule is the apps' and not a host's, since only an app knows every computer i
 
 ## Which computers can share a group
 
-Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. In several networks, both have to list each other so in the same one: a group's calls go over one network from either side, the one in the bot's address. What `groupBots` lists says nothing about it, as it leaves out the bots of computers it hasn't heard from since it started.
+Whether two computers can share a group is asked of both: each one's network view lists the other with `own`, which each checks again itself when a bot is asked in. In several networks, both have to list each other so in the same one: a group's calls go over one network from either side, the one in the bot's address.
 
 A computer the app doesn't reach itself is known from the networks of those it does, with or without bots: no host is told of another one's new bot, it hears of it as it asks (`groupBots`) or as the two connect again. So the form has every such computer asked about as it opens.
 

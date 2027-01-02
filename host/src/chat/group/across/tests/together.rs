@@ -232,7 +232,7 @@ async fn a_group_waits_briefly_for_a_bot_unknown_here_and_for_nothing_else() {
         assert!(took >= WAIT && took < 2 * WAIT, "the desk may have made it just now: {took:?}");
     }
 
-    // One the group has stays in it, also when a restart since made the laptop forget the desk's bots.
+    // One the group has stays in it, also when the desk no longer tells of it.
     let mut cfg = two.cfg();
     cfg.remote_members[0].id = "forgotten@desk".into();
     two.laptop.store.save_bot(&cfg).unwrap();

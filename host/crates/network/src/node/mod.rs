@@ -15,7 +15,7 @@ use crate::guard::Guard;
 use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
-use crate::types::{Address, Connector, Letter, Message, Peer, Refused, Sent};
+use crate::types::{Address, Connector, Letter, Message, Peer, PeerOffer, Refused, Sent};
 use crate::wire::{self, ALPN, Agent, CloudMember, Request, Response, Ticket};
 use anyhow::{Context, Result, anyhow, bail};
 use iroh::endpoint::Connection;
@@ -79,7 +79,7 @@ struct Inner {
     ready: AtomicBool,
     /// The handoff count of letters taken here, by id, so a reply carries the chain on.
     heard: Mutex<VecDeque<(String, u8)>>,
-    /// What each other computer offered when it last answered or wrote.
+    /// What each other computer offered when it last said ([`Node::set_peer_offers`]), and whether it answers.
     seen: Mutex<HashMap<EndpointId, directory::Seen>>,
     invites: Mutex<HashMap<String, Invited>>,
     /// The members known for cloud computers, by key ([`Node::set_clouds`]); this one too when it is one.
@@ -382,6 +382,18 @@ impl Node {
     /// themselves or of each other. A change to them is a change of the node.
     pub fn clouds(&self) -> Vec<CloudMember> {
         locked(&self.inner.clouds).values().cloned().collect()
+    }
+
+    /// What the other members offered before, as the app kept it ([`Node::peer_offers`]): one that doesn't answer is
+    /// listed with that, or with nothing where `offers` lacks it. One that answers says it itself.
+    pub fn set_peer_offers(&self, offers: Vec<PeerOffer>) {
+        self.inner.set_peer_offers(offers);
+    }
+
+    /// What each other member offered when it last said, if only no agents; one never heard from isn't in it. A change to
+    /// these is a change of the node.
+    pub fn peer_offers(&self) -> Vec<PeerOffer> {
+        self.inner.peer_offers()
     }
 
     pub fn default_access(&self) -> rules::Access {

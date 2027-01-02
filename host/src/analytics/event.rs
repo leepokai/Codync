@@ -952,6 +952,9 @@ pub enum Event {
     NetworkFailed,
     /// Stop took back a request still waiting for a computer that is away, so it never went.
     NetworkLetterTakenBack,
+    /// The user was shown none of the bots of a computer of theirs: it is away, and nothing is known of it
+    /// (`network::offers`): `computers`.
+    NetworkBotsUnknown,
     /// This computer dropped its connections to the others on waking from a sleep they could outlive (`seconds`,
     /// `calls`) (`network::count_dropped`).
     NetworkConnectionsDropped,
@@ -1475,6 +1478,7 @@ impl Event {
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",
             Self::NetworkLetterTakenBack => "network_letter_taken_back",
+            Self::NetworkBotsUnknown => "network_bots_unknown",
             Self::NetworkConnectionsDropped => "network_connections_dropped",
             Self::RemoteCall => "remote_call",
             Self::RemoteCallServed => "remote_call_served",

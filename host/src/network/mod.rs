@@ -13,6 +13,7 @@ mod api;
 pub mod calls;
 pub mod cloud;
 mod handles;
+pub mod offers;
 pub(crate) mod saved;
 pub mod sessions;
 
@@ -22,6 +23,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Node, Peer, Reach, SILENCE, Woke};
 use serde_json::{Map, json};
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -71,6 +73,10 @@ pub struct Network {
     unoffered: Mutex<Vec<String>>,
     /// One change to the saved networks at a time: create, join, leave, rules.
     pub(crate) changing: tokio::sync::Mutex<()>,
+    /// Held while what is kept of the other computers' offers is worked out and saved ([`offers`]).
+    keeping_offers: Mutex<()>,
+    /// The user's computers of which nothing is known were counted in this run ([`offers::count_unknown`]).
+    counted_unknown: AtomicBool,
     /// Coding agents' sessions on this computer, with their mail.
     pub sessions: sessions::Sessions,
 }
@@ -429,6 +435,8 @@ fn take_in(
     node.set_network_name(Some(saved.name.clone()));
     let (id, name, connector) = (saved.id.clone(), saved.name.clone(), saved.connector.clone());
     let slot = Slot { id, name, connector, node: Arc::new(node) };
+    // Before anything finds the slot and keeps what its node knows.
+    offers::restore(hub, &slot);
     let left = {
         // In one step: an answer given before goes with what is left, one given after finds its network.
         let mut slots = hub.network.slots.locked();
@@ -453,10 +461,14 @@ async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::
         if let Ok(slot) = hub.network.slot(Some(&network)) {
             crate::remote_work::prune(&hub, &network, Some(&slot));
             crate::chat::group::across::prune(&hub);
-            // The saved networks have one writer at a time.
-            let _one = hub.network.changing.lock().await;
-            cloud::keep(&hub, &slot);
         }
+        // The saved networks have one writer at a time, which may just have left this one.
+        let one = hub.network.changing.lock().await;
+        if let Ok(slot) = hub.network.slot(Some(&network)) {
+            cloud::keep(&hub, &slot);
+            offers::keep(&hub, &slot);
+        }
+        drop(one);
         emit(&hub);
     }
 }

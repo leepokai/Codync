@@ -255,6 +255,9 @@ child.
 `node.changes()` ticks whenever `node.directory()` would show something new (a computer joins or leaves, a role,
 name or presence changes, another computer offers different agents), for an app that shows the network live.
 
+`node.peer_offers()` is what each other computer offered when it last said. An app that keeps it and gives it back with
+`node.set_peer_offers(offers)` after a restart still lists the agents of a computer that is away.
+
 - `node.set_rules(rules)` sets who may write to this computer's agents (`Rule::new(Access::Deny, "*@laptop", "*")`).
   A message says what its sender's rule is (`message.access`) and the level it carries (`message.level`): under
   `Access::Auto` or `Access::Ask` in either, have the agent ask its user before it acts. Send a letter from an agent

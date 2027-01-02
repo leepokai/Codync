@@ -134,11 +134,11 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   kind in what it offers (`codync_network::AgentKind` on the wire `Agent`; `gemini` and `amp` are in the list, but
   nothing in Codync reports them yet; a computer that doesn't know a kind reads `other`); for the sessions the network
   knocks on, the crate takes it from their `Reach`, and the network view's `agents` carry it too. A listing
-  past the limit adds `summary` (bots per computer). What other computers offer is cached for a minute and refreshed
-  in the background; the first listing waits up to 5 s for it, and so does a
-  [group](groups-across-computers.md#joining) that gets a bot not heard of yet. Each hello numbers its
-  offer (`edition`: the node's start and a count), so of two that cross on the way the older one never undoes the
-  newer; one without a number (an older version) is taken as it comes.
+  past the limit adds `summary` (bots per computer). What other computers offer is cached for a minute, refreshed in
+  the background and, for the user's own, [kept over a restart](groups-across-computers.md#joining); the first listing
+  waits up to 5 s for it, and so does a [group](groups-across-computers.md#joining) that gets a bot not heard of yet.
+  Each hello numbers its offer (`edition`: the node's start and a count), so of two that cross on the way the older one
+  never undoes the newer; one without a number (an older version) is taken as it comes.
 - `send_message` takes `to: "bot:<id>"`: a bot id, an address name, or `name@computer` (an outside agent's reaches a thread as well, `thread:<taskId>`: [outside parties and threads](conversations.md#an-outside-party-and-a-thread); never the user or a coordinator; `message_bot` until 2.65.0, [the rename](../reference/compatibility.md#outside-agents-tools)). A request to another computer is a letter; the
   recipient computer turns it into a bot request in that bot's conversation with the sender
   ([two bots' conversations](groups-and-replies.md#two-bots-conversations)), and its outcome goes back as a letter that

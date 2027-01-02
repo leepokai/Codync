@@ -205,6 +205,14 @@ pub struct Peer {
     pub cloud: Option<CloudMember>,
 }
 
+/// What another computer offered when it last said. An app that keeps these ([`Node::peer_offers`](crate::Node::peer_offers))
+/// shows them again after a restart ([`Node::set_peer_offers`](crate::Node::set_peer_offers)).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerOffer {
+    pub id: EndpointId,
+    pub agents: Vec<Agent>,
+}
+
 /// The computer a letter was for won't take it ([`Node::send`](crate::Node::send)), now or later.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused {

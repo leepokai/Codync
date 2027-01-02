@@ -2,18 +2,20 @@
 
 use super::{Inner, locked};
 use crate::roster::Role;
-use crate::types::{Address, Peer};
+use crate::types::{Address, Peer, PeerOffer};
 use crate::wire::{Agent, CloudMember, Edition, Offer};
 use anyhow::{Result, anyhow, bail};
 use iroh::EndpointId;
+use std::collections::HashMap;
 
-/// What a computer offered when it last answered, and whether the last try got through.
+/// What a computer offered when it last said, and whether the last try got through.
 #[derive(Default)]
 pub(super) struct Seen {
-    agents: Vec<Agent>,
+    /// None while nothing is known of it: it never said, nor does the app know from before.
+    agents: Option<Vec<Agent>>,
     /// Which of its offers `agents` is, when it said.
     edition: Option<Edition>,
-    /// It made an offer, if only of no agents.
+    /// It made an offer since this node started, if only of no agents.
     offered: bool,
     answered: bool,
 }
@@ -70,7 +72,7 @@ impl Inner {
         let turned = std::mem::replace(&mut heard.answered, answered) != answered;
         let mut changed = learned || turned;
         if let Some(offer) = offer.filter(|o| !heard.newer_than(o)) {
-            let agents = bounded(offer.agents);
+            let agents = Some(bounded(offer.agents));
             changed |= heard.agents != agents;
             heard.agents = agents;
             heard.edition = offer.edition;
@@ -80,6 +82,34 @@ impl Inner {
         if changed {
             self.changed.send_replace(());
         }
+    }
+
+    /// The members that don't answer offered what `offers` says, or nothing known.
+    pub(super) fn set_peer_offers(&self, offers: Vec<PeerOffer>) {
+        let mut offers: HashMap<_, _> = offers.into_iter().map(|offer| (offer.id, bounded(offer.agents))).collect();
+        let others = self.others();
+        let mut seen = locked(&self.seen);
+        let mut changed = false;
+        for id in others {
+            let heard = seen.entry(id).or_default();
+            if !heard.answered {
+                let agents = offers.remove(&id);
+                changed |= heard.agents != agents;
+                heard.agents = agents;
+            }
+        }
+        drop(seen);
+        if changed {
+            self.changed.send_replace(());
+        }
+    }
+
+    /// What each other member offered, where that is known.
+    pub(super) fn peer_offers(&self) -> Vec<PeerOffer> {
+        let others = self.others();
+        let seen = locked(&self.seen);
+        let offer = |id| Some(PeerOffer { id, agents: seen.get(&id)?.agents.clone()? });
+        others.into_iter().filter_map(offer).collect()
     }
 
     /// Notes whether a call got through to `id`, which says nothing of what it offers.
@@ -151,7 +181,7 @@ impl Inner {
                     role: m.role,
                     me: false,
                     online: heard.is_some_and(|s| s.answered),
-                    agents: heard.map(|s| s.agents.clone()).unwrap_or_default(),
+                    agents: heard.and_then(|s| s.agents.clone()).unwrap_or_default(),
                     cloud: clouds.get(id).cloned(),
                 }
             })
@@ -221,7 +251,9 @@ mod tests {
             let agents = ids.iter().map(|id| agent(id).0).collect();
             Some(Offer { agents, edition: Some(Edition { run: run.into(), count }), clouds: vec![] })
         };
-        let kept = || -> Vec<String> { locked(&node.inner.seen)[&desk].agents.iter().map(|a| a.id.clone()).collect() };
+        let kept = || -> Vec<String> {
+            locked(&node.inner.seen)[&desk].agents.iter().flatten().map(|a| a.id.clone()).collect()
+        };
         node.inner.saw(desk, offer("a", 4, &["reviewer"]));
         node.inner.saw(desk, None);
         node.inner.saw(desk, offer("a", 3, &[]));
@@ -235,6 +267,47 @@ mod tests {
         assert_eq!(kept(), ["lead"], "an older version doesn't count");
         node.shutdown().await;
         std::fs::remove_dir_all(dir).expect("remove isolated state");
+    }
+
+    #[tokio::test]
+    async fn a_computer_that_is_away_is_listed_with_what_it_offered_before() {
+        let root = std::env::temp_dir().join(format!("codync-network-kept-{}", crate::wire::random_hex(8)));
+        let start =
+            async |name: &str| Node::start(&root.join(name), &Connector::Private).await.expect("start a node").0;
+        let (desk, laptop) = (start("desk").await, start("laptop").await);
+        desk.create("desk").expect("a network");
+        laptop.set_agents([agent("lead")]);
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        assert!(desk.peer_offers().is_empty(), "it hasn't said yet");
+        desk.peers().await.expect("asked");
+        let (id, kept) = (laptop.id(), desk.peer_offers());
+        for node in [laptop, desk] {
+            node.shutdown().await;
+        }
+
+        let desk = start("desk").await;
+        let listed = || {
+            let laptop = desk.directory().into_iter().find(|p| p.id == id).expect("a member");
+            (laptop.online, laptop.agents.into_iter().map(|a| a.id).collect::<Vec<_>>())
+        };
+        assert_eq!(listed(), (false, vec![]), "nobody told it");
+        let stranger = PeerOffer { id: iroh::SecretKey::generate().public(), agents: vec![agent("spy").0] };
+        let changes = desk.changes();
+        desk.set_peer_offers(kept.iter().cloned().chain([stranger]).collect());
+        assert!(changes.has_changed().expect("it runs"));
+        assert_eq!(listed(), (false, vec!["lead".to_owned()]));
+        assert_eq!(desk.peer_offers(), kept, "only of members");
+        assert!(desk.reads_levels("laptop"), "it is no older version for having said nothing since");
+
+        desk.inner.saw(id, Some(Offer { agents: vec![], edition: None, clouds: vec![] }));
+        desk.set_peer_offers(kept);
+        assert_eq!(listed(), (true, vec![]), "what it says itself goes first");
+        desk.inner.saw(id, None);
+        assert_eq!(desk.peer_offers(), [PeerOffer { id, agents: vec![] }], "known to offer none");
+        desk.set_peer_offers(vec![]);
+        assert!(desk.peer_offers().is_empty(), "forgotten");
+        desk.shutdown().await;
+        std::fs::remove_dir_all(root).expect("remove isolated state");
     }
 
     #[tokio::test]

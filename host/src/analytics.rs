@@ -131,6 +131,8 @@ pub enum NetworkStage {
     OwnKeys,
     /// Which members are cloud computers couldn't be kept for the next start (`network::cloud`).
     KeepClouds,
+    /// What the other computers offer couldn't be kept for the next start (`network::offers`).
+    KeepOffers,
 }
 
 /// A cloud computer joined a network with the sealed invite another computer of the account sent it.
@@ -154,8 +156,14 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::CloudInvite => "cloud_invite",
         NetworkStage::OwnKeys => "own_keys",
         NetworkStage::KeepClouds => "keep_clouds",
+        NetworkStage::KeepOffers => "keep_offers",
     };
     capture(hub, Event::NetworkFailed, Map::from_iter([("stage".into(), stage.into())]));
+}
+
+/// The user was shown none of the bots of `computers` of their own, which are away and of which nothing is known.
+pub fn network_bots_unknown(hub: &Hub, computers: usize) {
+    capture(hub, Event::NetworkBotsUnknown, Map::from_iter([("computers".into(), computers.into())]));
 }
 
 /// What became of a message the user queued behind a turn as the last host stopped (`queued_message_restored`).

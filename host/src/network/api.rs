@@ -276,6 +276,7 @@ pub async fn leave(hub: &Arc<Hub>, network: Option<&str>) -> Result<Value> {
     let mut all = saved::load(&hub.store);
     all.retain(|s| s.id != slot.id);
     saved::save(&hub.store, &all)?;
+    super::offers::drop_network(hub, &slot.id)?;
     crate::access::drop_network(&hub.store, &slot.id)?;
     crate::remote_work::prune(hub, &slot.id, None);
     crate::chat::group::across::prune(hub);

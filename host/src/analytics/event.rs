@@ -241,6 +241,9 @@ pub enum Event {
     AgentReturned,
     /// An agent failed again within ten minutes of being gone back to, so its rest doubled (`rest::record`).
     FallbackFlapped,
+    /// A check showed that the usage limit a login rested for was reset before its time, so its rest ended
+    /// (`rest::Check`): `agent`, and how many waiting turns went out (`resent`).
+    LimitResetEarly,
     /// A model's own limit moved a turn to the next model on the same login (`from`, `to`: model families).
     ModelFellBack,
     /// Every agent of a chain rested, so the turn's messages wait to go out again when the first one recovers
@@ -1144,6 +1147,7 @@ impl Event {
             Self::ChatModelPicked => "chat_model_picked",
             Self::AgentReturned => "agent_returned",
             Self::FallbackFlapped => "fallback_flapped",
+            Self::LimitResetEarly => "limit_reset_early",
             Self::ModelFellBack => "model_fell_back",
             Self::Resend => "resend",
             Self::NetworkWait => "network_wait",

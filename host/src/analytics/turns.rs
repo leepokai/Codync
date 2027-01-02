@@ -374,17 +374,24 @@ pub enum StepKind {
 pub enum Returned {
     /// At a turn's start, its rest over.
     Auto,
-    /// Switch back, or a pick of it.
-    Manual,
+    /// Switch back, or a pick of it. `had_room`, a failure: a usage limit still held it though its usage had room
+    /// (`fallback::rests_with_room`), so the user had to.
+    Manual { had_room: bool },
 }
 
 /// `agent_returned`: a conversation left a fallback for `agent`, the head of its chain.
 pub fn agent_returned(hub: &Hub, agent: &str, trigger: Returned) {
-    let trigger = match trigger {
-        Returned::Auto => "auto",
-        Returned::Manual => "manual",
+    let p = match trigger {
+        Returned::Auto => json!({"agent": agent, "trigger": "auto"}),
+        Returned::Manual { had_room } => json!({"agent": agent, "trigger": "manual", "hadRoom": had_room}),
     };
-    capture(hub, Event::AgentReturned, obj(json!({"agent": agent, "trigger": trigger})));
+    capture(hub, Event::AgentReturned, obj(p));
+}
+
+/// `limit_reset_early`: a check of `agent`'s usage showed that the limit its login rested for was reset before its time,
+/// so the rest ended; `resent` turns that waited for it went out.
+pub fn limit_reset_early(hub: &Hub, agent: &str, resent: usize) {
+    capture(hub, Event::LimitResetEarly, obj(json!({"agent": agent, "resent": resent})));
 }
 
 /// `fallback_flapped`: `agent` failed again soon after a conversation went back to it; its rest doubled.
@@ -408,7 +415,7 @@ pub fn model_fell_back(hub: &Hub, agent: &str, from: &str, to: &str) {
 /// `resend`: a turn every agent of the chain rested for, as it waits for the first to recover: `scheduled` (it
 /// waits; `pastSignIn` when it stopped on a fallback that needs a sign-in and waits for an agent above it instead),
 /// `sent` (`signIn` when a sign-in sent it before its time, with `stillResting`, a failure, when every agent of its
-/// chain rests all the same) or `cancelled`.
+/// chain rests all the same; `earlyReset` when a limit reset before its time did) or `cancelled`.
 pub fn resend(hub: &Hub, state: Resend) {
     let p = match state {
         Resend::Scheduled { past_sign_in: true } => json!({"outcome": "scheduled", "pastSignIn": true}),
@@ -417,6 +424,7 @@ pub fn resend(hub: &Hub, state: Resend) {
         Resend::SentOnSignIn { still_resting } => {
             json!({"outcome": "sent", "signIn": true, "stillResting": still_resting})
         }
+        Resend::SentOnEarlyReset => json!({"outcome": "sent", "earlyReset": true}),
         Resend::Cancelled => json!({"outcome": "cancelled"}),
         Resend::ResumedToo => json!({"outcome": "resumed_too"}),
     };
@@ -437,6 +445,8 @@ pub enum Resend {
     SentOnSignIn {
         still_resting: bool,
     },
+    /// The provider reset the limit it waited for before its time.
+    SentOnEarlyReset,
     Cancelled,
     /// A failure: the host starts with a turn it both resumes and sends again, so the agent gets it twice.
     ResumedToo,

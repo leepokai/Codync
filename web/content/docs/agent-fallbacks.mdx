@@ -42,7 +42,7 @@ The agent it leaves then rests: every bot on the computer skips it for a while, 
 
 | The chat says the agent… | Bots skip it until |
 | --- | --- |
-| reached its usage limit | the reset time the agent reported (an hour if it gave none) |
+| reached its usage limit | the reset time the agent reported (an hour if it gave none), or sooner when the provider [resets the limit early](#a-limit-reset-early) |
 | is out of credits | 6 hours have passed. Only that model is skipped when the provider says some credit is left, but too little for it |
 | is rate limited, or is overloaded | 1, 5, 25, then 60 minutes, growing with failures in a row |
 | is signed out | it's signed in again (Codync also looks again after an hour, or after 10 minutes for an agent it doesn't know by name) |
@@ -67,6 +67,12 @@ OpenCode can also keep several Claude accounts by itself: its **Claude Agent**, 
 A rest also ends early when any turn on that agent finishes normally: on that model, when only one of its models rests. **Switch back** ends the rest of the bot's own agent.
 
 Before going back to an agent whose rest is over, Codync reads its usage again: if it's still used up, the agent rests until its reset instead. An agent that fails again within 10 minutes of being gone back to rests twice as long as before, so a conversation doesn't swing between two agents.
+
+### A limit reset early
+
+Sometimes a provider gives usage back before the reset time it named. Codync reads the usage of the agents your bots run every five minutes. When a limit an agent rested for has room again (less than 90% used), the rest ends, the bot goes back to that agent on its next turn, and messages that waited for the limit go out. A model's own weekly limit works the same way.
+
+This needs a limit that the agent's usage shows in [Usage limits](/docs/agents#usage-limits). One it doesn't show there, or a login Codync can't read, keeps its time: press **Switch back** to try the agent sooner. Earlier versions always waited for the old reset time: update Codync on that computer to fix it. A limit that was already reset when you update needs **Switch back** once.
 
 ### A model's own limit
 

@@ -348,7 +348,7 @@ impl Actor {
                 rest::note_return(&self.hub.store, &login, now);
                 return step;
             };
-            rest::record(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets));
+            rest::record_for(&self.hub.store, &login, Reason::UsageLimit, now, Some(resets), family);
             fallback::tell_bots(&self.hub, &login);
         }
         fallback::earliest_step(&self.hub.store, &self.base, now, |key| self.passed(key, now)).unwrap_or(0)
@@ -1023,6 +1023,7 @@ impl Actor {
 
     /// `switchBack`: the bot's own agent again, now when idle, or for its next turn.
     pub(super) async fn switch_back(&mut self) {
+        let had_room = fallback::rests_with_room(&self.hub, &self.base);
         // The user asked for it.
         fallback::end_rest(&self.hub, &self.base);
         if self.turn.is_some() {
@@ -1039,7 +1040,8 @@ impl Actor {
         // Another model on its own login, a step of the chain or the one its own model's limit put it on.
         self.settle_model(0, now_ms()).await;
         if was != Some(0) {
-            crate::analytics::agent_returned(&self.hub, &self.cfg.backend, crate::analytics::Returned::Manual);
+            let trigger = crate::analytics::Returned::Manual { had_room };
+            crate::analytics::agent_returned(&self.hub, &self.cfg.backend, trigger);
         }
     }
 

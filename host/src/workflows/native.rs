@@ -1,11 +1,13 @@
 //! Claude owns these runs. Keep observations apart from executable workflows so
 //! an observed run can never turn into a script, a trigger or a control target.
+mod origin;
 use crate::{
     hub::Hub,
     store::{Store, now_ms},
 };
 use anyhow::{Context as _, Result};
 use codync_agent::events::{TaskChange, TaskEnd, TaskKind};
+pub(crate) use origin::branch;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -36,18 +38,18 @@ pub(crate) fn recover(store: &Store, kept: &std::collections::HashSet<(&str, &st
 
 pub(crate) fn finish(hub: &Hub, bot: &str, tasks: &[crate::hub::BackgroundTask], end: TaskEnd) {
     for task in tasks.iter().filter(|task| task.kind == crate::hub::BackgroundKind::Workflow) {
-        record(hub, bot, &task.id, &TaskChange::Ended(end));
+        record(hub, bot, &task.id, &TaskChange::Ended(end), None);
     }
 }
 
-pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
+pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange, branch: Option<&str>) {
     if !matches!(
         change,
         TaskChange::Started { kind: TaskKind::Workflow, .. } | TaskChange::Workflow { .. } | TaskChange::Ended(_)
     ) {
         return;
     }
-    let result = save(&hub.store, bot, task, change);
+    let result = save(&hub.store, bot, task, change, branch);
     let outcome = match (&result, change) {
         (Err(_), _) => Some("storage"),
         (Ok(Some(_)), TaskChange::Started { .. }) => Some("started"),
@@ -59,7 +61,9 @@ pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
         (Ok(Some(_)), TaskChange::Workflow { steps, .. }) => timing_outcome(steps),
         _ => None,
     };
-    for outcome in outcome.into_iter().chain(timing) {
+    let context =
+        (outcome == Some("started")).then_some(if branch.is_some() { "branch_known" } else { "branch_unavailable" });
+    for outcome in outcome.into_iter().chain(timing).chain(context) {
         crate::analytics::capture(
             hub,
             crate::analytics::Event::NativeWorkflowSeen,
@@ -76,17 +80,17 @@ pub(crate) fn record(hub: &Hub, bot: &str, task: &str, change: &TaskChange) {
     }
 }
 
-fn save(store: &Store, bot: &str, task: &str, change: &TaskChange) -> Result<Option<String>> {
+fn save(store: &Store, bot: &str, task: &str, change: &TaskChange, branch: Option<&str>) -> Result<Option<String>> {
     let now = now_ms();
     store.with_immediate(|tx| {
         if let TaskChange::Started { kind: TaskKind::Workflow, name, .. } = change {
             let id = super::new_id();
             let title: String = name.chars().take(160).collect();
             let added = tx.execute(
-                "INSERT INTO native_workflow_runs(id,bot_id,task,title,started,status)
-                SELECT ?1,?2,?3,?4,?5,'running' FROM bots WHERE id=?2 AND deleted=0
+                "INSERT INTO native_workflow_runs(id,bot_id,task,title,started,status,branch)
+                SELECT ?1,?2,?3,?4,?5,'running',?6 FROM bots WHERE id=?2 AND deleted=0
                 ON CONFLICT(bot_id,task) WHERE ended IS NULL DO NOTHING",
-                params![id, bot, task, title, now],
+                params![id, bot, task, title, now, branch],
             )?;
             return Ok((added == 1).then_some(id));
         }
@@ -135,31 +139,35 @@ fn save(store: &Store, bot: &str, task: &str, change: &TaskChange) -> Result<Opt
 fn summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     Ok(json!({"sequence":r.get::<_,i64>(0)?,"id":r.get::<_,String>(1)?,"botId":r.get::<_,String>(2)?,
         "title":r.get::<_,String>(3)?,"startedAt":r.get::<_,i64>(4)?,"endedAt":r.get::<_,Option<i64>>(5)?,
-        "status":r.get::<_,String>(6)?,"source":"claude","readOnly":true}))
+        "status":r.get::<_,String>(6)?,"branch":r.get::<_,Option<String>>(7)?,"source":"claude","readOnly":true}))
 }
 
 pub(crate) fn list(store: &Store, before: Option<i64>) -> Result<Value> {
-    store.with_immediate(|tx|{
-        let mut q=tx.prepare("SELECT seq,id,bot_id,title,started,ended,status FROM native_workflow_runs WHERE seq<?1 ORDER BY seq DESC LIMIT 50")?;
+    let mut runs = store.with_immediate(|tx|{
+        let mut q=tx.prepare("SELECT seq,id,bot_id,title,started,ended,status,branch FROM native_workflow_runs WHERE seq<?1 ORDER BY seq DESC LIMIT 50")?;
         let runs=q.query_map([before.unwrap_or(i64::MAX)],summary)?.collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(json!({"runs":runs}))
-    })
+        Ok(runs)
+    })?;
+    origin::attach(store, &mut runs)?;
+    Ok(json!({"runs":runs}))
 }
 
 pub(crate) fn detail(store: &Store, id: &str) -> Result<Value> {
-    store.with_immediate(|tx| {
+    let mut run = store.with_immediate(|tx| {
         let (mut run, raw) = tx
             .query_row(
-                "SELECT seq,id,bot_id,title,started,ended,status,steps FROM native_workflow_runs WHERE id=?1",
+                "SELECT seq,id,bot_id,title,started,ended,status,branch,steps FROM native_workflow_runs WHERE id=?1",
                 [id],
-                |r| Ok((summary(r)?, r.get::<_, String>(7)?)),
+                |r| Ok((summary(r)?, r.get::<_, String>(8)?)),
             )
             .optional()?
             .context("unknown native workflow run")?;
         let steps: BTreeMap<String, Value> = serde_json::from_str(&raw)?;
         run["updates"] = json!(steps.into_values().collect::<Vec<_>>());
-        Ok(json!({"run":run}))
-    })
+        Ok(run)
+    })?;
+    origin::attach(store, std::slice::from_mut(&mut run))?;
+    Ok(json!({"run":run}))
 }
 
 /// A separate namespace lets the list open an observation directly, without
@@ -171,6 +179,7 @@ pub(crate) fn include(store: &Store, page: &mut Value) -> Result<()> {
         let id = run["id"].as_str().context("missing observation id")?;
         rows.push(json!({
             "id":format!("claude:{id}"),"title":format!("Claude Code · {}",run["title"].as_str().unwrap_or_default()),
+            "origin":run["origin"],"branch":run["branch"],"startedAt":run["startedAt"],"workflowTitle":run["title"],
             "enabled":false,"revision":0,"updatedAt":run["endedAt"].as_i64().unwrap_or_else(||run["startedAt"].as_i64().unwrap_or_default()),
             "running":run["endedAt"].is_null().then_some("running"),
             "lastRun":{"number":run["sequence"],"status":run["status"],"endedAt":run["endedAt"]}
@@ -272,6 +281,11 @@ mod analytics_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn save(store: &Store, bot: &str, task: &str, change: &TaskChange) -> Result<Option<String>> {
+        super::save(store, bot, task, change, None)
+    }
+
     #[test]
     fn observed_steps_use_terminal_progress_only_when_duration_is_missing() {
         let db = Store::open(Path::new(":memory:")).unwrap();

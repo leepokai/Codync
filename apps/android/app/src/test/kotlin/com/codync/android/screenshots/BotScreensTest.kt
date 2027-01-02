@@ -28,7 +28,10 @@ class BotScreensTest : Screens() {
     @Test fun `new-menu`() = screen { openList(); tap("New") }
     @Test fun `new-bot`() = screen(1500) { openList(); tap("New"); tap("New bot") }
     @Test fun `new-bot-failed`() = screen(1500, twist = { refuse("createBot", "Claude Code isn't installed.") }) { openList(); tap("New"); tap("New bot"); type("Mile"); tap("Create") }
-    @Test fun `new-group`() = screen { openList(); tap("New"); tap("New group chat") }
+    @Test fun `new-group`() = screen { newGroup() }
+    @Test fun `new-group-picked`() = screen(1500) { newGroup("Pacer", "Tester") }
+    @Test fun `new-group-offline`() = screen(1500) { newGroup("Builder") }
+    @Test fun `new-group-apart`() = screen(1500, twist = { leaveNetworks() }) { newGroup("Pacer") }
     @Test fun `roster-menu`() = screen(menu = { hold("Relay") }) { openList() }
     @Test fun `bot-section`() = screen { openList(); hold("Relay"); tap("Move to section"); tap("New section…") }
     @Test fun `bot-editor`() = screen(4200) { openList(); hold("Relay"); tap("Edit profile") }
@@ -39,6 +42,14 @@ class BotScreensTest : Screens() {
         accounts.share(SharedContent("The New Year week fix is in.", listOf(FilesApp.file("pace-notes.md"))))
         settle()
         tap("Relay")
+    }
+
+    /** New group chat with [bots] picked. */
+    private fun StoryApp.newGroup(vararg bots: String) {
+        openList()
+        tap("New")
+        tap("New group chat")
+        bots.forEach(::tap)
     }
 
     private companion object {

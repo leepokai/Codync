@@ -56,10 +56,16 @@ const network = (me: string, others: { name: string; own?: boolean; kind?: strin
 const reached = (id: string, networks: GroupComputer['networks'], live = true): GroupComputer => ({ id, name: id, live, takes: true, networks })
 
 test("the user's computers only a network knows are found once, and none of the app's own", () => {
-  const mini = reached('1', [network('mini', [{ name: 'book' }, { name: 'desk' }, { name: 'friend', own: false }, { name: 'phone', kind: 'claude-code' }])])
+  const mini = reached('1', [network('mini', [{ name: 'book' }, { name: 'desk' }, { name: 'friend', own: false }])])
   const book = reached('2', [network('book', [{ name: 'mini' }, { name: 'desk' }])])
   const others = otherComputers([mini, book])
   assert.deepEqual(others.map(({ computer, knownTo, address }) => [computer.name, computer.live, knownTo, address]), [['desk', false, '1', 'desk']])
+})
+
+// Who has to be asked follows from it: nobody tells mini of another computer's first bot.
+test('one that had no bot yet when mini last heard of it is found too', () => {
+  const mini = reached('1', [network('mini', [{ name: 'desk', kind: 'claude-code' }])])
+  assert.deepEqual(otherComputers([mini]).map(({ computer, knownTo }) => [computer.name, knownTo]), [['desk', '1']])
 })
 
 test('one of several networks is part of what a computer calls another', () => {

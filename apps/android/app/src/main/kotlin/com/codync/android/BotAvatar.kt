@@ -18,10 +18,12 @@ import com.codync.android.design.*
 
 /** A bot's character, or a group's members, each as it stands outside its chat (iOS `Bot.mood`); still (idle) unless [animated]. */
 @Composable internal fun BotAvatar(bot: Bot, bots: List<Bot>, size: Dp = 44.dp, animated: Boolean = true) {
-    fun status(of: Bot) = if (animated) of.outsideStatus else "idle"
-    if (bot.kind == "group" && bot.customIcon == null) GroupAvatar(bot.memberBots(bots).map { AvatarFace(it.avatarShape, it.avatarColor, status(it), it.customIcon?.dataUrl, it.customIcon?.tinted == true) }, size)
-    else CharacterAvatar(bot.avatarShape, bot.avatarColor, size, status(bot), customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
+    if (bot.kind == "group" && bot.customIcon == null) GroupAvatar(bot.memberBots(bots).map { it.avatarFace(animated) }, size)
+    else bot.avatarFace(animated).let { CharacterAvatar(it.shape, it.color, size, it.status, customImage = it.customImage, customTinted = it.customTinted) }
 }
+
+/** The bot as one of a group's faces. */
+internal fun Bot.avatarFace(animated: Boolean = true) = AvatarFace(avatarShape, avatarColor, if (animated) outsideStatus else "idle", customIcon?.dataUrl, customIcon?.tinted == true)
 
 /** An agent's logo for an avatar's corner: its ACP registry id, and its name for TalkBack. */
 internal class AgentMark(val registry: String, val name: String)

@@ -177,6 +177,14 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
     #expect(MenuItem("Settings") {}.shownTitle(translate) == "Einstellungen") // The app's own Settings.
 }
 
+@MainActor @Test func aPickersNamesShowAsTheyAreAndItsOwnWordsInTheAppsLanguage() {
+    func shown(verbatim: Bool) -> [String] {
+        ChoicePicker(selection: .constant(1), options: [(1, "Work")], verbatim: verbatim).items.map { $0.shownTitle { _ in "Arbeit" } }
+    }
+    #expect(shown(verbatim: true) == ["Work"]) // A computer named "Work".
+    #expect(shown(verbatim: false) == ["Arbeit"])
+}
+
 @MainActor @Test func sectionMenuListsEverySectionOnTheComputer() throws {
     let (store, done) = try rosterStore([
         rosterBot("a", section: "Work"), rosterBot("p", pinned: true, section: "Pinned"),

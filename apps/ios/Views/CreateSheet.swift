@@ -29,7 +29,7 @@ extension AppStore {
         creating = NewTarget(kind: .bot, computerId: store.computer.id)
     }
 
-    /// A group chat is made on one computer (the first one online), which has it.
+    /// A group chat is made on a computer that one of its bots is on, whichever computers are in sight.
     func newGroup() {
         guard let store = onlineBotComputers.first else { return }
         creating = NewTarget(kind: .group, computerId: store.computer.id)
@@ -61,7 +61,7 @@ private struct CreateSheet: ViewModifier {
                                        computer: Binding(get: { target.computerId },
                                                          set: { app.creating = NewTarget(kind: .bot, computerId: $0) }))
                         case .group:
-                            NewGroupView()
+                            NewGroupView(stores: app.botComputers)
                         }
                     }
                     .environment(store)

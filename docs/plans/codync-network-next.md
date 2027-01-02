@@ -144,7 +144,8 @@ What packages 1, 2, 4, 5 and 6 asked for, and what was chosen: [built packages](
 2.29.0 bounds roster entries, letters' ids and addresses, and what another computer offers. Left for later, each
 needing a design decision first:
 
-- Rules naming a computer by its key, not its name, which can be taken again after a removal.
+- Rules naming a computer by its key, not its name. (Built: a removed computer's name is never given out again, #1659,
+  and a rule that names nobody [says so](../features/codync-network/rules-that-name-nobody.md).)
 - Letters knocked into Claude Code and Codex sessions: the daemon offering those sessions only to computers an
   allow rule names. (Built: each letter's body inside a random boundary, a `<codync_network_message>` closed only by
   its delivery's nonce, and the reply command's sender-chosen values shell-quoted, `reach::as_text`.)

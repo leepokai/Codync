@@ -156,7 +156,7 @@ impl NetworkSheet {
         Some(json!(step_level(group["defaultAccess"].as_str().unwrap_or_default(), by, &levels)))
     }
 
-    /// How a rule reads: "Deny: any bot on laptop → any bot here".
+    /// How a rule reads: "Deny: any bot on laptop → any bot here", and after it what it says of a part that names nobody.
     pub fn rule_text(&self, rule: &Value) -> String {
         let (computer, agent) = (s(rule, "fromComputer"), s(rule, "fromAgent"));
         let from = match (computer.as_str(), agent.as_str()) {
@@ -183,8 +183,26 @@ impl NetworkSheet {
             Access::Ask => "Ask: {from} → {to}",
             Access::Deny => "Deny: {from} → {to}",
         };
-        fill(&tr(template), &[("from", &from), ("to", &to)])
+        let line = fill(&tr(template), &[("from", &from), ("to", &to)]);
+        match missing_note(rule) {
+            Some(note) => format!("{line} · {note}"),
+            None => line,
+        }
     }
+}
+
+/// What a rule says when a part of it names nobody now (`missing`, as the host finds it): it has no effect, or its
+/// computer offers no such bot.
+fn missing_note(rule: &Value) -> Option<String> {
+    let part = rule["missing"].as_str()?;
+    let template = match part {
+        "fromComputer" => "No effect: {computer} isn't in this network.",
+        "toAgent" => "No effect: no bot here is called {bot}.",
+        "fromAgent" => "{computer} offers no bot called {bot}.",
+        _ => return None,
+    };
+    // `missing` is the rule's own key, so it also leads to the bot's address.
+    Some(fill(&tr(template), &[("computer", &s(rule, "fromComputer")), ("bot", &s(rule, part))]))
 }
 
 /// What one of `computer`'s agents is called, by its id.
@@ -311,6 +329,20 @@ mod tests {
         assert_eq!(level("auto"), "Auto: any bot on any computer → any bot here");
         assert_eq!(level("ask"), "Ask: any bot on any computer → any bot here");
         assert_eq!(level("later"), "Deny: any bot on any computer → any bot here", "never wider than it is");
+    }
+
+    #[test]
+    fn a_rule_that_names_nobody_says_so_after_it() {
+        let n = owner();
+        let text = |missing: &str| {
+            let rule = json!({"fromComputer": "laptop", "fromAgent": "lead", "toAgent": "writer", "access": "deny", "missing": missing});
+            n.rule_text(&rule)
+        };
+        let line = "Deny: lead on laptop → writer";
+        assert_eq!(text("fromComputer"), format!("{line} · No effect: laptop isn't in this network."));
+        assert_eq!(text("toAgent"), format!("{line} · No effect: no bot here is called writer."));
+        assert_eq!(text("fromAgent"), format!("{line} · laptop offers no bot called lead."));
+        assert_eq!(text("later"), line, "a word this build doesn't know says nothing");
     }
 
     #[tokio::test]

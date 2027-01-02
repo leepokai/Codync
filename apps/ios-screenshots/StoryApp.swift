@@ -80,6 +80,12 @@ struct StoryApp {
     private func take(_ step: Step) throws {
         switch step {
         case let .tap(label, number): try find(label, number).tap()
+        case let .below(label):
+            // One under the sheet, in the bot list, is there all along.
+            for _ in 0..<10 where !named(label).allElementsBoundByIndex.contains(where: \.isHittable) { app.swipeUp() }
+            try find(label).tap()
+            // The status bar, which takes the page back to its top.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01)).tap()
         // A little over what iOS takes for a long press.
         case let .hold(label): try find(label).press(forDuration: 0.8)
         case let .type(text): app.typeText(text)
@@ -89,12 +95,17 @@ struct StoryApp {
     }
 
     /// What is called `label` (`*` stands for anything), by its accessibility label or identifier or, a field, by its
-    /// placeholder. When more are, the `number`th, or else the first a finger can reach: the closed bot list has its own
-    /// Search beside the screen, and a page lies under the sheet over it.
-    private func find(_ label: String, _ number: Int? = nil) throws -> XCUIElement {
+    /// placeholder. All of them.
+    private func named(_ label: String) -> XCUIElementQuery {
         let pattern = LongWords.pattern(label)
         let named = NSPredicate(format: "label MATCHES %@ OR identifier MATCHES %@ OR placeholderValue MATCHES %@", pattern, pattern, pattern)
-        let all = app.descendants(matching: .any).matching(named)
+        return app.descendants(matching: .any).matching(named)
+    }
+
+    /// The one that is called that, once it is there. When more are, the `number`th, or else the first a finger can reach:
+    /// the closed bot list has its own Search beside the screen, and a page lies under the sheet over it.
+    private func find(_ label: String, _ number: Int? = nil) throws -> XCUIElement {
+        let all = named(label)
         let element = all.element(boundBy: number ?? 0)
         // Waiting takes a second even for what is there; a busy computer may need many.
         guard element.exists || element.waitForExistence(timeout: 20) else { throw StoryProblem("nothing is called “\(label)”") }
@@ -139,6 +150,8 @@ private enum LongWords {
 enum Step: ExpressibleByStringLiteral, Equatable {
     /// The `at`th of that name, for a name several things have.
     case tap(String, at: Int? = nil)
+    /// Further down a system list, which has its rows only while they are in sight.
+    case below(String)
     case hold(String)
     case type(String)
     /// The first step on a phone that never had the app.

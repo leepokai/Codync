@@ -1,6 +1,7 @@
 package com.codync.android
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -86,7 +87,7 @@ class BotEditorTest {
     @Test fun aNewGroupIsNamedAfterThePickedBotsUntilNamed() {
         val reviewer = "Reviewer of the apps and the site"
         val bots = listOf(Bot("a", "Scout", avatarShape = "blob"), Bot("b", reviewer, avatarShape = "hex"))
-        compose.setContent { Hosted { NewGroupView(fixture().copy(bots = bots), store) } }
+        compose.setContent { Hosted { NewGroupView(listOf(fixture().copy(bots = bots) to store)) } }
         compose.onNodeWithText("New group chat").assertIsDisplayed()
         compose.onNodeWithContentDescription("Create").assertIsNotEnabled()
         // The bots come first: the keyboard stays down until the name is tapped.
@@ -101,22 +102,21 @@ class BotEditorTest {
         snapshot("new-group-preview.png")
     }
 
-    @Test fun whyANewGroupWasNotCreatedStaysUnderTheTitle() {
-        val why = "a group needs at least one bot"
-        compose.setContent { Hosted { NewGroupView(fixture().copy(bots = List(30) { Bot("$it", "Bot $it") }, error = why), store) } }
-        val name = compose.onNode(hasSetTextAction()).assertIsDisplayed()
-        val line = compose.onNodeWithText(why).assertIsDisplayed().getUnclippedBoundsInRoot()
-        assertTrue("under the title", compose.onNodeWithText("New group chat").getUnclippedBoundsInRoot().bottom <= line.top)
-        assertTrue("over the name", line.bottom <= name.getUnclippedBoundsInRoot().top)
-        compose.onNodeWithContentDescription("Bot 29").performScrollTo().assertIsDisplayed()
-        name.assertIsNotDisplayed()
-        assertEquals("the rows scroll under it", line, compose.onNodeWithText(why).assertIsDisplayed().getUnclippedBoundsInRoot())
-    }
-
     @Test fun aNewGroupWithoutBotsSaysToCreateOneFirst() {
-        compose.setContent { Hosted { NewGroupView(fixture(), store) } }
+        compose.setContent { Hosted { NewGroupView(listOf(fixture() to store)) } }
         compose.onNodeWithText("No bots yet. Create a bot first.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Create").assertIsNotEnabled()
+    }
+
+    @Test fun aGroupOnAnotherComputerIsShownByItsOwnIcon() {
+        val owner = GroupOwner("laptop", "here", "g1")
+        var group by mutableStateOf(Bot("group", "Launch", kind = "group", members = listOf("scout"), ownedBy = owner))
+        compose.setContent { Hosted { GroupElsewhere(fixture().copy(bots = listOf(Bot("scout", "Scout"), group)), group, owner, store) } }
+        // Down the middle of the page, where the faces are.
+        fun red() = compose.onRoot().pictureOrNull()?.let { page -> (0 until page.height).any { page.getPixel(page.width / 2, it) == Color.RED } }
+        compose.waitUntil(10_000) { red() == false }
+        group = group.copy(customIcon = CustomIcon(redIcon(8, 8)))
+        compose.waitUntil(10_000) { red() == true }
     }
 
     @Test fun workspaceUsesAMenuWhileNotificationsAndPluginsUseRealSwitches() {

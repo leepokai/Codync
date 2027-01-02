@@ -31,7 +31,7 @@ offers only what this computer may do to it: the host says so per row (`canRemov
 `Role::removes` and `Role::promotes` in the crate) and for this computer (`canInvite` from `Role::invites`,
 `canRecover`), so the apps never work out the role rules themselves. `own` marks the
 user's own computers ([network keys](../reference/remote-relay/network-keys.md)). This computer's own row also gives
-each bot's id (`agents[].bot`, [for groups](groups-across-computers.md#making-one)).
+each bot's id (`agents[].bot`, [for groups](groups-across-computers/making-one.md#which-bot-is-which)).
 
 The desktop app adds the computers it manages over SSH without a pasted invite: under each network where this
 computer has `canInvite`, it lists every SSH computer whose own view has no network with the same `key`, and
@@ -349,7 +349,7 @@ and nothing new crosses the wire beyond a refusal's reason.
   rule added while a request runs doesn't strand it: only from that computer, only to that agent, and only until
   the answer that says how it ended (`meta`). Each network's rules are its rows of the [access rules](#access-rules),
   which its node gets when it starts and after every change (`Node::set_rules`, so the crate is unchanged);
-  `networkView` shows them as each network's `rules` too, so older apps list them.
+  `networkView` shows them as each network's `rules` too, which every client lists.
 - The master switches stay at the computer: being in a network, and the access rules.
 
 ## Access rules
@@ -428,8 +428,8 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   replaces one network's rows, sets its default, or both. Every change to the table (the bot switch, an app's level or
   revoke, a deleted bot) ends in `access::api::applied`: the nodes' rules, the cloud status's `assistants`, and a
   `network` event, so every open client reads the table again. Phones show the table read-only on the Network page.
-- **Older apps**: the host still sends `assistants` (any cloud row above `deny`), each bot's `reachableByAssistants`
-  and each network's `rules`, and takes `setAssistants`: off puts the
+- **Older apps**: the host still sends `assistants` (any cloud row above `deny`) and each bot's `reachableByAssistants`,
+  and takes `setAssistants`: off puts the
   cloud rows aside (kv `access_rules_aside`, `access/switches.rs`) and leaves `cloud:* → * deny`; on brings them
   back, or adds `cloud:* → * auto` when none let anyone in. Leaving the account, or moving to another, drops what
   waits aside too. An older app shows `read` as Deny.
@@ -441,7 +441,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - Clients: the cloud, session and app rows in one card, **Who may do what here**, each network's rows in its own
   card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
   (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
-  (each network's rows, saved with `setNetworkRules`); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkPage` (read-only, the defaults too), a card of their
+  (each network's rows, saved with `setNetworkRules`; [one that names nobody says so](codync-network/rules-that-name-nobody.md)); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkPage` (read-only, the defaults too), a card of their
   [More tab](../design/ui-conventions/phone-more.md), there for every computer. An app has
   one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
   card deletes it.

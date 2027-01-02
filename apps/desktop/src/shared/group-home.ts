@@ -1,6 +1,6 @@
 import type { Network } from './network.ts'
 
-// Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers.md#making-one).
+// Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers/making-one.md).
 // The iPhone's GroupHome.swift and Android's GroupHome.kt say the same, on the cases of docs/reference/fixtures/group-home.json.
 
 /** A computer whose bots a new group is offered. */
@@ -138,7 +138,7 @@ export interface OtherComputer {
 }
 
 /** The ones the networks of the `reached` computers name beside them. None while one of `reached` never said its own name
- * there: it may be that one. */
+ * there: it may be that one. One without bots counts too: its first may have come since they last heard of it. */
 export function otherComputers(reached: GroupComputer[]): OtherComputer[] {
   if (reached.some((c) => !c.networks)) return []
   const place = (key: string | undefined, name: string) => key && JSON.stringify([key, name])
@@ -146,7 +146,7 @@ export function otherComputers(reached: GroupComputer[]): OtherComputer[] {
   return reached.filter((c) => c.live && c.takes).flatMap((asked) =>
     asked.networks!.flatMap((network) => network.computers.flatMap((row): OtherComputer[] => {
       const at = place(network.key, row.name)
-      if (row.me || !row.own || !at || known.has(at) || !row.agents.some((a) => a.kind === 'codync')) return []
+      if (row.me || !row.own || !at || known.has(at)) return []
       known.add(at)
       return [{
         computer: { id: at, name: row.name, live: false, takes: true, networks: [{ key: network.key, name: network.name, computer: row.name, computers: [] }] },

@@ -2,7 +2,7 @@ import type { AccessLevel, Network, NetworkComputer, NetworkRule } from '@shared
 import { Button, CardSection, IconButton } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { botsTemplate, moved, presenceTitle, roleTitle, ruleLine, rulesFooter } from '../../lib/network-copy'
+import { botsTemplate, moved, presenceTitle, roleTitle, ruleLine, ruleNote, rulesFooter } from '../../lib/network-copy'
 import { networkDefault } from '../../lib/access-rules'
 import { useTr } from '../../lib/use-language'
 import type { BotStore } from '../../store/bot-store'
@@ -83,7 +83,7 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
         >
           {of.net.rules.map((rule, i) => (
             <HStack key={i} gap={4} className="settings-row settings-appear">
-              <Text grow="words">{ruleLine(rule, of.net, tr)}</Text>
+              <RuleWords line={ruleLine(rule, of.net, tr)} note={ruleNote(rule, tr)} />
               <HStack gap={4}>
                 <IconButton title="Move up" icon="chevron.up" disabled={disabled || i === 0} onClick={() => act.setRules(of, moved(of.net.rules, i, -1))} />
                 <IconButton title="Move down" icon="chevron.down" disabled={disabled || i === of.net.rules.length - 1} onClick={() => act.setRules(of, moved(of.net.rules, i, 1))} />
@@ -94,6 +94,16 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
           <NetworkDefaultRow of={of} disabled={disabled} change={(level) => act.setDefault(of, level)} />
         </CardSection>
       ))}
+    </VStack>
+  )
+}
+
+/** How a rule reads, and under it what it says of a part that names nobody now. */
+function RuleWords({ line, note }: { line: string; note: string | null }) {
+  return (
+    <VStack grow="words" className="settings-stack">
+      <Text>{line}</Text>
+      {note ? <Text size="caption" tone="secondary">{note}</Text> : null}
     </VStack>
   )
 }

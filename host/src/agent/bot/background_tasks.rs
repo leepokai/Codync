@@ -150,7 +150,14 @@ impl Actor {
     /// A report about the agent's background work, from session `session`.
     pub(super) async fn on_task(&mut self, task: Task, session: Option<&str>) {
         if self.conn.as_ref().is_some_and(|c| c.adapter() == codync_agent::acp::Adapter::Claude) {
-            crate::workflows::native::record(&self.hub, &self.cfg.id, &task.id, &task.change);
+            let branch = match &task.change {
+                TaskChange::Started { kind: TaskKind::Workflow, tool_call, .. } => {
+                    let entry = tool_call.as_ref().and_then(|id| self.tools.get(id)).map(String::as_str);
+                    crate::workflows::native::branch(&self.hub.store, &self.cfg, entry).await
+                }
+                _ => None,
+            };
+            crate::workflows::native::record(&self.hub, &self.cfg.id, &task.id, &task.change, branch.as_deref());
         }
         let failure = task.failure();
         let Task { id, change, .. } = task;
@@ -660,23 +667,24 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         hub.store.save_bot(&cfg).unwrap();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
+        fixture.release_search_path();
         let actor = &mut fixture.actor;
         actor.turn = None;
         let id = actor.cfg.id.clone();
-        native::record(
-            &hub,
-            &id,
-            "review",
-            &TaskChange::Started {
-                kind: TaskKind::Workflow,
-                name: "Review".into(),
-                description: None,
-                tool_call: None,
-            },
-        );
-        hub.set_runtime(&id, |r| {
-            r.background = vec![BackgroundTask { kind: BackgroundKind::Workflow, ..shell("review") }];
-        });
+        actor.conn.as_mut().unwrap().sessions.adapter = codync_agent::acp::Adapter::Claude;
+        let child = dir.join("review");
+        std::fs::create_dir_all(&child).unwrap();
+        crate::git::run(&child, &["init", "-b", "feat/review"], Duration::from_secs(10)).await.unwrap();
+        let entry =
+            hub.store.insert_entry(&actor.lane, EntryKind::Tool, 1, &json!({"input":{"args":{"dir":child}}})).unwrap();
+        actor.tools.insert("call".into(), entry.id);
+        hears(
+            actor,
+            json!({"sessionUpdate":"async_task_spawned","asyncTaskId":"review","taskType":"workflow",
+            "toolCallId":"call","name":"Review"}),
+        )
+        .await;
+        assert_eq!(native::list(&hub.store, None).unwrap()["runs"][0]["branch"], "feat/review");
         actor.stop().await;
         assert_eq!(hub.runtime(&id).background.len(), 0);
         assert_eq!(native::list(&hub.store, None).unwrap()["runs"][0]["status"], "stopped");

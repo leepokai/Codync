@@ -1,3 +1,5 @@
+import { keyedSerially } from './keyed-serially.ts'
+
 /** Drafts saved before 2.20.1 were keyed `["<bot>",null]`; a thread's (`["<bot>","<root>"]`) is dropped. */
 function chatOf(key: string): string | null {
   let old: unknown
@@ -13,15 +15,7 @@ export interface ComposerDraftShelf {
   delete(draft: string): Promise<void>
 }
 
-const queues = new Map<string, Promise<void>>()
-
-function queued<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const run = (queues.get(key) ?? Promise.resolve()).then(work)
-  const idle = run.then(() => {}, () => {})
-  queues.set(key, idle)
-  void idle.then(() => { if (queues.get(key) === idle) queues.delete(key) })
-  return run
-}
+const seriallyByStore = keyedSerially()
 
 /** Text belongs to a chat, independent of a mounted editor or transcript cache. */
 export class ComposerDrafts {
@@ -70,7 +64,7 @@ export class ComposerDrafts {
       }
     // eslint-disable-next-line no-restricted-syntax -- a damaged or unavailable store must not prevent typing
     } catch {}
-    this.ready = shelf ? queued(key, () => this.restore(shelf)) : Promise.resolve()
+    this.ready = shelf ? seriallyByStore(key, () => this.restore(shelf)) : Promise.resolve()
   }
 
   private async restore(shelf: ComposerDraftShelf) {
@@ -171,7 +165,7 @@ export class ComposerDrafts {
     const shelf = this.shelf
     if (shelf) {
       const text = this.values.get(draft)
-      void queued(this.key, async () => {
+      void seriallyByStore(this.key, async () => {
         if (text === undefined) {
           if (this.legacyPending) await shelf.put(draft, '')
           else await shelf.delete(draft)

@@ -25,7 +25,7 @@ async fn lookup(store: &Store, cfg: &BotConfig, entry: Option<&str>) -> Option<S
     if let Some(dir) = dir.filter(|d| !d.is_empty() && !d.contains('…')) {
         let candidate = cwd.join(dir);
         if candidate.components().any(|c| c == std::path::Component::ParentDir) {
-            return head(cwd).await;
+            return head(cwd).await.ok().flatten();
         }
         let project = work::worktree_project(store, cfg);
         for root in std::iter::once(&cfg.cwd).chain(cfg.projects.iter()).chain(project.iter()) {
@@ -36,20 +36,21 @@ async fn lookup(store: &Store, cfg: &BotConfig, entry: Option<&str>) -> Option<S
                 && let Ok(root) = tokio::fs::canonicalize(root).await
                 && real.starts_with(root)
             {
-                if let Some(name) = head(&real).await {
-                    return Some(name);
+                if let Ok(branch) = head(&real).await {
+                    return branch;
                 }
                 break;
             }
         }
     }
-    head(cwd).await
+    head(cwd).await.ok().flatten()
 }
 
-async fn head(dir: &Path) -> Option<String> {
-    let name = crate::git::run(dir, &["symbolic-ref", "--quiet", "HEAD"], BRANCH_TIMEOUT).await.ok()?;
-    let name = name.strip_prefix("refs/heads/")?;
-    (!name.is_empty()).then(|| name.to_owned())
+// Git succeeds with an empty name on a detached HEAD. Only a failed
+// lookup (for example a non-repository) may fall back to the chat.
+async fn head(dir: &Path) -> Result<Option<String>> {
+    let name = crate::git::run(dir, &["branch", "--show-current"], BRANCH_TIMEOUT).await?;
+    Ok((!name.is_empty()).then_some(name))
 }
 
 /// Resolve after releasing the observation query's lock. Several runs from
@@ -98,11 +99,11 @@ mod tests {
         hub.store
             .with_immediate(|tx| {
                 tx.execute("INSERT INTO workflows(id,title,created_at,updated_at) VALUES(?1,'Build',1,1)", [&id])?;
-                for (i, kind) in ["manual", "webhook", "schedule", "webhook"].iter().enumerate() {
+                for (i, kind) in (0_i64..).zip(["manual", "webhook", "schedule", "webhook"]) {
                     tx.execute(
                         "INSERT INTO workflow_nodes(workflow_id,node_id,position,kind,x,y,fields_json)
                          VALUES(?1,?2,?3,'trigger',0,0,'{}')",
-                        rusqlite::params![id, i.to_string(), i as i64],
+                        rusqlite::params![id, i.to_string(), i],
                     )?;
                     tx.execute(
                         "INSERT INTO workflow_triggers(workflow_id,node_id,kind,updated_at) VALUES(?1,?2,?3,1)",
@@ -165,6 +166,27 @@ mod tests {
         assert_eq!(branch(db, &scoped, Some(&outside.id)).await.as_deref(), Some("target"));
         let other = bot("c", "Other", path.to_str().unwrap());
         assert_eq!(branch(db, &other, Some(&entry.id)).await.as_deref(), Some("base"));
+        // A detached checkout is a known repository with no current branch.
+        crate::git::run(
+            &child,
+            &[
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgSign=false",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "initial",
+            ],
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap();
+        crate::git::run(&child, &["switch", "--detach"], Duration::from_secs(10)).await.unwrap();
+        assert_eq!(branch(db, &cfg, Some(&entry.id)).await, None);
         std::fs::remove_dir_all(path).unwrap();
     }
 }

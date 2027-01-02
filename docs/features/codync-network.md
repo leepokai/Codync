@@ -439,7 +439,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
 - Clients: the cloud, session and app rows in one card, **Who may do what here**, each network's rows in its own
   card. Desktop Network page (`AccessRulesCard`, `AccessRuleSheet`: level, From, To bot); terminal UI MCP access sheet
   (cloud and session rows: ←/→ level, `a` adds one with the same three fields, `x` deletes one) and network sheet
-  (each network's rows, saved with `setNetworkRules`); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkPage` (read-only, the defaults too), a card of their
+  (each network's rows, saved with `setNetworkRules`; [one that names nobody says so](codync-network/rules-that-name-nobody.md)); both also list and change the defaults (the desktop's restore button, `d` in the terminal UI); iPhone and Android `NetworkPage` (read-only, the defaults too), a card of their
   [More tab](../design/ui-conventions/phone-more.md), there for every computer. An app has
   one level on the clients (its row to any bot); a row for an app on one bot comes only from the API, and the desktop
   card deletes it.

@@ -17,10 +17,12 @@ import com.codync.android.design.LocalPhrases
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.io.IOException
 
 /**
  * The page of a new group chat for the user's three made-up computers: Mini and Book in one network, Work in another one
@@ -34,6 +36,7 @@ class NewGroupComputersTest {
         computer("Book", "home", listOf("Scout", "Tests"), other("Mini")),
         computer("Work", "work", listOf("Deploy")),
     ))
+    private lateinit var stores: Map<String, AppStore>
     private val create get() = compose.onNodeWithContentDescription("Create")
 
     @Before fun isolatedEmulatorOnly() { assumeTrue(Build.PRODUCT.startsWith("sdk")) }
@@ -142,8 +145,32 @@ class NewGroupComputersTest {
         compose.onNodeWithContentDescription("Computer: Work").assertExists()
     }
 
+    @Test fun whyTheGroupWasNotMadeStaysUnderTheTitleAndNothingElseThatWentWrong() {
+        val why = "a group needs at least one bot"
+        val another = "Couldn't read the file."
+        computers = listOf(computer("Mini", "home", List(30) { "Bot $it" }), computer("Work", "work", listOf("Deploy")))
+        show()
+        // Something of Work's own fails while the page is open.
+        stores.getValue("Work").showError(IOException(another))
+        change("Work") { it.copy(error = another) }
+        row("Bot 0, Mini").performClick()
+        create.performClick()
+        change("Mini") { it.copy(error = why) }
+
+        val name = compose.onNode(hasSetTextAction()).assertIsDisplayed()
+        val line = compose.onNodeWithText(why).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("under the title", compose.onNodeWithText("New group chat").getUnclippedBoundsInRoot().bottom <= line.top)
+        assertTrue("over the name", line.bottom <= name.getUnclippedBoundsInRoot().top)
+        row("Bot 29, Mini").performScrollTo().assertIsDisplayed()
+        name.assertIsNotDisplayed()
+        assertEquals("the rows scroll under it", line, compose.onNodeWithText(why).assertIsDisplayed().getUnclippedBoundsInRoot())
+
+        compose.onNodeWithText(another).assertDoesNotExist()
+        assertEquals("it waits for the page to close", another, stores.getValue("Work").state.value.error)
+    }
+
     private fun show(textScale: Float = 1f, german: Map<String, String> = emptyMap()) {
-        val stores = computers.associate { it.computer.id to previewStore(it.computer) }
+        stores = computers.associate { it.computer.id to previewStore(it.computer) }
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, textScale),
                 LocalAppLanguage provides if (german.isEmpty()) AppLanguage.En else AppLanguage.De, LocalPhrases provides german) {

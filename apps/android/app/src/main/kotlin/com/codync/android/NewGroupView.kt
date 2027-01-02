@@ -46,16 +46,19 @@ import kotlinx.coroutines.launch
     var chosen by remember { mutableStateOf<String?>(null) }
     val dismiss = LocalDismissModal.current
     val plan = NewGroupPlan(rememberNewGroupOffer(computers), picked, chosen)
-    val error = computers.firstNotNullOfOrNull { (state, _) -> state.error }
+    // The computer it was last to be made on, which says why it wasn't. What else goes wrong waits until the page is closed.
+    var tried by remember { mutableStateOf<String?>(null) }
+    fun at(id: String?) = computers.find { (state, _) -> state.computer.id == id }
+    val error = at(tried)?.first?.error
     CountBarriers(plan)
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader("New group chat") {
             if (computers.any { (state, _) -> "editor" in state.busy }) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Spinner() }
             else IconButton("Create", "checkmark", enabled = plan.home.computer?.live == true) {
                 // What one computer refused says nothing of the next.
-                for ((_, store) in computers) store.clearError()
-                val store = computers.first { (state, _) -> state.computer.id == plan.home.computer?.id }.second
-                store.saveGroup(plan.draft(name), failed = { plan.capture(GroupPlacement.Failed(plan.chosen)) }) {
+                at(tried)?.second?.clearError()
+                tried = plan.home.computer?.id
+                at(tried)?.second?.saveGroup(plan.draft(name), failed = { plan.capture(GroupPlacement.Failed(plan.chosen)) }) {
                     plan.capture(GroupPlacement.Made(plan.chosen))
                     dismiss()
                 }

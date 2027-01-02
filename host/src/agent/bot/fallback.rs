@@ -1202,6 +1202,13 @@ mod tests {
             assert_eq!(text.matches("submit once").count(), 1);
             assert!(text.contains("outcome is unknown"));
         }
+        let boundary = hub.store.entry(&older).unwrap().seq;
+        hub.store.kv_set(&section::fresh_key(&lane.chat), &boundary.to_string()).unwrap();
+        for ids in [[&last, &older], [&older, &last]] {
+            let turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"go"})).unwrap();
+            assert_eq!(actor.restart_prompt(&lane, Some(&turn), "resume".into()), "resume");
+            assert!(actor.relay.recovered.is_none());
+        }
         assert_eq!(actor.restart_prompt(&lane, None, "next".into()), "next");
         assert!(actor.relay.recovered.is_none());
     }

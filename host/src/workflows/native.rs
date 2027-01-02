@@ -176,8 +176,11 @@ pub(crate) fn include(store: &Store, page: &mut Value) -> Result<()> {
 }
 
 fn progress_outcome(steps: &[Value]) -> Option<&'static str> {
-    steps.iter().find(|row| row["type"] == "workflow_agent" && row["state"] == "progress").map(|row| {
-        if step_status(row["state"].as_str(), true) == "running" { "progress_handled" } else { "progress_interrupted" }
+    let row = steps.iter().find(|row| row["type"] == "workflow_agent" && row["state"] == "progress")?;
+    Some(if step_status(row["state"].as_str(), true) == "running" {
+        "progress_handled"
+    } else {
+        "progress_interrupted"
     })
 }
 

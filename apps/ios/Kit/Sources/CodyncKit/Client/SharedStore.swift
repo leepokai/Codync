@@ -49,8 +49,9 @@ public enum SharedStore {
             self.suite = suite
         }
 
-        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "lastBot", "lastNewThread", "composerDrafts", "composerDraftFiles",
-                                        "computerOrder", "shortcutLeadComputer", "shareRecipients"]
+        fileprivate static let names = ["computers", "bots", "usage", "lastComputerId", "lastBot", "lastThread", "startsThread", "lastNewThread",
+                                        "newThread", "composerDrafts", "composerDraftFiles", "computerOrder", "shortcutLeadComputer",
+                                        "shareRecipients"]
         /// One key per computer (`pushedWaiting.<id>`), so the app and the notification extension never write over
         /// each other's: each sets or removes only its own.
         fileprivate static let pushedPrefix = "pushedWaiting."
@@ -147,11 +148,24 @@ public enum SharedStore {
             }
             nonmutating set { defaults.set(newValue.map { "\($0.computerId)/\($0.botId)" }, forKey: key("lastBot")) }
         }
-
+        /// The thread the Threads tab showed last, and whether a new one stood in its place.
+        public var lastThread: ThreadReference? {
+            get { read(ThreadReference.self, "lastThread") }
+            nonmutating set { write(newValue, "lastThread") }
+        }
+        public var startsThread: Bool {
+            get { defaults.bool(forKey: key("startsThread")) }
+            nonmutating set { defaults.set(newValue, forKey: key("startsThread")) }
+        }
         /// Who the last thread started here was with and where it works, for the next one to start from.
         public var lastNewThread: NewThreadChoice? {
             get { read(NewThreadChoice.self, "lastNewThread") }
             nonmutating set { write(newValue, "lastNewThread") }
+        }
+        /// The same of the new one being written, once something is picked or typed for it.
+        public var newThread: NewThreadChoice? {
+            get { read(NewThreadChoice.self, "newThread") }
+            nonmutating set { write(newValue, "newThread") }
         }
 
         /// Deep links carry the context they were made in, so an old widget or activity

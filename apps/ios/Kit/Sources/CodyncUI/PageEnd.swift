@@ -11,12 +11,16 @@ public extension View {
     /// own `box`, and of the fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack,
     /// none of its pages has the room.
     func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View {
-        modifier(OverTabRow(end: box(), clearsFade: true))
+        modifier(OverTabRow(end: box(), spacing: nil, clearsFade: true))
     }
 
     /// A page with an `end` of its own: `onTabs` it stands over the row, under what waits for an answer, with the fade behind it.
-    @ViewBuilder func pageEnd(onTabs: Bool, @ViewBuilder _ end: () -> some View) -> some View {
-        if onTabs { modifier(OverTabRow(end: end(), clearsFade: false)) } else { safeAreaInset(edge: .bottom, content: end) }
+    @ViewBuilder func pageEnd(onTabs: Bool, spacing: CGFloat? = nil, @ViewBuilder _ end: () -> some View) -> some View {
+        if onTabs {
+            modifier(OverTabRow(end: end(), spacing: spacing, clearsFade: false))
+        } else {
+            safeAreaInset(edge: .bottom, spacing: spacing, content: end)
+        }
     }
 }
 
@@ -24,6 +28,7 @@ public extension View {
 /// afterwards, the room comes some frames late and the end jumps by it.
 private struct OverTabRow<End: View>: ViewModifier {
     let end: End
+    let spacing: CGFloat?
     let clearsFade: Bool
     @Environment(\.tabRowTop) private var top
 
@@ -32,7 +37,7 @@ private struct OverTabRow<End: View>: ViewModifier {
             let room = max(0, top - page.safeAreaInsets.bottom)
             let fade = room > 0 ? Space.s32 : 0
             content
-                .safeAreaInset(edge: .bottom, spacing: clearsFade ? fade : nil) {
+                .safeAreaInset(edge: .bottom, spacing: clearsFade ? fade : spacing) {
                     VStack(spacing: 0) {
                         AccessBanners()
                         end

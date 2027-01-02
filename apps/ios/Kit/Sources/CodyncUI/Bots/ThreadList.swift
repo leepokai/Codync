@@ -1,12 +1,12 @@
 import CodyncKit
 import SwiftUI
 
-/// The Threads tab's list, the desktop's: what needs the user, then the groups the list's options make (folders and
+/// The drawer's list of threads, the desktop's: what needs the user, then the groups the list's options make (folders and
 /// routines, bots or computers, a heading that folds it on this device, its plan threads last under a small Plans
 /// label; or status groups, a heading with a count over each), then the rest, newest first, the last of
 /// it on demand. A row is a thread's title (a routine's run: when it started) and one mark at its end for how it
-/// stands. A row with a thread pushes its thread chat (`ThreadChatView`) over this list; one without, its bot's chat at
-/// its card when it needs the user, else the bot's details. The row's mark is `ThreadMark`: for a thread the user
+/// stands; the one the page beside the list shows has a ground. A row with a thread opens it there; one without, its bot's
+/// chat at its card when it needs the user, else the bot's details. The row's mark is `ThreadMark`: for a thread the user
 /// started it is its notification dot while unseen, for one a bot started nothing unless its computer shows bot threads'
 /// status; a folded heading shows `Group.folded`. The box of threads without
 /// a bot has no chat or details:
@@ -28,8 +28,9 @@ public struct ThreadList: View {
     @State private var question: WorkQuestion?
     /// The thread whose new name the rename sheet asks for, from its row's menu.
     @State private var renaming: ThreadRename?
-    /// The thread pushed over the list (one just started there too).
-    @Binding var thread: ThreadTarget?
+    /// The thread the page beside the list shows.
+    let shown: ThreadReference?
+    let open: (ThreadTarget) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
 
@@ -39,12 +40,14 @@ public struct ThreadList: View {
     private static let indent = face + Space.s8
     private static let card = RoundedRectangle(cornerRadius: Radius.m, style: .continuous)
 
-    public init(sections: ThreadSections<RosterItem>, found: [ThreadSections<RosterItem>.Item]? = nil, store: @escaping (RosterItem) -> BotStore?,
+    public init(sections: ThreadSections<RosterItem>, found: [ThreadSections<RosterItem>.Item]? = nil, shown: ThreadReference?,
+                store: @escaping (RosterItem) -> BotStore?, open: @escaping (ThreadTarget) -> Void,
                 openDetails: @escaping (RosterItem, DetailsTab) -> Void, openChat: @escaping (RosterItem, WorkTask) -> Void,
-                thread: Binding<ThreadTarget?>, loadMore: (() -> Void)? = nil) {
+                loadMore: (() -> Void)? = nil) {
         self.loadMore = loadMore
         self.sections = sections
-        _thread = thread
+        self.shown = shown
+        self.open = open
         self.found = found
         self.store = store
         self.openDetails = openDetails
@@ -56,7 +59,6 @@ public struct ThreadList: View {
     public var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ListStart()
                 if let found {
                     rows(found, in: "found")
                 } else {
@@ -67,7 +69,7 @@ public struct ThreadList: View {
             .padding(.bottom, Space.s24)
         }
         .background(Palette.background)
-        // The Bots tab's top edge: the list fades softly under the bar.
+        // The bot list's top edge: the rows fade softly under the bar.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .workQuestion($question)
         .threadRename($renaming)
@@ -219,9 +221,10 @@ public struct ThreadList: View {
     }
 
     /// A thread's row: a tap opens it, and its pull request's mark (a button of its own) opens the pull request. Its title
-    /// is heavier where something waits for the reader.
+    /// is heavier where the page shows it and where something waits for the reader.
     private func row(_ item: ThreadSections<RosterItem>.Item, label: String?, indent: CGFloat, planMark: Bool) -> some View {
-        HStack(spacing: Space.s8) {
+        let isShown = shown == ThreadTarget(of: item.of, task: item.task).reference
+        return HStack(spacing: Space.s8) {
             // The coding agent it runs on; its place kept without one, so titles line up.
             Group {
                 if let agent = item.task.agent(of: item.of.bot) {
@@ -238,7 +241,7 @@ public struct ThreadList: View {
                     .accessibilityLabel(L10n.tr("Plan"))
             }
             Text(label ?? item.task.title)
-                .font(.body.weight(item.task.dot != nil ? .semibold : .regular))
+                .font(.body.weight(isShown || item.task.dot != nil ? .semibold : .regular))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
             // Its thread runs on a fallback.
@@ -255,19 +258,20 @@ public struct ThreadList: View {
         }
         .padding(.leading, indent)
         .rowFrame()
+        .background(isShown ? Palette.fieldStrong : .clear, in: Self.card)
         .contentShape(.contextMenuPreview, Self.card)
-        .onTapGesture { open(item) }
+        .onTapGesture { choose(item) }
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { open(item) }
+        .accessibilityAddTraits(isShown ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { choose(item) }
         // The row is one element, so UI tests find its mark by the row.
         .accessibilityIdentifier(item.mark?.accessibilityID ?? "thread-row")
         .contextActions { menu(item) }
     }
 
-    private func open(_ item: ThreadSections<RosterItem>.Item) {
+    private func choose(_ item: ThreadSections<RosterItem>.Item) {
         if item.task.thread != nil {
-            thread = ThreadTarget(of: item.of, task: item.task)
+            open(ThreadTarget(of: item.of, task: item.task))
         } else if item.of.bot.plain {
             return
         } else if item.task.status == .needsYou {
@@ -285,7 +289,7 @@ public struct ThreadList: View {
         return ThreadMenu(
             task: task, bot: bot, home: store.hello?.home ?? "", enabled: !store.isOffline,
             routineRunsTalk: store.routineRunsTalk,
-            openThread: task.thread == nil ? nil : { thread = ThreadTarget(of: item.of, task: task) },
+            openThread: task.thread == nil ? nil : { open(ThreadTarget(of: item.of, task: task)) },
             openChat: { openChat(item.of, task) },
             rename: store.renamesThreads ? { renaming = ThreadRename(store: store, botId: bot.id, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },

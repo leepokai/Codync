@@ -38,6 +38,18 @@ import UIKit
         #expect(drawer.x == 354)
     }
 
+    @Test func oneListShowsAtATimeAndTheThreadsAreKeptOnceAskedFor() {
+        let drawer = Drawer()
+        drawer.fit(402)
+        #expect(!drawer.listsThreads && !drawer.shows(.bots))
+        drawer.list = .threads
+        drawer.open()
+        #expect(drawer.shows(.threads) && !drawer.shows(.bots))
+        drawer.close()
+        drawer.list = .bots
+        #expect(drawer.listsThreads)
+    }
+
     @Test func aTurnedPhoneKeepsAnOpenDrawerOpenAndAClosedOneClosed() {
         let drawer = Drawer()
         drawer.fit(402)
@@ -68,7 +80,7 @@ import UIKit
     @Test func voiceOverReadsThePagesTabsOnlyWhileTheyAreInTheirPlace() async throws {
         let drawer = Drawer()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        window.rootViewController = UIHostingController(rootView: DrawerStage(drawer, swipes: true) { Text(verbatim: "List") } page: {
+        window.rootViewController = UIHostingController(rootView: DrawerStage(drawer) { Text(verbatim: "Bots") } threads: { Text(verbatim: "Threads") } page: {
             TabView { Tab { Text(verbatim: "Page") } label: { Text(verbatim: "Tab") } }
         })
         window.makeKeyAndVisible()
@@ -92,7 +104,7 @@ import UIKit
         let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in FakeRemote(.ready(.direct)) }
         let drawer = Drawer()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        window.rootViewController = UIHostingController(rootView: DrawerStage(drawer, swipes: true) { Text(verbatim: "List") } page: {
+        window.rootViewController = UIHostingController(rootView: DrawerStage(drawer) { Text(verbatim: "Bots") } threads: { Text(verbatim: "Threads") } page: {
             NavigationStack { Text(verbatim: "Chat").readingConversation("b1") }
         }.environment(store).environment(\.scenePhase, .active))
         window.makeKeyAndVisible()

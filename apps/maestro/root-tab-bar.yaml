@@ -1,8 +1,7 @@
-# The phones' row of tabs: with a bot's chat, the Bots tab's first page, away under a page over a tab's first one, back
-# after Back, and (iPhone) still away after a swipe-back let go midway. On iPhone the row goes by which page is open, so it
-# comes in with Back's transition instead of after it (#789). The flow guards only away/there, not that timing: Maestro's
-# assertions wait, so a row arriving 0.4 s late passes too; the timing shows only in a screen recording. Started again, the
-# app opens on that chat, the one used last, not on the list's first bot. A link to another tab takes the keyboard along.
+# The phones' row of tabs stands under each tab's first page: a bot's chat, and on Threads a new thread, which a tap on the
+# tab in front gives without the keyboard, so the row stays. A page opened over one takes the row away: thread-asker.yaml.
+# Started again, the app opens on that chat, the one used last, not on the list's first bot. A link to another tab
+# takes the keyboard along.
 # The phone must already be signed in and paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes its own bots there:
 #   node tools/maestro-run.mjs --flows root-tab-bar.yaml
@@ -25,44 +24,65 @@ onFlowComplete:
 - assertVisible:
     id: "tab-more"
 - takeScreenshot: root-tab-bar
-# A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does.
-- swipe:
-    start: 30%, 40%
-    end: 85%, 40%
-    duration: 300
-- extendedWaitUntil:
-    visible:
-      id: "close-drawer"
-    timeout: 10000
+# A swipe to the right on the chat, far from the screen's edge, opens the bot list as its button does. On a busy emulator its
+# first move can come so late that it is a hold: then once more.
+- retry:
+    maxRetries: 2
+    commands:
+      - swipe:
+          start: 30%, 40%
+          end: 85%, 40%
+          duration: 300
+      - extendedWaitUntil:
+          visible:
+            id: "close-drawer"
+          timeout: 10000
 - takeScreenshot: root-tab-bar-swiped-open
 - runFlow: subflows/close-drawer.yaml
 - assertVisible: "Ask ${output.bot.name}"
-- runFlow: subflows/show-threads.yaml
-- tapOn: "New thread"
-- extendedWaitUntil:
-    visible: "What should it work on\\?"
-    timeout: 10000
-- assertNotVisible:
-    id: "tab-more"
-# A swipe-back let go early leaves the page open, the row still away.
+# Threads opens on the thread shown last, or on a new one: tapped again, on a new one either way. (Where the tab still shows
+# the list itself, there is no drawer to its left yet: subflows/show-threads.yaml.)
+- tapOn: "Threads(, .*)?"
 - runFlow:
     when:
-      platform: iOS
+      visible:
+        id: "open-drawer"
     commands:
-      - swipe:
-          start: 1%, 50%
-          end: 20%, 50%
-          duration: 800
-      - waitForAnimationToEnd
-      - assertVisible: "What should it work on\\?"
-      - assertNotVisible:
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - tapOn: "Threads(, .*)?"
+      - extendedWaitUntil:
+          visible: "What should it work on\\?"
+          timeout: 10000
+      - assertVisible:
           id: "tab-more"
-- runFlow: subflows/thread-back.yaml
+      - takeScreenshot: root-tab-bar-new-thread
+      # The keyboard has the row's place until a tap beside the box puts it away, or a drag down.
+      - tapOn: "What should it work on\\?"
+      - extendedWaitUntil:
+          notVisible:
+            id: "tab-more"
+          timeout: 10000
+      - tapOn:
+          point: "50%,30%"
+      - extendedWaitUntil:
+          visible:
+            id: "tab-more"
+          timeout: 20000
+      - tapOn: "What should it work on\\?"
+      - runFlow: subflows/keyboard-up.yaml
+      - swipe:
+          start: "50%,20%"
+          end: "50%,45%"
+      - runFlow: subflows/keyboard-gone.yaml
+      - assertVisible:
+          id: "tab-more"
+# Left without a word, the new thread gives way: Bots shows the chat again, as it was.
+- tapOn: "Bots(, .*)?"
 - extendedWaitUntil:
-    visible:
-      id: "tab-more"
+    visible: "${output.bot.name}, view details"
     timeout: 10000
-# Left on Threads, the app starts on Bots again.
+# Started again, it opens on that chat.
 - runFlow: subflows/start-app.yaml
 - extendedWaitUntil:
     visible: "${output.bot.name}, view details"

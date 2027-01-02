@@ -56,9 +56,22 @@ public final class AccountStore {
         }
     }
 
-    /// Who the last thread started here was with and where it works.
+    /// The thread the Threads tab opens with, also the next time, and that thread as its computer sent it.
+    var lastThread: ThreadReference? {
+        didSet { if !retired { storage.lastThread = lastThread } }
+    }
+    var thread: ThreadTarget?
+    /// A new thread stands in the tab in its place.
+    var startsThread = false {
+        didSet { if !retired { storage.startsThread = startsThread } }
+    }
+    /// Who the last thread started here was with and where it works, and the same of the one being written, once something is
+    /// picked or typed for it.
     var lastNewThread: NewThreadChoice? {
         didSet { if !retired { storage.lastNewThread = lastNewThread } }
+    }
+    var newThread: NewThreadChoice? {
+        didSet { if !retired { storage.newThread = newThread } }
     }
 
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
@@ -109,8 +122,12 @@ public final class AccountStore {
         // Not through `selection`, which makes its computer the last active one.
         let last = storage.lastBot
         _selection = known.contains { $0.id == last?.computerId } ? last : nil
+        _lastThread = storage.lastThread
+        _startsThread = storage.startsThread
         _lastNewThread = storage.lastNewThread
+        _newThread = storage.newThread
         for computer in saved { open(computer) }
+        reopenThread()
         computerOrder.onChanged = { [weak self] in self?.refreshList() }
         cloudMachine?.onAccountChanged = { [weak self] removed in
             if let removed { self?.forget(removed) }
@@ -211,6 +228,7 @@ public final class AccountStore {
         setPending(id, nil)
         // Its open chat stays chosen, for the tab to say what happened (`selectionIsRemoved`). The next launch opens another.
         if storage.lastBot?.computerId == id { storage.lastBot = nil }
+        closeThread { $0.computerId == id }
         refreshList()
     }
 
@@ -526,6 +544,9 @@ public final class AccountStore {
         store.onComputerChanged = { [weak self] computer in self?.computerChanged(computer) }
         store.onRosterChanged = { [weak self] in self?.rosterChanged() }
         store.onBotDeleted = { [weak self] botId, elsewhere in self?.botDeleted(botId, on: id, elsewhere: elsewhere) }
+        store.onThreadDropped = { [weak self] botId, taskId in
+            self?.closeThread { $0 == ThreadReference(computerId: id, botId: botId, name: .task(taskId)) }
+        }
         setHosting(store, id)
         stores[id] = store
         if isActive { store.setActive(true) }
@@ -571,7 +592,9 @@ public final class AccountStore {
 
     /// The open chat's bot is gone: the Bots tab goes on to another, not an empty page with no name.
     private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
-        guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
+        guard !retired else { return }
+        closeThread { $0.computerId == computerId && $0.botId == botId }
+        guard let open = selection, open.computerId == computerId, open.botId == botId else { return }
         selection = nil
         if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
     }

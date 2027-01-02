@@ -4,11 +4,13 @@ description: Read when changing the page a thread starts from on iPhone or Andro
 
 # A new thread on the phones
 
-**New thread** (`+` on the Threads tab) pushes a full page over the list: the tab bar hidden, a thread page's header
-with its back only. It is a chat nothing was said in yet.
+The Threads tab's page while a new thread stands in it ([when that is](phone-navigation.md#threads)). It is a chat nothing
+was said in yet, under the drawer's button alone.
 
 - **In the middle** who it is with: the bot's avatar (72 points; without a bot the agent's logo, 56) and **New thread
-  with &lt;bot or agent&gt;** (title2, semibold).
+  with &lt;bot or agent&gt;** (title2, semibold). It shows whole, 8 clear of the bar and of the pills, or not at all:
+  where a small phone's keyboard, a long message or large text leaves it less room, it fades out until the room is
+  back. VoiceOver and TalkBack then find its words in the page's bar, since without a bot no pill says the agent's name.
 - **At the bottom** the chat's composer: "What should it work on?", text only (no files, dictation or commands).
 - **Over the composer** three glass pills (`BoxPillRow`), which scroll sideways where they don't fit. They stay there
   while the user types and over the keyboard.
@@ -39,18 +41,19 @@ the model picked. It is kept for each account once the computer took the thread 
   bot's threads start on the agent and login it was picked on.
 - Without a bot the agent, login, model and mode are the computer's to remember: `lastPlainThread`
   ([the last choice](../../features/work.md#threads-without-a-bot)).
-- **With words in the box it stays with whom it showed** as they were typed, also when that computer goes away. Picking a
-  bot on another computer takes the words along; what was written for that computer waits on this one.
+- **With words in the box it stays with whom it showed** as they were typed, also when that computer goes away, and with
+  what was picked for it (`newThread`; without a bot the agent, login, model and mode too) until it is sent or left
+  without a word, with the app closed too. Picking a bot on another computer takes the words along; what was written for
+  that computer waits on this one.
 
 ## What it sends
 
 `startThread`: with a bot only what was picked (`{cwd?, remote?, place?, model?}`), without one its whole `setup` (agent,
 login, folder, model with its settings, and mode). The send button is a spinner meanwhile (greyed on Android), and the
-three choices are off and faint: the thread goes as it was sent. Words typed meanwhile stay in the box, behind the sent
-ones on Android, and on iPhone when typed before the computer had the message
-([each phone's box](../../features/work/in-the-apps.md#a-threads-page)). Once the thread is there the page
-becomes its chat, so Back returns to the list; with none within 10 seconds it is the list, then the bot's Details (a
-thread without a bot: the list). A failure shows under the box in danger ink and keeps the text.
+three choices are off and faint: the thread goes as it was sent. Words typed once the computer has the message are the
+next thread's ([each phone's box](../../features/work/in-the-apps.md#a-threads-page)). The thread takes the page's place
+as soon as it runs, or after 10 seconds as one that waits behind others, which its status says. A failure shows under the
+box in danger ink and keeps the text.
 
 ## On the desktop
 

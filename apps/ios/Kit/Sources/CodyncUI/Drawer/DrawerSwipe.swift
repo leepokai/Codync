@@ -4,7 +4,6 @@ import UIKit
 /// The swipe that moves the page: it opens the drawer to the right on a tab's first page, and moves an open one either way.
 struct DrawerSwipe: UIGestureRecognizerRepresentable {
     let drawer: Drawer
-    let enabled: Bool
 
     func makeCoordinator(converter _: CoordinateSpaceConverter) -> Judge { Judge(drawer) }
 
@@ -14,8 +13,6 @@ struct DrawerSwipe: UIGestureRecognizerRepresentable {
         swipe.delegate = context.coordinator
         return swipe
     }
-
-    func updateUIGestureRecognizer(_: UIPanGestureRecognizer, context: Context) { context.coordinator.enabled = enabled }
 
     func handleUIGestureRecognizerAction(_ swipe: UIPanGestureRecognizer, context _: Context) {
         switch swipe.state {
@@ -36,7 +33,6 @@ struct DrawerSwipe: UIGestureRecognizerRepresentable {
         private static let edge: CGFloat = 24
 
         private let drawer: Drawer
-        var enabled = false
         private weak var touched: UIView?
         /// Nothing drawn by SwiftUI under the finger keeps its swipes.
         private var given = true
@@ -54,7 +50,7 @@ struct DrawerSwipe: UIGestureRecognizerRepresentable {
             let moved = swipe.translation(in: swipe.view)
             guard abs(moved.x) > abs(moved.y) * 1.15 else { return false }
             if drawer.isShown { return true }
-            return enabled && moved.x > 0 && given && isFree(from: swipe.location(in: swipe.view).x - moved.x)
+            return moved.x > 0 && given && isFree(from: swipe.location(in: swipe.view).x - moved.x)
         }
 
         /// Whether nothing under the finger, which came down `start` from the page's left edge, wants the swipe itself: a

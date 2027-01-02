@@ -13,7 +13,7 @@ struct BotListView: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
     /// The rows while the drawer is open: nothing moves under the finger but what the user moves.
-    @State private var held = HeldRows<RosterLine, [AnyHashable]>()
+    @State private var held = HeldRows<[RosterLine], [AnyHashable]>()
     /// The status groups its bots stand in meanwhile.
     @State private var statuses = HeldStatuses()
     @State private var editing: EditTarget?
@@ -169,7 +169,7 @@ struct BotListView: View {
     private var lines: [RosterLine] { held.inPlace(rows, as: arrangement) }
 
     private func hold() {
-        guard app.drawer.isShown else { return }
+        guard app.drawer.shows(.bots) else { return }
         if byStatus { statuses.hold(accounts.roster(of: shownIDs)) } else { statuses.release() }
         held.hold(rows, as: arrangement)
     }
@@ -354,7 +354,7 @@ struct BotListView: View {
         }
         .safeAreaBar(edge: .top, spacing: 0) { header }
         .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
-        .onChange(of: app.drawer.isShown) { _, shown in
+        .onChange(of: app.drawer.shows(.bots)) { _, shown in
             if shown {
                 // Another page may have pinned a workflow meanwhile.
                 pinRevision += 1

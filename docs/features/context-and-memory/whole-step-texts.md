@@ -7,7 +7,8 @@ description: Read when changing what Codync keeps of a tool call beyond the star
 A step's entry goes to every app, so it keeps the first 6,000 bytes of what the call returned (`STEP_TEXT`) and the
 first 400 characters of each argument (`tool_input::kept`). A test's verdict or an error stands at the end of what a
 command printed, and the agent's own copy goes when its conversation is summarized. So the host keeps the whole text
-beside the entry, for the agent to look up by the step's number later. No app and no tool reads it yet.
+beside the entry, for the agent to look up by the step's number later. No app and no tool reads it yet: that is a later
+part of [the plan](../../plans/recap.md).
 
 ## What is kept
 

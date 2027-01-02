@@ -86,7 +86,8 @@ try {
   await page.evaluate(() => window.codync.updates.check())
   await until(async () => {
     const s = await updates()
-    if (s.error || !s.supported) throw new Error(s.error ?? 'Updater unavailable')
+    // As the app gives it: it is an older build than this script, and what its state holds has changed before.
+    if (s.error || !s.supported) throw new Error(s.error ? JSON.stringify(s.error) : 'Updater unavailable')
     return old ? s.staged : s.lastCheck && !s.checking && !s.availableVersion
   }, { timeout: 300_000, what: old ? 'An update ready to install' : 'A check that finds nothing newer' })
   if (old) {

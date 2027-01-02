@@ -103,10 +103,14 @@ public enum MergedRoster {
         return list.map { isPeer($0) ? next.next() ?? $0 : $0 }
     }
 
-    /// One place up (-1) or down (+1) among the bots it moves with (VoiceOver's Move up / Move down).
-    public static func moving(_ moved: BotReference, by offset: Int, in list: [RosterItem], byStatus: Bool = false) -> [RosterItem]? {
+    /// One place up (-1) or down (+1) among the bots it moves with (VoiceOver's Move up / Move down), as they stand in
+    /// `shown` (the bots on screen, top first: an open list keeps its rows, `HeldRows`), one it doesn't show after them.
+    public static func moving(_ moved: BotReference, by offset: Int, in list: [RosterItem], shown: [BotReference] = [],
+                              byStatus: Bool = false) -> [RosterItem]? {
         guard let bot = list.first(where: { $0.ref == moved })?.bot else { return nil }
-        var peers = list.filter { $0.bot.isRosterPeer(of: bot, byStatus: byStatus) }.map(\.ref)
+        let places = Dictionary(shown.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
+        var peers = list.filter { $0.bot.isRosterPeer(of: bot, byStatus: byStatus) }.map(\.ref).enumerated()
+            .sorted { (places[$0.element] ?? .max, $0.offset) < (places[$1.element] ?? .max, $1.offset) }.map(\.element)
         guard let i = peers.firstIndex(of: moved), peers.indices.contains(i + offset) else { return nil }
         peers.swapAt(i, i + offset)
         return dropping(moved, in: peers, list: list, byStatus: byStatus)

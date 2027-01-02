@@ -77,17 +77,22 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
     }
     // The search stays with its tab, on another computer too, and goes with the account.
     var query by rememberSaveable(app.contextId, app.generation) { mutableStateOf("") }
-    // Whether it has results, and whether one was opened from it.
-    var found by remember { mutableStateOf(false) }
+    // What closing it now would record, and whether a result was opened from it.
+    var closing by remember { mutableStateOf(AnalyticsEvent.MoreSearched(MoreSearch.Nothing)) }
     var opened by remember(app.contextId, app.generation) { mutableStateOf(false) }
     val closeSearch = {
-        if (query.isNotBlank() && !opened) Analytics.capture(AnalyticsEvent.MoreSearched(if (found) MoreSearch.Left else MoreSearch.Nothing))
+        if (query.isNotBlank() && !opened) Analytics.capture(closing)
         query = ""
         opened = false
     }
-    // A page that opens leaves the keyboard behind, one from a link too; a sheet does so itself.
+    // A page that opens leaves the keyboard behind, one from a link too; a sheet does so itself. A link's page has the cards
+    // under it, not a search left open there: only a result's own leads back to its search.
     val focus = LocalFocusManager.current
-    LaunchedEffect(place.page) { if (place.page != ExtensionsPage.Cards) focus.clearFocus() }
+    LaunchedEffect(place.page) {
+        if (place.page == ExtensionsPage.Cards) return@LaunchedEffect
+        focus.clearFocus()
+        if (place.page != ExtensionsPage.Workflow) closeSearch()
+    }
     NavStack(listOf(ExtensionsPage.Cards, place.page).distinct(), key = { it }, pop = back, Modifier.fillMaxSize()) { page ->
         if (page.screen != null && LocalTabShown.current) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(page.screen))
         when {
@@ -107,7 +112,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
                         if (words.isEmpty()) ExtensionCards(state, store, states, room) {
                             if (it == ExtensionsPage.Workflows) store.showWorkflow(null)
                             go(place.copy(page = it))
-                        } else MoreResults(words, state, store, room, { found = it }, { kind ->
+                        } else MoreResults(words, state, store, room, { closing = it }, { kind ->
                             opened = true
                             Analytics.capture(AnalyticsEvent.MoreSearched(kind))
                         }) { workflow ->

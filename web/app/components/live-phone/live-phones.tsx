@@ -5,7 +5,7 @@ import { motion, MotionConfig } from "framer-motion";
 import Phone from "../phone";
 import { approvalReply, initialChats, scriptedReply, type Chat, type Entry } from "./data";
 import { ease } from "../motion";
-import { DRAWER, Roster, SCREEN, StatusBar, Thread } from "./screens";
+import { DRAWER, fieldStrong, Roster, SCREEN, StatusBar, Thread } from "./screens";
 
 /** Motion.drawer: the page moving off the bot list and back over it. */
 const aside = { type: "spring", duration: 0.36, bounce: 0 } as const;
@@ -54,7 +54,8 @@ function Stage({ list, page, open, close }: { list: React.ReactNode; page: React
           aria-label="Close"
           inert={!open || !close}
           onClick={close}
-          className={`absolute inset-0 z-40 bg-[rgba(20,20,20,0.12)] ${open ? "" : "pointer-events-none"}`}
+          className="absolute inset-0 z-40"
+          style={{ background: fieldStrong }}
           initial={false}
           animate={{ opacity: open ? 1 : 0 }}
           transition={aside}
@@ -70,7 +71,7 @@ export default function LivePhones() {
   /** Whether the front phone's bot list is open. */
   const [open, setOpen] = useState(false);
   const latest = useRef(chats);
-  const shown = useRef("pacer");
+  const shown = useRef(chosen);
   useEffect(() => {
     latest.current = chats;
     shown.current = chosen;

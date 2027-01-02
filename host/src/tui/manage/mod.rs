@@ -45,7 +45,7 @@ mod workflows;
 pub use all_work::{AllWork, AllWorkRow};
 pub use analytics::AnalyticsSheet;
 pub use connector::{Connection, ConnectorPage};
-pub(in crate::tui) use connector::{connection, last_error, reconnect, setup_rows, tools_title};
+pub(in crate::tui) use connector::{connect_signs_in, connection, last_error, reconnect, setup_rows, tools_title};
 pub use dev_servers::{DevServer, DevServerSummary, DevServersSheet, LogsView, summary as dev_server_summary};
 pub use fields::{handoff_fields, name_fields};
 pub use gear::{Gear, GearRow};
@@ -179,8 +179,11 @@ pub enum Reply {
     /// `loginShellVariables`, for the import list of that login profile.
     ShellVariables(String),
     FieldsSaved,
-    /// `installConnector` from a connector's form (its Connect): saved like `FieldsSaved`, and how it ended is reported.
-    ConnectorInstalled,
+    /// `installConnector` from the form of the registry's connector of that name (its Connect): on to its sign-in page
+    /// or its check.
+    ConnectorInstalled(String),
+    /// `connectorVerify` after it: that form closes or says why, and how Connect ended is reported.
+    ConnectorChecked(String),
     /// `renameWork` from a Fields sheet: saved like `FieldsSaved`, and an older thread's row takes the name.
     ThreadRenamed {
         bot: String,

@@ -27,7 +27,6 @@ struct ThreadsTab: View {
         case let .thread(target):
             if let store = accounts.store(for: target.of.ref.computerId) {
                 ThreadChatView(target, tabs: ChatOnTabs(covered: Bindable(app).threadCovered), openChat: { app.openChat(of: target.of, at: $0) })
-                    .onTabRow()
                     .environment(store)
             }
         case .new:
@@ -37,7 +36,6 @@ struct ThreadsTab: View {
                 waiting(for: accounts.awaitsBots)
             } else {
                 NewThreadView(bots: bots, plains: plains, typing: Bindable(app).typesThread)
-                    .onTabRow()
                     // A thread that went away under a page opened from it takes that page along.
                     .onAppear { app.threadCovered = false }
             }

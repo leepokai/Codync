@@ -361,10 +361,13 @@ extension BotStore {
         return true
     }
 
-    func setUsage(_ u: Usage) {
+    func setUsage(
+        _ u: Usage, activeContext: SharedStore.Context = SharedStore.activeContext,
+        reloadKind: (String) -> Void = UsageWidgets.reloadKind
+    ) {
         guard u != usage, !retired else { return }
         usage = u
         storage.usage[computer.id] = u
-        onUsageChanged?(computer.id, u)
+        if storage.id == activeContext.id, storage.lastComputerId == computer.id { UsageWidgets.reload(using: reloadKind) }
     }
 }

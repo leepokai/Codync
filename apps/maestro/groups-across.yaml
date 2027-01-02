@@ -15,15 +15,16 @@ tags:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "New"
 - tapOn: "New group chat"
-- extendedWaitUntil:
-    visible: "laptop"
-    timeout: 30000
+- scrollUntilVisible:
+    element: "${ADA}"
 - tapOn: "${ADA}"
 - scrollUntilVisible:
     element: "${REX}"
-    centerElement: true
+    timeout: 30000
+- assertVisible: "laptop"
 - tapOn: "${REX}"
-- assertVisible: "A bot on another computer takes part once you allow it there."
+- scrollUntilVisible:
+    element: "A bot on another computer takes part once you allow it there.*" # on Android one text with what follows
 - takeScreenshot: groups-across-new
 - tapOn: "Create"
 - runScript:
@@ -57,7 +58,7 @@ tags:
     element: "On laptop"
     direction: UP
 - assertNotVisible: "Asked once laptop is back"
-- assertNotVisible: "A bot on another computer takes part once you allow it there."
+- assertNotVisible: "A bot on another computer takes part once you allow it there.*"
 - takeScreenshot: groups-across-form
 - tapOn: "Close"
 
@@ -129,8 +130,8 @@ tags:
       DO: "/away"
 - tapOn: "New"
 - tapOn: "New group chat"
-- extendedWaitUntil:
-    visible: "Asked once laptop is back"
+- scrollUntilVisible:
+    element: "Asked once laptop is back"
     timeout: 20000
 - takeScreenshot: groups-across-new-away
 - tapOn: "Close"

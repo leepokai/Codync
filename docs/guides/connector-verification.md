@@ -129,9 +129,12 @@ Source inspection on 2026-10-05 found this outstanding workflow issue (the insta
 forms' retry, which kept the connector saved with the first values, was fixed in 2.25.0:
 the host now rebuilds an installed registry connector when new values come in):
 
-- Custom/import installation on iOS and desktop, and installation from Extensions in
-  the terminal, can finish without running `connectorVerify`. The host enables
-  newly installed connectors before readiness is verified. Saving successfully
-  is therefore not evidence that a connector can run.
+- Adding a custom connector, or importing a config, finishes without running
+  `connectorVerify` in every client. The host checks one itself only when it is Composio,
+  added by its URL, and [a request waits for it](../features/marketplace/request-cards.md#completed-without-its-card).
+  An install from the registry is checked, or opens the connector's sign-in page, in
+  every client (in the terminal UI since 2.68.0). The host enables newly installed
+  connectors before readiness is verified. Saving successfully is therefore not
+  evidence that a connector can run.
 
 These checks add verification tooling only; they do not change shipped behavior.

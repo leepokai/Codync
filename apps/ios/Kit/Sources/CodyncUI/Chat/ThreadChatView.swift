@@ -116,7 +116,7 @@ public struct ThreadChatView: View {
         let transcript = entries.threadTranscript
         ConversationList(rows: rows(transcript, steps: Entry.workingSteps(entries), of: task), following: $following)
             .background(Palette.background)
-            .safeAreaInset(edge: .bottom, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
+            .pageEnd(onTabs: tabs != nil, spacing: 0) { footer(task, queued: transcript.queue(working: live)) }
             .environment(\.workThread, task.workThread(of: botId))
             .safeAreaInset(edge: .top, spacing: 0) { planLinks(task) }
             .threadBar(pr: pull(of: task)) { header(task) } trailing: { barActions(task) }
@@ -392,7 +392,6 @@ public struct ThreadChatView: View {
             BrowserCapsuleSlot(id: task.thread ?? "", name: model.bot(botId)?.name ?? "") { composer(task, queued: queued) }
         }
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: task.background.isEmpty)
-        .overTabs(tabs != nil)
     }
 
     @ViewBuilder private func composer(_ task: WorkTask, queued: [Entry]) -> some View {

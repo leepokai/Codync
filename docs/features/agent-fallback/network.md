@@ -14,7 +14,7 @@ signed out. So before a failure moves on, the actor checks the network (`fallbac
 `HTTPS_PROXY`/`ALL_PROXY`, else the system proxy of macOS or Windows; a proxy set only in a bot's command or login profile isn't seen), 3 s each, any one answering being online; `CODYNC_NET_PROBE` (`host:port,…`) replaces them
 (the test hosts point it at their own port, `fallback_network_e2e` at a closed one). It's skipped for what only the
 agent's account explains (a usage limit, credits, a rate limit, a missing model or mode) and for a failure that doesn't
-move on (no `Reason`): only an overload, a sign-in or a start failure may be the network's (`Reason::may_be_network`). Offline:
+move on (no `Reason`): only an overload, a sign-in, a start failure or [an agent that said nothing](../chat-messages/silent-turns.md) may be the network's (`Reason::may_be_network`). Offline:
 
 - The chain stays where it is, nothing rests and no agent is marked tried, and no sign-in card is posted.
 - The failure notice says "This computer is offline, so no other agent was tried. Your messages go out again once it's
@@ -24,7 +24,7 @@ move on (no `Reason`): only an overload, a sign-in or a start failure may be the
   lets the wait go. *Resend when the limit resets* doesn't govern it: a turn that failed offline waits if
   it has something to send again.
 - Every 5 s it looks again; once online, the rests the outage caused end, a login's or one of its models'
-  (`rest::end_outage`: an overload or a start failure from 30 min before it was found on), and the messages go out again from the first
+  (`rest::end_outage`: an overload, a start failure or a silence from 30 min before it was found on), and the messages go out again from the first
   agent in the chain that isn't resting. `network_wait {outcome: waiting | resent | cancelled}`.
 
 A fallback that fails to start during a handoff gets the same network check. For example, if the

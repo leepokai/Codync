@@ -2,7 +2,6 @@ package com.codync.android
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -76,7 +75,7 @@ import kotlinx.coroutines.delay
         Box(Modifier.weight(1f).fillMaxWidth().padding(start = Space.s10, end = Space.s10, top = Space.s6).clip(RoundedRectangle(Radius.m))) {
             if (!renderError) TerminalSurface(Modifier.fillMaxSize(), { target -> renderer = target; session.attach(target) }, session::type, session::resized,
                 { renderError = true; store.closeSetupTerminal(owner); renderer = null },
-                openLink = { uri -> val _ = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
+                openLink = { uri -> val _ = runCatching { context.openInBrowser(uri) } },
                 copy = { clipboard.setSensitiveText("Agent setup terminal", it) }, created = { renderer = it })
         }
         // The keys a phone keyboard lacks. A sign-in prints a long link and then asks for the code its page shows: one

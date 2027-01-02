@@ -107,10 +107,10 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
       />
     </StoreContext.Provider>
   )
-  // Grouped by status, each heading also counts its threads.
+  // Grouped by status, each heading also counts its threads. It looks as the bot list's do (`StatusLabel`).
   const byStatus = grouping === 'status'
   const label = (title: string, count?: number) => <HStack gap={6} className="thread-label">
-    <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
+    <Text size="caption" weight="semibold" tone="secondary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>
   // A group's plans first, apart under a small Plans heading (none without plans), then its threads.
@@ -218,8 +218,8 @@ function ListEnd({ reached }: { reached: () => void }) {
   return <div ref={end} aria-hidden />
 }
 
-/** One thread of the list: the coding agent it runs on (↪ while on a fallback), a clipboard on a plan outside a group's Plans heading, its title (a routine's run: when it started), its pull request
- * (a click opens it) and its one mark (`threadMark`: for a thread the user started, its notification dot too; none
+/** One thread of the list: the coding agent it runs on (↪ while on a fallback), a clipboard on a plan outside a group's Plans heading, its title (a routine's run: when it started; semibold where
+ * there is a dot, as a bot's name is), its pull request (a click opens it) and its one mark (`threadMark`: for a thread the user started, its notification dot too; none
  * for one a bot started unless its computer shows bot threads' status), whose
  * place a `…` takes while the row is hovered; the `…` and a right-click open its menu. */
 function ThreadRow({ flip, task, mark, agent, label, plan, selected, open, items }: { flip: string; task: WorkTask; mark: ThreadMark; agent: string | null; label: string; plan: boolean; selected: boolean; open?: () => void; items: () => MenuItem[] }) {
@@ -235,7 +235,7 @@ function ThreadRow({ flip, task, mark, agent, label, plan, selected, open, items
         <span className="thread-agent">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
         {task.fallback ? <span className="thread-fallback fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={tr('On a fallback')} /></span> : null}
         {plan ? <Icon name="list.bullet.clipboard" size={11} color="var(--secondary)" title={tr('Plan')} /> : null}
-        <Text tone="text" truncate grow>{label}</Text>
+        <Text weight={task.dot ? 'semibold' : undefined} tone="text" truncate grow>{label}</Text>
         {task.pr ? <PullRowMark pr={task.pr} /> : null}
         <span className="thread-mark"><ThreadStatusMark mark={mark} /></span>
       </Open>

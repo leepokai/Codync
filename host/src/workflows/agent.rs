@@ -357,7 +357,9 @@ fn check_reply(tx: &rusqlite::Transaction<'_>, step: &str, output: Option<&str>)
         [step],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
     ).optional()? else { return Ok(Review::Accept) };
-    let Some(why) = super::script_run::schema_miss(&schema, output.unwrap_or("")) else { return Ok(Review::Accept) };
+    let Some(why) = codync_workflow::runtime::schema_miss(&schema, output.unwrap_or("")) else {
+        return Ok(Review::Accept);
+    };
     Ok(if passes >= 5 { Review::Reject } else { Review::Retry { bot, why } })
 }
 

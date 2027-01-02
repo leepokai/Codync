@@ -1,7 +1,7 @@
 ---
 description: Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved.
 status: building
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Phone navigation: three tabs, a drawer and a card page
@@ -45,11 +45,11 @@ Sizes, gestures and every state: [the design](phone-navigation/design.md).
 | The open browsers are a card for each computer, and each browser has a page of its own | built | #1889 |
 | A page of cards takes the place of the Workflows and Browser tabs, with one choice of computer for them; links and pinned workflows land on them | built | #1914 |
 | Three icons in a row of our own, the third called More, with four circles; Settings and Computers move into the account's sheet | built | #1969 |
-| A search box over that row on More, for what its cards hold | building | |
+| A search box over that row on More, for what its cards hold | built | #1997 |
 | The bot list's rows as the drawer has them: every pinned bot on top, a second line only for work and what waits | built | #1924 |
 | The drawer itself: its gesture, its header, rows that keep their place while it is open | built | #1910 |
 | Bots opens on the last chat, with the bot list in the drawer | building | |
-| The thread list's rows as the bot list has them | building | |
+| The thread list's rows as the bot list has them | built | #1987 |
 | A thread's top right as it was before #1915 | built | #1945 |
 | Threads the same way as Bots, on the iPhone: the last thread, its list in the drawer with ＋ over it | building | |
 | The same on Android | building | |

@@ -57,7 +57,8 @@ class AppStore internal constructor(
     internal val foregroundState = MutableStateFlow(false)
     internal val setupTerminals = mutableMapOf<String, SetupTerminalSession>()
     internal val appConnections = mutableMapOf<String, AppConnectionSession>()
-    internal var oauthRequestId: String? = null
+    /** Completed, it ends the connector sign-in that waits for its browser as its Cancel would ([endConnectorSignIn]). */
+    internal var signInDeclined: CompletableDeferred<Unit>? = null
     internal val signInCodeAnswer = SignInCodeAnswer()
     internal var voiceBinding: VoiceBinding? = null
     internal var voiceGeneration: Int? = null
@@ -70,6 +71,8 @@ class AppStore internal constructor(
     internal val actions = mutableMapOf<String, Job>()
     /** The agents' order waiting to go to the host (`setUsageOrder`). */
     internal val usageOrders = Channel<List<String>>(Channel.CONFLATED)
+    /** The bots' order waiting to go to the host, with what a refusal does ([reorder]). */
+    internal val rosterOrders = Channel<Pair<List<String>, () -> Unit>>(Channel.CONFLATED)
     /** The bots as the mirror last had them; the state shows them with [pendingSectionMoves] laid over (`withMoves`). */
     internal var mirrorBots: List<Bot> = emptyList()
     /** A page of older threads was asked since launch (`thread_list_moved_on_open`). */
@@ -164,7 +167,7 @@ class AppStore internal constructor(
         job.cancelAndJoin()
         setupTerminals.clear()
         appConnections.clear()
-        oauthRequestId = null
+        signInDeclined = null
         channel?.close(); channel = null
         connectionJob = null; graceJob = null
         actions.clear(); sends.clear(); downloadLocks.clear()

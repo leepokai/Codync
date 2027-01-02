@@ -152,8 +152,9 @@ fn own_network() -> Value {
             "expiresAt": 1_781_690_000_000_i64}})
 }
 
-/// Apps and assistants with rules of their own, and a new app's token: the story's only app has none.
-fn outside_access() -> Value {
+/// The sheet of the apps and assistants that reach this computer, with rules for an assistant too: the story's are for
+/// sessions and apps.
+fn open_outside_access(app: &mut App) {
     let level = |from: &str, label: &str, to: &str| json!({"from": from, "label": label, "to": to, "access": "ask"});
     let default = |from: &str| json!({"from": from, "to": "*", "access": "auto", "defaultLevel": "allow"});
     let rules = json!([
@@ -161,10 +162,15 @@ fn outside_access() -> Value {
         {"kind": "session", "rows": [default("session:*")]},
         {"kind": "app", "rows": [default("app:*")]},
         {"kind": "local", "access": "auto", "defaultLevel": "auto", "detail": "Your own threads and bots."}]);
-    let command = "claude mcp add --transport http codync http://127.0.0.1:9417/mcp --header 'Authorization: Bearer \
-        codync_q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA'";
-    json!({"networkView": {"joined": false, "networks": [], "accessRules": rules},
-        "mcpClientCreate": {"command": command}})
+    let network = json!({"joined": false, "networks": [], "accessRules": rules});
+    app.on_msg(Msg::Event(json!({"type": "network", "network": network})));
+    app.open_mcp_access();
+}
+
+/// A new app's token, which the story doesn't show.
+fn app_token() -> Value {
+    json!({"mcpClientCreate": {"command": "claude mcp add --transport http codync http://127.0.0.1:9417/mcp --header \
+        'Authorization: Bearer codync_q83vEjRWeJCrze8SNFZ4kKvN7xI0VniQq83vEjRWeJA'"}})
 }
 
 /// A bot whose notes have versions, Claude Code's own memory beside them, and what it has to import.
@@ -386,21 +392,14 @@ fn screens() -> Vec<Screen> {
         Screen { answers: cloud_assistants(), ..on("Network", "an assistant to rename", "scout", "Ngn") },
         Screen { answers: cloud_assistants(), ..on("Network", "an assistant to forget", "scout", "Ngx") },
         Screen { open: App::open_mcp_access, ..on("Mcp", "the apps that drive this computer", "scout", "") },
-        Screen { open: App::open_mcp_access, ..on("Mcp", "an app to shut out", "scout", "x") },
-        Screen {
-            open: App::open_mcp_access,
-            answers: outside_access(),
-            ..on("Mcp", "the rules of apps and assistants", "scout", "")
-        },
-        Screen {
-            open: App::open_mcp_access,
-            answers: outside_access(),
-            ..on("Mcp", "a rule for an app or assistant", "scout", "a")
-        },
+        // The app stands after the story's five rules.
+        Screen { open: App::open_mcp_access, ..on("Mcp", "an app to shut out", "scout", "↓↓↓↓↓x") },
+        Screen { open: open_outside_access, ..on("Mcp", "the rules of apps and assistants", "scout", "") },
+        Screen { open: open_outside_access, ..on("Mcp", "a rule for an app or assistant", "scout", "a") },
         Screen { open: App::open_mcp_access, ..on("Mcp", "an app to let in", "scout", "n") },
         Screen {
             open: App::open_mcp_access,
-            answers: outside_access(),
+            answers: app_token(),
             ..on("Mcp", "a new app's token", "scout", "nLaptop agent↵")
         },
         Screen {

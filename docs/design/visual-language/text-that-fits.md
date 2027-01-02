@@ -24,7 +24,9 @@ a text size of 1.5 times, where its three lines lay over the messages
    A name that stands first in its row has to be told to give way: it would push what follows out of sight.
 2. **What stands at the end of a row** (a value, a picker, a button) stays beside the row's words while they keep about
    eight letters' width (the phones: 8 em) or a few words' (the desktop: 12 em). Otherwise it goes under them, as wide as
-   the row. A leading picture stays where it is, beside both.
+   the row. A leading picture stays where it is, beside both. In the terminal's access rules the level and its default
+   stay beside a rule only where all of it shows whole; otherwise they stand after it, over the lines that takes
+   (`mcp_access::row`).
 3. **A name where not even a word has room** goes whole: a letter and "…" say nothing. So does a word of the app's own
    in a bar of a fixed height, where an icon or the tab says it too, as soon as it doesn't fit (a list's title beside its
    buttons, "2 connected" under it): desktop `truncate="whole"`, Android `goneWithoutRoom(whole = true)`, iPhone

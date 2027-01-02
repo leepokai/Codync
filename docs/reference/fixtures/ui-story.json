@@ -435,6 +435,76 @@
         "defaultAccess": "auto",
         "defaultLevel": "auto",
         "rows": []
+       },
+       {
+        "kind": "session",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "rows": [
+         {
+          "from": "session:claude-pace",
+          "to": "reviewer",
+          "access": "allow",
+          "label": "Fix the isoWeek year",
+          "toLabel": "Reviewer"
+         },
+         {
+          "from": "session:*",
+          "to": "*",
+          "access": "ask",
+          "defaultLevel": "auto"
+         }
+        ]
+       },
+       {
+        "kind": "app",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "targets": [
+         {
+          "id": "app:raycast",
+          "label": "Raycast"
+         }
+        ],
+        "rows": [
+         {
+          "from": "app:raycast",
+          "to": "*",
+          "access": "read",
+          "label": "Raycast"
+         },
+         {
+          "from": "app:*",
+          "to": "*",
+          "access": "auto",
+          "default": true,
+          "defaultLevel": "auto"
+         }
+        ]
+       },
+       {
+        "kind": "local",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "rows": [],
+        "access": "allow",
+        "defaultLevel": "allow",
+        "detail": "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it."
        }
       ]
      },
@@ -5897,6 +5967,76 @@
         "defaultAccess": "auto",
         "defaultLevel": "auto",
         "rows": []
+       },
+       {
+        "kind": "session",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "rows": [
+         {
+          "from": "session:claude-pace",
+          "to": "reviewer",
+          "access": "allow",
+          "label": "Fix the isoWeek year",
+          "toLabel": "Reviewer"
+         },
+         {
+          "from": "session:*",
+          "to": "*",
+          "access": "ask",
+          "defaultLevel": "auto"
+         }
+        ]
+       },
+       {
+        "kind": "app",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "targets": [
+         {
+          "id": "app:raycast",
+          "label": "Raycast"
+         }
+        ],
+        "rows": [
+         {
+          "from": "app:raycast",
+          "to": "*",
+          "access": "read",
+          "label": "Raycast"
+         },
+         {
+          "from": "app:*",
+          "to": "*",
+          "access": "auto",
+          "default": true,
+          "defaultLevel": "auto"
+         }
+        ]
+       },
+       {
+        "kind": "local",
+        "levels": [
+         "deny",
+         "read",
+         "ask",
+         "auto",
+         "allow"
+        ],
+        "rows": [],
+        "access": "allow",
+        "defaultLevel": "allow",
+        "detail": "Messages your threads and bots send each other here, answers included. What you write, work a chat hands to its threads and their reports don't follow it."
        }
       ]
      }

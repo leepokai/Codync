@@ -343,6 +343,37 @@ async fn a_bot_whose_user_declines_is_taken_out() {
     assert_eq!(prompts(&two.desk, &two.reviewer), [""; 0]);
 }
 
+/// An app that reaches both computers makes a group on either: each says which of its own bots an address names, and the
+/// address may have the network's name in it.
+#[tokio::test]
+async fn an_app_that_reaches_both_computers_names_a_bot_for_the_other() {
+    let two = Two::asked().await;
+    let bot_named = async |host: &Host, mine: bool, name: &str| -> Value {
+        let status = host.call("networkStatus", json!({})).await;
+        let rows = status["networks"][0]["computers"].as_array().expect("computers is a list");
+        let rows = rows.iter().filter(|row| row["me"] == mine);
+        let mut agents = rows.flat_map(|row| row["agents"].as_array().expect("agents is a list"));
+        agents.find(|agent| agent["id"] == name).expect("the bot is offered")["bot"].clone()
+    };
+    assert_eq!(bot_named(&two.desk, true, "reviewer").await, json!(two.reviewer));
+    assert_eq!(bot_named(&two.laptop, false, "reviewer").await, Value::Null, "another computer's ids stay there");
+
+    // The laptop has a Reviewer of its own, which goes by the same name there.
+    let own = two.laptop.able_bot("Reviewer").await;
+    let status = two.laptop.call("networkStatus", json!({})).await;
+    let whole = format!("{REVIEWER}.{}", status["networks"][0]["name"].as_str().expect("the network has a name"));
+    let group =
+        json!({"name": "Both", "kind": "group", "members": [own], "remoteMembers": [{"id": whole}, {"id": REVIEWER}]});
+    let group = two.laptop.call("createBot", group).await["bot"].clone();
+    let members = |group: &Value| -> Vec<Value> {
+        group["remoteMembers"].as_array().expect("a list").iter().map(|member| member["id"].clone()).collect()
+    };
+    assert_eq!((&group["members"], members(&group)), (&json!([own]), vec![json!(REVIEWER)]));
+    let again = json!({"id": group["id"], "remoteMembers": [{"id": whole}]});
+    let again = two.laptop.call("updateBot", again).await["bot"].clone();
+    assert_eq!(members(&again), [json!(REVIEWER)], "it is the member it was");
+}
+
 /// What is written on the desk while the laptop is off waits there, also when the desk restarts, and goes to the group in
 /// order once the laptop is back: the user's words as theirs, the bot's as its own.
 #[tokio::test]

@@ -16,7 +16,7 @@ import {
   shownEntries,
 } from '@shared/models'
 import { isAddress, type RemoteBot } from '@shared/groups-across'
-import type { NetworkView, RecoveryCode } from '@shared/network'
+import type { Network, NetworkView, RecoveryCode } from '@shared/network'
 import { changedToNotice, type AgentSetup } from '@shared/agent-setups'
 import { HostError, type HostClient, type HostRoute, type HostTransport } from '../client/host-client'
 import type { CloudPlacement } from '../lib/cloud-computer'
@@ -126,6 +126,8 @@ export class BotMirror extends Observable {
   cloud: CloudStatus | null = null
   /** This computer's network; null until known, and on hosts without `networkView`. */
   network: NetworkView | null = null
+  /** Its networks as it listed itself when it was last heard, for what its bots are called there while it is away. */
+  private keptNetworks: Network[] | null = null
   /** The computer's installs, running on their own or just ended (`agentSetups`). */
   agentSetups: AgentSetup[] = []
   /** The host keeps an install running with no app watching (`agentSetups` in its stream's hello); an older one ends
@@ -668,6 +670,11 @@ export class BotMirror extends Observable {
     this.changed()
   }
 
+  /** The networks this computer is in, as it last said; null where it never did. */
+  get knownNetworks(): Network[] | null {
+    return this.network?.networks ?? this.keptNetworks
+  }
+
   setRecoveryCode(code: RecoveryCode | null) {
     this.recoveryCode = code
     this.changed()
@@ -687,7 +694,7 @@ export class BotMirror extends Observable {
       const raw = localStorage.getItem(this.cacheKey)
       if (!raw) return
       const cache = JSON.parse(raw) as {
-        stamp?: string; hostId?: string; rev: number; bots: Bot[]; entries: Entry[]; botThreadStatus?: boolean; olderThreads?: OlderThread[]
+        stamp?: string; hostId?: string; rev: number; bots: Bot[]; entries: Entry[]; botThreadStatus?: boolean; olderThreads?: OlderThread[]; networks?: Network[]
       }
       this.cacheStamp = cache.stamp ?? ''
       this.hostId = cache.hostId ?? null
@@ -698,6 +705,7 @@ export class BotMirror extends Observable {
       for (const e of cache.entries) grouped.set(e.botId, [...(grouped.get(e.botId) ?? []), e])
       this.entries = grouped
       this.cachedBotThreadStatus = cache.botThreadStatus
+      this.keptNetworks = cache.networks ?? null
       // As saved, as the cached bots are: already read once, so nothing (`startedBy`) is lost to a second reading.
       this.olderThreads.restore((cache.olderThreads ?? []).filter((t) => typeof t?.botId === 'string' && typeof t.id === 'string'))
     } catch (error) {
@@ -728,6 +736,8 @@ export class BotMirror extends Observable {
       stamp, hostId: this.hostId, rev: this.rev, bots, entries: kept,
       // The Threads list as it last read, so the next launch opens it in this order before the hello comes.
       botThreadStatus: this.knownBotThreadStatus, olderThreads: this.olderThreads.shown,
+      // With its own row alone.
+      networks: this.knownNetworks?.map((network) => ({ ...network, computers: network.computers.filter((computer) => computer.me), rules: [] })),
     }
     try {
       localStorage.setItem(this.cacheKey, JSON.stringify(cache))

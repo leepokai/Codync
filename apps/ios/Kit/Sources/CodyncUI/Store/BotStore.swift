@@ -149,6 +149,9 @@ public final class BotStore {
     public internal(set) var screen: ScreenState?
     /// The computer's network of the user's computers (`nil`: the host predates it).
     public internal(set) var network: NetworkView?
+    /// Its networks as it listed itself when it was last heard, for what its bots are called there while it is away
+    /// (`GroupHomes`); nil where it never said.
+    @ObservationIgnored var keptNetworks: [NetworkView.Network]?
     /// The apps given MCP access here, as last read (`nil`: not read yet).
     public internal(set) var mcpApps: [McpApp]?
     /// The latest read of `mcpApps` started: an older one's reply is dropped.

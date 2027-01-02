@@ -488,6 +488,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    #[tokio::test]
+    async fn a_pair_deferral_does_not_lift_a_computer_wide_hold() {
+        let root = std::env::temp_dir().join(format!("codync-network-holds-{}", wire::random_hex(8)));
+        let (desk, mut inbox, laptop) = desk_and_laptop(&root, &["reviewer".into(), "writer".into()]).await;
+        let lead = || "lead@desk".parse().unwrap();
+        let request = wire::random_hex(12);
+        desk.still_asks(&request, "lead", "laptop");
+        for n in 0..5 {
+            let progress = Letter::new("reviewer", lead(), n.to_string());
+            assert_eq!(laptop.send(progress).await.unwrap(), Sent::Delivered);
+            inbox.try_recv().unwrap();
+        }
+        {
+            let mut guard = locked(&desk.inner.guard);
+            let now = Instant::now();
+            while guard.room(laptop.id(), now).is_ok() {
+                guard.took(laptop.id());
+            }
+        }
+        let first = Letter::new("writer", lead(), "first");
+        let answer = Letter::new("reviewer", lead(), "done").reply_to(request).meta(json!({"codync":"answered"}));
+        // An attempt would immediately refuse this address, even at the computer limit.
+        let last = Letter::new("writer", "missing@desk".parse().unwrap(), "last");
+        let last_id = last.id.clone();
+        for letter in [first, answer, last] {
+            laptop.inner.queue(desk.id(), letter.seal(wire::now_ms())).unwrap();
+        }
+        laptop.inner.drain(desk.id()).await;
+        assert!(laptop.puts_off("desk").unwrap().contains("pair"));
+        assert!(laptop.forget(&last_id), "the computer hold still keeps ordinary letters queued");
+        assert!(inbox.try_recv().is_err());
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     /// An agent's name is what its computer says: a computer can't go on past its share by giving new ones. What it was
     /// asked still comes back.
     #[tokio::test]

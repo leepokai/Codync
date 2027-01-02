@@ -3385,6 +3385,7 @@
   "Pick the variables this login profile should use. Their values are copied now and kept on {name}.": "選擇這個登入設定要使用的變數。它們的值會立即複製並儲存在 {name} 上。",
   "Values are kept on {name} only and never shown again.": "值只儲存在 {name} 上，不會再次顯示。",
   "Follow-up in {when}: {note}": "{when}後跟進：{note}",
+  "{name} looks stuck: a step has shown nothing new for {count} minutes": "{name} 好像卡住了：有一個步驟還沒結束，{count} 分鐘沒有新進展",
   "{name} looks stuck: the same step {count} times in a row": "{name} 好像卡住了：同一個步驟連續做了 {count} 次",
   "{name} looks stuck: its last {count} steps failed": "{name} 好像卡住了：最近 {count} 個步驟都失敗了",
   "{name} looks stuck: nothing new for {count} minutes": "{name} 好像卡住了：{count} 分鐘沒有新進展",

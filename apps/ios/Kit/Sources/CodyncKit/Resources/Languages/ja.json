@@ -3385,6 +3385,7 @@
   "Pick the variables this login profile should use. Their values are copied now and kept on {name}.": "このログインプロファイルで使う変数を選びます。値は今コピーされ、{name} に保存されます。",
   "Values are kept on {name} only and never shown again.": "値は {name} にのみ保存され、再表示されません。",
   "Follow-up in {when}: {note}": "{when}後にフォローアップ：{note}",
+  "{name} looks stuck: a step has shown nothing new for {count} minutes": "{name} が止まっているようです：終わらない手順があり、{count} 分間動きなし",
   "{name} looks stuck: the same step {count} times in a row": "{name} が止まっているようです：同じ手順を {count} 回連続",
   "{name} looks stuck: its last {count} steps failed": "{name} が止まっているようです：直近 {count} 件の手順が失敗",
   "{name} looks stuck: nothing new for {count} minutes": "{name} が止まっているようです：{count} 分間動きなし",

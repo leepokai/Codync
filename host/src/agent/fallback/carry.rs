@@ -158,6 +158,10 @@ pub struct Recap<'a> {
     pub change: Change,
 }
 
+fn recap_field(text: Option<&str>) -> Option<&str> {
+    text.map(checked).map(str::trim).filter(|s| !s.is_empty())
+}
+
 fn checked(text: &str) -> &str {
     if codync_mem::check::secrets(text).is_ok() { text } else { "[withheld]" }
 }
@@ -165,8 +169,8 @@ fn checked(text: &str) -> &str {
 impl Recap<'_> {
     /// The recap as the agent reads it.
     pub fn text(&self) -> String {
-        let summary = self.summary.map(checked).map(str::trim).filter(|s| !s.is_empty());
-        let plan = self.plan.map(checked).map(str::trim).filter(|s| !s.is_empty());
+        let summary = recap_field(self.summary);
+        let plan = recap_field(self.plan);
         // The summary, the plan and the ledger always go; the messages share what they leave.
         let ledger = self.ledger.map(ToString::to_string);
         let spent: usize = [summary, plan, ledger.as_deref()].into_iter().flatten().map(str::len).sum();
@@ -195,7 +199,7 @@ impl Recap<'_> {
         if let Some(ledger) = self.ledger {
             out = out.ours("").child(ledger);
         }
-        if let Some(doing) = self.doing.map(checked).map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(doing) = recap_field(self.doing) {
             out = out
                 .ours("")
                 .ours("What you last said while working there (that turn still goes on):")

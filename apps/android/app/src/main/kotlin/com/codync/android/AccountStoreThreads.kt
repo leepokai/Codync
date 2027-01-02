@@ -119,7 +119,7 @@ internal fun AccountStore.beginThread(store: AppStore, choice: NewThreadChoice, 
         val began = try { store.startThread(choice.botId, text, setup) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { return@action failed(failure.message ?: "Couldn't complete the action.") }
-        noteNewThread(choice)
+        noteNewThread(choice.forNext)
         if (store.state.value.drafts[NEW_THREAD_DRAFT]?.text == text) store.editDraft(NEW_THREAD_DRAFT, "")
         mutableState.showOnceItRuns(began, store.state, THREAD_START_MILLIS)
     }

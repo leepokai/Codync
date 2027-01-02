@@ -16,6 +16,7 @@ pub use ring::{Level, Ring};
 pub use services::{bots_changed, login_profiles_changed, set_order, set_shown};
 
 use crate::LockExt;
+use crate::agent::fallback::rest::Check;
 use crate::hub::Hub;
 use codync_agent::usage::{self, Outcome};
 use futures::future::BoxFuture;
@@ -393,6 +394,7 @@ async fn read(hub: &Arc<Hub>, readers: Vec<&'static Reader>, asked: Asked) {
         if default_logins {
             readings.push(Box::pin(async move {
                 asked.open_vault(hub, reader.id, None).await;
+                let at = crate::store::now_ms();
                 let outcome = (reader.read)(hub).await;
                 let name = outcome.name();
                 let reading = match outcome {
@@ -403,21 +405,35 @@ async fn read(hub: &Arc<Hub>, readers: Vec<&'static Reader>, asked: Asked) {
                     Outcome::Failed => Reading::Unknown,
                 };
                 tracing::debug!(agent = reader.id, outcome = name, "usage reading ended");
-                hub.update_usage(|usage| usage.land(reader, reader.source, None, reading));
+                checked(hub, reader, None, at, reading);
             }));
         }
         for profile in listed_profiles(hub, reader) {
             readings.push(Box::pin(async move {
                 let guard_key = usage::profile_key(reader.id, &profile);
                 asked.open_vault(hub, reader.id, Some(&profile)).await;
+                let at = crate::store::now_ms();
                 let Some(reading) = profile_reading(hub, reader, &profile, &guard_key).await else {
                     return;
                 };
-                hub.update_usage(|usage| usage.land(reader, reader.source, Some(&profile), reading));
+                checked(hub, reader, Some(&profile), at, reading);
             }));
         }
     }
     while readings.next().await.is_some() {}
+}
+
+/// A check of `reader`'s agent on login profile `profile`, or on the default login, asked at `asked`, lands. A usage
+/// limit it shows was reset early no longer rests that login.
+fn checked(hub: &Hub, reader: &Reader, profile: Option<&str>, asked: i64, reading: Reading) {
+    let windows = if let Reading::All(windows) = &reading { windows.clone() } else { Vec::new() };
+    let mut before = Vec::new();
+    hub.update_usage(|usage| {
+        before = usage.windows(reader.id, profile).unwrap_or_default().to_vec();
+        usage.land(reader, reader.source, profile, reading);
+    });
+    let check = Check { agent: reader.id, login_profile: profile, asked, windows: &windows, before: &before };
+    crate::agent::fallback::usage_checked(hub, &check);
 }
 
 /// Who a reading is for.

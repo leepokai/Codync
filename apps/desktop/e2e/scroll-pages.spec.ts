@@ -47,7 +47,7 @@ test('New bot, New group chat, Import bots, Create template and Connectors & ski
     await expectScrollPage(page, '.create-body', '20px')
     await cancel()
     await add('New group chat')
-    expect(await expectScrollPage(page, '.create-body', '20px'), 'long enough to scroll').toBeGreaterThan(40)
+    expect(await expectScrollPage(page, '.create-sheet .card-form', 'normal'), 'long enough to scroll').toBeGreaterThan(40)
     await cancel()
     await add('Import bots…')
     await expectScrollPage(page, '.import-body', '16px')

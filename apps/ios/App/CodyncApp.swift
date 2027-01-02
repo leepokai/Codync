@@ -119,14 +119,6 @@ struct CodyncApp: App {
 
 enum AppTab: Hashable, CaseIterable { case bots, threads, more }
 
-/// A thread a notification asked to open on the Threads tab: `botId` is the bot it is in (for a thread without a bot,
-/// the computer's hidden box), `threadId` its thread bot.
-struct ThreadDeepLink: Equatable {
-    var computerId: ComputerID
-    var botId: String
-    var threadId: String
-}
-
 /// One `AccountStore` per account context: switching accounts retires the old one so
 /// in-flight work can't land on another user's screen or storage.
 @MainActor
@@ -144,18 +136,20 @@ final class AppStore {
         didSet { if tab != .bots { accounts.cancelVoiceCallRequests() } }
     }
 
-    /// The bot list, under the page at its left.
+    /// The bot list or the thread list, under the page at its left.
     let drawer = Drawer()
-    /// A page opened from the Bots tab's chat stands over it; set to false, it closes.
+    /// A page opened from the Bots tab's chat, or from the Threads tab's thread, stands over it; set to false, it closes.
     var chatCovered = false
+    var threadCovered = false
+    /// The new thread's box is to take the keyboard, once.
+    var typesThread = false
+    /// A keyboard is on the screen, which needs the room of what can wait.
+    var keyboardIsUp = false
     /// The bot or group being made, from the bot list or an empty Bots tab.
     var creating: NewTarget?
     var showComputers = false
     /// The usage limits, opened by a link or a widget.
     var showUsage = false
-    /// The thread open over the Threads tab's list, and the page there that starts one.
-    var thread: ThreadTarget?
-    var newThread = false
     /// The pages open over the More tab's cards.
     var extensions: [ExtensionsPage] = []
     /// The computer the More tab shows. Nil follows the last active one.
@@ -169,8 +163,6 @@ final class AppStore {
     var launching = false
     /// Decided now, before onboarding can finish this run (docs/features/whats-new.md).
     let whatsNew = WhatsNew(usedBefore: UserDefaults.standard.bool(forKey: "onboardingCompleted"))
-    /// A notification that should open a thread once the Threads tab has it.
-    var pendingThread: ThreadDeepLink?
 
     private init() {
         let session = AccountSession()
@@ -249,12 +241,40 @@ final class AppStore {
         show(ref)
     }
 
-    /// Opens a thread over the Threads tab's list, once its computer has it.
-    func show(_ link: ThreadDeepLink) {
+    /// Opens a thread on the Threads tab, once its computer has it.
+    func show(_ thread: ThreadReference) {
         replaceSheets { [self] in
-            pendingThread = link
             tab = .threads
+            threadCovered = false
+            accounts.show(thread)
         }
+    }
+
+    /// Opens the thread tapped in the drawer.
+    func choose(_ thread: ThreadTarget) {
+        drawer.close(.row)
+        threadCovered = false
+        accounts.show(thread)
+    }
+
+    /// Opens a new thread on the Threads tab in front, with the keyboard up where the user asked for one by name.
+    func startThread(by place: AnalyticsEvent.NewThreadPlace) {
+        Analytics.shared.capture(.newThreadOpened(place))
+        drawer.close(.new)
+        threadCovered = false
+        typesThread = place != .tab
+        accounts.startThread()
+    }
+
+    /// Opens the chat of `item`, at the card `task` waits on when it needs the user.
+    func openChat(of item: RosterItem, at task: WorkTask) {
+        if task.asksInChat { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
+        choose(item.ref)
+    }
+
+    func openDetails(of item: RosterItem, on page: DetailsTab) {
+        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id, on: page)
+        choose(item.ref)
     }
 
     /// Opens the More tab at `pages`, on one computer.
@@ -295,14 +315,13 @@ final class AppStore {
         drawer.close(.left)
         drawer.fillsScreen = false
         chatCovered = false
+        threadCovered = false
+        typesThread = false
         creating = nil
         showComputers = false
         showUsage = false
-        thread = nil
-        newThread = false
         extensions = []
         extensionsComputer = nil
-        pendingThread = nil
     }
 
     /// Settings → Start over: signs out of every account and forgets every computer, key and cache
@@ -419,7 +438,6 @@ final class AppStore {
         let accounts = accountStore(storage, cloud)
         accounts.onConnected = { store in
             PushRegistrar.shared.syncDevice(with: store)
-            store.onUsageChanged = { _, _ in WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage") }
         }
         accounts.onBotUpdated = { ref, bot in LiveActivities.shared.update(ref, bot: bot) }
         accounts.onRosterChanged = { [weak accounts] roster in
@@ -563,7 +581,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             guard let botId else { return }
             if let threadId {
-                AppStore.shared.show(ThreadDeepLink(computerId: computerId, botId: botId, threadId: threadId))
+                AppStore.shared.show(ThreadReference(computerId: computerId, botId: botId, name: .thread(threadId)))
             } else {
                 AppStore.shared.show(BotReference(accountId: accounts.accountId, computerId: computerId, botId: botId))
             }
@@ -598,34 +616,25 @@ private final class BackgroundTime {
 }
 
 /// Asks WidgetKit to redraw the Bots widget (from the snapshot in `SharedStore`) only when
-/// something the widget shows changes (who is working / needs you / unread).
+/// something the widget shows changes (including tasks outside the chat).
 @MainActor
 enum BotsWidgetFeed {
-    private struct Snapshot: Equatable {
-        let computerId: ComputerID
-        let id: String
-        let name: String
-        let shape: String
-        let color: String
-        let status: String
-        let activity: String
-        let message: String?
-        let lastAt: Int64
-
-        init(_ bot: Bot, computerId: ComputerID) {
-            self.computerId = computerId
-            id = bot.id; name = bot.name; shape = bot.avatarShape; color = bot.avatarColor
-            status = bot.status; activity = bot.activity; message = bot.lastMessage; lastAt = bot.lastAt
-        }
-    }
-    private static var shown: [Snapshot]?
+    private static var shown: [WidgetBotState]?
     private static var scope: String?
 
     static func reset() { shown = nil; scope = nil }
 
     static func update(_ roster: [RosterItem], scope currentScope: String) {
-        let signature = roster.filter { !$0.bot.hidden }.map { Snapshot($0.bot, computerId: $0.ref.computerId) }
+        let visible = roster.filter { $0.bot.showsInWidgets }
+        let signature = visible.map { WidgetBotState($0.bot, computerId: $0.ref.computerId) }
         guard signature != shown || scope != currentScope else { return }
+        // Count the handled case once per transition, without recording the bot or its activity.
+        if let shown, scope == currentScope, shown.count == signature.count,
+           zip(shown, visible).contains(where: { old, item in
+               old.recoversOutsideChange(item.bot, computerId: item.ref.computerId)
+           }) {
+            Analytics.shared.capture(.widgetOutsideStatusRecovered)
+        }
         shown = signature
         scope = currentScope
         WidgetCenter.shared.reloadTimelines(ofKind: "CodyncBots")

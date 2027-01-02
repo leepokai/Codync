@@ -77,7 +77,7 @@ public struct ChatView: View {
         let shown = revealed?.step == findReveal ? nil : find?.index(in: matches).map { matches[$0] }
         return transcript(items, shown: shown)
         .background(Palette.background)
-        .safeAreaInset(edge: .bottom) {
+        .pageEnd(onTabs: tabs != nil) {
             VStack(spacing: Space.s6) {
                 if let mismatch = model.mismatch {
                     // Nothing sent now could be read on the other side.
@@ -102,7 +102,6 @@ public struct ChatView: View {
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: work.isIdle)
-            .overTabs(tabs != nil)
         }
         // Grok Bot's call: a bar floating over the chat, which stays readable and usable.
         .overlay(alignment: .top) {
@@ -481,10 +480,10 @@ public struct ChatOnTabs {
     /// Whether a page opened from the chat stands over it or a call is on, for the tabs' row to give way. Set to false, that
     /// page closes.
     let covered: Binding<Bool>
-    /// Counts the taps on the chat's own tab, which bring it to its newest message.
+    /// Counts the taps on the chat's own tab, which bring it to its newest message. The Threads tab starts a thread instead.
     let returns: Int
 
-    public init(covered: Binding<Bool>, returns: Int) {
+    public init(covered: Binding<Bool>, returns: Int = 0) {
         self.covered = covered
         self.returns = returns
     }

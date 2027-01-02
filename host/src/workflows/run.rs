@@ -166,7 +166,11 @@ fn start_graph(hub: &Hub, new: &NewRun<'_>, summary: &Value, snapshot: &Graph) -
     let NewRun { workflow: id, from, source, payload, scheduled_for, key, home } = *new;
     let scope = scope_of(snapshot, from)?;
     let mut frozen = serde_json::to_value(snapshot)?;
-    frozen["returnNodes"] = json!(super::script::returned_agents(summary["script"].as_str().unwrap_or(""), snapshot));
+    frozen["returnNodes"] = json!(super::script::returned_agents(
+        crate::workflows::executor::known_harness,
+        summary["script"].as_str().unwrap_or(""),
+        snapshot
+    ));
     check_ready(snapshot, &scope)?;
     let run_id = new_id();
     let now = now_ms();
@@ -1331,7 +1335,7 @@ fn retry_script(hub: &Hub, row: &StepMeta, run_id: &str, step_id: &str) -> Resul
     hub.store.with_immediate(|tx| {
         let snapshot: String =
             tx.query_row("SELECT script_text FROM workflow_runs WHERE id=?1", [run_id], |r| r.get(0))?;
-        super::script::draws(&snapshot)?;
+        super::script::draws(crate::workflows::executor::known_harness, &snapshot)?;
         if row.kind == "agent" && super::budget::exhausted(tx, run_id)? {
             return Err(crate::analytics::Refused::error("budget", "Workflow token budget exhausted"));
         }
@@ -1501,7 +1505,7 @@ fn upstream_text(store: &Store, workflow: &str, graph: &Graph, node: &str) -> Re
 mod tests {
     use super::*;
     use crate::analytics::tests::queued;
-    use crate::workflows::script::tests::{body, canvas};
+    use crate::workflows::script::fixtures::{body, canvas};
 
     #[test]
     fn only_an_explicit_script_run_can_overlap_an_open_run() {

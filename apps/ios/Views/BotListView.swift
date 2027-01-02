@@ -13,7 +13,7 @@ struct BotListView: View {
     @Environment(AppStore.self) private var app
     @Environment(AccountStore.self) private var accounts
     /// The rows while the drawer is open: nothing moves under the finger but what the user moves.
-    @State private var held = HeldRows<RosterLine, [AnyHashable]>()
+    @State private var held = HeldRows<[RosterLine], [AnyHashable]>()
     @State private var editing: EditTarget?
     @State private var editingGroup: GroupTarget?
     /// A bot to delete, once confirmed at its row.
@@ -149,9 +149,10 @@ struct BotListView: View {
         }
     }
 
-    /// One place up (-1) or down (+1) among the bots it moves with (VoiceOver).
+    /// One place up (-1) or down (+1) among the bots it moves with, as the rows show them (VoiceOver).
     private func moveBot(_ item: RosterItem, by offset: Int) {
-        apply(MergedRoster.moving(item.ref, by: offset, in: scopeItems(scope(item.ref.computerId)), byStatus: byStatus))
+        apply(MergedRoster.moving(item.ref, by: offset, in: scopeItems(scope(item.ref.computerId)), shown: lines.compactMap(\.botRef),
+                                  byStatus: byStatus))
     }
 
     /// Moves a computer one place up (-1) or down (+1) among the shown ones.
@@ -164,7 +165,7 @@ struct BotListView: View {
     /// The rows as they show.
     private var lines: [RosterLine] { held.inPlace(rows, as: arrangement) }
 
-    private func hold() { if app.drawer.isShown { held.hold(rows, as: arrangement) } }
+    private func hold() { if app.drawer.shows(.bots) { held.hold(rows, as: arrangement) } }
 
     /// Which bots there are and how the user has them laid out.
     private var arrangement: [AnyHashable] {
@@ -337,7 +338,7 @@ struct BotListView: View {
         }
         .safeAreaBar(edge: .top, spacing: 0) { header }
         .safeAreaInset(edge: .bottom, spacing: 0) { AccessBanners() }
-        .onChange(of: app.drawer.isShown) { _, shown in
+        .onChange(of: app.drawer.shows(.bots)) { _, shown in
             if shown {
                 // Another page may have pinned a workflow meanwhile.
                 pinRevision += 1

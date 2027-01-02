@@ -200,7 +200,6 @@ public final class BotStore {
     /// Each time the channel becomes ready.
     public var onConnected: (@MainActor (BotStore) -> Void)?
     public var onBotUpdated: (@MainActor (Bot) -> Void)?
-    public var onUsageChanged: (@MainActor (ComputerID, Usage) -> Void)?
     /// A message to the bot from this phone moved along (the Live Activity follows it).
     public var onSent: (@MainActor (Bot, SendProgress) -> Void)?
     /// A prompt reached the computer or its mailbox.
@@ -211,6 +210,8 @@ public final class BotStore {
     @ObservationIgnored var deletedHere: Set<String> = []
     /// A bot went away (deleted here or elsewhere): a chat open on it closes.
     var onBotDeleted: (@MainActor (_ botId: String, _ elsewhere: Bool) -> Void)?
+    /// A thread was dropped here: a page open on it closes.
+    var onThreadDropped: (@MainActor (_ botId: String, _ taskId: String) -> Void)?
     /// The computer's addresses or keys changed (merged from its `hello`); persist it.
     var onComputerChanged: (@MainActor (Computer) -> Void)?
 

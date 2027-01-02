@@ -64,6 +64,9 @@ extension BotStore {
         send(entry.data.text ?? "", to: thread, files: files, nonce: (local ? entry.data.clientNonce : nil) ?? UUID().uuidString)
     }
 
+    /// The draft of a new thread, one on each computer, whoever it is with.
+    static let newThreadDraft = "thread/new"
+
     /// Whether this computer starts a thread the user asks for; false before hello or on older hosts.
     public var startsThreads: Bool { hello?.startThread == true }
 
@@ -124,15 +127,12 @@ extension BotStore {
         olderThreads.retitle(taskId, of: botId, to: title)
     }
 
-    /// `taskId`'s task once sync brings it with a thread, or nil when it has none within `wait` (it waits behind
-    /// others, or never came). Android's `startThread` waits as long.
-    public func threadStarted(botId: String, taskId: String, wait: Duration = .seconds(10)) async -> WorkTask? {
-        let deadline = ContinuousClock.now + wait
-        while ContinuousClock.now < deadline {
-            if let task = bots[botId]?.work.first(where: { $0.id == taskId }), task.thread != nil { return task }
+    /// Returns once sync brings `taskId`'s task with a thread, or after `most` (it waits behind others, or never came).
+    func waitForThread(botId: String, taskId: String, at most: Duration) async {
+        let deadline = ContinuousClock.now + most
+        while ContinuousClock.now < deadline, bots[botId]?.work.first(where: { $0.id == taskId })?.thread == nil {
             // ponytail: polls the roster; an observation stream if this ever needs to be instant.
-            guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return nil }
+            guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
         }
-        return nil
     }
 }

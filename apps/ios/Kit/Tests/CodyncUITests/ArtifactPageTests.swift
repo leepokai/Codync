@@ -267,6 +267,17 @@ struct ViewBehind: UIViewRepresentable {
     func updateUIView(_: UIView, context _: Context) {}
 }
 
+/// A tap beside the folded message button still reaches the page, including at the button's height.
+@MainActor @Test func onlyTheMessageButtonTakesTapsAtTheFootOfThePage() async throws {
+    let message = try await MessageOverPage()
+    let page = UIView()
+    message.shown(over: page) { window in
+        let center = CGPoint(x: window.bounds.maxX - 38, y: window.bounds.maxY - window.safeAreaInsets.bottom - 38)
+        #expect(window.hitTest(center, with: nil) !== page)
+        #expect(window.hitTest(CGPoint(x: window.bounds.midX, y: center.y), with: nil) === page)
+    }
+}
+
 /// A viewer opens with the page to itself, unless a message about the artifact was left unsent.
 @MainActor @Test func aMessageLeftUnsentOpensTheBoxOverItsArtifact() async throws {
     let message = try await MessageOverPage()
@@ -373,7 +384,9 @@ private extension CALayer {
 
 private extension UIView {
     var firstArtifactPage: ArtifactPage? { first(ArtifactPage.self) }
+}
 
+extension UIView {
     func first<Kind: UIView>(_ kind: Kind.Type) -> Kind? {
         (self as? Kind) ?? subviews.lazy.compactMap { $0.first(kind) }.first
     }

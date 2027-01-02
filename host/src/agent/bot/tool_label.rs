@@ -255,6 +255,7 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         }
         ("connectors", "list_logins") => Some((I::Login, "List sign-ins".into())),
         ("connectors", "request_secret") => Some((I::Login, "Ask you for a key".into())),
+        ("connectors", "cancel_request") => Some((I::Connector, "Take back a request".into())),
         ("connectors", "request_app") => {
             with(I::Extensions, "Ask you to add an app", "Ask you to add {app}", "{app}", arg("toolkit"))
         }

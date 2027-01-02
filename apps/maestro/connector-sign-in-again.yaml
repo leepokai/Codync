@@ -1,0 +1,93 @@
+# A connector's sign-in left without finishing, on the phones (#1900): GitHub's connector, asked for in a chat, shows its
+# code and opens GitHub in the browser. Back in the app without having signed in, Connect shows a new code at once, on
+# the page that still waits for the browser and on the page opened again from the card. The desktop's half is the last
+# test of apps/desktop/e2e/connector-sign-in.spec.ts. Nobody signs in here. The phone must already be signed in and
+# paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`;
+# both need to be online for the catalog and metadata. Phone CI supplies a fresh dummy code and example.org
+# (CODYNC_TEST_DEVICE_GRANT in ci-e2e-host.sh). Local runs use GitHub's real device flow. It makes its own bot:
+#   node tools/maestro-run.mjs --flows connector-sign-in-again.yaml
+# maestro-run: -e REQUEST_AGENT="$PWD/host/tests/fixtures/connection_request_agent.py"
+appId: com.pokai.Codync.ios.dev
+tags:
+  - marketplace
+# The browser is stopped here, so a failed run doesn't leave it over the app, drawing, for the flows after it.
+onFlowComplete:
+  - runFlow:
+      when:
+        platform: iOS
+      commands:
+        - stopApp: com.apple.mobilesafari
+  - runFlow:
+      when:
+        platform: Android
+      commands:
+        - stopApp: com.android.chrome
+  - runScript:
+      file: connector-request.js
+      env:
+        CLEANUP: "true"
+---
+# Removes any copy of GitHub's connector, then the bot asks for it.
+- runScript: connector-detail.js
+- evalScript: "${output.connector = { name: output.github, title: 'GitHub' }}"
+- runScript: connector-request.js
+- runFlow: subflows/bot-list.yaml
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Connect"
+    timeout: 60000
+- tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Not connected"
+    timeout: 15000
+- tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Runs"
+    timeout: 10000
+- tapOn: "Hosted by GitHub"
+# The second time the page still waits for the browser the user left.
+- repeat:
+    times: 2
+    commands:
+      - tapOn: "Connect"
+      - extendedWaitUntil:
+          visible: "Copy and open"
+          timeout: 60000
+      - tapOn: "Copy and open"
+      - extendedWaitUntil:
+          notVisible: "Finish signing in to GitHub.*"
+          timeout: 60000
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - launchApp:
+                appId: com.pokai.Codync.ios.dev
+                stopApp: false
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - launchApp:
+                appId: com.pokai.Codync.android.dev
+                stopApp: false
+      - extendedWaitUntil:
+          visible: "Finish signing in to GitHub.*"
+          timeout: 30000
+- takeScreenshot: connector-sign-in-again-waiting
+- tapOn: "Close"
+- extendedWaitUntil:
+    notVisible: "Finish signing in to GitHub.*"
+    timeout: 10000
+- tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Not signed in"
+    timeout: 15000
+- tapOn: "Connect"
+- extendedWaitUntil:
+    visible: "Copy and open"
+    timeout: 60000
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Not signed in"
+    timeout: 15000

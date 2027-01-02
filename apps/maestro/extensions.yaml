@@ -58,16 +58,20 @@ tags:
     timeout: 120000
 - takeScreenshot: ${maestro.platform}-extensions-network
 - runFlow: subflows/thread-back.yaml
+# The link finds a search left open, which ends with it: the cards are under its page, not what was found.
+- tapOn: "Search"
+- inputText: "claude"
 - runFlow:
     file: subflows/open-link.yaml
     env:
       LINK: codync-dev://plugins
-      FROM: "Network(, .*)?"
+      FROM: "Claude Code(, .*)?"
       EXPECT: "Credentials"
 - takeScreenshot: ${maestro.platform}-extensions-marketplace
 - runFlow: subflows/thread-back.yaml
 - extendedWaitUntil:
-    visible: "Workflows(, .*)?"
+    visible:
+      id: "card-workflows"
     timeout: 10000
 - assertNotVisible: "Credentials"
 # A tap on More, already in front, brings back the first card. The cards only scroll where a large text puts them under one

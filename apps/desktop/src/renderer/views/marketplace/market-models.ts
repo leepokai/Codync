@@ -59,6 +59,9 @@ export interface ConnectorDetails {
 
 export const needsSignIn = (c: InstalledConnector) => c.auth === 'signedOut'
 
+/** Connect opens the sign-in page: it never signed in, or its server refused the sign-in it holds, which checking it again can't mend. */
+export const connectSignsIn = (c: InstalledConnector) => needsSignIn(c) || (c.auth === 'signedIn' && c.needsReconnect === true)
+
 /**
  * A sign-in just started has finished: signed in, and no longer refused (the host clears that when a sign-in lands).
  * A connector still signed in but refused would otherwise read finished before its new sign-in did.

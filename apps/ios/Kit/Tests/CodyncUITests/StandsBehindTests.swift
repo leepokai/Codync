@@ -41,7 +41,7 @@ import UIKit
     @Test func theKeyboardMakesWayForTheDrawerHoweverItOpens() async {
         let drawer = Drawer()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
-        window.rootViewController = UIHostingController(rootView: DrawerStage(drawer, swipes: true) { Text(verbatim: "List") } page: {
+        window.rootViewController = UIHostingController(rootView: DrawerStage(drawer) { Text(verbatim: "Bots") } threads: { Text(verbatim: "Threads") } page: {
             TextField(text: .constant("")) { Text(verbatim: "Message") }
         })
         window.makeKeyAndVisible()

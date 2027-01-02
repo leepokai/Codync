@@ -7,6 +7,7 @@ use crate::chat::group::across;
 use crate::chat::team::conclusion::timeline;
 use crate::chat::work::{self, Steer};
 use crate::hub::Hub;
+use crate::market::requests;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -344,9 +345,15 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "updateBot" => {
             let hub = hub.clone();
             let updated = tokio::task::spawn_blocking(move || {
+                let id = b["id"].as_str().unwrap_or_default();
+                let had = hub.store.bot(id)?.map(|row| row.config.connectors).unwrap_or_default();
                 let bot = hub.save_bot_form(&b)?;
                 // Its `maxThreads` may have made room.
-                work::dispatch(&hub, b["id"].as_str().unwrap_or_default());
+                work::dispatch(&hub, id);
+                let on = bot["connectors"].as_array().into_iter().flatten().filter_map(Value::as_str);
+                for new in on.filter(|c| !had.iter().any(|old| old == c)) {
+                    requests::connected(&hub, new, requests::Check::Due);
+                }
                 anyhow::Ok(bot)
             });
             json!({"bot": updated.await??})

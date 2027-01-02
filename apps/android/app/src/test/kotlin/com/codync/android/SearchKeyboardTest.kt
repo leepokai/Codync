@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.hasSetTextAction
@@ -26,7 +27,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.ConscryptMode
 
-/** What a search box asks of the keyboard. Its text field alone: the box's symbols are resources unit tests have not. */
+/** What a field for a search, a name or a command asks of the keyboard. The text field alone: a search box's symbols are resources unit tests have not. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37], application = Application::class)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -41,18 +42,25 @@ class SearchKeyboardTest {
     @get:Rule(order = 1) val compose = createComposeRule()
 
     /** Gboard made "io.github…" into "so.github…", and the registry had no such connector. */
+    @Test fun `the keyboard leaves what is searched for as typed`() =
+        assertTypedAsIs { PlainTextField("", {}, singleLine = true, keyboard = plainKeyboard(ImeAction.Search)) }
+
+    @Test fun `the keyboard leaves a connector's command as typed`() = assertTypedAsIs { PlainInput("", {}, "Command") }
+
     @OptIn(ExperimentalComposeUiApi::class)
-    @Test fun `the keyboard leaves what is searched for as typed`() {
+    private fun assertTypedAsIs(field: @Composable () -> Unit) {
         var asked: EditorInfo? = null
         compose.setContent {
             InterceptPlatformTextInput({ request, _ ->
                 asked = EditorInfo().also(request::createInputConnection)
                 awaitCancellation()
-            }) { CodyncTheme(false) { PlainTextField("", {}, singleLine = true, keyboard = plainKeyboard(ImeAction.Search)) } }
+            }) { CodyncTheme(false, content = field) }
         }
         compose.onNode(hasSetTextAction()).requestFocus()
         compose.waitUntil { asked != null }
         val changes = InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-        assertEquals(0, requireNotNull(asked).inputType and changes)
+        // Without this flag Gboard corrects a field that asked for no corrections too.
+        val keeps = InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        assertEquals(keeps, requireNotNull(asked).inputType and (changes or keeps))
     }
 }

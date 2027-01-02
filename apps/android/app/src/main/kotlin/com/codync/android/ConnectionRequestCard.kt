@@ -32,6 +32,8 @@ import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -50,14 +52,18 @@ import kotlinx.serialization.json.decodeFromJsonElement
     var value by remember(entry.id) { mutableStateOf("") }
     var username by remember(entry.id) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    // Its sign-in waits for the browser: Connect opens the page again, for whoever came back without finishing.
+    var signingIn by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf<Job?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var agent by remember { mutableStateOf<AgentBackend?>(null) }
     val pending = request.status == "pending"
     val folderTrust = request.kind == "folderTrust"
-    val working = busy || "connection:${entry.id}" in state.busy
     fun connect() {
-        busy = true; error = null
-        scope.launch {
+        val earlier = running
+        running = scope.launch {
+            earlier?.cancelAndJoin()
+            busy = true; error = null
             try {
                 when {
                     // The host completes the card and resends the messages once the sheet finds it signed in.
@@ -69,7 +75,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
                     request.connectorId != null -> {
                         val id = requireNotNull(request.connectorId)
                         // The store finishes the request itself once a sign-in comes back.
-                        if (store.installedConnectors().firstOrNull { it.id == id }?.needsSignIn == true) {
+                        if (store.installedConnectors().firstOrNull { it.id == id }?.connectSignsIn == true) {
+                            signingIn = true
                             if (!store.signInConnector(id, entry.id)) throw IOException("Sign-in wasn't confirmed. Connect again to retry.")
                         } else store.finishConnectionRequest(entry.id, connectorId = id)
                     }
@@ -77,7 +84,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) { error = failure.message ?: "Connection wasn't confirmed. Check its setup and try again." }
-            finally { busy = false }
+            finally { busy = false; signingIn = false }
         }
     }
     fun answerTrust(trust: Boolean) {
@@ -103,9 +110,9 @@ import kotlinx.serialization.json.decodeFromJsonElement
             }) {
                 // A pending folder trust card answers in its own row below.
                 if (pending && !folderTrust) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
-                    if (working) Spinner()
+                    if (busy) Spinner()
                     PrimaryButton(tr(when (request.kind) { "agent" -> "Sign in"; "login" -> "Save"; else -> "Connect" }),
-                        enabled = !working && request.canConnect && state.actualConnection is com.codync.android.core.LinkState.Ready &&
+                        enabled = (!busy || signingIn) && request.canConnect && state.actualConnection is com.codync.android.core.LinkState.Ready &&
                             (request.kind !in listOf("secret", "login") || value.isNotEmpty()), action = ::connect)
                 } else if (!pending) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s6)) {
                     if (request.status == "ready") Symbol("checkmark", size = 14.dp, tint = Palette.secondary)
@@ -116,8 +123,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
             }
         }
         WorkThreadLine(entry)
-        if (pending && folderTrust) FolderTrustButtons(working,
-            enabled = !working && request.canConnect && state.actualConnection is com.codync.android.core.LinkState.Ready, answer = ::answerTrust)
+        if (pending && folderTrust) FolderTrustButtons(busy,
+            enabled = !busy && request.canConnect && state.actualConnection is com.codync.android.core.LinkState.Ready, answer = ::answerTrust)
         if (pending && request.kind == "login") {
             Box(Modifier.pill(Palette.bubbleAgent)) { PlainInput(username, { username = it }, "Username or email") }
             Box(Modifier.pill(Palette.bubbleAgent)) { PlainInput(value, { value = it }, "Password or op:// reference", secret = true) }

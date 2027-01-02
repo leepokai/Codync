@@ -78,21 +78,22 @@ final class Screenshots: XCTestCase {
         .page("memory-yours", .then, "About you", shows: "health/, *"),
         .page("memory-new", "Quill, *", "Quill, view details", "Memory", "New note", shows: "memory-editor-text"),
 
-        .page("threads", "Threads", shows: "Plan, Offline sync"),
-        .screen("threads-search", .then, "Search", shows: "Close"),
-        .screen("thread-row-menu", "Threads", .hold("Fix the flaky sync test"), shows: "Open pull request"),
-        .page("thread", "Threads", "Add a weekly pace chart*", shows: "Done: WeeklyChart *"),
-        .screen("thread-menu", .then, "thread-more", shows: "Copy title"),
-        .page("thread-told", "Threads", "Add a weekly pace chart*", "What it was told", shows: "Add a small chart *"),
-        .page("task-words", "Threads", "Draft the 1.4 release notes*", "thread-title", shows: "Added later"),
-        .page("thread-working", "Threads", "Fix the flaky sync test", shows: "Editing sync/queue.js"),
-        .page("browser", .then, "browser-capsule", shows: "browser-page"),
-        .page("thread-needs-you", "Threads", "Deploy the staging build*", shows: "Needs you, *"),
-        .page("thread-plan", "Threads", "Plan, Offline sync", shows: "plan-read-only"),
-        .page("plan", .then, "thread-plan", shows: "plan-text"),
-        .page("thread-new", "Threads", "New thread", shows: "What should it work on?"),
+        // Nothing was opened before, so the tab starts on a new thread.
+        .page("thread-new", "Threads", shows: "What should it work on?"),
         .screen("thread-folder-menu", .then, "thread-folder", shows: "Browse other folders"),
         .page("thread-folder", .then, "Browse other folders", "Browse other folders", shows: "Filter this folder"),
+        .page("threads", "Threads", "Thread list", shows: "Plan, Offline sync"),
+        .screen("threads-search", .then, "Search", shows: "Close search"),
+        .screen("thread-row-menu", "Threads", "Thread list", .hold("Fix the flaky sync test"), shows: "Open pull request"),
+        .page("thread", "Threads", "Thread list", "Add a weekly pace chart*", shows: "Done: WeeklyChart *"),
+        .screen("thread-menu", .then, "thread-more", shows: "Copy title"),
+        .page("thread-told", "Threads", "Thread list", "Add a weekly pace chart*", "What it was told", shows: "Add a small chart *"),
+        .page("task-words", "Threads", "Thread list", "Draft the 1.4 release notes*", "thread-title", shows: "Added later"),
+        .page("thread-working", "Threads", "Thread list", "Fix the flaky sync test", shows: "Editing sync/queue.js"),
+        .page("browser", .then, "browser-capsule", shows: "browser-page"),
+        .page("thread-needs-you", "Threads", "Thread list", "Deploy the staging build*", shows: "Needs you, *"),
+        .page("thread-plan", "Threads", "Thread list", "Plan, Offline sync", shows: "plan-read-only"),
+        .page("plan", .then, "thread-plan", shows: "plan-text"),
 
         .page("extensions", "tab-more", shows: "card-extensions"),
         .screen("extensions-search", .then, "Search", .type("release"), shows: "Weekly release, *"),
@@ -149,10 +150,10 @@ final class Screenshots: XCTestCase {
         var way: [Step] = []
         var lost = 0
         for screen in Self.screens {
-            let above = switch screen.steps.first {
+            let above: [Step] = switch screen.steps.first {
             case .then: way
-            case let first?: Self.atHand.contains(first) ? [] : ["Bot list"]
-            case nil: ["Bot list"] as [Step]
+            case let first? where Self.atHand.contains(first): []
+            default: ["Bot list"]
             }
             way = above + screen.steps.filter { $0 != .then }
             do {

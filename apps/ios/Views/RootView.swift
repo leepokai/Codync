@@ -1,7 +1,6 @@
 import CodyncKit
 import CodyncUI
 import SwiftUI
-import WidgetKit
 
 struct RootView: View {
     @Environment(AppStore.self) private var app
@@ -137,22 +136,27 @@ struct RootView: View {
         }
     }
 
-    /// The system's tabs, each kept alive (scroll position, open chat), under the app's own row of them, and the bot list in
-    /// the drawer at their left. In a window as wide as an iPad's the system's bar along the top stands in the row's place.
+    /// The system's tabs, each kept alive (scroll position, open chat), under the app's own row of them, and the bot list or
+    /// the thread list in the drawer at their left. In a window as wide as an iPad's the system's bar along the top stands in
+    /// the row's place.
     private var tabs: some View {
         let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData),
                                             merged: botsByComputer ? nil : mergedOrder)
-        let bots = accounts.roster(of: shownComputers)
+        let shown = Set(ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown)
+        let bots = accounts.roster(of: shown)
         // What the button that opens the bot list says for the bots the Bots tab doesn't show.
         let others = bots.filter { $0.ref != accounts.selection }.highestDot(\.bot.dot)
         let dots = self.dots(bots: bots, threads: threads)
         let bar: Visibility = width == .regular && !tabRowGivesWay ? .visible : .hidden
-        return DrawerStage(app.drawer, swipes: app.tab != .threads) {
-            BotListView().tracked(app.drawer.isOpen ? .screenViewed(.bots) : nil)
+        let listed = app.drawer.isOpen ? app.drawer.list : nil
+        return DrawerStage(app.drawer) {
+            BotListView().tracked(listed == .bots ? .screenViewed(.bots) : nil)
+        } threads: {
+            ThreadListView(roster: threads).tracked(listed == .threads ? .screenViewed(.allWork) : nil)
         } page: {
             TabView(selection: Binding(get: { app.tab }, set: choose)) {
                 Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
-                    BotsTab(others: others, shown: shownComputers).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .bots)
+                    BotsTab(others: others, shown: shown).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .bots)
                 }
                 .tabDot(dots[.bots])
                 Tab(L10n.tr(AppTab.threads.title), systemImage: "checklist", value: AppTab.threads) {
@@ -168,10 +172,15 @@ struct RootView: View {
             .tabDots([0: dots[.bots], 1: dots[.threads], 2: dots[.more]])
             .withTabRow(away: tabRowGivesWay, dots: dots, choose: choose)
         }
-        .tracked(screen.map { .screenViewed($0) })
+        .tracked(app.tab == .more ? .screenViewed(.more) : nil)
         .createsBots()
+        // Never the other list while one is on the screen.
+        .onChange(of: app.drawer.isShown ? nil : app.tab, initial: true) { _, tab in
+            if let tab { app.drawer.list = tab == .threads ? .threads : .bots }
+        }
+        .onChange(of: app.tab) { left, _ in if left == .threads { accounts.leaveThreads() } }
         // Without a chat to show, or once its bot is gone, the Bots tab goes on with the list's first one.
-        .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shownComputers) : nil, initial: true) { _, first in
+        .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shown) : nil, initial: true) { _, first in
             if let first { accounts.selection = first }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.
@@ -180,10 +189,6 @@ struct RootView: View {
             WhatsNewSheet(announcements: app.whatsNew.due)
                 .onAppear { app.whatsNew.shown() }
         }
-    }
-
-    private var shownComputers: Set<ComputerID> {
-        Set(ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown)
     }
 
     /// The tabs' dots, no counts: what waits on a tab behind the one in front. On the More tab the button that opens
@@ -203,28 +208,23 @@ struct RootView: View {
         return dots
     }
 
-    /// Nil on the Bots tab, whose chat reports itself.
-    private var screen: AnalyticsEvent.Screen? {
-        switch app.tab {
-        case .bots: nil
-        case .threads: .allWork
-        case .more: .more
-        }
-    }
-
-    /// Under a page opened from the chat, and under a thread, whose own way back is at the top.
+    /// Under a page opened from a chat or a thread, whose own way back is at the top.
     private var tabRowGivesWay: Bool {
         switch app.tab {
         case .bots: app.chatCovered
-        case .threads: app.thread != nil || app.newThread
+        case .threads: app.threadCovered
         case .more: false
         }
     }
 
-    /// A tap on the tab in front goes back to its first page; there already, to the page's start.
+    /// A tap on the tab in front: the chat's newest message, a new thread, or the cards, from their start once they show.
     private func choose(_ tab: AppTab) {
         guard tab == app.tab else { return app.tab = tab }
-        if tab == .more, !app.extensions.isEmpty { app.extensions = [] } else { app.toStart[tab, default: 0] += 1 }
+        switch tab {
+        case .threads: app.startThread(by: .tab)
+        case .more where !app.extensions.isEmpty: app.extensions = []
+        case .bots, .more: app.toStart[tab, default: 0] += 1
+        }
     }
 
     /// Signed out, a build with accounts offers signing in or going on without one. While Clerk restores, the last
@@ -362,8 +362,7 @@ struct UsageSheet: View {
             if let store, accounts.computers.count > 1 {
                 ComputerPicker(shown: store.computer) { id in
                     picked = id
-                    accounts.storage.lastComputerId = id
-                    WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage")
+                    UsageWidgets.select(id, in: accounts.storage)
                 }
             }
         }

@@ -37,6 +37,7 @@ mod fast_mode;
 mod files;
 mod folder_trust;
 mod fork;
+mod go_on;
 mod handover;
 mod held;
 mod held_up;
@@ -60,6 +61,8 @@ mod queue;
 mod rebase;
 mod recall;
 mod request_summary;
+mod revive;
+pub use revive::Broke;
 mod rewind;
 mod script_call;
 pub(crate) use script_call::Scripts;
@@ -68,6 +71,8 @@ mod session;
 mod side_turn;
 pub(crate) use side_turn::SideTurn;
 mod sign_in;
+mod silence;
+pub use silence::WentSilent;
 mod start_failure;
 mod steer;
 mod subagents;
@@ -144,30 +149,46 @@ pub struct BotHandle {
 
 pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
     let (tx, rx) = mpsc::unbounded_channel();
-    let session_id = hub.store.bot(&base.id).ok().flatten().and_then(|b| b.session_id);
-    // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
-    let cfg = fallback::resume_step(&hub, &base);
-    inflight::check_restored(&hub, &cfg.id);
-    let interrupted = resumable(&hub.store, &cfg.id).then(|| Lane::main(&cfg.id));
+    let id = base.id.clone();
+    inflight::check_restored(&hub, &id);
+    let interrupted = resumable(&hub.store, &id).then(|| Lane::main(&id));
     if interrupted.is_some()
-        && Inflight::load(&hub.store, &cfg.id)
-            .is_some_and(|turn| crate::agent::fallback::resend::told_since(&hub.store, &cfg.id, turn.started))
+        && Inflight::load(&hub.store, &id)
+            .is_some_and(|turn| crate::agent::fallback::resend::told_since(&hub.store, &id, turn.started))
     {
         crate::analytics::resend(&hub, crate::analytics::Resend::ResumedToo);
     }
-    let kept = hub.adoptions.take(&cfg.id);
+    let kept = hub.adoptions.take(&id);
     // A thread's chat is its bot's own work, not the user's words: only the bot dreams, over its own chat.
-    let dreamer =
-        if cfg.is_thread() { mpsc::unbounded_channel().0 } else { memory::spawn_dreamer(hub.clone(), cfg.id.clone()) };
+    let dreamer = if base.is_thread() { mpsc::unbounded_channel().0 } else { memory::spawn_dreamer(hub.clone(), id) };
+    let actor = at_rest(hub, base, Arc::new(inbox::Inbox::new(rx)), dreamer);
+    let task = tokio::spawn(revive::live(Box::new(actor), interrupted, kept));
+    BotHandle { tx, task }
+}
+
+/// The actor of `base`'s bot as it starts, in no turn yet: what comes to `inbox` is its work.
+fn at_rest(
+    hub: Arc<Hub>,
+    base: BotConfig,
+    inbox: Arc<inbox::Inbox>,
+    dreamer: mpsc::UnboundedSender<memory::DreamEvent>,
+) -> Actor {
+    let row = hub.store.bot(&base.id).unwrap_or_else(|error| {
+        tracing::error!(bot = %base.id, error = format!("{error:#}"), "couldn't read the bot's session; a new one begins");
+        None
+    });
+    let session_id = row.and_then(|row| row.session_id);
+    // The agent its main session runs on: one of its fallbacks, if it was on one when the host stopped.
+    let cfg = fallback::resume_step(&hub, &base);
     let lane = Lane::main(&cfg.id);
     let fast_support = FastModeSupport::from_stored(hub.store.kv_get(&fast_mode::stored_key(&cfg.id)).as_deref());
     let support = fast_support.clone();
     hub.set_runtime(&cfg.id, |r| r.fast_mode = support);
     let mut versions = crate::agent::versions::Saves::default();
     versions.ready(&hub, &base);
-    let actor = Actor {
+    Actor {
         hub,
-        inbox: Arc::new(inbox::Inbox::new(rx)),
+        inbox,
         base,
         cfg,
         conn: None,
@@ -249,10 +270,11 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
-        stopped_for_mode: false,
+        stopped_to: None,
         goes_on: None,
         cancel_deadline: None,
         heard: Instant::now(),
+        silence: silence::Silence::new(),
         exit_tail: None,
         agent_error: None,
         tools_missing: None,
@@ -281,9 +303,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         turn_turbo: false,
         rewinding: None,
         start_cut: false,
-    };
-    let task = tokio::spawn(actor.run(interrupted, kept));
-    BotHandle { tx, task }
+    }
 }
 
 /// How the bot's instructions (identity and memory) reach the agent.
@@ -783,18 +803,21 @@ struct Actor {
     /// line drawn under it.
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
     stopped_for_message: bool,
-    /// *Stop and apply now* stopped the turn: it goes on in the mode the user picked once it ends (`apply_mode`).
+    /// The turn goes on after the stop that is under way, as this says (`go_on`).
     #[handoff(live = "set with a stop, which ties the agent to the host (`Tie::Cancel`)")]
-    stopped_for_mode: bool,
-    /// The next `start_turn` carries on in this turn, which stopped for a mode (`apply_mode`).
+    stopped_to: Option<go_on::StoppedTo>,
+    /// The next `start_turn` carries on in this turn, which stopped for this (`go_on`).
     #[handoff(derived = "set and read as one turn goes on, before a hand-over can come")]
-    goes_on: Option<i64>,
+    goes_on: Option<(i64, crate::agent::fallback::carry::Cut)>,
     /// A cancelled turn still running past this stops its agent process.
     #[handoff(live = "a stop the agent hasn't answered ties it to the host (`Tie::Cancel`)")]
     cancel_deadline: Option<Instant>,
     /// When the agent last sent an update, or the turn began.
     #[handoff(derived = "the take-over, as the turn's quiet time starts again")]
     heard: Instant,
+    /// How long the running turn's agent has said nothing, and the card that says so (`silence`).
+    #[handoff(derived = "the take-over, as the turn's quiet time starts again; its card expires with the host")]
+    silence: silence::Silence,
     /// Last stderr lines of an agent process that just exited.
     #[handoff(derived = "read as an agent exits, which ends what a host could hand over")]
     exit_tail: Option<String>,
@@ -945,9 +968,7 @@ impl Actor {
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done =
             crate::agent::auth::prompt_result(&self.hub, &self.cfg, &self.cfg.cwd, done, self.session_model()).await;
-        if std::mem::take(&mut self.stopped_for_mode) && self.go_on_in_mode(&done, &text, done_tx).await {
-            return;
-        }
+        let Some(done) = self.ends_as(done, &text, done_tx).await else { return };
         if let Err(error) = &done
             && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
@@ -987,7 +1008,7 @@ impl Actor {
 
     /// `interrupted`: the previous host process stopped a turn in the bot's chat; resume it first. `kept`: it left
     /// that turn running in the agent's shim, to take over instead.
-    async fn run(mut self, interrupted: Option<Lane>, kept: Option<Kept>) {
+    async fn run(&mut self, interrupted: Option<Lane>, kept: Option<Kept>) {
         let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Done>();
         self.done_tx = Some(done_tx.clone());
         let mut flush_tick = tokio::time::interval(Duration::from_millis(300));
@@ -1051,6 +1072,7 @@ impl Actor {
                     self.tend_own_turn().await;
                     self.tend_detached().await;
                     self.tend_wake(&done_tx).await;
+                    self.tend_silence();
                     self.release_idle().await;
                     // The idle check may have queued a rebase; a compaction in place that ended without its answer
                     // leaves what waited for it.
@@ -1442,10 +1464,11 @@ for line in sys.stdin:
             asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
-            stopped_for_mode: false,
+            stopped_to: None,
             goes_on: None,
             cancel_deadline: None,
             heard: std::time::Instant::now(),
+            silence: super::silence::Silence::new(),
             exit_tail: None,
             agent_error: None,
             tools_missing: None,

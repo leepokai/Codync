@@ -22,16 +22,32 @@ It must never launch this flow, even if its instructions mention the skill.
    Report an incompatible path without moving the change or rewriting the script.
 3. Write the change and its regression test. Before the first local commit call
    `run_workflow` once with the listed ID. Pass `args.input` as a JSON **string**.
-   For a local walk, serialize an object like this, using the actual values.
+   Include the test command, output or report path and the exact revision and
+   uncommitted changes tested. A pass count alone cannot identify the tested code.
+
+   **Default for our own `feat/*` into `dev`** — verify the actual branch, task
+   ownership and both origin URLs for `leepokai/Codync`. If a PR exists, verify
+   its author, head repository, branch and base too. Stop on ambiguity. For an
+   unrestricted change, request shipping explicitly so the default also works
+   with revisions that treat an omitted flag as local.
 
    ```json
-   {"dir":"<absolute worktree>","change":"<scope, acceptance checks, HEAD and evidence>","ship":false}
+   {"dir":"<absolute worktree>","change":"<scope, acceptance checks, HEAD and evidence>","ship":true}
    ```
 
-4. Check any approval card against the intended change. A local walk can edit and
-   commit files. Keep publishing off for a trial. For a normal PR use the reviewed
-   script’s shipping option only when authorized, retaining both publication approvals
-   and all repository checks. Leave the checkout alone while the run owns it.
+   Explicit `ship: false`, local verification, trials and outstanding manual
+   holds (including a requested screenshot review) take precedence. Pass
+   `"ship":false` for these even on feature branches. A local walk can edit and
+   commit files. For other branches keep the existing authorization rules.
+
+4. Check any approval card against the intended change. Leave the checkout
+   alone while the run owns it. When the reviewed revision permits an early
+   push for planned cloud tests, run the required pre-push checks first and
+   push only the authorized feature branch. Verify results against its SHA.
+   Merge through the PR without another confirmation only after the required
+   workflow checks, CI, reviews and final gate pass for the same current HEAD.
+   Recheck the target and use `--match-head-commit`. Never enable GitHub
+   auto-merge, merge locally into dev or bypass a hold.
 5. Record the caller, workflow ID, revision and returned run ID. End the turn to wait
    for the result. Match its run ID, terminal status, step count and output to the
    request. Check the actual diff, HEAD, test evidence and any PR before continuing.

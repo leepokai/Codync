@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 
 pub mod listed;
 mod local;
+pub(crate) mod notes;
 mod push;
 mod remote;
 pub(crate) mod stderr;
@@ -240,6 +241,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         running.insert(request_id, request.abort_handle());
     }
     // The agent is gone: replies still pending have no one to read them.
+    notes::sent().await;
     Ok(())
 }
 

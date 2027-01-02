@@ -172,12 +172,7 @@ impl Recorder {
         let Some(result) = whole else { return };
         self.sent.push(part);
         let body = json!({"listed": self.listed, "part": part, "result": result});
-        let (port, key) = (self.port, self.key.clone());
-        tokio::spawn(async move {
-            if let Err(error) = super::host_call(port, &key, "mcpListed", &body, Duration::from_secs(10)).await {
-                tracing::warn!(error = format!("{error:#}"), "couldn't record a server's listing");
-            }
-        });
+        super::notes::send(self.port, &self.key, "mcpListed", body);
     }
 }
 

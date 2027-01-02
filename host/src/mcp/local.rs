@@ -42,7 +42,7 @@ pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> R
             let listed = super::listed::Listed::Connector { id: connector.clone() };
             let listing = super::listed::Recorder::new(listed, port, key.clone());
             match relay(child, &mut agent, listing, || answered(&connector, &key, port)).await? {
-                Relayed::Ended(status) => exit(&connector, status),
+                Relayed::Ended(status) => exit(&connector, status).await,
                 Relayed::Silent { why, unanswered } => (Stage::Exited, why, unanswered),
             }
         }
@@ -61,17 +61,13 @@ pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> R
 /// Tells the host connector `connector` answered, so its failures in a row start over (`connectorRan`); in the
 /// background, as the relay goes on.
 fn answered(connector: &str, key: &Key, port: u16) {
-    let (body, key) = (json!({"id": connector}), key.clone());
-    tokio::spawn(async move {
-        if let Err(error) = super::host_call(port, &key, "connectorRan", &body, Duration::from_secs(10)).await {
-            tracing::debug!(error = format!("{error:#}"), "couldn't tell the host a connector answered");
-        }
-    });
+    super::notes::send(port, key, "connectorRan", json!({"id": connector}));
 }
 
 /// Ends this process as the command ended. Not by returning: `tokio::io::stdin` reads on a blocking thread the
 /// runtime waits for on shutdown, so with the agent still there this would look alive until its next message.
-fn exit(connector: &str, status: ExitStatus) -> ! {
+async fn exit(connector: &str, status: ExitStatus) -> ! {
+    super::notes::sent().await;
     if status.success() {
         std::process::exit(0);
     }

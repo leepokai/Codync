@@ -64,6 +64,7 @@ pub async fn serve(args: Args) -> Result<()> {
     if let Some(why) = failure(status.code(), answered.load(Ordering::Relaxed), &tail) {
         report(&args, Stage::Exit, &why).await;
     }
+    crate::mcp::notes::sent().await;
     Ok(())
 }
 

@@ -72,6 +72,7 @@ pub async fn serve_remote(connector: String, port: u16) -> Result<()> {
     }
     drop(tx);
     writer.await??;
+    super::notes::sent().await;
     Ok(())
 }
 
@@ -379,6 +380,7 @@ impl Remote {
                 // ponytail: the session lives on this stream, so losing it ends the proxy and the
                 // agent sees the server exit. Reconnect and re-initialize if that proves too blunt.
                 eprintln!("{connector}: the server closed its event stream");
+                super::notes::sent().await;
                 std::process::exit(1);
             });
             return Ok((endpoint, reader));

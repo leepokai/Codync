@@ -1,11 +1,9 @@
 package com.codync.android
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -126,13 +123,8 @@ private class RosterBlock(private val context: Context, val key: String, private
         OpenHiddenSections.save(context, openHidden)
         Analytics.capture(AnalyticsEvent.HiddenSectionToggled(open = scope in openHidden))
     }
-    // The search field is open, and what it finds bots by. It has the whole screen, and ends with the drawer.
-    var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    val endSearch = { searching = false; query = "" }
-    LaunchedEffect(searching) { drawer.fill(searching) }
-    LaunchedEffect(drawer.isShown) { if (!drawer.isShown) endSearch() }
-    if (searching) BackHandler(onBack = endSearch)
+    val isShown = drawer.shows(DrawerList.Bots)
+    val searched = rememberDrawerSearch(drawer, DrawerList.Bots)
     var collapsed by remember { mutableStateOf(RosterComputers.folded(context)) }
     val listState = rememberLazyListState()
     val agentLogos by AppearancePreferences.agentLogos.collectAsStateWithLifecycle()
@@ -150,10 +142,10 @@ private class RosterBlock(private val context: Context, val key: String, private
     val ordering = shown.filter { it.connection is LinkState.Ready && autoOrder(it.hello) != null }
     val byActivity = ordering.isNotEmpty() && ordering.all { autoOrder(it.hello) == true }
     // Nothing moves under the finger while the drawer is open but what the user moves.
-    val held = remember { HeldRows<ListLine>(ListLine::key) }
+    val held = remember { HeldRows<List<ListLine>> { now, held -> now.standingAs(held, ListLine::key) } }
     val statuses = remember { HeldStatuses() }
     var loose by remember { mutableStateOf(false) }
-    if (!drawer.isShown) loose = false
+    if (!isShown) loose = false
     val layOut = { option: LayoutOption, on: Boolean ->
         Analytics.capture(AnalyticsEvent.ListLayoutChanged(LayoutList.Bots, option, on))
         when (option) {
@@ -175,7 +167,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     // A lifted heading folds every computer's bots into their headings while it moves.
     val movingComputer = computerReorder.dragged != null
     val ordered = computerReorder.shown.mapNotNull { id -> shown.firstOrNull { it.computer.id == id } }
-    statuses.holds = drawer.isShown && !loose && byStatus
+    statuses.holds = isShown && !loose && byStatus
     val statusOf = { key: String, bot: Bot -> if (byStatus) rosterStatus(bot)?.let { statuses.group(key, it) } else null }
     for (state in shown) rosters.getOrPut(state.computer.id) { RosterBlock(context, SectionOrders.key(app.contextId, state.computer.id), sectionOrders) }
         .sync(roster(state.bots), state.computer.id, listState, { statusOf(MergedBot(state.computer.id, it).key, it) }) { ids, refused -> accounts.store(state.computer.id)?.reorder(ids, refused) }
@@ -240,7 +232,7 @@ private class RosterBlock(private val context: Context, val key: String, private
     val workflows by remember(owned) { derivedStateOf {
         owned.flatMap { state -> pinnedWorkflows(context, state).map { ListLine.Workflow(state.computer.id, it) } }
     } }
-    val search = query.trim()
+    val search = searched.query.trim()
     val blocks = scopes.values.map { it.block }
     val now = when {
         search.isNotEmpty() -> foundLines(blocks, search)
@@ -248,7 +240,7 @@ private class RosterBlock(private val context: Context, val key: String, private
         movingComputer -> listLines(emptyList(), blocks, grouped).filterIsInstance<ListLine.Heading>()
         else -> listLines(workflows, blocks, grouped, collapsed, folded, openHidden, byStatus)
     }
-    val lines = if (drawer.isShown && !loose) {
+    val lines = if (isShown && !loose) {
         held.inPlace(now, listOf(search, movingComputer, grouped, collapsed, folded, openHidden, byStatus, rowsThere(now), blocks.map(ListBlock::arrangement),
             scopes.values.map { it.roster.reorder.moves }))
     } else now.also { held.release() }
@@ -258,18 +250,11 @@ private class RosterBlock(private val context: Context, val key: String, private
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     GlassStage(Modifier.fillMaxSize().background(Palette.background), chrome = {
         ScrollEdge(Edge.Top, top + 64.dp)
-        // The title over how its computers are connected; the desktop list header's buttons: the computers to show, Search and New.
-        val summary = connectionSummary(shown)
-        BoxWithConstraints(Modifier.statusBarsPadding()) {
-            // On a narrow phone the buttons stand closer, for the title's sake.
-            val between = if (maxWidth < Drawer.WIDTH) Space.s4 else Space.s8
-            ListHeader({ AccountSwitcherButton(app, account, tight = maxWidth < Drawer.TIGHT) }, tr("Bots"),
-                TitleLine.Words(summary.filled(tr(summary.template))), searching, query, { query = it }, endSearch,
-                prompt = "Search bots", between = between, end = Space.s8) {
-                ComputerFilterHeader(states, hidden, setHidden, { for (state in shown) accounts.store(state.computer.id)?.reconnect() }, manage, options)
-                HeaderButton("magnifyingglass", "Search") { searching = true }
-                NewMenuButton(create)
-            }
+        // The desktop list header's buttons: the computers to show, Search and New.
+        DrawerHeader(app, account, "Bots", shown, searched, "Search bots") {
+            ComputerFilterHeader(states, hidden, setHidden, { for (state in shown) accounts.store(state.computer.id)?.reconnect() }, manage, options)
+            HeaderButton("magnifyingglass", "Search", action = searched::open)
+            NewMenuButton(create)
         }
     }) {
         // Pull to refresh reconnects every computer and asks the account for its computers again (iOS `refreshable`).

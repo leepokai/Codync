@@ -4,7 +4,7 @@ description: Read when changing fallback bookmarks, history paging or who can re
 
 # Reading a handoff section
 
-A recap can supply a `history/` bookmark to the existing `search_history` tool as
+A recap or a catch-up can supply a `history/` bookmark to the existing `search_history` tool as
 `from`. Use only an optional `limit` with it. Ordinary message IDs still page the
 regular search independently. A nonblank query or place cannot accompany a bookmark. A reply sent during the current attempt stays inline. The bookmark stops before that attempt’s first live input.
 

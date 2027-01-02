@@ -77,7 +77,11 @@ private data class Editing<T>(val computerId: String, val draft: T)
         creating = null; access = null; editor = null; groupEditor = null
     }
     // A new account or a fresh start drops whatever was open for the old one.
-    LaunchedEffect(app.generation) { if (handledGeneration != app.generation) { closeAll(); pairingNew = false; more = MorePlace(); handledGeneration = app.generation } }
+    LaunchedEffect(app.generation) {
+        if (handledGeneration != app.generation) {
+            closeAll(); drawer.close(DrawerEnd.Left); pairingNew = false; more = MorePlace(); handledGeneration = app.generation
+        }
+    }
     // A chat, notification, widget or link: close every sheet and the drawer, then show what it asks for: usage and the computers as sheets over
     // the tab in front, which stays as it was, the rest on its own tab.
     LaunchedEffect(app.navigationRequest) {

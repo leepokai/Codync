@@ -855,6 +855,7 @@ impl Actor {
             }
             prompt::note(NoteKind::Restart, RESUME_PROMPT)
         };
+        let prompt = self.restart_prompt(&lane, cut_off.as_ref(), prompt);
         match self.start_turn(lane.clone(), &[], &prompt, true, done_tx).await {
             // Still the cut-off turn's messages: it moves on as it would have.
             Ok(()) if self.turn.is_some() => self.relay_restored(&lane, cut_off),

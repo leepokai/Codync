@@ -28,10 +28,12 @@ It must never launch this flow, even if its instructions mention the skill.
    {"dir":"<absolute worktree>","change":"<scope, acceptance checks, HEAD and evidence>","ship":false}
    ```
 
-4. Check any approval card against the intended change. A local walk can edit and
-   commit files. Keep publishing off for a trial. For a normal PR use the reviewed
-   script’s shipping option only when authorized, retaining both publication approvals
-   and all repository checks. Leave the checkout alone while the run owns it.
+4. A local walk (omit `ship` or set it to `false`) can edit and commit files.
+   Set `"ship": true` only when authorized to push the branch, open or update its
+   PR, merge into `dev` and clean up the worktree. The script proceeds without
+   separate push and merge prompts. Tests, reviews and CI still apply. Before
+   merging, verify the PR targets `dev` and the local and remote heads match the
+   SHA that passed the final gate. Leave the checkout alone while the run owns it.
 5. Record the caller, workflow ID, revision and returned run ID. End the turn to wait
    for the result. Match its run ID, terminal status, step count and output to the
    request. Check the actual diff, HEAD, test evidence and any PR before continuing.

@@ -503,11 +503,12 @@ internal fun moved(roster: List<Bot>, id: String, offset: Int, key: (Bot) -> Str
     val at = roster.indexOfFirst { key(it) == id }
     if (at < 0) return null
     val next = generateSequence(at + offset) { it + offset }.takeWhile { it in roster.indices }
-        .firstOrNull { roster[it].movesWith(roster[at]) && group(roster[it]) == group(roster[at]) } ?: return null
+        .firstOrNull { roster[it].lane(group) == roster[at].lane(group) } ?: return null
     return roster.map(key).toMutableList().apply { this[at] = key(roster[next]); this[next] = id }
 }
 
-private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section == other.section)
+/** The bots that move among each other have the same one: pinned bots all do, the others by their section and their [group]. */
+private fun Bot.lane(group: (Bot) -> StatusGroup?) = Triple(band, section.takeUnless { pinned }, group(this))
 
 /**
  * [roster] with the bots that move among each other ([moved]) in the order they are [held] in on the screen, one the list doesn't show yet
@@ -515,9 +516,8 @@ private fun Bot.movesWith(other: Bot) = band == other.band && (pinned || section
  */
 internal fun heldOrder(roster: List<Bot>, held: List<String>, key: (Bot) -> String = Bot::id, group: (Bot) -> StatusGroup? = { null }): List<String> {
     val places = held.withIndex().associate { (place, id) -> id to place }
-    val lane = { bot: Bot -> Triple(bot.band, bot.section.takeUnless { bot.pinned }, group(bot)) }
-    val waiting = roster.groupBy(lane).mapValues { (_, bots) -> bots.map(key).sortedBy { places[it] ?: Int.MAX_VALUE }.iterator() }
-    return roster.map { waiting.getValue(lane(it)).next() }
+    val waiting = roster.groupBy { it.lane(group) }.mapValues { (_, bots) -> bots.map(key).sortedBy { places[it] ?: Int.MAX_VALUE }.iterator() }
+    return roster.map { waiting.getValue(it.lane(group)).next() }
 }
 
 @Composable private fun BotRowItem(bot: Bot, owner: Owner, drag: ContextDrag?, step: (Int) -> Boolean, sections: List<String>, actions: RosterActions, chosen: Boolean) {

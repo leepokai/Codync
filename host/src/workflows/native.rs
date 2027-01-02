@@ -232,6 +232,9 @@ pub(crate) fn view(store: &Store, id: &str) -> Result<Value> {
 }
 
 #[cfg(test)]
+mod analytics_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

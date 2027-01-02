@@ -625,7 +625,7 @@ class LayoutTest {
         val shown = mutableStateOf(starting.copy(hello = buildJsonObject { put("startThread", false) }))
         compose.setContent {
             Hosted {
-                MainTabs(app, listOf(shown.value), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Threads, {}) { _, _ -> }
+                MainTabs(app, listOf(shown.value), accounts, {}, {}, {}, {}, { _, _ -> }, MorePlace(), {}, AppTab.Threads, {}) { _, _ -> }
             }
         }
         fun startsAfterATap(): Boolean {

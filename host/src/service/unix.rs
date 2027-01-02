@@ -152,8 +152,7 @@ pub fn install(port: u16) -> Result<()> {
     });
     let exe = exe.to_string_lossy();
     let path = std::env::var("PATH").unwrap_or_default();
-    let log = data_dir().join("host.log");
-    std::fs::create_dir_all(data_dir()).context("creating the data directory")?;
+    let log = super::make_data_dir().context("creating the data directory")?.join("host.log");
     if cfg!(target_os = "macos") {
         let plist = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?>

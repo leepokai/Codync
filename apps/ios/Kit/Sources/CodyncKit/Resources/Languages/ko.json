@@ -1714,6 +1714,7 @@
   "Couldn't restore drafts: {error}": "초안을 복원하지 못했습니다: {error}",
   "The Codync host isn't set up on this computer yet.": "이 컴퓨터에는 아직 Codync 호스트가 설정되지 않았습니다.",
   "The Codync host on this port isn't yours: it refuses your token ({path}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "이 포트의 Codync 호스트는 내 것이 아닙니다. 내 토큰({path})을 거부하므로 다른 사용자나 다른 설치의 호스트입니다. `codync-host install --port <port>`로 빈 포트에 내 호스트를 시작한 다음 `codync-host tui --port <port>`를 실행하세요.",
+  "This host answers only the programs its own user runs. Run this as that user, without sudo.": "이 호스트는 호스트를 실행하는 사용자의 프로그램에만 응답합니다. 그 사용자로 sudo 없이 실행하세요.",
   "{path} isn't a private folder.": "{path}은(는) 나만 쓰는 폴더가 아닙니다.",
   "Opened {title} in the browser": "{title}을(를) 브라우저에서 열었습니다",
   "Couldn't open the browser.": "브라우저를 열지 못했습니다.",

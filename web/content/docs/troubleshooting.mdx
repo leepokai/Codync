@@ -70,6 +70,10 @@ A bot that works in a project uses Git for its threads' copies. Without it you s
 
 On a minimal Linux system or container the host needs the system's certificates: install the `ca-certificates` package.
 
+## "This host answers only the programs its own user runs"
+
+Each user of a computer has a Codync host of their own, and it answers only the programs that user runs. Run the command as the user whose host it is, without `sudo`. Over SSH, sign in as that user. If you do, and you come through an SSH tunnel to a Mac, turn Tailscale SSH off there and use macOS's own SSH server. See [SSH computers in the desktop app](/docs/remote-access#ssh-computers-in-the-desktop-app).
+
 ## Remote screen or computer use doesn't work
 
 - **"Codync Screen is not running"** in the desktop app: on that computer, open Codync → **Settings → Computer access** and set it up again. See [Set up computer access](/docs/computer-use#set-up-computer-access).

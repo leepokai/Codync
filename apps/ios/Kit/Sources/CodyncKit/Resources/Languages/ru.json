@@ -1714,6 +1714,7 @@
   "Couldn't restore drafts: {error}": "Не удалось восстановить черновики: {error}",
   "The Codync host isn't set up on this computer yet.": "Хост Codync на этом компьютере ещё не настроен.",
   "The Codync host on this port isn't yours: it refuses your token ({path}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "Хост Codync на этом порту не ваш: он отклоняет ваш токен ({path}), значит, принадлежит другому пользователю или другой установке. Запустите свой на свободном порту командой `codync-host install --port <port>`, затем выполните `codync-host tui --port <port>`.",
+  "This host answers only the programs its own user runs. Run this as that user, without sudo.": "Этот хост отвечает только программам, которые запускает его собственный пользователь. Выполните это от имени этого пользователя, без sudo.",
   "{path} isn't a private folder.": "Папка {path} доступна не только вам.",
   "Opened {title} in the browser": "Открыто в браузере: {title}",
   "Couldn't open the browser.": "Не удалось открыть браузер.",

@@ -137,6 +137,25 @@ pub fn data_dir() -> PathBuf {
     std::env::temp_dir().join(format!("codync-unit-{}", std::process::id()))
 }
 
+/// The data folder, made when it isn't there yet, and its user's alone: it holds their chats and the local API's token.
+pub fn make_data_dir() -> std::io::Result<PathBuf> {
+    let dir = data_dir();
+    std::fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        const OTHERS: u32 = 0o077;
+        let mode = dir.metadata()?.permissions().mode();
+        // A disk that keeps no permissions refuses; the host runs there all the same.
+        if mode & OTHERS != 0
+            && let Err(e) = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode & !OTHERS))
+        {
+            tracing::warn!(error = format!("{e:#}"), "couldn't keep the data folder to its user");
+        }
+    }
+    Ok(dir)
+}
+
 fn create_parent(file: &Path) -> Result<()> {
     if let Some(parent) = file.parent() {
         std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
@@ -433,6 +452,18 @@ mod tests {
         );
         q.cloud = Some("https://cloud.example");
         assert!(pairing_url(&q).ends_with("&cloud=https%3A%2F%2Fcloud.example"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_data_folder_is_its_users_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = || data_dir().metadata().expect("the folder").permissions().mode() & 0o777;
+        make_data_dir().expect("made");
+        assert_eq!(mode(), 0o700, "a new one");
+        std::fs::set_permissions(data_dir(), std::fs::Permissions::from_mode(0o755)).expect("its own folder");
+        make_data_dir().expect("there already");
+        assert_eq!(mode(), 0o700, "one that was there");
     }
 
     #[test]

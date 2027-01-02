@@ -1,13 +1,14 @@
 //! What the other computers in a network offered when they last said, kept so that this host lists the bots of one that is
 //! away also after a restart of its own ([groups across computers](../../../docs/features/groups-across-computers.md)).
 //! Each network has a row of its own in the store and not a field in the saved networks: an offer that can't be read
-//! never costs those. What is kept of a computer goes as it leaves the network or the user's account.
+//! never costs those. Only what the user's own computers offer is kept, so it goes as one leaves the network or the
+//! account.
 
 use super::{Slot, saved};
 use crate::LockExt;
 use crate::analytics::{self, NetworkStage};
 use crate::hub::Hub;
-use crate::remote::own_computers;
+use crate::remote::{own_computers, owner};
 use anyhow::Result;
 use codync_network::{Peer, PeerOffer};
 use std::collections::HashSet;
@@ -22,7 +23,12 @@ fn kept(hub: &Hub, network: &str) -> Vec<PeerOffer> {
     hub.store.kv_get_json(&row(network)).unwrap_or_default()
 }
 
-fn save(hub: &Hub, network: &str, offers: &[PeerOffer]) {
+/// Keeps those of `offers` that the user's own computers made. In no account none is the user's own, and each member
+/// of the network counts.
+fn save(hub: &Hub, network: &str, mut offers: Vec<PeerOffer>) {
+    if owner::owner(&hub.store).is_some() {
+        offers.retain(|offer| own_computers::is_listed(hub, &offer.id.to_string()));
+    }
     if kept(hub, network) == offers {
         return;
     }
@@ -34,29 +40,23 @@ fn save(hub: &Hub, network: &str, offers: &[PeerOffer]) {
 
 /// Gives the node of `slot`, which just started, what was kept.
 pub fn restore(hub: &Hub, slot: &Slot) {
-    let _one = hub.network.keeping_offers.locked();
     slot.node.set_peer_offers(kept(hub, &slot.id));
 }
 
-/// Keeps what `slot`'s node knows, for the next start; a computer that left the network goes.
+/// Keeps what `slot`'s node knows, for the next start.
 pub fn keep(hub: &Hub, slot: &Slot) {
     let _one = hub.network.keeping_offers.locked();
-    save(hub, &slot.id, &slot.node.peer_offers());
+    save(hub, &slot.id, slot.node.peer_offers());
 }
 
-/// The computers with `keys` left the user's account: nothing is kept of them, in any network. One that answers is a
-/// member of the network all the same, listed with what it offers.
-pub fn forget(hub: &Hub, keys: &[String]) {
+/// Other computers are the user's own now: what is kept follows, also in a network that isn't up. A member that left the
+/// account stays listed with its bots until the next start, as any other member is.
+pub fn own_changed(hub: &Hub) {
     let _one = hub.network.keeping_offers.locked();
     let slots = hub.network.slots();
     for network in saved::load(&hub.store) {
         let node = slots.iter().find(|slot| slot.id == network.id).map(|slot| &slot.node);
-        let mut offers = node.map_or_else(|| kept(hub, &network.id), |node| node.peer_offers());
-        offers.retain(|offer| !keys.contains(&offer.id.to_string()));
-        save(hub, &network.id, &offers);
-        if let Some(node) = node {
-            node.set_peer_offers(offers);
-        }
+        save(hub, &network.id, node.map_or_else(|| kept(hub, &network.id), |node| node.peer_offers()));
     }
 }
 
@@ -89,32 +89,43 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    /// A host in the network `home` with the laptop, which offers Lead, is in the same account and is off.
+    /// A host in the network `home` with the laptop, which offers Lead and is in the same account.
     struct Home {
         hub: Arc<Hub>,
-        /// The laptop's key.
-        laptop: String,
+        laptop: Node,
         root: PathBuf,
     }
 
     impl Home {
-        /// The host started again after the laptop went off.
-        async fn restarted() -> Self {
+        async fn new() -> Self {
             let root = std::env::temp_dir().join(format!("codync-offers-{}", uuid::Uuid::new_v4()));
             let laptop = Node::start(&root.join("laptop"), &Connector::Private).await.unwrap().0;
-            let home = Self { hub: hub(), laptop: laptop.id().to_string(), root };
+            let home = Self { hub: hub(), laptop, root };
             let network = saved::Saved::new("home".into(), "home".into(), Connector::Private);
             saved::save(&home.hub.store, &[network]).unwrap();
-            own_computers::have_for_test(&home.hub, &[&home.laptop]);
+            home.own(true);
             home.start().await;
             let lead = Agent { id: "lead".into(), name: "Lead".into(), about: String::new(), kind: AgentKind::Codync };
-            laptop.set_agents([(lead, Reach::App)]);
-            laptop.join(&home.node().invite().unwrap(), "laptop").await.unwrap();
+            home.laptop.set_agents([(lead, Reach::App)]);
+            home.laptop.join(&home.slot().node.invite().unwrap(), "laptop").await.unwrap();
             home.until(|| !home.kept().is_empty()).await;
-            laptop.shutdown().await;
+            home
+        }
+
+        /// The host started again after the laptop went off.
+        async fn restarted() -> Self {
+            let home = Self::new().await;
+            home.laptop.shutdown().await;
             home.stop().await;
             home.start().await;
             home
+        }
+
+        /// Whether the laptop is in the account, which has another computer too.
+        fn own(&self, laptop: bool) {
+            let laptop = laptop.then(|| self.laptop.id().to_string());
+            let keys: Vec<&str> = laptop.as_deref().into_iter().chain(["another"]).collect();
+            own_computers::have_for_test(&self.hub, &keys);
         }
 
         /// As `network::start` has it, in a folder of the test's.
@@ -135,19 +146,20 @@ mod tests {
             }
         }
 
-        fn node(&self) -> Arc<Node> {
-            self.hub.network.slots()[0].node.clone()
+        fn slot(&self) -> Slot {
+            self.hub.network.slots().remove(0)
         }
 
-        fn kept(&self) -> Vec<PeerOffer> {
-            kept(&self.hub, "home")
+        fn kept(&self) -> Vec<String> {
+            names(kept(&self.hub, "home").into_iter().flat_map(|offer| offer.agents))
         }
 
-        /// What the laptop is listed with.
+        /// What the laptop is listed with, which is away.
         fn listed(&self) -> Vec<String> {
-            let laptop = self.node().directory().into_iter().find(|peer| !peer.me).expect("the laptop is a member");
+            let laptop =
+                self.slot().node.directory().into_iter().find(|peer| !peer.me).expect("the laptop is a member");
             assert!(!laptop.online);
-            laptop.agents.into_iter().map(|agent| agent.name).collect()
+            names(laptop.agents)
         }
 
         async fn until(&self, done: impl Fn() -> bool) {
@@ -161,31 +173,62 @@ mod tests {
         }
 
         async fn ends(self) {
+            self.laptop.shutdown().await;
             self.stop().await;
             let _ = std::fs::remove_dir_all(&self.root);
         }
     }
 
-    #[tokio::test]
-    async fn a_computer_that_leaves_the_account_is_forgotten_also_where_its_network_is_not_up() {
-        let home = Home::restarted().await;
-        assert_eq!(home.listed(), ["Lead"]);
-        own_computers::have_for_test(&home.hub, &[]);
-        assert_eq!((home.listed(), home.kept()), (vec![], vec![]));
-        home.ends().await;
+    fn names(agents: impl IntoIterator<Item = Agent>) -> Vec<String> {
+        agents.into_iter().map(|agent| agent.name).collect()
+    }
 
+    const NONE: [&str; 0] = [];
+
+    #[tokio::test]
+    async fn a_computer_that_left_the_account_is_not_kept_again_while_it_is_in_the_network() {
+        let home = Home::new().await;
+        home.own(false);
+        assert_eq!(home.kept(), NONE);
+        // As it does after every change of the node, which still hears from the laptop.
+        keep(&home.hub, &home.slot());
+        assert_eq!(home.kept(), NONE);
+        home.own(true);
+        assert_eq!(home.kept(), ["Lead"], "it is back in the account");
+        owner::remember(&home.hub, None).unwrap();
+        keep(&home.hub, &home.slot());
+        assert_eq!(home.kept(), ["Lead"], "in no account each member counts");
+        home.ends().await;
+    }
+
+    #[tokio::test]
+    async fn a_computer_that_leaves_the_account_while_it_is_away_is_forgotten_at_the_next_start() {
+        let home = Home::restarted().await;
+        home.own(false);
+        assert_eq!(home.kept(), NONE);
+        assert_eq!(home.listed(), ["Lead"], "a refusal can still say that it isn't in the account");
+        home.stop().await;
+        home.start().await;
+        assert_eq!(home.listed(), NONE);
+        home.ends().await;
+    }
+
+    #[tokio::test]
+    async fn a_network_that_is_not_up_keeps_what_the_users_own_computers_offer() {
         let home = Home::restarted().await;
         home.stop().await;
-        own_computers::have_for_test(&home.hub, &[]);
-        assert_eq!(home.kept(), []);
+        own_computers::have_for_test(&home.hub, &[&home.laptop.id().to_string()]);
+        assert_eq!(home.kept(), ["Lead"], "another computer left the account");
+        home.own(false);
+        assert_eq!(home.kept(), NONE);
         home.ends().await;
     }
 
     #[tokio::test]
     async fn a_computer_that_leaves_the_network_is_forgotten() {
         let home = Home::restarted().await;
-        assert_eq!(home.kept().len(), 1);
-        home.node().remove("laptop", false).unwrap();
+        assert_eq!(home.kept(), ["Lead"]);
+        home.slot().node.remove("laptop", false).unwrap();
         home.until(|| home.kept().is_empty()).await;
         home.ends().await;
     }
@@ -193,9 +236,9 @@ mod tests {
     #[tokio::test]
     async fn a_computer_nothing_is_known_of_is_counted_once_a_run() {
         let home = Home::restarted().await;
-        let list = || count_unknown(&home.hub, &home.node().directory());
+        let list = || count_unknown(&home.hub, &home.slot().node.directory());
         list();
-        home.node().set_peer_offers(vec![]);
+        home.slot().node.set_peer_offers(vec![]);
         list();
         list();
         let sent = analytics::tests::drained(&home.hub);

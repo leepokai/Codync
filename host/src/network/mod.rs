@@ -73,7 +73,7 @@ pub struct Network {
     unoffered: Mutex<Vec<String>>,
     /// One change to the saved networks at a time: create, join, leave, rules.
     pub(crate) changing: tokio::sync::Mutex<()>,
-    /// Held while what the other computers offer changes in a node and in the store together ([`offers`]).
+    /// Held while what is kept of the other computers' offers is worked out and saved ([`offers`]).
     keeping_offers: Mutex<()>,
     /// The user's computers of which nothing is known were counted in this run ([`offers::count_unknown`]).
     counted_unknown: AtomicBool,
@@ -435,14 +435,14 @@ fn take_in(
     node.set_network_name(Some(saved.name.clone()));
     let (id, name, connector) = (saved.id.clone(), saved.name.clone(), saved.connector.clone());
     let slot = Slot { id, name, connector, node: Arc::new(node) };
+    // Before anything finds the slot and keeps what its node knows.
+    offers::restore(hub, &slot);
     let left = {
         // In one step: an answer given before goes with what is left, one given after finds its network.
         let mut slots = hub.network.slots.locked();
         slots.push(slot.clone());
         crate::chat::team::remote::left(hub, &slot)
     };
-    // Before `watch`, which keeps what the node knows.
-    offers::restore(hub, &slot);
     tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
     tokio::spawn(count_dropped(hub.clone(), slot.node.woke()));
     publish(hub);

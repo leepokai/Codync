@@ -1,6 +1,7 @@
 package com.codync.android
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -105,6 +106,17 @@ class BotEditorTest {
         compose.setContent { Hosted { NewGroupView(listOf(fixture() to store)) } }
         compose.onNodeWithText("No bots yet. Create a bot first.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Create").assertIsNotEnabled()
+    }
+
+    @Test fun aGroupOnAnotherComputerIsShownByItsOwnIcon() {
+        val owner = GroupOwner("laptop", "here", "g1")
+        var group by mutableStateOf(Bot("group", "Launch", kind = "group", members = listOf("scout"), ownedBy = owner))
+        compose.setContent { Hosted { GroupElsewhere(fixture().copy(bots = listOf(Bot("scout", "Scout"), group)), group, owner, store) } }
+        // Down the middle of the page, where the faces are.
+        fun red() = compose.onRoot().pictureOrNull()?.let { page -> (0 until page.height).any { page.getPixel(page.width / 2, it) == Color.RED } }
+        compose.waitUntil(10_000) { red() == false }
+        group = group.copy(customIcon = CustomIcon(redIcon(8, 8)))
+        compose.waitUntil(10_000) { red() == true }
     }
 
     @Test fun workspaceUsesAMenuWhileNotificationsAndPluginsUseRealSwitches() {

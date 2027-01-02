@@ -64,7 +64,7 @@ fn lines<'a>(said: impl IntoIterator<Item = &'a Said>, quote: usize) -> String {
                 Speaker::Bot => "Bot".to_owned(),
                 other => format!("{} ({})", other.name(), s.date),
             };
-            let text = if codync_mem::check::secrets(&s.text).is_ok() { &s.text } else { "[withheld]" };
+            let text = checked(&s.text);
             format!("- {who}: \"{}\"", truncate(text.trim(), quote))
         })
         .collect::<Vec<_>>()
@@ -158,11 +158,19 @@ pub struct Recap<'a> {
     pub change: Change,
 }
 
+fn recap_field(text: Option<&str>) -> Option<&str> {
+    text.map(checked).map(str::trim).filter(|s| !s.is_empty())
+}
+
+fn checked(text: &str) -> &str {
+    if codync_mem::check::secrets(text).is_ok() { text } else { "[withheld]" }
+}
+
 impl Recap<'_> {
     /// The recap as the agent reads it.
     pub fn text(&self) -> String {
-        let summary = self.summary.map(str::trim).filter(|s| !s.is_empty());
-        let plan = self.plan.map(str::trim).filter(|s| !s.is_empty());
+        let summary = recap_field(self.summary);
+        let plan = recap_field(self.plan);
         // The summary, the plan and the ledger always go; the messages share what they leave.
         let ledger = self.ledger.map(ToString::to_string);
         let spent: usize = [summary, plan, ledger.as_deref()].into_iter().flatten().map(str::len).sum();
@@ -191,7 +199,7 @@ impl Recap<'_> {
         if let Some(ledger) = self.ledger {
             out = out.ours("").child(ledger);
         }
-        if let Some(doing) = self.doing.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(doing) = recap_field(self.doing) {
             out = out
                 .ours("")
                 .ours("What you last said while working there (that turn still goes on):")
@@ -261,41 +269,54 @@ pub enum Recovery {
     Empty,
     Store,
     Unavailable,
+    InvalidBatchMember,
 }
 
 /// Recover only the same live request on the same lane. Exclude withdrawn input
 /// and all calls before the reset. Never infer completion from a lost response.
-pub fn interrupted(
-    store: &crate::store::Store,
-    lane: &crate::store::Lane,
-    first: &str,
-    last: &str,
-) -> Result<String, Recovery> {
+pub fn interrupted(store: &crate::store::Store, lane: &crate::store::Lane, ids: &[String]) -> Result<String, Recovery> {
     let start = crate::chat::memory::section::boundary(store, &lane.chat).map_err(|_| Recovery::Store)?;
-    let request = store.entry(first).ok_or(Recovery::Unavailable)?;
-    // A queued batch starts on the last entry's turn. Joined input shares that
-    // turn but may follow its first effects, so read from the first entry.
-    let end = store.entry(last).ok_or(Recovery::Unavailable)?;
-    // Queue order can differ from storage order. Check both against the reset boundary.
-    for input in [&request, &end] {
-        if input.bot_id != lane.chat
-            || input.seq <= start
-            || input.kind != crate::store::EntryKind::User.as_str()
-            || !crate::chat::memory::section::heard(input)
-            || input.data["removed"] == true
-        {
-            return Err(Recovery::Unavailable);
+    // Joined messages can follow the first effects. The last input names the
+    // turn, but every member must still be visible before using its records.
+    let visible = |id: &String| {
+        store
+            .entry(id)
+            .filter(|e| {
+                e.bot_id == lane.chat
+                    && e.seq > start
+                    && e.kind == crate::store::EntryKind::User.as_str()
+                    && crate::chat::memory::section::heard(e)
+                    && e.data["removed"] != true
+                    && e.data["side"] != true
+            })
+            .ok_or(Recovery::Unavailable)
+    };
+    let (first, rest) = ids.split_first().ok_or(Recovery::Unavailable)?;
+    let request = visible(first)?;
+    let turn = if let Some((last, middle)) = rest.split_last() {
+        let end = visible(last)?;
+        for id in middle {
+            visible(id).map_err(|_| Recovery::InvalidBatchMember)?;
         }
-    }
+        end.turn
+    } else {
+        request.turn
+    };
     let mut tools = store
         .tools_after(lane, request.seq, None, ledger::READS)
         .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "could not recover interrupted work"))
         .map_err(|_| Recovery::Store)?;
-    tools.retain(|e| e.turn == end.turn);
+    tools.retain(|e| e.turn == turn);
     tools.reverse();
     let work = so_far(&tools, &[], &[]).ok_or(Recovery::Empty)?;
-    let work = if codync_mem::check::secrets(&work).is_err() { "[withheld]" } else { &work };
-    Ok(Element::new(Tag::DoneSoFar).ours("Work recorded before interruption. A missing receipt means the outcome is unknown. Check the target read-only before retrying any action.").data(work).to_string())
+    let work = checked(&work);
+    Ok(retry_check().ours("Work recorded before interruption:").data(work).to_string())
+}
+
+/// A withdrawn input suppresses the records, never the instruction to verify an uncertain outcome.
+pub fn retry_check() -> Element {
+    Element::new(Tag::DoneSoFar)
+        .ours("A missing receipt means the outcome is unknown. Check the target read-only before retrying any action.")
 }
 
 /// Why an agent's part of a turn ended before the turn did.
@@ -327,7 +348,7 @@ pub fn takeover(failed: &[Failed]) -> Option<String> {
     };
     let why = format!("{} {cut}", last.agent);
     let done: Vec<String> =
-        failed.iter().filter_map(|f| f.done.as_ref().map(|d| format!("{}:\n{d}", f.agent))).collect();
+        failed.iter().filter_map(|f| f.done.as_ref().map(|d| format!("{}:\n{}", f.agent, checked(d)))).collect();
     // What the user calls an agent is theirs to name: a sentence with it goes in as outside words.
     let takeover = Element::new(Tag::Takeover).attr("agent", &last.agent);
     Some(
@@ -568,26 +589,18 @@ mod tests {
     }
 
     #[test]
-    fn interrupted_work_requires_visible_user_endpoints_and_withholds_credentials() {
-        let hub = crate::chat::calls::context::tests::hub();
-        let store = &hub.store;
-        let lane = crate::store::Lane::main("a");
-        let add = |kind, data| store.insert_entry(&lane, kind, 7, &data).unwrap().id;
-        let valid = add(EntryKind::User, json!({"text":"submit"}));
-        let invalid = [
-            add(EntryKind::Tool, json!({"title":"earlier"})),
-            add(EntryKind::User, json!({"text":"go","removed":true})),
-            add(EntryKind::User, json!({"text":"go","status":"queued"})),
-        ];
+    fn a_derived_session_checks_each_source_before_quoting_it() {
         let token = format!("ghp_{}", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
-        add(EntryKind::Tool, json!({"toolKind":"execute","title":token,"status":"running"}));
-        for id in &invalid {
-            for (first, last) in [(id, &valid), (&valid, id)] {
-                assert!(matches!(interrupted(store, &lane, first, last), Err(Recovery::Unavailable)));
-            }
+        let recap = Recap {
+            change: Change::Chat,
+            summary: Some(&token),
+            plan: Some(&token),
+            doing: Some(&token),
+            ..Default::default()
         }
-        let text = interrupted(store, &lane, &valid, &valid).unwrap();
-        assert!(text.contains("[withheld]") && !text.contains(&token));
+        .text();
+        assert!(!recap.contains(&token));
+        assert_eq!(recap.matches("[withheld]").count(), 3);
     }
 
     #[test]

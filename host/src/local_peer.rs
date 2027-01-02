@@ -28,6 +28,7 @@ const LOOK: Duration = Duration::from_millis(250);
 /// Whether one of this user's programs made the connection `end` took, as far as the system tells: one of the system's
 /// may call for them (an SSH server's far end). Not once it is gone, since another program may have its address by then.
 pub(crate) async fn made_by_ours(end: &Socket) -> bool {
+    // A connection that is gone has no addresses any more.
     let address = |address: io::Result<SockAddr>| address.ok().and_then(|address| address.as_socket());
     let (Some(near), Some(far)) = (address(end.local_addr()), address(end.peer_addr())) else { return false };
     let holder = Link::new(near, far).settled(LOOK).await;
@@ -103,14 +104,20 @@ fn accounts() -> Vec<u32> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions and can't fail.
     let me = unsafe { libc::geteuid() };
-    let folder = if me == 0 { crate::service::data_dir().metadata().ok() } else { None };
-    std::iter::once(me).chain(folder.map(|folder| folder.uid())).collect()
+    let folder = (me == 0).then(|| crate::service::data_dir().metadata());
+    std::iter::once(me).chain(folder.and_then(told).map(|folder| folder.uid())).collect()
 }
 
 /// Whose programs are this user's: only their own. Any user may have the system itself listen for them (`http.sys`).
 #[cfg(windows)]
 fn accounts() -> Vec<system::Sid> {
-    system::own_user().into_iter().collect()
+    told(system::own_user()).into_iter().collect()
+}
+
+/// What the system answered about this user; without it their programs are taken for another's, so the log says why.
+fn told<T>(answer: io::Result<T>) -> Option<T> {
+    let log = |e: &io::Error| tracing::warn!(error = format!("{e:#}"), "couldn't tell whose programs are this user's");
+    answer.inspect_err(log).ok()
 }
 
 #[cfg(test)]

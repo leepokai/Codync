@@ -118,10 +118,21 @@ enum Rejected {
     User,
 }
 
+impl Rejected {
+    /// Whether this host run has counted it.
+    fn reported(self) -> &'static AtomicBool {
+        static TOKEN: AtomicBool = AtomicBool::new(false);
+        static USER: AtomicBool = AtomicBool::new(false);
+        match self {
+            Self::Token => &TOKEN,
+            Self::User => &USER,
+        }
+    }
+}
+
 /// Counts it, each reason once per host run.
 fn report_rejected(hub: &Hub, reason: Rejected) {
-    static REPORTED: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
-    if !REPORTED[reason as usize].swap(true, Ordering::Relaxed) {
+    if !reason.reported().swap(true, Ordering::Relaxed) {
         let why = serde_json::Map::from_iter([("reason".to_owned(), json!(reason))]);
         crate::analytics::capture(hub, crate::analytics::Event::LocalTokenRejected, why);
     }

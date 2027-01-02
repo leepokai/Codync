@@ -195,8 +195,9 @@ data class AppState(
     /** The computer is online and its hello offered workflows. */
     internal val offersWorkflows: Boolean
         get() = workflowsSupported && hello?.get("workflows")?.jsonPrimitive?.booleanOrNull == true
-    /** The user can start a thread with a bot here (`startThread`). */
-    internal val startsThreads: Boolean get() = hello?.get("startThread")?.jsonPrimitive?.booleanOrNull == true
+    /** The user can start a thread with a bot here (`startThread`): taken to until its hello says otherwise (older hosts), so a new thread's
+     *  page is there to write on before the computer answers. */
+    internal val startsThreads: Boolean get() = hello?.let { it["startThread"]?.jsonPrimitive?.booleanOrNull == true } ?: true
     /** A thread may start here without a bot, on an agent it names (`threadsWithoutBot`). */
     internal val startsThreadsWithoutBot: Boolean get() = startsThreads && hello?.get("threadsWithoutBot")?.jsonPrimitive?.booleanOrNull == true
     /** A routine here can name the folder its runs work in (`routineFolder`). */

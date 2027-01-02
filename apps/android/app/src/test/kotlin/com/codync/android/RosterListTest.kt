@@ -6,6 +6,7 @@ import com.codync.android.core.HostRoute
 import com.codync.android.core.LinkState
 import com.codync.android.core.MergedBot
 import com.codync.android.core.NotificationDot
+import com.codync.android.core.StatusGroup
 import com.codync.android.core.WorkflowSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -54,6 +55,26 @@ class RosterListTest {
 
     @Test fun aSearchListsTheBotsItFindsAloneThePinnedOnesToo() {
         assertEquals(listOf("bot:mac/pin", "bot:linux/pin", "bot:linux/b"), keys(foundLines(listOf(mac, linux), "R")))
+    }
+
+    @Test fun aBotRenamedIntoAnOpenSearchShowsInTheListThatKeepsItsRows() {
+        val held = HeldRows<List<ListLine>> { now, held -> now.standingAs(held, ListLine::key) }
+        fun found(vararg bots: Bot) = foundLines(listOf(block("mac", *bots)), "New").let { held.inPlace(it, rowsThere(it)) }
+        assertEquals(listOf("bot:mac/a"), keys(found(Bot("a", "New plan"), Bot("b", "Old"))))
+        assertEquals(listOf("bot:mac/a", "bot:mac/b"), keys(found(Bot("a", "New plan"), Bot("b", "New name"))))
+        assertEquals("a message moves none", listOf("bot:mac/a", "bot:mac/b"), keys(found(Bot("b", "New name"), Bot("a", "New plan"))))
+    }
+
+    @Test fun aHeadingCountsTheBotsThatStandUnderItWhileTheListIsOpen() {
+        val statuses = HeldStatuses()
+        fun counts(vararg bots: Bot) = listLines(emptyList(), listOf(ListBlock("mac", bots.toList(), { MergedBot("mac", it) }, emptyList(), false, emptyList()) { bot ->
+            rosterStatus(bot)?.let { statuses.group(bot.id, it) }
+        }), headings = false, byStatus = true).filterIsInstance<ListLine.Section>().mapNotNull { (it.line as? RosterLine.Status)?.let { line -> line.group to line.count } }
+        statuses.holds = true
+        assertEquals(listOf(StatusGroup.Working to 2), counts(Bot("a", status = "working"), Bot("b", status = "working")))
+        assertEquals(listOf(StatusGroup.Working to 2), counts(Bot("a"), Bot("b", status = "working")))
+        statuses.holds = false
+        assertEquals(listOf(StatusGroup.Working to 1, StatusGroup.Rest to 1), counts(Bot("a"), Bot("b", status = "working")))
     }
 
     @Test fun aNewBotStartsOnTheFirstComputerOnlineAndAGroupChatNeedsOne() {

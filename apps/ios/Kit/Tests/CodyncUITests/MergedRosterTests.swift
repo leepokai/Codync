@@ -79,13 +79,13 @@ private func hosts(_ items: [RosterItem]) -> (ComputerID) -> [String] {
     // The user's order i1 w i2 n, shown as n | w | i1 i2; i2 dragged above i1.
     let manual = try [bot("i1"), bot("w", "working"), bot("i2"), bot("n", "needsYou")]
     let shown = [manual[3], manual[1], manual[2], manual[0]].map(\.ref)
-    let dropped = try #require(MergedRoster.dropping(manual[2].ref, in: shown, list: manual, byStatus: true))
+    let dropped = try #require(MergedRoster.dropping(manual[2].ref, in: shown, list: manual, byStatus: { $0.bot.statusGroup }))
     #expect(keys(dropped) == ["A/i2", "A/w", "A/i1", "A/n"])
     // Off, the statuses shown would become the order.
     #expect(try keys(#require(MergedRoster.dropping(manual[2].ref, in: shown, list: manual))) == ["A/n", "A/w", "A/i2", "A/i1"])
     // VoiceOver's Move up passes only its own group's bots.
-    #expect(try keys(#require(MergedRoster.moving(manual[2].ref, by: -1, in: manual, byStatus: true))) == ["A/i2", "A/w", "A/i1", "A/n"])
-    #expect(MergedRoster.moving(manual[1].ref, by: -1, in: manual, byStatus: true) == nil)
+    #expect(try keys(#require(MergedRoster.moving(manual[2].ref, by: -1, in: manual, byStatus: { $0.bot.statusGroup }))) == ["A/i2", "A/w", "A/i1", "A/n"])
+    #expect(MergedRoster.moving(manual[1].ref, by: -1, in: manual, byStatus: { $0.bot.statusGroup }) == nil)
 }
 
 /// Each host sorts its pinned bots first: a drop that left the pins' slots among the rest's would spring back.
@@ -142,4 +142,28 @@ private func hosts(_ items: [RosterItem]) -> (ComputerID) -> [String] {
     // The hosts took it: the list reads back as dropped.
     let synced = try ["A", "B"].flatMap { computer in try orders[computer, default: []].map { id in try #require(work.first { $0.ref.computerId == computer && $0.ref.botId == id }) } }
     #expect(keys(MergedRoster.merged(synced, saved: MergedRoster.saved(MergedRoster.stored(dropped, over: "")))) == keys(dropped))
+}
+
+/// The open list: a bot that finished since stands under its old heading, which counts it, and moves among the rows there.
+@Test func aBotWhoseStatusChangedStaysWithTheRowsOfItsHeading() throws {
+    func bot(_ id: String, _ status: String = "idle") throws -> RosterItem {
+        let bot = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"\#(id)","status":"\#(status)"}"#.utf8))
+        return RosterItem(ref: BotReference(accountId: nil, computerId: "A", botId: id), bot: bot, computer: Computer(id: "A", name: "A", signKey: "test"))
+    }
+    func headings(_ items: [RosterItem], _ held: HeldStatuses) -> [String] {
+        RosterSection.lines(items, folded: [], byStatus: held.group(of:)) { $0.bot }.compactMap {
+            if case let .status(group, count) = $0 { "\(group) \(count)" } else { nil }
+        }
+    }
+    var held = HeldStatuses()
+    try held.hold([bot("a", "working"), bot("b", "working"), bot("c")])
+    let now = try [bot("a"), bot("b", "working"), bot("c")]
+    #expect(headings(now, held) == ["working 2", "rest 1"])
+    #expect(try keys(#require(MergedRoster.moving(now[0].ref, by: 1, in: now, byStatus: held.group(of:)))) == ["A/b", "A/a", "A/c"])
+    #expect(try keys(#require(MergedRoster.dropping(now[0].ref, in: [now[1].ref, now[0].ref, now[2].ref], list: now, byStatus: held.group(of:)))) == ["A/b", "A/a", "A/c"])
+    // Held again after that move, it still stands there; a bot that came takes the group of its status.
+    try held.hold(now + [bot("d", "working")])
+    #expect(try headings(now + [bot("d", "working")], held) == ["working 3", "rest 1"])
+    held.release()
+    #expect(headings(now, held) == ["working 1", "rest 2"])
 }

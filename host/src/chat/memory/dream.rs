@@ -16,8 +16,7 @@ use tokio::time::Instant;
 
 /// Quiet time after the last turn before a run, unless the bot sets its own (`dreamIdleMinutes`).
 pub const IDLE_MINUTES: u32 = 20;
-/// User messages that start a run without waiting, and the most one run reads, unless the bot sets its own
-/// (`dreamBatch`).
+/// The most user messages one run reads, unless the bot sets its own (`dreamBatch`).
 pub const BATCH: u32 = 15;
 const MESSAGE_CHARS: usize = 4_000;
 /// How often an idle bot checks whether its daily time review is due.
@@ -29,7 +28,7 @@ const NEVER: Duration = Duration::from_hours(24 * 365);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Pace {
     idle: Duration,
-    /// User messages that start a run without waiting, and the most one run reads.
+    /// The most user messages one run reads.
     batch: usize,
 }
 
@@ -154,13 +153,10 @@ fn bookmark(store: &Store, bot: &str) -> i64 {
     store.kv_get(&bookmark_key(bot)).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
-/// Starts the bot's dreamer. It runs once the bot has been quiet for its [`Pace`]'s idle time after the user's
-/// turns, or right away when a batch of them is waiting, once a day for the time review, and when a MEMORY.md it
-/// sees changed since the last run put it in order (one a run changed but left nearly full or with lines under no heading, until a run changes nothing). A run that failed for want of a sign-in
-/// or an installed agent isn't retried until the bot finishes a turn again, which shows its agent works. On a test's
-/// host ([`Hub::built_in_schedules`]) time alone starts none, not even a retry: only a batch or a
-/// [`DreamEvent::Flush`] does. It also names an unnamed bot. It stops when the bot actor drops the sender; what it
-/// hasn't read waits for the next one.
+/// Starts the bot's dreamer. A turn resets the quiet time even when a full batch is waiting. Once quiet, the
+/// dreamer reads the backlog in batches, puts changed memory in order and does its daily time review. A failed
+/// sign-in or a missing agent waits for a successful turn. On a test host without [`Hub::built_in_schedules`],
+/// only [`DreamEvent::Flush`] starts a run. Dropping the sender leaves unread messages for the next actor.
 pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<DreamEvent> {
     let (tx, mut rx) = mpsc::unbounded_channel::<DreamEvent>();
     tokio::spawn(async move {
@@ -171,9 +167,6 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
             let after = Instant::now() + if by_clock { pace.idle } else { NEVER };
             retry_at.map_or(after, |at| at.max(after))
         };
-        // A failed run holds batches back until the clock's retry goes through; where no clock retries it, only until
-        // its retry time.
-        let held = |retry_at: Option<Instant>| retry_at.is_some_and(|at| by_clock || at > Instant::now());
         let idle = tokio::time::sleep_until(quiet_until(pace, None));
         tokio::pin!(idle);
         let mut failures = failure(&hub.store, &bot_id).map_or(0, |f| f.failures);
@@ -184,7 +177,9 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
             let due = !parked
                 && dreams(&hub.store, &bot_id)
                 && (waiting > 0 || review_due(&hub.store, &bot_id) || tidy_due(&hub.store, &bot_id));
-            let run = tokio::select! {
+            tokio::select! {
+                // A turn queued at the deadline (or between two batches) wins over the clock.
+                biased;
                 event = rx.recv() => match event {
                     None => break,
                     Some(DreamEvent::Turn(turn)) => {
@@ -195,29 +190,31 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
                         pace = Pace::read(&hub.store, &bot_id);
                         waiting += 1;
                         idle.as_mut().reset(quiet_until(pace, retry_at));
-                        waiting >= pace.batch && !held(retry_at) && dreams(&hub.store, &bot_id)
+                        continue;
                     }
                     Some(DreamEvent::Recount) => {
                         waiting = self::waiting(&hub.store, &bot_id, pace);
                         idle.as_mut().reset(quiet_until(pace, retry_at));
-                        false
+                        continue;
                     }
                     Some(DreamEvent::Flush) => {
                         // Recount: what waits may not have come as a turn (a call's spoken lines, a stopped turn).
                         waiting = self::waiting(&hub.store, &bot_id, pace);
                         idle.as_mut().reset(retry_at.unwrap_or_else(Instant::now));
-                        false
+                        continue;
                     }
                 },
-                () = &mut idle, if due => true,
-                () = tokio::time::sleep(REVIEW_CHECK), if by_clock && !due => false,
-            };
-            if !run {
+                () = &mut idle, if due => {},
+                () = tokio::time::sleep(REVIEW_CHECK), if by_clock && !due => continue,
+            }
+            // Turn events arrive at the end of a reply. A long reply can outlive the previous deadline.
+            if hub.runtime(&bot_id).turn_runs() {
+                idle.as_mut().reset(quiet_until(pace, retry_at));
                 continue;
             }
             let started = Instant::now();
             let mut report = serde_json::json!({});
-            let result = self::run(&hub, &bot_id, pace, &mut report).await;
+            let result = self::run(&hub, &bot_id, pace, &rx, &mut report).await;
             reported(&hub, &bot_id, report, started, result.as_ref().err());
             let next = match result {
                 Ok(Ran::Done { more }) => {
@@ -385,7 +382,13 @@ fn waited(hub: &Hub, report: &mut serde_json::Value, waits: Waits) -> Ran {
 }
 
 /// One run. `report` gets what analytics hears of it (`dream_ran`): its outcome and counts, never what it read.
-async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::Value) -> Result<Ran> {
+async fn run(
+    hub: &Arc<Hub>,
+    bot_id: &str,
+    pace: Pace,
+    events: &mpsc::UnboundedReceiver<DreamEvent>,
+    report: &mut serde_json::Value,
+) -> Result<Ran> {
     let Some(cfg) = dreaming_config(&hub.store, bot_id)? else {
         report["outcome"] = "skipped".into();
         return Ok(Ran::Done { more: false });
@@ -421,6 +424,11 @@ async fn run(hub: &Arc<Hub>, bot_id: &str, pace: Pace, report: &mut serde_json::
 
     let (h, c) = (hub.clone(), cfg.clone());
     tokio::task::spawn_blocking(move || super::files::scan(&h, &c)).await?;
+    // A turn may have started or finished while we waited for shared memory or scanned the files.
+    if !events.is_empty() || hub.runtime(bot_id).turn_runs() {
+        report["outcome"] = "skipped".into();
+        return Ok(Ran::Later);
+    }
     let mut snapshot = hub.store.memory_read(|c| dream::snapshot(c, bot_id, shared, &today))?;
     snapshot.person = super::person(&cfg);
     let (system, mut material) = dream::prompt(&snapshot, &messages);
@@ -859,10 +867,35 @@ mod tests {
         }
     }
 
-    /// The host's own clock tries a failed run again. A test's host leaves it off, so there the first batch past the
-    /// retry time does.
     #[tokio::test(start_paused = true)]
-    async fn a_batch_tries_a_failed_run_again_where_the_clock_doesnt() {
+    async fn a_full_batch_waits_for_quiet_even_across_a_long_reply_then_drains() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::hub::BotStatus;
+        let hub = hub();
+        hub.run_built_in_schedules();
+        hub.store.save_bot(&bot("b", "Ann", "/work")).expect("saved");
+        let dreamer = super::spawn_dreamer(hub.clone(), "b".into());
+        let mut last = 0;
+        for turn in 1..=18 {
+            // Short messages let a run advance its bookmark synchronously without a real agent.
+            let entry = hub.add_entry(&crate::store::Lane::main("b"), EntryKind::User, turn, &json!({"text": "ok"}));
+            last = entry.expect("said").seq;
+            let turn = crate::chat::naming::Turn { user: "ok".into(), agent: "Done".into() };
+            dreamer.send(super::DreamEvent::Turn(turn)).expect("turn");
+            tokio::time::sleep(Duration::from_mins(2)).await;
+            assert_eq!(super::bookmark(&hub.store, "b"), 0, "still chatting");
+        }
+        hub.set_runtime("b", |r| r.status = BotStatus::Working);
+        tokio::time::sleep(Duration::from_mins(20)).await;
+        assert_eq!(super::bookmark(&hub.store, "b"), 0, "still answering");
+        hub.set_runtime("b", |r| r.status = BotStatus::Idle);
+        tokio::time::sleep(Duration::from_mins(20)).await;
+        assert_eq!(super::bookmark(&hub.store, "b"), last, "both batches drained");
+    }
+
+    /// The host's own clock tries a failed run again. Without that clock an explicit flush can still retry it.
+    #[tokio::test(start_paused = true)]
+    async fn retry_waits_for_backoff_and_a_clock_or_flush() {
         use super::{DreamEvent, bookmark, failure};
         use crate::chat::calls::context::tests::{bot, hub};
         for by_clock in [true, false] {
@@ -883,15 +916,17 @@ mod tests {
                 assert!(dreamer.send(DreamEvent::Turn(turn)).is_ok());
                 tokio::time::sleep(Duration::from_secs(1)).await;
             };
-            turn().await;
+            dreamer.send(DreamEvent::Flush).expect("flush");
+            tokio::time::sleep(Duration::from_secs(1)).await;
             assert_eq!(failure(&hub.store, "b").expect("the run failed").failures, 1);
             sql("DROP TRIGGER stuck");
             turn().await;
             assert_eq!(bookmark(&hub.store, "b"), 0, "it waits for the retry time");
             tokio::time::sleep(Duration::from_hours(48)).await;
             assert_eq!(bookmark(&hub.store, "b"), if by_clock { said } else { 0 }, "time alone");
-            turn().await;
-            assert_eq!(bookmark(&hub.store, "b"), said, "a batch past the retry time");
+            dreamer.send(DreamEvent::Flush).expect("flush");
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(bookmark(&hub.store, "b"), said, "a flush past the retry time");
             assert!(failure(&hub.store, "b").is_none());
         }
     }
@@ -924,7 +959,8 @@ mod tests {
         let said = json!({"text": "Please always explain things to me concisely in Traditional Chinese."});
         hub.add_entry(&crate::store::Lane::main("b"), EntryKind::User, 1, &said).expect("said");
         let mut report = json!({});
-        let ran = super::run(&hub, "b", super::Pace::of(Some(&cfg)), &mut report).await;
+        let (_tx, events) = tokio::sync::mpsc::unbounded_channel();
+        let ran = super::run(&hub, "b", super::Pace::of(Some(&cfg)), &events, &mut report).await;
         assert!(ran.is_ok(), "{:#}", ran.err().map(|e| format!("{e:#}")).unwrap_or_default());
         assert_eq!(report["outcome"], "waited", "{report}");
         assert!(

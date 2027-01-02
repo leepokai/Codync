@@ -394,8 +394,7 @@ pub struct BotConfig {
     /// `None`: the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dream_idle_minutes: Option<u32>,
-    /// The user's messages that start a dreaming run without waiting for quiet, and the most one run reads;
-    /// `None`: the default.
+    /// The most user messages one dreaming run reads; `None`: the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dream_batch: Option<u32>,
     /// When Codync summarizes the bot's chat ahead of time (see `agent::bot::compaction`); only for an agent it can

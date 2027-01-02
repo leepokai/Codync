@@ -215,10 +215,10 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   lines that fails the checks. Host writes (`edit_memory`, dreaming, the moves below) are compare-and-swap on the
   content's hash, one at a time with the scans, through a temporary file renamed over it. Each fact of `MEMORY.md`
   keeps who wrote it, when, and the message it was learned from (`memory_facts`).
-- **Dreaming** (`chat/memory/dream.rs`). After 20 idle minutes or 15 user messages (a bot's own `dreamIdleMinutes`
-  and `dreamBatch` override them, clamped to 1–1,440 minutes and 1–100 messages; a run reads at most three entries
-  per message of its batch), sooner on a new session or
-  compaction, and once a day for the time review, which rewrites a dated line whose date has passed, once), it
+- **Dreaming** (`chat/memory/dream.rs`). After 20 idle minutes it reads up to 15 user messages at a time. A bot's
+  `dreamIdleMinutes` and `dreamBatch` override these, clamped to 1–1,440 minutes and 1–100 messages; a run reads
+  at most three entries per message of its batch. A new session or compaction can ask for a run sooner. Once a
+  day the time review rewrites a dated line whose date has passed. Each run
   reads the bot's chat since its bookmark on the bot's own harness (Claude: Haiku, no tools, none of the user's
   settings but the `env` of the login's `settings.json`, where a gateway's address and token may be; behind a
   gateway (`ANTHROPIC_BASE_URL` in that env or the launch env, not Codync's own keeper), which may serve no Haiku,

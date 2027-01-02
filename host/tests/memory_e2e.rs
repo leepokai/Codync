@@ -166,6 +166,23 @@ async fn wait(host: &Host, bot: &str, matches: impl Fn(&Value) -> bool) -> Value
 }
 
 #[tokio::test]
+async fn fifteen_messages_do_not_start_a_background_agent_mid_chat() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Dreamer", "memory_agent.py", "").await;
+    let log = host.home.join("background/dreams.log");
+    for turn in 1..=18 {
+        host.reply(&bot, &format!("Please always explain things to me concisely in Traditional Chinese. Part {turn}."))
+            .await;
+        assert!(!log.exists(), "a dream ran during turn {turn}");
+    }
+    host.call("newSession", json!({"botId": bot})).await;
+    common::eventually("the new session flushes both batches", Duration::from_secs(30), async || {
+        std::fs::read_to_string(&log).unwrap_or_default().lines().filter(|line| *line == "dream").count() == 2
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn dreaming_keeps_only_what_the_user_typed() {
     let host = Host::start().await;
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/memory_agent.py");

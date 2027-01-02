@@ -28,15 +28,16 @@ Three answers are neither yes nor no:
 ## What follows
 
 - Run `codync-host` as the user whose host it is, without `sudo`. On macOS root's calls read as another user's, and so do those through an SSH server that root runs itself (Tailscale's). macOS's own and OpenSSH on Linux connect as the user who signed in.
-- Over SSH, sign in as the host's user. Another account's calls are refused, with the right token too, except where they read as the system's (above).
+- Over SSH, sign in as the host's user. Another user's calls are refused, with the right token too, except where they read as the system's (above).
+- Keep a call's connection open both ways until the answer is there. One whose sending half is closed before that (`shutdown(SHUT_WR)`) gets none: the HTTP server takes it for a caller that hung up.
 
 ## The data folder
 
-On macOS and Linux it is its user's alone (mode 0700). `service::make_data_dir` makes it so, and again at each start of the host, since it holds the chats and the token. So a program of another user, such as a web server with an account of its own, can't read a bot's folder in there either: what it serves belongs in a project folder. On Windows the data folder lies in the user's profile, which the system keeps to its user.
+On macOS and Linux it is its user's alone (mode 0700). `service::make_data_dir` makes it so, and again at each start of the host, since it holds the chats and the token. So a program of another user, such as a web server that runs as a user of its own, can't read a bot's folder or a thread's worktree in there either: what it serves belongs in a project folder outside it. On Windows the data folder lies in the user's profile, which the system keeps to its user.
 
 ## Tests
 
 - `host/tests/other_user_e2e.rs` walks it with a second account on Linux and macOS: it runs the caller as `nobody` through `sudo`, which asks for no password on CI's runners, and is skipped where it does. CI runs it on macOS for a release only ([why](../../guides/test-stack/ci-jobs.md#macos-only-on-release-pull-requests)).
 - The unit tests in `local_peer.rs` stand in another user's id for the second account, on all three systems.
 
-No test walks Windows with a second account or over SSH: both were tried by hand, on Windows Server 2022 and 2025.
+No test walks Windows with a second account or over SSH: both were tried by hand, on Windows 11 and on Windows Server 2022 and 2025.

@@ -4,13 +4,13 @@ import UIKit.UIGestureRecognizerSubclass
 
 /// When the app was last touched, anywhere in it. `.recordsTouches()` on the app's root puts one recognizer on its
 /// window: it sees every touch there (sheets and full-screen layers included) and never takes one from the views under it.
-@MainActor public enum Touches {
+@MainActor enum Touches {
     private(set) static var last = Date.now
 
     static func touched() { last = .now }
 
     /// Returns once nobody has touched the app for `seconds` from now on; false when the wait is called off.
-    public static func rested(for seconds: TimeInterval) async -> Bool {
+    static func rested(for seconds: TimeInterval) async -> Bool {
         let start = Date.now
         while true {
             let left = max(start, last).addingTimeInterval(seconds).timeIntervalSinceNow

@@ -42,8 +42,9 @@ the model picked. It is kept for each account once the computer took the thread 
 - Without a bot the agent, login, model and mode are the computer's to remember: `lastPlainThread`
   ([the last choice](../../features/work.md#threads-without-a-bot)).
 - **With words in the box it stays with whom it showed** as they were typed, also when that computer goes away, and with
-  what was picked for it (`newThread`) until it is sent or left without a word, with the app closed too. Picking a bot on
-  another computer takes the words along; what was written for that computer waits on this one.
+  what was picked for it (`newThread`; without a bot the agent, login, model and mode too) until it is sent or left
+  without a word, with the app closed too. Picking a bot on another computer takes the words along; what was written for
+  that computer waits on this one.
 
 ## What it sends
 

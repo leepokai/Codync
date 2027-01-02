@@ -17,9 +17,8 @@ public struct NewThreadView: View {
     /// The box takes the keyboard, once.
     @Binding var typing: Bool
     @Environment(AccountStore.self) private var accounts
-    /// Without a bot, what it runs on, and the mode the last one started in while on its agent (nil: the agent's Auto mode).
-    @State private var agent = ThreadPick(login: AgentLogin(backend: ""), model: ThreadSetup.Model(id: nil))
-    @State private var approval: ThreadSetup.Approval?
+    /// What the last thread without a bot on `plain` ran on, once the computer said.
+    @State private var lastPlain: ThreadSetup?
     @State private var error: String?
     /// The thread is on its way: it goes as it was sent, so its choices can't change.
     @State private var sending = false
@@ -56,6 +55,12 @@ public struct NewThreadView: View {
     private var bot: RosterItem? { choice.flatMap { choice in bots.first { choice.isWith($0.ref) } } }
     /// `box` for a thread without a bot.
     private var plain: BotStore? { choice?.botId == nil ? box : nil }
+    /// Without a bot, what it runs on and its mode.
+    private var agent: ThreadPick {
+        let first = Self.defaultAgent(on: plain)
+        return choice?.plainPick(last: lastPlain, first: first) ?? first
+    }
+    private var approval: ThreadSetup.Approval? { choice?.plainApproval(last: lastPlain) }
 
     public var body: some View {
         Color.clear
@@ -74,17 +79,11 @@ public struct NewThreadView: View {
             }
             // Words in the box are for whom it showed as they were typed.
             .modifier(WordsInBox(box: box, draftKey: BotStore.newThreadDraft) { if accounts.newThread == nil { accounts.newThread = choice } })
-            // Another computer, or no bot any more: its own default agent, then what the last thread without a bot there ran on
-            // (while that can still run), unless the user picked already.
-            .onChange(of: plain?.computer.id, initial: true) {
-                agent = Self.defaultAgent(on: plain)
-                approval = nil
-            }
+            // Another computer, or no bot any more, has its own.
+            .onChange(of: plain?.computer.id) { lastPlain = nil }
             .task(id: plain?.computer.id) {
-                let initial = Self.defaultAgent(on: plain)
-                guard let setup = await plain?.lastPlainThread(), let last = ThreadPick(last: setup), agent == initial else { return }
-                agent = last
-                approval = setup.approval
+                let last = await plain?.lastPlainThread()
+                if !Task.isCancelled { lastPlain = last }
             }
             .tracked(.screenViewed(.newThread))
     }
@@ -164,14 +163,13 @@ public struct NewThreadView: View {
     /// on the computer, and the mode.
     @ViewBuilder private func modelPanel(on box: BotStore) -> some View {
         if let login = botRunsOn?.login {
-            ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: botModel.id, options: botModel.options,
+            ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: model.id, options: model.options,
                        seats: box.readySeats(on: login).filter { $0.login == login })
         } else {
-            ModelPanel(backend: agent.login.backend, loginProfile: agent.login.loginProfile, model: $agent.model.id, options: $agent.model.options,
-                       mode: Binding(get: { approval?.mode ?? AgentMode.auto }, set: { approval = ThreadSetup.Approval(mode: $0) }),
+            ModelPanel(backend: agent.login.backend, loginProfile: agent.login.loginProfile, model: model.id, options: model.options,
+                       mode: Binding(get: { approval?.mode ?? AgentMode.auto }, set: { pick(agent, approval: ThreadSetup.Approval(mode: $0)) }),
                        seats: box.readySeats(on: agent.login), pickSeat: { seat in
-                           if seat.backend != agent.login.backend { approval = nil }
-                           agent = ThreadPick(login: seat, model: ThreadSetup.Model(id: nil))
+                           pick(ThreadPick(login: seat, model: ThreadSetup.Model(id: nil)), approval: seat.backend == agent.login.backend ? approval : nil)
                        })
         }
     }
@@ -181,10 +179,15 @@ public struct NewThreadView: View {
 
     /// Its model, as the panel changes it: first the model, then its settings, so the second change starts from the first one's
     /// result and not from what the panel was drawn with.
-    private var botModel: Binding<ThreadSetup.Model> {
-        Binding(get: { botRunsOn?.model ?? ThreadSetup.Model(id: nil) }, set: { model in
-            if let choice, let bot { choose(bot.bot.choosing(model, in: choice)) }
+    private var model: Binding<ThreadSetup.Model> {
+        Binding(get: { (botRunsOn ?? agent).model }, set: { model in
+            if let choice, let bot { choose(bot.bot.choosing(model, in: choice)) } else { pick(ThreadPick(login: agent.login, model: model), approval: approval) }
         })
+    }
+
+    /// Without a bot: what it runs on from here, in `approval`'s mode.
+    private func pick(_ pick: ThreadPick, approval: ThreadSetup.Approval?) {
+        if let choice { choose(choice.choosing(pick, approval: approval)) }
     }
 
     private func send(_ text: String) async {

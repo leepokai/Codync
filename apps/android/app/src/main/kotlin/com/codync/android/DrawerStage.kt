@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,9 @@ import com.codync.android.design.tr
 import com.kyant.shapes.UnevenRoundedRectangle
 import kotlin.math.roundToInt
 
+/** The drawer or another page lies over the page this is in: what comes to a chat there isn't read yet (iOS `standsAside`). */
+internal val LocalStandsAside = compositionLocalOf { false }
+
 /**
  * The [drawer] under a tab's [page], which moves aside as a whole (iOS `DrawerStage`); [panel] is its list, which TalkBack calls
  * [title] as it comes. [swipes]: whether a swipe on the page opens it. Both are placed anew at each step, not moved by a layer: a menu
@@ -64,7 +68,7 @@ import kotlin.math.roundToInt
             Box(Modifier.underPage(drawer).readOut(drawer.isOpen).semantics { paneTitle = called }) { panel() }
         }
         Box(Modifier.fillMaxSize().absoluteOffset { IntOffset(drawer.x.roundToInt(), 0) }) {
-            Box(Modifier.fillMaxSize().readOut(!drawer.isOpen)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, content = page) }
+            Box(Modifier.fillMaxSize().readOut(!drawer.isShown)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, LocalStandsAside provides drawer.isShown, content = page) }
             if (drawer.isShown) PageEdge(drawer)
         }
     }
@@ -84,7 +88,7 @@ private fun Modifier.underPage(drawer: Drawer) = layout { measurable, room ->
     }
 }
 
-/** TalkBack reads the open drawer or the page, never both. */
+/** TalkBack reads the open drawer or the page, never both, and the page only in its place: what it finds on the way is somewhere else by then. */
 private fun Modifier.readOut(heard: Boolean) = if (heard) this else clearAndSetSemantics {}
 
 /** Close to the phone's own corners. */
@@ -99,14 +103,17 @@ private val ROUND = 50.dp
     val veil = Palette.fieldStrong
     val line = Palette.border
     Box(Modifier.matchParentSize().drawWithCache {
-        val page = Path().apply { addOutline(UnevenRoundedRectangle(topStart = ROUND, bottomStart = ROUND).createOutline(size, LayoutDirection.Ltr, this@drawWithCache)) }
+        fun page(size: Size) = Path().apply { addOutline(UnevenRoundedRectangle(topStart = ROUND, bottomStart = ROUND).createOutline(size, LayoutDirection.Ltr, this@drawWithCache)) }
+        val page = page(size)
         val left = Path().apply { addRect(Rect(Offset.Zero, Size(2 * ROUND.toPx(), size.height))) }
         val corners = Path.combine(PathOperation.Difference, left, page)
         val along = Stroke(1.dp.toPx())
+        // Inside the page: of one the list has pushed off the screen, none is left at the screen's edge.
+        val inside = page(Size(size.width - along.width, size.height - along.width)).apply { translate(Offset(along.width / 2, along.width / 2)) }
         onDrawBehind {
             drawPath(corners, ground)
             drawPath(page, veil, drawer.progress)
-            drawPath(page, line, drawer.progress, along)
+            drawPath(inside, line, drawer.progress, along)
         }
     })
     // On its way back the page has its own taps again.

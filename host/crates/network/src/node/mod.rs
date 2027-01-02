@@ -9,6 +9,7 @@ mod hello;
 mod inbound;
 mod outbox;
 mod relay;
+mod sleep;
 
 use crate::guard::Guard;
 use crate::reach::{Held, Reach};
@@ -29,10 +30,13 @@ use tokio::sync::{mpsc, watch};
 
 pub use calls::{AWAY_WITHIN, Call, CallError, Calling, Frame, IncomingCall};
 pub use outbox::{LETTER_WAITS, Went};
+pub use sleep::{SILENCE, Woke};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);
 const INBOX_SIZE: usize = 256;
+/// A sender that knows this reason can keep draining unrelated letters on the same connection.
+const PAIR_BUSY: &str = "this pair of agents is at its message limit; the final reply will retry";
 /// Letters whose handoff count a reply may need, and requests an answer may come back to, newest kept.
 const HEARD_MAX: usize = 1000;
 
@@ -93,6 +97,7 @@ struct Inner {
     outbox: Mutex<Vec<outbox::Queued>>,
     /// Why a computer that answers put off the last letter it was sent ([`Node::puts_off`]).
     put_off: Mutex<HashMap<EndpointId, String>>,
+    deferred_answer: AtomicBool,
     /// How the letters that waited went, newest kept ([`outbox`]).
     went: Mutex<VecDeque<(String, Went)>>,
     inbox: mpsc::Sender<Message>,
@@ -115,6 +120,8 @@ struct Inner {
     /// Ticks when the members, their roles or names, or what the others offer or whether they
     /// answer, change.
     changed: watch::Sender<()>,
+    /// The last time it woke from sleep ([`Node::woke`]).
+    woke: watch::Sender<Option<Woke>>,
 }
 
 #[expect(clippy::disallowed_methods, reason = "the one place this crate locks, recovering a poisoned lock")]
@@ -161,6 +168,7 @@ impl Node {
             asked: Mutex::default(),
             outbox: Mutex::default(),
             put_off: Mutex::default(),
+            deferred_answer: AtomicBool::new(false),
             went: Mutex::default(),
             inbox: tx,
             conns: Mutex::default(),
@@ -172,11 +180,12 @@ impl Node {
             running: Mutex::default(),
             live_calls: Mutex::default(),
             changed: watch::Sender::new(()),
+            woke: watch::Sender::default(),
         });
         let router = Router::builder(endpoint).accept(ALPN, inbound::Handler(inner.clone())).spawn();
         endpoint::settle(&inner.endpoint, connector).await;
         inner.locate(inner.endpoint.addr())?;
-        tokio::spawn(outbox::retry_loop(Arc::downgrade(&inner), std::time::SystemTime::now));
+        tokio::spawn(outbox::retry_loop(Arc::downgrade(&inner), sleep::Clocks::now));
         tokio::spawn(endpoint::follow_addr(Arc::downgrade(&inner), inner.endpoint.watch_addr()));
         Ok((Self { inner, router }, rx))
     }
@@ -421,6 +430,12 @@ impl Node {
         self.inner.changed.subscribe()
     }
 
+    /// Changes each time this computer wakes from sleep and lets the connections it kept go, and says what that cut.
+    /// None until the first time.
+    pub fn woke(&self) -> watch::Receiver<Option<Woke>> {
+        self.inner.woke.subscribe()
+    }
+
     /// Where a bare agent name or a full `agent@computer` points: this computer first, then the
     /// directory. Refuses a name more than one computer has, naming them.
     pub fn resolve(&self, name: &str) -> Result<Address> {
@@ -555,6 +570,11 @@ impl Node {
         locked(&self.inner.put_off).get(&id).cloned()
     }
 
+    /// Whether a verified final reply waited for pair capacity since the last check.
+    pub fn take_deferred_answer(&self) -> bool {
+        self.inner.deferred_answer.swap(false, Ordering::Relaxed)
+    }
+
     /// Stops answering and closes the endpoint (leaving a network, or quitting).
     pub async fn shutdown(&self) {
         let _ = self.router.shutdown().await;
@@ -675,6 +695,39 @@ fn remember<T>(list: &mut VecDeque<T>, item: T, max: usize) {
 
 #[cfg(test)]
 mod start_tests;
+
+#[cfg(test)]
+mod reporting_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_verified_pair_deferrals_are_reported_and_each_sweep_clears_them() {
+        let dir = std::env::temp_dir().join(format!("codync-network-metrics-{}", wire::random_hex(8)));
+        let (node, _inbox) = Node::start(&dir, &Connector::Private).await.unwrap();
+        node.set_agents([testing::agent("lead")]);
+        node.set_default_access(crate::Access::Allow);
+        let peer = iroh::SecretKey::generate().public();
+        let send = |body: String| Letter::new("writer", node.resolve("lead").unwrap(), body);
+        for n in 0..5 {
+            assert!(matches!(node.inner.take(peer, send(n.to_string()).seal(wire::now_ms())).await, Response::Stored));
+        }
+        let request = wire::random_hex(12);
+        let reply = || {
+            send("done".into())
+                .reply_to(request.clone())
+                .meta(serde_json::json!({"codync":"answered"}))
+                .seal(wire::now_ms())
+        };
+        assert!(matches!(node.inner.take(peer, reply()).await, Response::Refused { .. }));
+        assert!(!node.take_deferred_answer());
+        locked(&node.inner.asked).add(&request, peer, "lead", wire::now_ms());
+        assert!(matches!(node.inner.take(peer, reply()).await, Response::Later { .. }));
+        assert!(node.take_deferred_answer());
+        assert!(!node.take_deferred_answer());
+        node.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
 
 #[cfg(test)]
 mod name_tests {

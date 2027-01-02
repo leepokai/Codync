@@ -80,7 +80,8 @@ counts as having 3 seats.
 
 ## Every bot's work
 
-The phones' **Threads** tab and the desktop's Threads page list every bot's threads
+The drawer of the phones' **Threads** tab ([the tab](../../design/ui-conventions/phone-navigation.md#threads)) and the
+desktop's Threads page list every bot's threads
 ([threads open beside the user](../../design/ui-conventions.md#threads-open-beside-the-user)). In the terminal `E` from
 the roster opens the page of every bot with a live or waiting task or a plan not started yet: a heading per bot, in the
 roster's order, over its Threads rows and its numbered Event box rows, with the keys above. `↵` on a name opens that
@@ -89,7 +90,7 @@ bot's Details. With no work anywhere it says `No work`, and an open page closes 
 **A roster row's line** is the most pressing thing (`rosterLine`, `botLine` on Android): what the chat waits for,
 **Needs you** for a task's card, what the chat does, `2 working · 3 waiting`. With none of them the desktop and the
 terminal show the last message; the phones do only after a failed turn, and say what a bot is until its first message
-([the bot list](../../design/ui-conventions/phone-navigation.md#the-bot-list)).
+([the bot list](../../design/ui-conventions/phone-bot-list.md)).
 
 **Away from the chat** a client follows `bot.outside` ([outside the chat](../work.md#outside-the-chat)), and the chat's
 own status with a host that doesn't send it: the avatar's mood and needs-you badge on every client, the desktop's
@@ -135,24 +136,17 @@ How each client opens one and what its header holds: [conversation details](../.
   `talkFiles`. Each client keeps a draft per task, apart from the chat's. The phones have no dictation there; the
   desktop has.
 - **A new thread's box on the phones** ([its page](../../design/ui-conventions/new-thread.md)) has one draft per
-  computer, whoever the thread is with; its words go along to a bot on another computer. Once the thread has come, its
-  page takes this one's place, and the next **New thread** opens empty, or with the words typed while the thread was on
-  its way. Known limits when the user goes back before that (read in the code, not tried on a phone): the thread still
-  starts once the computer has the message, and the next **New thread** can show the words just sent, so that Send would
-  start a second thread with them.
-  - **Android** empties the draft only once the thread has come, or 10 seconds after the computer took the message
-    (`THREAD_START_MILLIS`). Known limit: with words typed meanwhile it isn't emptied, and the words sent stay in front
-    of them. A page opened before that keeps the words: its box (`ThreadComposer`) reads the draft as it opens and as
-    the thread goes to another computer, and doesn't follow it otherwise, which a chat's box does.
-  - **iPhone** empties it as soon as the computer took the message, and the box follows: words typed from then on stand
-    alone. Known limit: with words typed before that it isn't emptied (`clearComposerDraft` and the box take out only
-    the very words sent), and the words sent stay in front of them, as on Android. A page left before the computer took
-    the message stops waiting for the answer, so the words stay in the draft.
+  computer, whoever the thread is with; its words go along to a bot on another computer. They leave the draft, and the
+  box, as soon as the computer took the message, also with the page left meanwhile (`AccountStore.begin` on iPhone,
+  `beginThread` on Android), so words typed from then on are the next thread's. Known limit: with words typed before
+  that nothing is taken out, and the words sent stay in front of them.
 - **A message that waits** offers **Edit**, **Send now** and **Remove**: under its bubble on the desktop, which reads
   **Queued**, and in the tray over the box on the phones, as a chat's.
 - **A thread that takes no message** has no box and one quiet line where its result has another owner: *Read only:
   another bot's request*, or *a routine's run* on a host before `hello.routineRunsTalk`; **Stop** is beside it while it
-  runs. A thread that is gone has neither.
+  runs. A thread that is gone has neither. Known limit on the phones' **Threads** tab (read in the code): one dropped on
+  another device while the tab has it stays as it was last seen, its box too, until another one is opened
+  (Android `ThreadsPlace.page`, iPhone `ThreadChatView.current`).
 
 In the terminal the box takes the keys with `i` or `↵` and gives them back with `Esc`, so the page's letters type while
 it has them; `↵` sends, `⇧↵` or `^j` starts a new line, and what waits takes the chat's `S` (now), `D` (remove) and

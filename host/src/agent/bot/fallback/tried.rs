@@ -39,13 +39,14 @@ pub(super) fn kept(store: &Store, bot: &str, entries: &[String]) -> Option<Turn>
 
 impl Turn {
     pub(super) fn recover(&self, hub: &crate::hub::Hub, lane: &crate::store::Lane) -> Option<String> {
-        if self.unsent {
+        if self.unsent || self.entries.is_empty() {
             return None;
         }
-        let result = super::carry::interrupted(&hub.store, lane, self.entries.first()?, self.entries.last()?);
+        let result = super::carry::interrupted(&hub.store, lane, &self.entries);
         let outcome = match &result {
             Ok(_) => "recovered",
             Err(super::carry::Recovery::Empty) => "empty",
+            Err(super::carry::Recovery::InvalidBatchMember) => "skipped",
             Err(_) => "failed",
         };
         let properties = serde_json::Map::from_iter([
@@ -53,7 +54,10 @@ impl Turn {
             ("reason".to_owned(), serde_json::json!(result.as_ref().err())),
         ]);
         crate::analytics::capture(hub, crate::analytics::Event::HandoffRecovery, properties);
-        result.ok()
+        match result {
+            Err(super::carry::Recovery::InvalidBatchMember) => Some(super::carry::retry_check().to_string()),
+            other => other.ok(),
+        }
     }
 }
 
@@ -109,6 +113,8 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::{EntryKind, Lane};
+    use serde_json::json;
 
     #[test]
     fn only_the_same_messages_keep_what_they_failed_on() {
@@ -120,13 +126,55 @@ mod tests {
         assert!(kept(&store, "b", &[]).is_none(), "a hidden turn");
         assert!(kept(&store, "other", &["e1".into()]).is_none(), "another bot's");
     }
-}
 
-#[cfg(test)]
-mod recovery_tests {
-    use super::*;
-    use crate::store::{EntryKind, Lane};
-    use serde_json::json;
+    #[test]
+    fn interrupted_work_requires_visible_user_endpoints_and_withholds_credentials() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let store = &hub.store;
+        let lane = Lane::main("a");
+        let add = |kind, data| store.insert_entry(&lane, kind, 7, &data).unwrap().id;
+        let valid = add(EntryKind::User, json!({"text":"submit"}));
+        let invalid = [
+            add(EntryKind::Tool, json!({"title":"earlier"})),
+            add(EntryKind::User, json!({"text":"go","removed":true})),
+            add(EntryKind::User, json!({"text":"go","status":"queued"})),
+        ];
+        let token = format!("ghp_{}", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+        add(EntryKind::Tool, json!({"toolKind":"execute","title":token,"status":"running"}));
+        let recover = |first: &str, last: &str| {
+            let turn: Turn =
+                serde_json::from_value(json!({"entries":[first,last],"tried":[],"text":"submit"})).unwrap();
+            turn.recover(&hub, &lane)
+        };
+        for id in &invalid {
+            assert!(recover(id, &valid).is_none());
+            assert!(recover(&valid, id).is_none());
+        }
+        let text = recover(&valid, &valid).unwrap();
+        assert!(text.contains("[withheld]") && !text.contains(&token));
+    }
+
+    #[test]
+    fn a_skipped_batch_reports_only_the_category_of_the_missing_context() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let lane = Lane::main("a");
+        let send = |data| hub.store.insert_entry(&lane, EntryKind::User, 1, &data).unwrap().id;
+        let ids = [
+            send(json!({"text":"first"})),
+            send(json!({"text":"private note","status":"cancelled"})),
+            send(json!({"text":"last"})),
+        ];
+        let prior: Turn = serde_json::from_value(json!({"entries":ids,"tried":[],"text":"resume"})).unwrap();
+        let note = prior.recover(&hub, &lane).unwrap();
+        assert!(note.contains("outcome is unknown") && !note.contains("private note"));
+        let events = crate::analytics::tests::drained(&hub);
+        let event = events.iter().find(|e| e["event"] == "handoff_recovery").unwrap();
+        let fields = &event["properties"];
+        assert_eq!(fields["outcome"], "skipped");
+        assert_eq!(fields["reason"], "invalid_batch_member");
+        let payload = fields.to_string();
+        assert!(!payload.contains("private note") && !ids.iter().any(|id| payload.contains(id)));
+    }
 
     #[test]
     fn an_interrupted_action_requires_a_sent_request_in_the_same_turn_and_lane() {

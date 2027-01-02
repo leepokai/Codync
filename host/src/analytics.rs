@@ -106,6 +106,10 @@ pub enum NetworkStage {
     Send,
     /// The outcome of another computer's request didn't go back.
     Reply,
+    /// An expected final answer was queued while the pair was at its rate limit.
+    ReplyDeferred,
+    /// An older peer permanently refused a final answer at its pair limit.
+    ReplyRateLimited,
     /// A letter from another computer couldn't be taken in.
     Receive,
     /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
@@ -142,6 +146,8 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Start => "start",
         NetworkStage::Send => "send",
         NetworkStage::Reply => "reply",
+        NetworkStage::ReplyDeferred => "reply_deferred",
+        NetworkStage::ReplyRateLimited => "reply_rate_limited",
         NetworkStage::Receive => "receive",
         NetworkStage::TakenBackAnswered => "taken_back_answered",
         NetworkStage::LevelUnread => "level_unread",

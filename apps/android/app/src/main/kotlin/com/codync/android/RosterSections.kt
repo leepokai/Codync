@@ -49,10 +49,10 @@ internal fun rosterStatus(bot: Bot): StatusGroup? = if (bot.pinned || bot.sectio
  * The sorted [roster] as it shows: the pinned bots, then each section by name (its header, then its
  * bots in roster order unless it's [folded]), then bots without a section, under [RosterLine.Label]
  * when there are sections. A pinned bot shows only on top. Grouped [byStatus], the bots without a section show under a
- * heading per [StatusGroup] (empty ones left out), each group in roster order.
+ * heading per [group] (empty ones left out), each in roster order.
  */
 internal fun rosterLines(roster: List<Bot>, folded: Set<String>, order: List<String> = emptyList(), moving: Boolean = false,
-    byStatus: Boolean = false): List<RosterLine> = buildList {
+    byStatus: Boolean = false, group: (Bot) -> StatusGroup? = ::rosterStatus): List<RosterLine> = buildList {
     val (pinned, unpinned) = roster.partition { it.pinned }
     val sections = unpinned.groupBy(Bot::section)
     pinned.forEach { add(RosterLine.Row(it)) }
@@ -64,7 +64,7 @@ internal fun rosterLines(roster: List<Bot>, folded: Set<String>, order: List<Str
             if (moving) continue
             val rest = sections[null].orEmpty()
             if (!byStatus) rest.forEach { add(RosterLine.Row(it)) }
-            else for ((group, bots) in rest.groupBy(Bot::statusGroup).toSortedMap()) {
+            else for ((group, bots) in rest.groupBy { group(it) ?: it.statusGroup }.toSortedMap()) {
                 add(RosterLine.Status(group, bots.size))
                 bots.forEach { add(RosterLine.Row(it)) }
             }

@@ -119,14 +119,6 @@ struct CodyncApp: App {
 
 enum AppTab: Hashable, CaseIterable { case bots, threads, more }
 
-/// A thread a notification asked to open on the Threads tab: `botId` is the bot it is in (for a thread without a bot,
-/// the computer's hidden box), `threadId` its thread bot.
-struct ThreadDeepLink: Equatable {
-    var computerId: ComputerID
-    var botId: String
-    var threadId: String
-}
-
 /// One `AccountStore` per account context: switching accounts retires the old one so
 /// in-flight work can't land on another user's screen or storage.
 @MainActor
@@ -140,20 +132,29 @@ final class AppStore {
     private(set) var contextID: String
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
-    var tab = AppTab.bots
-    /// The bot or group being made, from the bot list.
+    var tab = AppTab.bots {
+        didSet { if tab != .bots { accounts.cancelVoiceCallRequests() } }
+    }
+
+    /// The bot list or the thread list, under the page at its left.
+    let drawer = Drawer()
+    /// A page opened from the Bots tab's chat, or from the Threads tab's thread, stands over it; set to false, it closes.
+    var chatCovered = false
+    var threadCovered = false
+    /// The new thread's box is to take the keyboard, once.
+    var typesThread = false
+    /// A keyboard is on the screen, which needs the room of what can wait.
+    var keyboardIsUp = false
+    /// The bot or group being made, from the bot list or an empty Bots tab.
     var creating: NewTarget?
     var showComputers = false
     /// The usage limits, opened by a link or a widget.
     var showUsage = false
-    /// The thread open over the Threads tab's list, and the page there that starts one.
-    var thread: ThreadTarget?
-    var newThread = false
     /// The pages open over the More tab's cards.
     var extensions: [ExtensionsPage] = []
     /// The computer the More tab shows. Nil follows the last active one.
     var extensionsComputer: ComputerID?
-    /// Counts, for each tab, the taps on it that bring its list back to its start.
+    /// Counts, for each tab, the taps on it that bring its page back to its start (the Bots tab's chat, to its newest message).
     var toStart: [AppTab: Int] = [:]
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
@@ -162,8 +163,6 @@ final class AppStore {
     var launching = false
     /// Decided now, before onboarding can finish this run (docs/features/whats-new.md).
     let whatsNew = WhatsNew(usedBefore: UserDefaults.standard.bool(forKey: "onboardingCompleted"))
-    /// A notification that should open a thread once the Threads tab has it.
-    var pendingThread: ThreadDeepLink?
 
     private init() {
         let session = AccountSession()
@@ -201,8 +200,8 @@ final class AppStore {
     /// The computer the More tab's cards and pages are about.
     var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
 
-    /// Opens what a link, an alert or a shortcut leads to, in place of the sheets over the tabs. A sheet still on its way up
-    /// arrives first: the system never draws a page pushed under it meanwhile.
+    /// Opens what a link, an alert or a shortcut leads to, in place of the sheets over the tabs and the drawer beside them. A
+    /// sheet still on its way up arrives first: the system never draws a page pushed under it meanwhile.
     private func replaceSheets(_ open: @escaping () -> Void) {
         let replace = { [self] in
             closeSheets()
@@ -217,6 +216,7 @@ final class AppStore {
         showComputers = false
         showUsage = false
         creating = nil
+        drawer.close(.left)
     }
 
     /// The sheet on its way up, over the tabs or over another one.
@@ -226,27 +226,60 @@ final class AppStore {
         return sequence(first: root, next: \.presentedViewController).first(where: \.isBeingPresented)
     }
 
-    /// Opens a bot's chat on the Bots tab.
+    /// Opens a bot's chat on the Bots tab, in place of the page that may stand over it.
     func show(_ ref: BotReference) {
         replaceSheets { [self] in
             tab = .bots
-            accounts.selection = ref
+            chatCovered = false
+            accounts.show(ref)
         }
     }
 
-    /// Opens a thread over the Threads tab's list, once its computer has it.
-    func show(_ link: ThreadDeepLink) {
+    /// Opens the chat of the bot tapped in the drawer.
+    func choose(_ ref: BotReference) {
+        drawer.close(.row)
+        show(ref)
+    }
+
+    /// Opens a thread on the Threads tab, once its computer has it.
+    func show(_ thread: ThreadReference) {
         replaceSheets { [self] in
-            accounts.selection = nil
-            pendingThread = link
             tab = .threads
+            threadCovered = false
+            accounts.show(thread)
         }
+    }
+
+    /// Opens the thread tapped in the drawer.
+    func choose(_ thread: ThreadTarget) {
+        drawer.close(.row)
+        threadCovered = false
+        accounts.show(thread)
+    }
+
+    /// Opens a new thread on the Threads tab in front, with the keyboard up where the user asked for one by name.
+    func startThread(by place: AnalyticsEvent.NewThreadPlace) {
+        Analytics.shared.capture(.newThreadOpened(place))
+        drawer.close(.new)
+        threadCovered = false
+        typesThread = place != .tab
+        accounts.startThread()
+    }
+
+    /// Opens the chat of `item`, at the card `task` waits on when it needs the user.
+    func openChat(of item: RosterItem, at task: WorkTask) {
+        if task.asksInChat { accounts.store(for: item.ref.computerId)?.requestCard(of: item.bot.id, task: task) }
+        choose(item.ref)
+    }
+
+    func openDetails(of item: RosterItem, on page: DetailsTab) {
+        accounts.store(for: item.ref.computerId)?.requestDetails(of: item.bot.id, on: page)
+        choose(item.ref)
     }
 
     /// Opens the More tab at `pages`, on one computer.
     func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
         replaceSheets { [self] in
-            accounts.selection = nil
             extensionsComputer = computerId
             extensions = pages
             tab = .more
@@ -279,14 +312,16 @@ final class AppStore {
     /// What was open, back to how the app opens: an account or computers left behind take their pages along.
     private func leavePlaces() {
         tab = .bots
+        drawer.close(.left)
+        drawer.fillsScreen = false
+        chatCovered = false
+        threadCovered = false
+        typesThread = false
         creating = nil
         showComputers = false
         showUsage = false
-        thread = nil
-        newThread = false
         extensions = []
         extensionsComputer = nil
-        pendingThread = nil
     }
 
     /// Settings → Start over: signs out of every account and forgets every computer, key and cache
@@ -546,7 +581,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             }
             guard let botId else { return }
             if let threadId {
-                AppStore.shared.show(ThreadDeepLink(computerId: computerId, botId: botId, threadId: threadId))
+                AppStore.shared.show(ThreadReference(computerId: computerId, botId: botId, name: .thread(threadId)))
             } else {
                 AppStore.shared.show(BotReference(accountId: accounts.accountId, computerId: computerId, botId: botId))
             }

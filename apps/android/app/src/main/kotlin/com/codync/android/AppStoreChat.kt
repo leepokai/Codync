@@ -9,9 +9,9 @@ import kotlinx.serialization.json.*
 
 // Conversations: opening a bot, history, sending and its retries.
 
-/** Opens a chat on this computer (the account closes any other computer's) or, with null, closes it. */
+/** Opens the chat [id] over the one that tells of it, at the message [anchor]. */
 internal fun AppStore.openExchange(id: String, anchor: String?) {
-    openBot(id)
+    openBot(id, over = true)
     mutableState.update { state -> state.copy(conversationJump = anchor?.let { id to it }) }
 }
 
@@ -26,31 +26,24 @@ internal fun AppStore.pageToExchange(botId: String, anchor: String, reveal: (Str
     }
 }
 
-fun AppStore.openBot(id: String?) {
-    if (id == null && state.value.selectedBot == null) return
-    // Leaving a chat drops the call "Talk to Codync" asked for there, waiting or not (iOS `cancelVoiceCallRequest`).
-    val leaving = id != state.value.selectedBot
-    if (leaving) callWait?.cancel()
-    // The chat left gives its extra rows back, so it pages its earlier ones again if opened later; so does one held for a thread.
-    if (leaving) {
-        val left = setOfNotNull(state.value.selectedBot, heldChat)
-        windows.keys.removeAll(left)
-        mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
-        heldChat = null
-    }
-    mutableState.update { it.copy(conversationJump = null, selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, callRequest = it.callRequest.takeUnless { leaving },
-        detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
-    if (id != null) { opened(this); acknowledgeVisible() }
-    // The open chat swaps its preview for its window.
-    if (leaving) contextScope.launch { refresh() }
+/** Opens the chat [id] on the Bots tab, which comes to the front: [over] the chat there, as a conversation between bots, or in its place. */
+fun AppStore.openBot(id: String, over: Boolean = state.value.bots.any { it.id == id && it.conversation != null }) {
+    mutableState.update { it.copy(conversationJump = null) }
+    opened(this, id, over)
 }
-/**
- * Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list; the
- * list too when that chat is [id] itself (a conversation opened back from the one it was opened over).
- */
-private fun AppState.backFrom(id: String?): String? =
-    if (bots.none { it.id == id && it.conversation != null }) null
-    else (if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot).takeUnless { it == id }
+
+/** [id] is this computer's chat in front on the Bots tab, null once that is another's (the account says: `AccountStore.showChats`). */
+internal fun AppStore.select(id: String?) {
+    if (id == state.value.selectedBot) return
+    dropCallRequest()
+    // The chat left gives its extra rows back, so it pages its earlier ones again if opened later; so does one held for a thread.
+    val left = setOfNotNull(state.value.selectedBot, heldChat)
+    windows.keys.removeAll(left)
+    heldChat = null
+    mutableState.update { it.copy(selectedBot = id, historyEnd = it.historyEnd - left, conversationJump = null, detailsRequest = null, cardRequest = null) }
+    // The open chat swaps its preview for its window.
+    contextScope.launch { refresh() }
+}
 
 /**
  * Starts a call in [botId]'s open chat once this computer is connected (iOS `requestVoiceCall`); the chat takes it
@@ -63,6 +56,12 @@ fun AppStore.requestCall(botId: String) {
         if (connected == null) showError(IOException("Can't reach the computer. Check that it's on, then try again."))
         else mutableState.update { it.copy(callRequest = botId) }
     }
+}
+
+/** Drops the call "Talk to Codync" asked for, waiting or not: its chat is left, for another or for another tab (iOS `cancelVoiceCallRequest`). */
+internal fun AppStore.dropCallRequest() {
+    callWait?.cancel()
+    mutableState.update { it.copy(callRequest = null) }
 }
 
 /** Opens [botId]'s chat with its details over it, on [tab]; the chat takes the request (`takeDetailsRequest`). */
@@ -142,14 +141,19 @@ fun AppStore.takeCallRequest(botId: String): Boolean {
     return true
 }
 
-/** The chat being read (iOS `ReadingConversation`): the open one. */
-internal val AppState.readingChats: List<String> get() = listOfNotNull(selectedBot)
+/** What is read now (iOS `ReadingConversation`): the chats on screen, and the threads a thread chat on screen shows (their
+ *  thread bots' ids, which `markRead` takes to mark a thread seen); one in a hidden tab isn't. */
+internal val AppStore.reading: List<String> get() = readingNow(chatViews, threadViews)
 
-/** What is read now: the open chat, and the threads a thread chat on screen shows (their thread bots' ids, which
- *  `markRead` takes to mark a thread seen); one in a hidden tab isn't. */
-internal val AppStore.reading: List<String> get() = readingNow(state.value, threadViews)
+internal fun readingNow(chats: ViewCounts, threads: ThreadViews): List<String> = chats.keys.toList() + threads.onScreen
 
-internal fun readingNow(state: AppState, views: ThreadViews): List<String> = state.readingChats + views.onScreen
+/** [botId]'s chat came on screen: it is read while it stays. */
+internal fun AppStore.showChat(botId: String) {
+    if (chatViews.add(botId)) acknowledgeVisible(listOf(botId))
+}
+
+/** [botId]'s chat left the screen (its tab hid, or another took its place): what comes now stays unread. */
+internal fun AppStore.hideChat(botId: String) { chatViews.remove(botId) }
 
 /** The threads among [chats] a thread chat on screen shows: these are seen as they're read. */
 internal fun threadsSeen(chats: List<String>, views: ThreadViews): List<String> = chats.filter { it in views.onScreen }

@@ -45,7 +45,7 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   minutes, and the same words twice within 10 minutes are refused. Each other computer gets a burst of 100 over all
   its agents and then one every 15 seconds; what comes past it waits in its outbox
   (`Node::puts_off` says why), but for an answer that says how a request ended, which isn't counted and goes past the
-  waiting ones. A chain's handoffs (A asks B, B's answer makes A
+  waiting ones. The pair limit still applies: a verified final reply waits for capacity in the outbox. A chain's handoffs (A asks B, B's answer makes A
   ask C, …) are counted (`Letter::hops`), never capped: the receiving app holds its own brake on them. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
   out when that computer answers again, in the order they were sent (but for an answer that ends a request, above); at most
@@ -59,7 +59,8 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   closes the stream without an answer, which the caller reads as too old.
 - **One connection per pair, used both ways.** Two computers keep the connection either one opened and ask each
   other over it; a computer with none open to another tries again every 30 seconds, and one that wakes from sleep
-  opens new ones within seconds. Each listens on the same UDP port across restarts (kept in its state folder).
+  opens new ones within seconds (`Node::woke` says what that cut). One that was only too busy for a while keeps them.
+  Each listens on the same UDP port across restarts (kept in its state folder).
   So a computer whose firewall lets in only what it started
   (Windows by default) is still written to, over its own connection, also after the other one restarts.
 - **The receiver decides who writes.** Each computer keeps ordered rules of who on the others may write to which of

@@ -955,6 +955,9 @@ pub enum Event {
     /// The user was shown none of the bots of a computer of theirs: it is away, and nothing is known of it
     /// (`network::offers`): `computers`.
     NetworkBotsUnknown,
+    /// This computer dropped its connections to the others on waking from a sleep they could outlive (`seconds`,
+    /// `calls`) (`network::count_dropped`).
+    NetworkConnectionsDropped,
     /// A bot's tool called another of the user's computers (`network::calls::ask`): `op`, `outcome`, how long, how much.
     RemoteCall,
     /// Another computer's call was answered here (`remote_work`): `op`, `outcome`, `failure`, `sandboxed`.
@@ -1476,6 +1479,7 @@ impl Event {
             Self::NetworkFailed => "network_failed",
             Self::NetworkLetterTakenBack => "network_letter_taken_back",
             Self::NetworkBotsUnknown => "network_bots_unknown",
+            Self::NetworkConnectionsDropped => "network_connections_dropped",
             Self::RemoteCall => "remote_call",
             Self::RemoteCallServed => "remote_call_served",
             Self::RemoteGrantChanged => "remote_grant_changed",

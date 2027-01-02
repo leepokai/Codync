@@ -13,7 +13,7 @@ this state only when they reach the same Codync account.
 
 Desktop and iOS show one section per selected computer, or no computer headings when
 only one is selected. On the phones what is pinned on any of them stands over those sections in one of its own
-([the bot list](../design/ui-conventions/phone-navigation.md#the-bot-list)); a pinned bot still moves only among its own
+([the bot list](../design/ui-conventions/phone-bot-list.md)); a pinned bot still moves only among its own
 computer's. Drag a section heading to reorder it. Desktop also supports
 Alt+Up/Down on the heading; iOS exposes Move up/down accessibility actions.
 Filtering, folding and ordering are device-local preferences. The iPhone and each
@@ -97,7 +97,8 @@ they return.
 `hello.autoOrder`, kept in the host's `kv`; apps connected when it's switched hear an `autoOrder` event, so every device's choice shows it): while on, a message the roster preview shows (the
 user's, or an agent's finished reply, so conversations and routine runs alike) gives its chat a
 position above every other bot (`Hub::order_on_message`). Clients sort as before, so the bot rises to
-the top of its band and section. Dragging still works; the bot's next message moves it again. The phones and
+the top of its band and section; on the phones at the list's next opening, since an open one
+[keeps its rows in place](../design/ui-conventions/phone-navigation.md#the-drawer). Dragging still works; the bot's next message moves it again. The phones and
 the desktop app show it as **Sort by last active** in the Bots list's filter menu (one choice for the computers shown, on the
 phones only while a shown online computer has `hello.autoOrder`), the TUI in the command palette.
 
@@ -125,8 +126,11 @@ nothing), while a rename made on another device arrives unfolded.
   same section: dropped among others (another section, a computer it can't join), it goes first or last
   of its own. The drop saves the order (`BotListView.moveLines` → `MergedRoster.dropping` →
   `AccountStore.reorder`). Dragging a section heading or the Bots label moves that whole group within its computer; each device keeps this order.
-  VoiceOver: Move up / Move down. SwiftUI's own drag and drop can't do this:
+  VoiceOver: Move up / Move down, past the row that shows next to it (`MergedRoster.moving`). SwiftUI's own drag and drop can't do this:
   with a context menu on the row, a drag never starts on iPhone.
+- **Android:** touch and hold a row, then drag it, or TalkBack's Move up / Move down (`RosterReorder` in `BotListView.kt`), among the
+  same bots as on iPhone. The new order shows at once, until the computer has it or didn't take it. One order is on its way at a
+  time; of the moves made meanwhile the last goes out next (`AppStore.reorder`).
 - **Desktop:** drag a row, or Alt+Up/Down on the selected bot (macOS, Linux, Windows); with Group by computer off, among every shown computer's bots ([one list across computers](#one-list-across-computers)). Drag section headings or the Bots label to move whole groups; Alt+Up/Down on a focused heading does the same.
 - **Terminal UI:** `J` / `K` move the selected bot down / up. `w` moves it to a section (empty takes
   it out), `W` renames its section (empty removes it), `z` or a click on a section's label folds or

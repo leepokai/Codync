@@ -54,7 +54,7 @@ public final class BotStore {
     /// Bots were kept from an earlier launch: they show before the computer says which it has now.
     var keepsBots = false
     /// What it has to say is waited for; not of a computer that can't be reached, turned this phone away or needs an update.
-    private var answers: Bool { mismatch == nil && (connection == .online || connection == .connecting && !unanswered) }
+    var answers: Bool { mismatch == nil && (connection == .online || connection == .connecting && !unanswered) }
     /// Its bots are on their way for the first time.
     public var awaitsBots: Bool { !caughtUp && !keepsBots && answers }
     /// When the Bots list last said *No bots yet* of it (ms); nil again once that is counted as said too early.
@@ -213,6 +213,8 @@ public final class BotStore {
     @ObservationIgnored var deletedHere: Set<String> = []
     /// A bot went away (deleted here or elsewhere): a chat open on it closes.
     var onBotDeleted: (@MainActor (_ botId: String, _ elsewhere: Bool) -> Void)?
+    /// A thread was dropped here: a page open on it closes.
+    var onThreadDropped: (@MainActor (_ botId: String, _ taskId: String) -> Void)?
     /// The computer's addresses or keys changed (merged from its `hello`); persist it.
     var onComputerChanged: (@MainActor (Computer) -> Void)?
 

@@ -13,7 +13,7 @@ from your backup. Back up the Codync data folder and any linked files together.
 ## Runs started by Claude Code
 
 Claude Code controls runs it starts with its own Workflow tool. Codync can record the steps and models
-Claude Code reports while connected. Open **Workflows** and select a **Claude Code** entry to see the phases, models and statuses it reported. The list includes up to 50 recent Claude Code runs. These records are read-only. While the run is active, a step stays in progress until Claude Code reports how it ended. If the run ends without a final update for that step, the step shows Interrupted.
+Claude Code reports while connected. Open **Workflows** and select a **Claude Code** entry to see the phases, models and statuses it reported. The list includes up to 50 recent Claude Code runs. These records are read-only. While the run is active, a step stays in progress until Claude Code reports how it ended. If the run ends without a final update for that step, the step shows Interrupted. When Claude Code omits the duration and end time of a finished or failed step, Codync estimates the duration from its last progress update. Cached results show no duration.
 If Codync reconnects to the same agent after a restart, its running workflows keep their history. Stopping a thread that’s waiting for a workflow marks the run as stopped.
 If Codync loses contact before it sees the result, the final status is unknown.
 
@@ -184,4 +184,4 @@ Each workflow keeps its last 50 versions. Saves less than five minutes apart cou
 
 ## Pin a workflow
 
-On the phone, touch and hold a workflow to pin it at the top of the bot list. Its row there says where it runs, its short ID and how its last run went, and has an amber [dot](/docs/conversations#dots) while a run waits for you. Pins stay on that device, up to twenty for each computer.
+On the phone, touch and hold a workflow to pin it at the top of the [bot list](/docs/getting-started#around-the-phone-app). Its row there says where it runs, its short ID and how its last run went, and has an amber [dot](/docs/conversations#dots) while a run waits for you. Pins stay on that device, up to twenty for each computer.

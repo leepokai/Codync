@@ -52,7 +52,7 @@ The app remembers the last bot and the last thread for each account.
 - `min(354, width - 44)` wide: today's bar needs 354, and the 44 left beside it close the drawer.
 - It lies under the page, which moves to the right as a whole, corners 50, over a veil (text at 13%, dark 7.5%). The drawer's content follows from 34 to the left.
 - While searching it takes the whole screen, and bots can be grouped by status, those that need the user first.
-- What its rows say, and when they have a second line: [the bot list](../../design/ui-conventions/phone-navigation.md#the-bot-list).
+- What its rows say, and when they have a second line: [the bot list](../../design/ui-conventions/phone-bot-list.md).
 - The rows of a computer that can't be reached are dimmed, and its heading has Reconnect.
 - A tap on a row closes the drawer, shows that bot or thread and takes the pages over the tab's first page away. A pinned workflow goes to More, Workflows, that workflow.
 - A question asked in a bot's chat has no thread of its own: its row opens that chat, as today.
@@ -78,7 +78,7 @@ It moves with the page when the drawer opens. It gives way (70 down, fading) whi
 
 ## The message box
 
-As it was: two rows, 84 high, the words (up to eight lines in view) over ＋, the model, dictation and Call or Send. It is the same at rest, while the user types and over the keyboard, so the model can be changed at any time. 80 from the bottom (28 when the tabs gave way), 16 at the sides, 8 over the keyboard. Its top stands 164 from the bottom of the screen; it was 135, without tabs under it.
+As it was: two rows, 84 high, the words (up to eight lines in view, fewer where the box would reach the header) over ＋, the model, dictation and Call or Send. It is the same at rest, while the user types and over the keyboard, so the model can be changed at any time. 80 from the bottom (28 when the tabs gave way), 16 at the sides, 8 over the keyboard. Its top stands 164 from the bottom of the screen; it was 135, without tabs under it.
 
 ## Threads
 

@@ -99,12 +99,12 @@ tags:
       # Half of the first card is still on the screen, behind the bar, so its place says where the cards are.
       - assertNotVisible:
           id: "card-workflows"
-          below: "Account"
+          below: "Bot list.*"
       - tapOn:
           id: "tab-more"
       - extendedWaitUntil:
           visible:
             id: "card-workflows"
-            below: "Account"
+            below: "Bot list.*"
           timeout: 10000
       - takeScreenshot: iOS-extensions-large-text

@@ -1,9 +1,11 @@
 import CodyncKit
 import SwiftUI
 
-/// Who a new thread is with: the bots, under their computer's name once they are on several, then **No bot** where a computer can
-/// start one so. Another one starts from its own folder, place and model.
+/// Who a new thread is with: the `bots` it can be with now, under their computer's name once they are on several, then **No bot**
+/// where a computer can start one so. Another one starts from its own folder, place and model.
 struct NewThreadWho: View {
+    /// The one it is with; nil for no bot, or for one that went away with its computer.
+    let bot: Bot?
     let bots: [RosterItem]
     let plains: [BotStore]
     let choice: NewThreadChoice
@@ -14,7 +16,6 @@ struct NewThreadWho: View {
     @ScaledMetric(relativeTo: .subheadline) private var nameRoom: CGFloat = 120
 
     var body: some View {
-        let bot = bots.first { choice.isWith($0.ref) }?.bot
         DropdownMenu { rows } label: {
             BoxPillLabel {
                 if let bot {

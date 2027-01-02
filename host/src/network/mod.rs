@@ -20,8 +20,8 @@ pub mod sessions;
 use crate::LockExt;
 use crate::hub::Hub;
 use anyhow::{Context, Result, anyhow, bail};
-use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Node, Peer, Reach};
-use serde_json::json;
+use codync_network::{Address, Agent, AgentKind, CloudMember, Connector, Node, Peer, Reach, SILENCE, Woke};
+use serde_json::{Map, json};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -444,6 +444,7 @@ fn take_in(
     // Before `watch`, which keeps what the node knows.
     offers::restore(hub, &slot);
     tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
+    tokio::spawn(count_dropped(hub.clone(), slot.node.woke()));
     publish(hub);
     tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), left, inbox));
     calls::serve(hub, &slot);
@@ -469,6 +470,19 @@ async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::
         }
         drop(one);
         emit(&hub);
+    }
+}
+
+/// Counts the times this computer dropped its connections to the others though they may still have worked
+/// (`network_connections_dropped`): as it woke from a sleep shorter than their [`SILENCE`]. Ends when the node goes.
+async fn count_dropped(hub: Arc<Hub>, mut wakes: tokio::sync::watch::Receiver<Option<Woke>>) {
+    while wakes.changed().await.is_ok() {
+        let Some(Woke { slept, connections: 1.., calls }) = *wakes.borrow_and_update() else { continue };
+        if slept < SILENCE {
+            let properties =
+                Map::from_iter([("seconds".into(), slept.as_secs().into()), ("calls".into(), calls.into())]);
+            crate::analytics::capture(&hub, crate::analytics::Event::NetworkConnectionsDropped, properties);
+        }
     }
 }
 
@@ -554,6 +568,24 @@ mod tests {
         assert_eq!(split_address("reviewer@desk"), ("reviewer", Some(("desk", None))));
         assert_eq!(split_address("reviewer@desk.home"), ("reviewer", Some(("desk", Some("home")))));
         assert_eq!(split_computer(&qualified("desk", "home")), ("desk", Some("home")));
+    }
+
+    #[tokio::test]
+    async fn connections_dropped_after_a_sleep_they_could_outlive_are_counted() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let (wakes, woke) = tokio::sync::watch::channel(None);
+        let counting = tokio::spawn(count_dropped(hub.clone(), woke));
+        let nap = Duration::from_secs(6);
+        for (slept, connections) in [(SILENCE, 2), (nap, 0), (nap, 2)] {
+            wakes.send(Some(Woke { slept, connections, calls: 1 })).unwrap();
+            tokio::task::yield_now().await;
+        }
+        drop(wakes);
+        counting.await.unwrap();
+        let sent = crate::analytics::tests::drained(&hub);
+        let counted: Vec<_> = sent.iter().filter(|e| e["event"] == "network_connections_dropped").collect();
+        assert_eq!(counted.len(), 1, "{sent:?}");
+        assert_eq!((&counted[0]["properties"]["seconds"], &counted[0]["properties"]["calls"]), (&json!(6), &json!(1)));
     }
 
     /// A hub in the network `home`, with nothing offered there yet; its node, and the folder that keeps it.

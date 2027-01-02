@@ -1,21 +1,20 @@
 //! Letters for computers that are away or put them off: kept, and sent once they take them. The same retry
 //! pass opens a connection to each member this computer has none open to.
 
+use super::sleep::{Clocks, LOOK_EVERY, Look};
 use super::{HEARD_MAX, Inner, locked, remember};
 use crate::wire::{Envelope, Request, Response};
 use anyhow::{Result, bail};
 use iroh::EndpointId;
 use std::collections::HashSet;
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 
 /// A letter for a computer that is away, or puts it off, waits this long, then goes.
 pub const LETTER_WAITS: Duration = Duration::from_hours(24);
 const MAX_WAITING: usize = 200;
 const RETRY_EVERY: Duration = Duration::from_secs(30);
-/// How often it checks whether the computer slept.
-const LOOK_EVERY: Duration = Duration::from_secs(5);
 const RESYNC_EVERY: Duration = Duration::from_hours(6);
 
 pub(super) struct Queued {
@@ -91,11 +90,11 @@ impl Inner {
     /// which it doesn't count.
     pub(super) async fn drain(self: &Arc<Self>, id: EndpointId) {
         let mut held_wait = false;
+        let mut computer_busy = false;
         let mut put_off = HashSet::new();
         loop {
             let goes = |e: &Envelope| {
-                !(held_wait && e.level.is_ceiling())
-                    && (put_off.is_empty() || e.ends_request() && !put_off.contains(&e.id))
+                !(put_off.contains(&e.id) || held_wait && e.level.is_ceiling() || computer_busy && !e.ends_request())
             };
             let next =
                 locked(&self.outbox).iter().find(|q| q.to == id && goes(&q.envelope)).map(|q| q.envelope.clone());
@@ -113,7 +112,10 @@ impl Inner {
                     continue;
                 }
                 // Its budget is used up, or it is still starting: it waits for the next answer.
-                Ok(Response::Later { .. }) => {
+                Ok(Response::Later { reason }) => {
+                    // A pair at capacity holds only this answer. Try it once per drain, and keep
+                    // any earlier computer-wide hold even when a later answer hits its pair limit.
+                    computer_busy |= reason != super::PAIR_BUSY;
                     put_off.insert(letter);
                     continue;
                 }
@@ -175,25 +177,29 @@ impl Inner {
 /// Waking from sleep lets the kept connections go (the other computers gave them up meanwhile,
 /// and a letter would wait on one until it timed out) and asks at every look for a while, since
 /// the network takes a few seconds to come back. The asking runs beside the looks, so a sleep
-/// while it waits on a computer that is away is noticed too. `clock` is the wall clock.
-pub(super) async fn retry_loop(inner: Weak<Inner>, clock: impl Fn() -> SystemTime) {
+/// while it waits on a computer that is away is noticed too. A look that only came late asks as
+/// often, and leaves the connections and the calls on them alone ([`Look::Late`]).
+pub(super) async fn retry_loop(inner: Weak<Inner>, clocks: impl Fn() -> Clocks) {
     let mut synced = Instant::now();
     let mut tried = Instant::now();
     let mut trying: Option<JoinHandle<()>> = None;
-    let mut woke: Option<Instant> = None;
+    let mut back: Option<Instant> = None;
     loop {
-        let looked = clock();
+        let before = clocks();
         tokio::time::sleep(LOOK_EVERY).await;
         let Some(inner) = inner.upgrade() else { return };
-        if slept(looked, clock()) {
-            tracing::info!("the computer woke up: connecting to the others again");
-            inner.let_go();
-            woke = Some(Instant::now());
+        let look = clocks().look(before);
+        if let Look::Woke(slept) = look {
+            tracing::info!(seconds = slept.as_secs(), "the computer woke up: connecting to the others again");
+            inner.let_go(slept);
             // What it asked before the sleep runs out by itself; it asks anew now.
             trying = None;
         }
+        if look != Look::OnTime {
+            back = Some(Instant::now());
+        }
         if trying.as_ref().is_some_and(|asking| !asking.is_finished())
-            || tried.elapsed() < RETRY_EVERY && woke.is_none_or(|at| at.elapsed() >= RETRY_EVERY)
+            || tried.elapsed() < RETRY_EVERY && back.is_none_or(|at| at.elapsed() >= RETRY_EVERY)
         {
             continue;
         }
@@ -206,11 +212,6 @@ pub(super) async fn retry_loop(inner: Weak<Inner>, clock: impl Fn() -> SystemTim
     }
 }
 
-/// Whether the wall clock went on much longer than a look takes: timers stop while the computer sleeps.
-fn slept(before: SystemTime, now: SystemTime) -> bool {
-    now.duration_since(before).is_ok_and(|passed| passed > 2 * LOOK_EVERY)
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::Node;
@@ -220,14 +221,6 @@ mod tests {
     use crate::wire;
     use std::sync::atomic::{AtomicU64, Ordering};
     use tokio::sync::mpsc::Receiver;
-
-    #[test]
-    fn a_look_that_comes_much_later_than_planned_means_the_computer_slept() {
-        let before = SystemTime::now();
-        assert!(!slept(before, before + LOOK_EVERY + Duration::from_secs(2)), "a look a little late");
-        assert!(slept(before, before + Duration::from_hours(8)));
-        assert!(!slept(before, before - Duration::from_hours(1)), "the clock was set back");
-    }
 
     /// A computer that was starting took nothing; once it takes letters, the next one waits for those before it.
     #[tokio::test]
@@ -424,30 +417,69 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    /// A desk, a server and a laptop in one network; the laptop keeps a connection to each of the others.
+    async fn three(name: &str) -> (std::path::PathBuf, [Node; 3]) {
+        let root = std::env::temp_dir().join(format!("codync-network-{name}-{}", wire::random_hex(8)));
+        let start =
+            async |name: &str| Node::start(&root.join(name), &Connector::Private).await.expect("a computer starts").0;
+        let (desk, server, laptop) = (start("desk").await, start("server").await, start("laptop").await);
+        desk.create("desk").expect("a network");
+        for (node, name) in [(&server, "server"), (&laptop, "laptop")] {
+            node.join(&desk.invite().expect("an invite"), name).await.expect("joined");
+        }
+        // The server hears of the laptop from the desk, then takes its hello.
+        for node in [&desk, &laptop] {
+            node.peers().await.expect("each other one answers");
+        }
+        for other in [&desk, &server] {
+            assert!(laptop.inner.open(other.id()).is_some(), "a connection to each");
+        }
+        (root, [desk, server, laptop])
+    }
+
+    /// The clocks of a laptop that slept for the hours each of them counted.
+    fn clocks(wall: Arc<AtomicU64>, awake: Arc<AtomicU64>) -> impl Fn() -> Clocks {
+        let slept = |hours: &AtomicU64| Duration::from_hours(hours.load(Ordering::Relaxed));
+        move || {
+            let now = Clocks::now();
+            Clocks { wall: now.wall + slept(&wall), awake: now.awake + slept(&awake) }
+        }
+    }
+
+    /// Both clocks count a sleep on Windows, as they do the time a computer was too busy to look. What still works stays,
+    /// and a connection that timed out is opened again at the next look, not half a minute later.
+    #[tokio::test]
+    async fn a_look_that_only_came_late_keeps_what_works_and_asks_the_others_at_once() {
+        let (root, [desk, server, laptop]) = three("late").await;
+        let kept = laptop.inner.open(desk.id()).expect("a connection").stable_id();
+        laptop.inner.open(server.id()).expect("a connection").close(0u32.into(), b"timed out");
+
+        let naps = Arc::new(AtomicU64::new(0));
+        let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clocks(naps.clone(), naps.clone())));
+        tokio::task::yield_now().await;
+        naps.store(1, Ordering::Relaxed);
+        until("it reaches the server again", || laptop.inner.open(server.id()).is_some()).await;
+        assert_eq!(laptop.inner.open(desk.id()).map(|conn| conn.stable_id()), Some(kept));
+
+        looks.abort();
+        for node in [desk, server, laptop] {
+            node.shutdown().await;
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     #[tokio::test]
     async fn a_sleep_while_it_still_asks_a_computer_that_is_away_is_noticed() {
-        let root = std::env::temp_dir().join(format!("codync-network-nap-{}", wire::random_hex(8)));
-        let (desk, _) = Node::start(&root.join("desk"), &Connector::Private).await.expect("desk starts");
-        desk.create("desk").expect("a network");
-        let (away, _) = Node::start(&root.join("away"), &Connector::Private).await.expect("away starts");
-        away.join(&desk.invite().expect("an invite"), "away").await.expect("joined");
-        let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("laptop starts");
-        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
-        laptop.peers().await.expect("the laptop knows both");
+        let (root, [desk, away, laptop]) = three("nap").await;
         let away_id = away.id();
-        assert!(laptop.inner.others().contains(&away_id));
         away.shutdown().await;
-        laptop.inner.let_go();
+        laptop.inner.let_go(Duration::ZERO);
         // Connecting to it takes as long as the test.
         let dialing = locked(&laptop.inner.dialing).entry(away_id).or_default().clone();
         let dial = dialing.lock().await;
 
         let naps = Arc::new(AtomicU64::new(0));
-        let clock = {
-            let naps = naps.clone();
-            move || SystemTime::now() + Duration::from_hours(naps.load(Ordering::Relaxed))
-        };
-        let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clock));
+        let looks = tokio::spawn(retry_loop(Arc::downgrade(&laptop.inner), clocks(naps.clone(), Arc::default())));
         tokio::task::yield_now().await;
         naps.store(1, Ordering::Relaxed);
         // The map, this test and the retry that waits for it hold it.

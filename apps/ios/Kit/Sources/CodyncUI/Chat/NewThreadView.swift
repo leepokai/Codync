@@ -1,45 +1,35 @@
 import CodyncKit
 import SwiftUI
 
-/// The page a thread starts from, pushed over the Threads list: the desktop's `ThreadStart`, a chat nothing was said
-/// in yet. In the middle who it's with (the bot's avatar, or without a bot the agent's logo) and "New thread with …";
+/// The page a thread starts from, the Threads tab's while a new one stands in it: the desktop's `ThreadStart`, a chat nothing was
+/// said in yet. In the middle who it's with (the bot's avatar, or without a bot the agent's logo) and "New thread with …";
 /// at its end the chat's composer, and over that what the desktop's box has in its row: who it is with (`NewThreadWho`), where it
 /// works (`NewThreadWhere`) and what it runs on (`NewThreadModel`), each as the last thread started here had it, so one can be sent
 /// without choosing. With a bot the model is that of its threads until one is picked; the bot's own setup stays. Without
 /// a bot it runs on the agent and model the panel picks, at first the last such thread's on that computer in its
 /// mode, else in the agent's Auto mode.
-/// Text only: `startThread` takes no files. Sent, the page becomes the new thread's chat once it
-/// has its thread, so Back goes to the list; with none within 10 seconds, the list, then the bot's details
-/// (`openDetails`; a thread without a bot: nothing).
+/// Text only: `startThread` takes no files. Sent, the thread takes the page's place (`AccountStore.begin`).
 public struct NewThreadView: View {
+    /// The bots a thread can start with, also while their computer isn't connected.
     let bots: [RosterItem]
     /// The computers a thread without a bot can start on.
     let plains: [BotStore]
-    let openDetails: (RosterItem) -> Void
-    /// Goes to the started thread's bot's chat.
-    let openChat: (RosterItem, WorkTask) -> Void
+    /// The box takes the keyboard, once.
+    @Binding var typing: Bool
     @Environment(AccountStore.self) private var accounts
-    @Environment(\.dismiss) private var dismiss
-    /// Who it is with and where it works, once the user picked; until then as the last one, while that can be.
-    @State private var picked: NewThreadChoice?
-    /// Without a bot, what it runs on, and the mode the last one started in while on its agent (nil: the agent's Auto mode).
-    @State private var agent = ThreadPick(login: AgentLogin(backend: ""), model: ThreadSetup.Model(id: nil))
-    @State private var approval: ThreadSetup.Approval?
+    /// What the last thread without a bot on `plain` ran on, once the computer said.
+    @State private var lastPlain: ThreadSetup?
     @State private var error: String?
-    /// The thread it started, shown in this page's place.
-    @State private var started: ThreadTarget?
     /// The thread is on its way: it goes as it was sent, so its choices can't change.
     @State private var sending = false
+    /// Whether the intro has room, once that is known.
+    @State private var introFits: Bool?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// One draft per computer for the new thread, whoever it's with.
-    private static let draftKey = "thread/new"
-
-    public init(bots: [RosterItem], plains: [BotStore], openDetails: @escaping (RosterItem) -> Void,
-                openChat: @escaping (RosterItem, WorkTask) -> Void) {
+    public init(bots: [RosterItem], plains: [BotStore], typing: Binding<Bool>) {
         self.bots = bots
         self.plains = plains
-        self.openDetails = openDetails
-        self.openChat = openChat
+        _typing = typing
     }
 
     /// Claude Code where it's ready on `plain`, else the first agent that is (the desktop's); no agent without one.
@@ -49,9 +39,15 @@ public struct NewThreadView: View {
         return ThreadPick(login: login, model: ThreadSetup.Model(id: nil))
     }
 
+    /// The bots it can be with now.
+    private var offered: [RosterItem] { bots.filter { accounts.store(for: $0.ref.computerId)?.connection == .online } }
+
+    /// Who it is with and where it works, once something was picked or typed; until then as the last one, while that can be.
     private var choice: NewThreadChoice? {
-        if let picked, accounts.store(for: picked.computerId) != nil { return picked }
-        return .first(last: accounts.lastNewThread, bots: bots.map(\.ref), lead: bots.first(where: \.bot.lead)?.ref, plains: plains.map(\.computer.id))
+        if let picked = accounts.newThread, accounts.store(for: picked.computerId) != nil { return picked }
+        // With nothing connected yet it opens as it will be.
+        let able = offered.isEmpty && !plains.contains { $0.connection == .online } ? bots : offered
+        return .first(last: accounts.lastNewThread, bots: able.map(\.ref), lead: able.first(where: \.bot.lead)?.ref, plains: plains.map(\.computer.id))
     }
     /// The computer it starts on.
     private var box: BotStore? { choice.flatMap { accounts.store(for: $0.computerId) } }
@@ -59,56 +55,73 @@ public struct NewThreadView: View {
     private var bot: RosterItem? { choice.flatMap { choice in bots.first { choice.isWith($0.ref) } } }
     /// `box` for a thread without a bot.
     private var plain: BotStore? { choice?.botId == nil ? box : nil }
+    /// Without a bot, what it runs on and its mode.
+    private var agent: ThreadPick {
+        let first = Self.defaultAgent(on: plain)
+        return choice?.plainPick(last: lastPlain, first: first) ?? first
+    }
+    private var approval: ThreadSetup.Approval? { choice?.plainApproval(last: lastPlain) }
 
     public var body: some View {
-        if let started, let store = accounts.store(for: started.of.ref.computerId) {
-            ThreadChatView(botId: started.of.bot.id, task: started.task, openChat: { openChat(started.of, $0) })
-                .environment(store)
-        } else {
-            page
-        }
-    }
-
-    private var page: some View {
-        intro
-            .padding(.horizontal, Space.s24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        Color.clear
+            .overlay { intro }
+            .coordinateSpace(.named(Self.middle))
             .background(Palette.background)
-            .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-            .threadBar { EmptyView() }
+            .pageEnd(onTabs: true, spacing: 0) { footer }
+            .threadBar {
+                // Unseen: VoiceOver finds the intro's words here while that has no room. Without a bot no pill says the agent's name.
+                Color.clear
+                    .frame(width: 120, height: 44)
+                    .accessibilityElement()
+                    .accessibilityLabel(words ?? "")
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityHidden(introFits != false || words == nil)
+            }
             // Words in the box are for whom it showed as they were typed.
-            .modifier(WordsInBox(box: box, draftKey: Self.draftKey) { if picked == nil { picked = choice } })
-            // Another computer, or no bot any more: its own default agent, then what the last thread without a bot there ran on
-            // (while that can still run), unless the user picked already.
-            .onChange(of: plain?.computer.id, initial: true) {
-                agent = Self.defaultAgent(on: plain)
-                approval = nil
-            }
+            .modifier(WordsInBox(box: box, draftKey: BotStore.newThreadDraft) { if accounts.newThread == nil { accounts.newThread = choice } })
+            // Another computer, or no bot any more, has its own.
+            .onChange(of: plain?.computer.id) { lastPlain = nil }
             .task(id: plain?.computer.id) {
-                let initial = Self.defaultAgent(on: plain)
-                guard let setup = await plain?.lastPlainThread(), let last = ThreadPick(last: setup), agent == initial else { return }
-                agent = last
-                approval = setup.approval
+                let last = await plain?.lastPlainThread()
+                if !Task.isCancelled { lastPlain = last }
             }
+            .tracked(.screenViewed(.newThread))
     }
 
-    /// Who it's with and "New thread with …", as the desktop's intro.
-    @ViewBuilder private var intro: some View {
+    /// What the bar and the box leave free.
+    private static let middle = "middle"
+
+    private var words: String? {
         let name = bot?.bot.name ?? plain?.backendName(agent.login.backend)
+        return name.map { L10n.tr("New thread with {name}").replacingOccurrences(of: "{name}", with: $0) }
+    }
+
+    /// Who it's with and "New thread with …", as the desktop's intro. It shows only while the whole of it has room: a small phone's
+    /// keyboard, a long message and large text can each take that.
+    private var intro: some View {
         VStack(spacing: Space.s14) {
             if let bot {
                 BotAvatar(bot: bot.bot, size: 72, animated: false)
             } else if let plain {
                 AgentIcon(registry: plain.agentRegistry(agent.login.backend), size: 56)
             }
-            if let name {
-                Text(L10n.tr("New thread with {name}").replacingOccurrences(of: "{name}", with: name))
+            if let words {
+                Text(words)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Palette.text)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
             }
         }
+        .padding(.horizontal, Space.s24)
+        // Clear of the bar and of the box, too.
+        .padding(.vertical, Space.s8)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: Bool.self) { $0.size.height <= $0.bounds(of: .named(Self.middle))?.height ?? 0 } action: { fits in
+            // The page opens with it or without; what changes later fades.
+            withAnimation(introFits == nil ? nil : Motion.reduced(Motion.fade, reduceMotion)) { introFits = fits }
+        }
+        .opacity(introFits == true ? 1 : 0)
     }
 
     /// Its choices over the chat's composer, and why it didn't go.
@@ -116,7 +129,7 @@ public struct NewThreadView: View {
         if let choice, let box {
             VStack(alignment: .leading, spacing: Space.s8) {
                 BoxPillRow {
-                    NewThreadWho(bots: bots, plains: plains, choice: choice, choose: choose)
+                    NewThreadWho(bot: bot?.bot, bots: offered, plains: plains, choice: choice, choose: choose)
                     if choice.botId == nil || bot != nil {
                         NewThreadWhere(plains: plains, bot: bot?.bot, box: box, choice: choice, choose: choose)
                         NewThreadModel(box: box, shown: botRunsOn ?? agent) { modelPanel(on: box) }
@@ -124,7 +137,9 @@ public struct NewThreadView: View {
                 }
                 .disabled(sending)
                 Composer(botId: choice.botId ?? "", replyingTo: .constant(nil),
-                         start: ComposerStart(draftKey: Self.draftKey, ready: bot != nil || (plain != nil && !agent.login.backend.isEmpty), send: send))
+                         start: ComposerStart(draftKey: BotStore.newThreadDraft, ready: bot != nil || (plain != nil && !agent.login.backend.isEmpty),
+                                              takesKeyboard: $typing, send: send),
+                         bottom: Space.s8)
                     .environment(box)
                 if let error {
                     Text(L10n.tr(error))
@@ -140,22 +155,21 @@ public struct NewThreadView: View {
 
     /// Starts it as `next` says. On another computer the words in the box go along, and what was typed for that one waits here.
     private func choose(_ next: NewThreadChoice) {
-        if let box, let other = accounts.store(for: next.computerId), other !== box { box.moveComposerDraft(Self.draftKey, to: other) }
-        picked = next
+        if let box, let other = accounts.store(for: next.computerId), other !== box { box.moveComposerDraft(BotStore.newThreadDraft, to: other) }
+        accounts.newThread = next
     }
 
     /// With a bot, its threads' models and that model's settings, on the login they start on; without one every agent ready
     /// on the computer, and the mode.
     @ViewBuilder private func modelPanel(on box: BotStore) -> some View {
         if let login = botRunsOn?.login {
-            ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: botModel.id, options: botModel.options,
+            ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: model.id, options: model.options,
                        seats: box.readySeats(on: login).filter { $0.login == login })
         } else {
-            ModelPanel(backend: agent.login.backend, loginProfile: agent.login.loginProfile, model: $agent.model.id, options: $agent.model.options,
-                       mode: Binding(get: { approval?.mode ?? AgentMode.auto }, set: { approval = ThreadSetup.Approval(mode: $0) }),
+            ModelPanel(backend: agent.login.backend, loginProfile: agent.login.loginProfile, model: model.id, options: model.options,
+                       mode: Binding(get: { approval?.mode ?? AgentMode.auto }, set: { pick(agent, approval: ThreadSetup.Approval(mode: $0)) }),
                        seats: box.readySeats(on: agent.login), pickSeat: { seat in
-                           if seat.backend != agent.login.backend { approval = nil }
-                           agent = ThreadPick(login: seat, model: ThreadSetup.Model(id: nil))
+                           pick(ThreadPick(login: seat, model: ThreadSetup.Model(id: nil)), approval: seat.backend == agent.login.backend ? approval : nil)
                        })
         }
     }
@@ -165,39 +179,30 @@ public struct NewThreadView: View {
 
     /// Its model, as the panel changes it: first the model, then its settings, so the second change starts from the first one's
     /// result and not from what the panel was drawn with.
-    private var botModel: Binding<ThreadSetup.Model> {
-        Binding(get: { botRunsOn?.model ?? ThreadSetup.Model(id: nil) }, set: { model in
-            if let choice, let bot { choose(bot.bot.choosing(model, in: choice)) }
+    private var model: Binding<ThreadSetup.Model> {
+        Binding(get: { (botRunsOn ?? agent).model }, set: { model in
+            if let choice, let bot { choose(bot.bot.choosing(model, in: choice)) } else { pick(ThreadPick(login: agent.login, model: model), approval: approval) }
         })
     }
 
-    /// Starts the thread; true once the computer took it. Its chat then takes this page's place.
-    private func send(_ text: String) async -> Bool {
-        guard let choice, let box else { return false }
+    /// Without a bot: what it runs on from here, in `approval`'s mode.
+    private func pick(_ pick: ThreadPick, approval: ThreadSetup.Approval?) {
+        if let choice { choose(choice.choosing(pick, approval: approval)) }
+    }
+
+    private func send(_ text: String) async {
+        guard let choice, let box else { return }
         let setup = choice.botId == nil
             ? .plain(agent.login, home: choice.cwd ?? box.plainThreadFolder, model: agent.model.id, options: agent.model.options, approval: approval)
             : bot?.bot.setup(for: choice, takesPlace: box.placesThreads)
         error = nil
         sending = true
         defer { sending = false }
-        let botId: String, taskId: String
         do {
-            (botId, taskId) = try await box.startThread(botId: choice.botId, text: text, setup: setup)
+            try await accounts.begin(text, as: choice, on: box, setup: setup)
         } catch {
             self.error = error.localizedDescription
-            return false
         }
-        accounts.lastNewThread = choice
-        box.clearComposerDraft(Self.draftKey, sent: text)
-        let task = await box.threadStarted(botId: botId, taskId: taskId)
-        guard !Task.isCancelled, let item = accounts.item(box.computer.id, botId: botId) else { return true }
-        if let task {
-            started = ThreadTarget(of: item, task: task)
-        } else {
-            dismiss()
-            if !item.bot.plain { openDetails(item) }
-        }
-        return true
     }
 }
 

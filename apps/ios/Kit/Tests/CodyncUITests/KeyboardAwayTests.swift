@@ -52,6 +52,14 @@ private final class Finger: UITouch {
 
     func close() { window.isHidden = true }
 
+    /// Has the keyboard once more: every page hears of each field and keyboard in the app, so one that waited has heard of
+    /// those of the tests that ran meanwhile.
+    func typeAgain() {
+        field.resignFirstResponder()
+        field.becomeFirstResponder()
+        keyboard(up: true)
+    }
+
     /// The keyboard comes up or goes below the screen, as iOS tells of it.
     func keyboard(up: Bool) {
         let screen = window.screen, height: CGFloat = up ? 300 : 0
@@ -143,10 +151,12 @@ private final class Finger: UITouch {
         }))
         defer { page.close() }
         page.field.frame.origin.y = 300
+        /// In the title's row, where the buttons are: the bar can keep the room of a large title under it, without one.
         func heard(at x: (CGRect) -> CGFloat) -> [KeyboardGesture]? {
-            guard let bar = page.window.first(UINavigationBar.self) else { return nil }
-            let place = bar.convert(CGPoint(x: x(bar.bounds), y: bar.bounds.midY), to: page.window)
-            return page.window.hitTest(place, with: nil).map(page.heard)
+            guard let bar = page.window.first(UINavigationBar.self), let title = bar.first(UIControl.self) else { return nil }
+            page.typeAgain()
+            let place = CGPoint(x: x(bar.bounds), y: title.convert(title.bounds, to: bar).midY)
+            return page.window.hitTest(bar.convert(place, to: page.window), with: nil).map(page.heard)
         }
         #expect(await until { heard { $0.maxX - 38 } == [.drag] }, "the ✓")
         #expect(heard { $0.midX } == [.tap, .drag], "the title")
@@ -274,8 +284,8 @@ private final class Finger: UITouch {
         #expect(await until { window.gestureRecognizers?.filter { $0.delegate is KeyboardAway }.count == 2 })
     }
 
-    /// A chat is read and scrolled while a message is typed; an artifact has its page's height back.
-    @Test func aChatsMessageBoxKeepsItsKeyboardAndAnArtifactsDoesNot() async throws {
+    /// A chat is read and scrolled while a message is typed; an artifact has its page's height back, and a new thread has nothing to read.
+    @Test func onlyAChatsMessageBoxKeepsItsKeyboard() async throws {
         let (storage, suite) = context()
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in FakeRemote(.ready(.relay)) }
@@ -291,9 +301,13 @@ private final class Finger: UITouch {
 
         let artifact = Artifact(id: "a1", botId: "b1", title: "Weekly report", size: 1, sha256: "", createdAt: 1, updatedAt: 1, entryId: "e9")
         let message = try await field(of: ArtifactMessage(botId: "b1", artifact: artifact, drafted: true))
+        let start = ComposerStart(draftKey: BotStore.newThreadDraft, ready: true, takesKeyboard: .constant(false)) { _ in }
+        let newThread = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil), start: start))
         let chat = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil)))
         #expect(await until { KeyboardAway.leftOut.contains(chat) })
-        #expect(!KeyboardAway.leftOut.contains(message), "shown first, so it would be left out by now")
+        for other in [message, newThread] {
+            #expect(!KeyboardAway.leftOut.contains(other), "shown first, so it would be left out by now")
+        }
     }
 
     /// A hook in the window before it has its place looks for the field where the field isn't. Nothing about the one that

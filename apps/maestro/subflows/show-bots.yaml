@@ -1,8 +1,9 @@
-# Shows the bot list and waits for the row that reads ROW, a bot or a group. For an app that has just started, or already
-# has the list on the screen. Up to a minute: the list comes once the app has reached its computer, and a busy phone is
-# slow to start and to read.
+# Opens the drawer with the bot list and waits for the row that reads ROW, a bot or a group: from an app that has just
+# started, a bot's chat, or the list itself. Up to a minute: the list comes once the app has reached its computer, and a
+# busy phone is slow to start and to read. A tap on the row then shows its chat and closes the drawer.
 appId: com.pokai.Codync.ios.dev
 ---
+- runFlow: open-drawer.yaml
 - extendedWaitUntil:
     visible: "${ROW}"
     timeout: 60000

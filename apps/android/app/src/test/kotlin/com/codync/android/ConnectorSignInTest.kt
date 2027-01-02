@@ -42,7 +42,7 @@ class ConnectorSignInTest {
     private fun store(): AppStore {
         val application = ApplicationProvider.getApplicationContext<Application>()
         val computer = Computer("fixture", "Studio", "fixture")
-        return AppStore(application, LocalStore(application), computer, "local", 0, SupervisorJob(), {}, {})
+        return AppStore(application, LocalStore(application), computer, "local", 0, SupervisorJob(), {}, { _, _, _ -> })
             .apply { mutableState.update { it.copy(loading = false) } }
     }
 

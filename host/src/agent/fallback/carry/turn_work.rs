@@ -45,14 +45,16 @@ pub fn so_far(tools: &[Entry], sent: &[String], notes: &[String]) -> Option<Stri
         sections.push(s);
     }
     if !sent.is_empty() {
-        let lines: Vec<String> = sent.iter().map(|m| format!("- \"{}\"", truncate(m.trim(), SENT_QUOTE))).collect();
+        let lines: Vec<String> =
+            sent.iter().map(|m| format!("- \"{}\"", truncate(super::checked(m.trim()), SENT_QUOTE))).collect();
         sections.push(format!("Told the user:\n{}", lines.join("\n")));
     }
     let real_notes: Vec<&str> =
         notes.iter().map(|n| n.trim()).filter(|n| !n.is_empty() && !reason::is_limit_notice(n)).collect();
     if !real_notes.is_empty() {
         let shown = &real_notes[real_notes.len().saturating_sub(NOTES)..];
-        let lines: Vec<String> = shown.iter().map(|n| format!("- \"{}\"", truncate(n, NOTE_QUOTE))).collect();
+        let lines: Vec<String> =
+            shown.iter().map(|n| format!("- \"{}\"", truncate(super::checked(n), NOTE_QUOTE))).collect();
         let heading = if shown.len() == 1 { "Last progress note:" } else { "Recent progress notes:" };
         sections.push(format!("{heading}\n{}", lines.join("\n")));
     }
@@ -69,7 +71,7 @@ struct ActionLine {
 
 impl ActionLine {
     fn render(&self) -> String {
-        let label = truncate(&self.label, LINE);
+        let label = truncate(super::checked(&self.label), LINE);
         let repeat = if self.count > 1 { format!(" (×{})", self.count) } else { String::new() };
         self.ended.listed(&format!("{label}{repeat}"))
     }
@@ -239,6 +241,14 @@ mod tests {
         assert!(!summary.contains("edit_memory"), "bookkeeping omitted: {summary}");
         assert!(summary.contains("Finished MCP card UI") && summary.contains("Running cargo test next."), "{summary}");
         assert!(!summary.contains("5-hour limit"), "quota error never shown as progress note: {summary}");
+    }
+
+    #[test]
+    fn a_withheld_note_keeps_the_other_actions_visible() {
+        let note = format!("{}ghp_{}", "x ".repeat(NOTE_QUOTE / 2 - 5), "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+        let text = so_far(&[], &["Check the receipt.".into()], &[note]).unwrap();
+        assert!(text.contains("Check the receipt.") && text.contains("[withheld]"));
+        assert!(!text.contains("ghp_"));
     }
 
     #[test]

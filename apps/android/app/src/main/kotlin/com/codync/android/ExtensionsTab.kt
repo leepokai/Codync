@@ -53,11 +53,11 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
 
 /**
  * The More tab (iOS `ExtensionsTab`): a card for each thing a computer has beside its bots, opening its page over the
- * cards ([go] moves it from [place]). Workflows, Network and Extensions (its agents, connectors and skills) are one computer's,
- * picked at the top right for all three; Browser lists every computer's. The box at the bottom searches that computer's
- * workflows, agents, connectors and skills, in place of the cards.
+ * cards ([go] moves it from [place]), which have [leading] at the top left. Workflows, Network and Extensions (its
+ * agents, connectors and skills) are one computer's, picked at the top right for all three; Browser lists every computer's.
+ * The box at the bottom searches that computer's workflows, agents, connectors and skills, in place of the cards.
  */
-@Composable internal fun ExtensionsTab(app: AccountContext, account: () -> Unit, states: List<AppState>, accounts: AccountStore,
+@Composable internal fun ExtensionsTab(app: AccountContext, leading: @Composable () -> Unit, states: List<AppState>, accounts: AccountStore,
     place: ExtensionsPlace, go: (ExtensionsPlace) -> Unit, bottomInset: Dp) {
     val state = place.shown(states, app)
     val store = accounts.store(state?.computer?.id)
@@ -72,7 +72,7 @@ internal data class ExtensionsPlace(val page: ExtensionsPage = ExtensionsPage.Ca
     }
     val header: @Composable (ExtensionsPage) -> Unit = { page ->
         val named = state?.takeIf { page != ExtensionsPage.Cards || several }
-        ListHeader({ if (page == ExtensionsPage.Cards) AccountSwitcherButton(app, account) else GlassBackButton(back) }, tr(page.title),
+        ListHeader({ if (page == ExtensionsPage.Cards) leading() else GlassBackButton(back) }, tr(page.title),
             named?.let { TitleLine.Name(it.hostName) }, actions = if (several) ({ picker() }) else null)
     }
     // The search stays with its tab, on another computer too, and goes with the account.

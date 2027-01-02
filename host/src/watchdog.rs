@@ -52,7 +52,9 @@ fn verdict(now: i64, beaten: i64, restarted: Option<i64>, stall: Duration) -> Ve
 }
 
 /// Whether a nap of `look` from `before` to `now` (wall clock, ms) took the computer's sleep with it: the thread's
-/// clock stops while the computer sleeps, the wall clock doesn't.
+/// clock stops while the computer sleeps, the wall clock doesn't. A computer too busy to end the nap in time reads the
+/// same, so this only ever starts a wait over, which is right for both; what sleep alone may cut off is for
+/// `codync_network` to tell (its `node/sleep.rs`).
 pub fn slept(before: i64, now: i64, look: Duration) -> bool {
     now - before > 2 * ms(look)
 }

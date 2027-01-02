@@ -151,8 +151,9 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   writes there only this computer's bot reads.
 - Other computers' bots stay out of the apps' bot lists: a phone chats with a computer's own bots, and a bot
   elsewhere is reached by asking a local one. The network screens list them under their computer.
-- A computer that wakes from sleep drops the connections it kept (the others gave them up meanwhile) and opens new
-  ones within seconds, so letters don't wait on a dead one.
+- A computer that wakes from sleep, or whose clock is set forward by over 5 s, drops the connections it kept and opens
+  new ones within seconds. [One that was only busy keeps them](../design/codync-network.md#how-two-computers-reach-each-other),
+  up to 30 s of silence.
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
   reach a computer in the order sent, an answer that ends a request first. One from a held turn waits only behind others from held turns and
@@ -165,7 +166,7 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   reaches holds its own **Limit conversation rounds** (off by default, `team::limit::rounds` in `remote::requested`,
   [usage brakes](usage-limits.md#usage-brakes)), and refuses a letter past it with the reason. The receiving computer
   enforces its own budgets: a burst of 5 messages per pair of agents then one every 2 minutes, and
-  [per computer](../design/codync-network.md#how-two-computers-reach-each-other) 100 then one every 15 s, the same words twice in 10 minutes refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
+  [per computer](../design/codync-network.md#how-two-computers-reach-each-other) 100 then one every 15 s, the same words twice in 10 minutes refused. At the pair limit a verified final reply waits in the sender’s outbox for up to a day. Other messages over that limit are refused. (Before 2.65.0 the network also stopped a chain after 8 handoffs, `guard::MAX_HOPS`; an older
   computer keeps doing so until it updates.) A letter's id is at most 64 bytes, its addresses 256 (40 characters of any script), its body 64 KiB; what another computer
   offers is kept to its first 200 agents, names cut to 80 bytes and descriptions to 1 KiB. A letter that isn't a
   request (a notice, or a reply nobody waits for after a restart) shows as a "Note from …" notice in the bot's chat.

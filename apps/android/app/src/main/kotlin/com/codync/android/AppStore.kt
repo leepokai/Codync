@@ -25,8 +25,8 @@ class AppStore internal constructor(
     parent: Job,
     /** Saves this computer's latest copy among the account's computers. */
     private val saveComputer: suspend (Computer) -> Unit,
-    /** A chat opened here: the other computers close theirs (one chat is open at a time). */
-    internal val opened: (AppStore) -> Unit,
+    /** A chat of this computer is to open, over the one in front or in its place ([openBot]): the account has the Bots tab. */
+    internal val opened: (AppStore, String, Boolean) -> Unit,
     /** A usage read finished (the account refreshes the Usage widget). */
     internal val usageRead: suspend (AppStore) -> Unit = {},
 ) {
@@ -71,6 +71,8 @@ class AppStore internal constructor(
     internal val actions = mutableMapOf<String, Job>()
     /** The agents' order waiting to go to the host (`setUsageOrder`). */
     internal val usageOrders = Channel<List<String>>(Channel.CONFLATED)
+    /** The bots' order waiting to go to the host, with what a refusal does ([reorder]). */
+    internal val rosterOrders = Channel<Pair<List<String>, () -> Unit>>(Channel.CONFLATED)
     /** The bots as the mirror last had them; the state shows them with [pendingSectionMoves] laid over (`withMoves`). */
     internal var mirrorBots: List<Bot> = emptyList()
     /** A page of older threads was asked since launch (`thread_list_moved_on_open`). */
@@ -86,6 +88,8 @@ class AppStore internal constructor(
     internal var rewoundFor: String? = null
     /** The chat a thread is open over ([holdChat]): it loads deeply like the open one; the rest keep a short preview. */
     @Volatile internal var heldChat: String? = null
+    /** The chats on screen: a chat is read only while it is. */
+    internal val chatViews = ViewCounts()
     /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
     internal val threadViews = ThreadViews()
     /** Threads seen here that the mirror may still show a white or red dot for: the state leaves the dot out until the
@@ -255,8 +259,7 @@ class AppStore internal constructor(
                 snapshot.bots.fold(older) { o, bot -> o.keep(bot.id, current.bots.firstOrNull { it.id == bot.id }?.work.orEmpty(), bot.work) }
             },
             pending = snapshot.pending, usage = snapshot.usage, screen = screen, mirrorRevision = snapshot.rev, icons = snapshot.icons,
-            historyEnd = if (stranded) current.historyEnd - open else current.historyEnd,
-            selectedBot = current.selectedBot?.takeIf { id -> snapshot.bots.any { it.id == id } }) }
+            historyEnd = if (stranded) current.historyEnd - open else current.historyEnd) }
         if (listedEmptyEarly(listedEmptyAt, state.value.bots)) {
             listedEmptyAt = null
             Analytics.capture(AnalyticsEvent.BotListEmptyEarly)

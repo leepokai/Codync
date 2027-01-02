@@ -44,19 +44,34 @@ public final class AccountStore {
     public internal(set) var pairingCheck: String?
     /// A pairing link opened from outside the app, waiting for the user's answer.
     public internal(set) var pairingLink: Pairing?
+    /// The chat the Bots tab shows, which it opens with the next time.
     public var selection: BotReference? {
         didSet {
             guard !retired else { return }
             if selection != oldValue {
-                for store in stores.values { store.cancelVoiceCallRequest() }
+                cancelVoiceCallRequests()
+                keepLast()
             }
             if let id = selection?.computerId { UsageWidgets.select(id, in: storage) }
         }
     }
 
-    /// Who the last thread started here was with and where it works.
+    /// The thread the Threads tab opens with, also the next time, and that thread as its computer sent it.
+    var lastThread: ThreadReference? {
+        didSet { if !retired { storage.lastThread = lastThread } }
+    }
+    var thread: ThreadTarget?
+    /// A new thread stands in the tab in its place.
+    var startsThread = false {
+        didSet { if !retired { storage.startsThread = startsThread } }
+    }
+    /// Who the last thread started here was with and where it works, and the same of the one being written, once something is
+    /// picked or typed for it.
     var lastNewThread: NewThreadChoice? {
         didSet { if !retired { storage.lastNewThread = lastNewThread } }
+    }
+    var newThread: NewThreadChoice? {
+        didSet { if !retired { storage.newThread = newThread } }
     }
 
     public var onBotUpdated: (@MainActor (BotReference, Bot) -> Void)?
@@ -68,6 +83,8 @@ public final class AccountStore {
     let cloud: CloudClient?
     private let computerOrder: ComputerOrderStore
     private let makeStore: @MainActor (Computer) -> BotStore
+    /// The chat somebody asked for (`show`), not one the tab went on to by itself.
+    private var asked: BotReference?
     /// Persisted in the context (channel route).
     var saved: [Computer]
     private var accessPolls: [ComputerID: Task<Void, Never>] = [:]
@@ -100,9 +117,17 @@ public final class AccountStore {
         computerOrder = ComputerOrderStore(storage: storage)
         self.makeStore = makeStore
         cloudMachine = cloud.map(CloudMachineStore.init)
-        saved = storage.computers.filter(\.isConsistent)
+        let known = storage.computers.filter(\.isConsistent)
+        saved = known
+        // Not through `selection`, which makes its computer the last active one.
+        let last = storage.lastBot
+        _selection = known.contains { $0.id == last?.computerId } ? last : nil
+        _lastThread = storage.lastThread
+        _startsThread = storage.startsThread
         _lastNewThread = storage.lastNewThread
+        _newThread = storage.newThread
         for computer in saved { open(computer) }
+        reopenThread()
         computerOrder.onChanged = { [weak self] in self?.refreshList() }
         cloudMachine?.onAccountChanged = { [weak self] removed in
             if let removed { self?.forget(removed) }
@@ -132,11 +157,60 @@ public final class AccountStore {
         }
     }
 
+    /// The computer of the chat that shows was removed from this phone: the Bots tab says so until another chat is chosen.
+    public var selectionIsRemoved: Bool { selection.map { stores[$0.computerId] == nil } ?? false }
+
+    /// No chat is chosen, or this phone doesn't have its bot: its computer listed the ones it has, or can't be asked.
+    public var selectionIsGone: Bool {
+        guard let selection else { return true }
+        guard let store = stores[selection.computerId] else { return false }
+        return store.bot(selection.botId) == nil && (store.rosterIsCurrent || !store.answers && asked != selection)
+    }
+
+    /// The computers among `shown` that wait for an update, their own or this app's. The chat on `own` says its own in the
+    /// message box's place, and that this app has to update is said once.
+    public func outdated(of shown: Set<ComputerID>, beside own: ComputerID? = nil) -> [BotStore] {
+        let said = own.flatMap { stores[$0]?.mismatch?.isForApp } ?? false
+        return computers.compactMap { shown.contains($0.id) && $0.id != own ? stores[$0.id] : nil }.filter { store in
+            guard let mismatch = store.mismatch else { return false }
+            return !(said && mismatch.isForApp)
+        }
+    }
+
+    /// Shows the chat somebody asked for (a row, a link, an alert). A bot this phone doesn't have yet is waited for until its
+    /// computer has said which ones it has, however long it can't be reached: another bot's chat isn't what was asked for.
+    public func show(_ ref: BotReference) {
+        asked = ref
+        selection = ref
+    }
+
+    /// Drops the calls a shortcut asked for in a chat that is left, for another or for another tab.
+    public func cancelVoiceCallRequests() {
+        for store in stores.values { store.cancelVoiceCallRequest() }
+    }
+
+    /// The next launch opens with the chat that shows, once it is known to be a bot's: two bots' own conversation is only
+    /// read, and the chat before it stays.
+    private func keepLast() {
+        guard let selection, let bot = stores[selection.computerId]?.bot(selection.botId), !bot.isConversation,
+              storage.lastBot != selection else { return }
+        storage.lastBot = selection
+    }
+
     /// A computer is sending its bots for the first time.
     public var awaitsBots: Bool { awaitsBots(of: Set(stores.keys)) }
 
     /// One of the computers in `shown` is: a list without a computer doesn't wait for it.
     public func awaitsBots(of shown: Set<ComputerID>) -> Bool { stores.contains { shown.contains($0.key) && $0.value.awaitsBots } }
+
+    /// The bot at the top of a list of the computers in `shown` (`merged`: as one list, in that interleaving), a pinned one if
+    /// there is any; with every bot hidden, the first of those. Nil while it isn't known (`awaitsBots`).
+    public func firstBot(of shown: Set<ComputerID>, merged: String? = nil) -> BotReference? {
+        guard !awaitsBots(of: shown) else { return nil }
+        let bots = merged.map { mergedRoster(shown, stored: $0) } ?? roster(of: shown)
+        let listed = computers.filter { shown.contains($0.id) }.compactMap { stores[$0.id] }
+        return (bots.first(where: \.bot.pinned) ?? bots.first ?? HiddenRoster.items(listed, listed: listed, accountId: accountId).first)?.ref
+    }
 
     /// Computers whose roster may still trail the host: the icon badge goes by their latest alert instead.
     public var computersBehind: Set<ComputerID> { Set(stores.filter { !$0.value.rosterIsCurrent }.keys) }
@@ -152,7 +226,9 @@ public final class AccountStore {
         storage.eraseDraftFiles(id)
         accessPolls.removeValue(forKey: id)?.cancel()
         setPending(id, nil)
-        if selection?.computerId == id { selection = nil }
+        // Its open chat stays chosen, for the tab to say what happened (`selectionIsRemoved`). The next launch opens another.
+        if storage.lastBot?.computerId == id { storage.lastBot = nil }
+        closeThread { $0.computerId == id }
         refreshList()
     }
 
@@ -468,6 +544,9 @@ public final class AccountStore {
         store.onComputerChanged = { [weak self] computer in self?.computerChanged(computer) }
         store.onRosterChanged = { [weak self] in self?.rosterChanged() }
         store.onBotDeleted = { [weak self] botId, elsewhere in self?.botDeleted(botId, on: id, elsewhere: elsewhere) }
+        store.onThreadDropped = { [weak self] botId, taskId in
+            self?.closeThread { $0 == ThreadReference(computerId: id, botId: botId, name: .task(taskId)) }
+        }
         setHosting(store, id)
         stores[id] = store
         if isActive { store.setActive(true) }
@@ -487,6 +566,8 @@ public final class AccountStore {
     }
 
     func save(_ computer: Computer) {
+        // Another computer to go on with; one that comes back brings its chat.
+        if selectionIsRemoved, selection?.computerId != computer.id { selection = nil }
         saved.removeAll { $0.id == computer.id }
         saved.insert(computer, at: 0)
         persist()
@@ -509,15 +590,18 @@ public final class AccountStore {
         rosterChanged()
     }
 
-    /// The open chat's bot is gone: back to the list, as Android does, not an empty page with no name.
+    /// The open chat's bot is gone: the Bots tab goes on to another, not an empty page with no name.
     private func botDeleted(_ botId: String, on computerId: ComputerID, elsewhere: Bool) {
-        guard !retired, let open = selection, open.computerId == computerId, open.botId == botId else { return }
+        guard !retired else { return }
+        closeThread { $0.computerId == computerId && $0.botId == botId }
+        guard let open = selection, open.computerId == computerId, open.botId == botId else { return }
         selection = nil
         if elsewhere { Analytics.shared.capture(.openChatBotDeleted) }
     }
 
     private func rosterChanged() {
         guard !retired else { return }
+        keepLast()
         onRosterChanged?(roster)
     }
 }

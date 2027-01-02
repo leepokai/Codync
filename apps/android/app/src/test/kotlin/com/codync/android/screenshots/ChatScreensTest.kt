@@ -23,6 +23,8 @@ import org.robolectric.shadows.ShadowSpeechRecognizer
 /** The chats: their messages, the composer, and what opens from them. */
 class ChatScreensTest : Screens() {
     @Test fun `chat-bot`() = screen { chat("relay") }
+    @Test fun `chat-writing`() = screen { chat("relay"); write() }
+    @Test fun `chat-on-fallback`() = screen(twist = { tell("quill", ON_FALLBACK) }) { chat("quill") }
     @Test fun `chat-group`() = screen { chat("ship") }
     @Test fun `chat-group-answering`() = screen { chat("release") }
     @Test fun `chat-asked-several`() = screen { chat("release-scope") }
@@ -42,7 +44,7 @@ class ChatScreensTest : Screens() {
     @Test fun `chat-removed`() = screen { chat("relay"); accounts.removeComputer(computers[0].id); settle() }
     @Test fun `chat-computer`() = screen(twist = { tell(SCREEN) }) { chat("relay") }
     @Test fun `chat-update`() = screen(twist = { tell("""{"version": "1.0.0"}""") }) { chat("relay") }
-    @Test fun `chat-fallback`() = screen(twist = { tell("quill", ON_FALLBACK); tell("quill", """{"compaction": "off"}""") }) { chat("quill"); tap("Model") }
+    @Test fun `chat-fallback`() = screen(twist = { tell("quill", ON_FALLBACK); tell("quill", """{"compaction": "off"}""") }) { chat("quill"); write(); tap("Model") }
     @Test fun dictation() = screen {
         val phone = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(phone).grantPermissions(Manifest.permission.RECORD_AUDIO)
@@ -53,7 +55,7 @@ class ChatScreensTest : Screens() {
         shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer()).triggerOnRmsChanged(6f)
         settle()
     }
-    @Test fun `dictation-menu`() = screen { chat("relay"); tap("Dictation engine") }
+    @Test fun `dictation-menu`() = screen { chat("relay"); write(); tap("Dictation engine") }
     @Test fun conversation() = screen { chat("scout-pacer") }
     @Test fun `conversation-thread`() = screen { chat("relay-notes") }
     @Test fun `chat-steps`() = screen { openSettings(); reach(DETAILS); tap(DETAILS); back(); back(); chat("pilot"); tap("Running npm test") }
@@ -81,8 +83,8 @@ class ChatScreensTest : Screens() {
     @Test fun `composer-files`() = screen { chat("relay"); tap("Add files"); tap("Files"); pick(FilesApp.file("pace-notes.md")) }
     @Test fun `chat-command-menu`() = screen { chat("relay"); type("/") }
     @Test fun `chat-mention-menu`() = screen { chat("ship"); type("@") }
-    @Test fun `model-panel`() = screen { chat("atlas"); tap("Model") }
-    @Test fun `model-compaction`() = screen { chat("pacer"); tap("Model") }
+    @Test fun `model-panel`() = screen { chat("atlas"); write(); tap("Model") }
+    @Test fun `model-compaction`() = screen { chat("pacer"); write(); tap("Model") }
     @Test fun `compaction-menu`() = compaction()
     @Test fun `compaction-size`() = compaction("Set a size", "Custom size…")
     @Test fun `compaction-idle-time`() = compaction("Idle time")
@@ -91,8 +93,8 @@ class ChatScreensTest : Screens() {
     @Test fun `model-providers`() = screen(twist = {
         tell("atlas", """{"model": "openai/gpt-5"}""")
         answer("agentModels", MODELS)
-    }) { chat("atlas"); tap("Model") }
-    @Test fun `model-search`() = screen { chat("atlas"); tap("Model"); tap("Search models"); type("so") }
+    }) { chat("atlas"); write(); tap("Model") }
+    @Test fun `model-search`() = screen { chat("atlas"); write(); tap("Model"); tap("Search models"); type("so") }
     @Test fun `message-menu`() = screen(menu = { hold(REPLY) }) { chat("relay") }
     @Test fun `select-text`() = screen { chat("relay"); hold(REPLY); tap("Select Text") }
     @Test fun `chat-reply`() = screen { chat("relay"); hold(REPLY); tap("Reply") }
@@ -134,7 +136,7 @@ class ChatScreensTest : Screens() {
 
     /** *Summarize long chats* in the model panel of Pacer's chat, with [rows] of its menu picked one after the other. */
     private fun compaction(vararg rows: String) = screen(twist = { tell("pacer", SIZES) }) {
-        chat("pacer"); tap("Model"); tap("Summarize long chats: Default · 400K")
+        chat("pacer"); write(); tap("Model"); tap("Summarize long chats: Default · 400K")
         rows.forEach { tap(it) }
     }
 

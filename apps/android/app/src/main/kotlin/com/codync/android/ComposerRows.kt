@@ -192,7 +192,7 @@ internal data class BoxModel(val name: String, val recovered: Boolean? = null)
     val asked = opening?.asksModel == true
     LaunchedEffect(asked) {
         if (!asked) return@LaunchedEffect
-        opening?.asksModel = false
+        opening.asksModel = false
         open()
     }
 }

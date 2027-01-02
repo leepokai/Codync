@@ -34,6 +34,8 @@ Measured on one computer in December 2026, where most agents were Claude Code's 
 
 The card is a [choice card](../chat-messages.md#choice-cards) that only a press answers. The bot stays on "Working", as its agent may be. As any [card that waits on the user](../../design/notification-dots.md#cards-that-wait-on-you), it turns the chat's dot amber and a Live Activity to *Needs you*, and opens the desktop's [notch island](../notch-island.md) where that is on. No notification goes out.
 
+On a [call](../voice-call.md#how-the-voice-talks) the voice says it as any choice card. **Limit**: for a thread's card, a realtime voice is told that a message in the thread answers it too, and this card takes only the press (`relayed_choice` in `host/src/chat/calls/announce.rs`; read in the code, not walked).
+
 - **Keep waiting** leaves the agent to it.
 - **Restart** stops the turn as Stop does (an agent that ignores it is ended after 15 seconds) and starts a new process, while the turn stays open in the chat (`go_on.rs`, shared with [*Stop and apply now*](../mode-switch.md#stop-and-apply-now)). An agent that had done nothing yet gets the message again. One that had is told to go on where it was, in its session; when it can't open that again, a new session gets the message with what was done. Either way the turn stays on the agent the button names (`Relay::stays`), also when that one stood in for an agent that can answer again by then: *Go on with* offers that one.
 - **Go on with** the next agent is there only when the chain has one that can take the turn. It moves on as after any failure, with what the first one did (reason `silent`). Its login rests for 5 minutes, or on [OpenCode's other providers](../agent-fallback.md#one-login-several-models) that model alone. This turn [doesn't go back to it](../agent-fallback/agent-that-came-back.md). When the computer turns out to be offline, the turn waits for [the network](../agent-fallback/network.md) instead.
@@ -42,13 +44,13 @@ A message the user queued meanwhile follows once the turn is over. One that had 
 
 ## Where no card comes
 
-- **A task of the bot's**: the [watchdog](../work.md#watchdog) has the bot look at it. A thread the user started has the card, in its bot's chat as every card of a thread; its own row goes on as working, with no amber dot.
+- **A task of the bot's**: the [watchdog](../work.md#watchdog) has the bot look at it. A thread the user started has the card, in its bot's chat and on its own page as every card of a thread; its own row goes on as working, with no amber dot. So has one an [outside app](../mcp-access.md) started, and that app may press it too (`thread_pending`).
 - **A routine's run, a workflow's step**: each has a time limit of its own.
 - **A conversation's page, a group**: the bot's chat isn't held up by those.
 - **A turn the agent began by itself**, and a compaction.
 
 ## What is counted
 
-`turn_went_silent` ([its row](../../reference/analytics-events.md)) once per card, with how it ended. A turn moved on ends as `turn_finished` with `error` `went_silent`, and an agent started again as `agent_retired` with `reason` `went_silent`.
+`turn_went_silent` ([its row](../../reference/analytics-events.md)) once per card, with how it ended; a card that a host restart ends sends `decision_expired` (`restart`) instead. A turn moved on ends as `turn_finished` with `error` `went_silent`, and an agent started again as `agent_retired` with `reason` `went_silent`.
 
-Checked on stand-ins by `host/tests/silent_turn_e2e.rs` (the ways out) and `host/src/agent/bot/silence/tests.rs` (when the card comes). Walked by hand on the desktop, in the terminal UI and on the iPhone simulator on 2027-01-01. Unverified on Android, and no app's own tests bring the card up.
+Checked on stand-ins by `host/tests/silent_turn_e2e.rs` (the ways out) and `host/src/agent/bot/silence/tests.rs` (when the card comes, how it ends and which agent goes on). Walked by hand on the desktop and on the iPhone simulator on 2027-01-02, in the terminal UI on 2027-01-01. Unverified on Android and over a real sleep of the computer, and no app's own tests bring the card up.

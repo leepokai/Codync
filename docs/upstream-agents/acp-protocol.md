@@ -21,6 +21,10 @@ Not one agent's bug: the protocol leaves these open, and the host covers them fo
 - Agents that ignore `session/cancel` are killed after 15 s; one that leaves a request of a turn's start unanswered (a
   session's opening, its model, options or mode) after 3 min; an old CLI that hangs on `initialize` gets 20 s when
   another way to start it is left (`host/src/agent/bot/mod.rs`, `host/src/agent/bot/opening.rs`).
+- No sign of life while a prompt runs: an agent that hangs, or whose provider is down, looks like one that thinks.
+  Once nothing has come for long, a card says so and offers ways out; silence alone never ends a turn
+  ([silent turns](../features/chat-messages/silent-turns.md),
+  [#1793](https://github.com/leepokai/Codync/issues/1793); `host/src/agent/bot/silence.rs`).
 - An agent may ask the user something before it answers a request the host waits on, with no prompt running (Hermes
   before a switch of model): it is a card, and the start goes on with the answer
   ([a turn's start](../features/chat-messages/turn-start.md)).

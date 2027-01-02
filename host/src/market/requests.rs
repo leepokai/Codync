@@ -2,8 +2,11 @@
 //! tools receive status, never credential values.
 
 mod app;
+mod over;
 
-use super::connectors;
+pub use over::{Check, connected};
+
+use super::{composio::is_entry, connectors};
 use crate::analytics::{self, Event};
 use crate::chat::{prompt::TOLD, work};
 use crate::prompt::NoteKind;
@@ -13,12 +16,13 @@ use crate::{
     store::{BotConfig, Entry, EntryKind, Lane, now_ms},
 };
 use anyhow::{Result, anyhow, bail, ensure};
+use over::Why;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 // interface-text-ok: the agent reads it
-pub const INSTRUCTIONS: &str = "Connect external services with search_connectors, list_connectors and request_connection. To update an installed connector's key use request_secret. To sign in to a website or app on the screen, check list_logins, ask with request_login if it's missing, then type it with the computer tool type_login. Requests appear as secure cards in the user's conversation. Never ask for passwords or keys in ordinary chat or tool arguments. After requesting, finish your turn and wait; Codync resumes you after the user completes setup.";
+pub const INSTRUCTIONS: &str = "Connect external services with search_connectors, list_connectors and request_connection. To update an installed connector's key use request_secret. To sign in to a website or app on the screen, check list_logins, ask with request_login if it's missing, then type it with the computer tool type_login. Requests appear as secure cards in the user's conversation. Never ask for passwords or keys in ordinary chat or tool arguments. After requesting, finish your turn and wait; Codync resumes you after the user completes setup. When the user would rather not, or you go on without it, take the request back with cancel_request.";
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum RequestKind {
@@ -61,7 +65,8 @@ pub fn tools() -> Value {
         {"name":"request_app","description":"Get a hosted app connected through Composio, for example gmail or slack: posts a card if the user has something to do first. With the Composio connector on, use its own tools instead.","inputSchema":{"type":"object","properties":{"toolkit":{"type":"string"},"reason":{"type":"string"}},"required":["toolkit","reason"]}},
         {"name":"list_logins","description":"List saved website and app logins (site and username; never passwords).","inputSchema":{"type":"object","properties":{}}},
         {"name":"request_login","description":"Ask the user to save a login for a website or app, e.g. github.com. They fill it in on a secure card; you never see the password. Then use the computer tool type_login.","inputSchema":{"type":"object","properties":{"site":{"type":"string","description":"The website's domain, or the app's name."},"reason":{"type":"string"}},"required":["site","reason"]}},
-        {"name":"request_secret","description":"Ask the user to securely provide a credential for an installed connector. The value goes directly to that connector and is never returned to you.","inputSchema":{"type":"object","properties":{"connectorId":{"type":"string"},"field":{"type":"string"},"location":{"type":"string","enum":["env","header"]},"reason":{"type":"string"}},"required":["connectorId","field","location","reason"]}}
+        {"name":"request_secret","description":"Ask the user to securely provide a credential for an installed connector. The value goes directly to that connector and is never returned to you.","inputSchema":{"type":"object","properties":{"connectorId":{"type":"string"},"field":{"type":"string"},"location":{"type":"string","enum":["env","header"]},"reason":{"type":"string"}},"required":["connectorId","field","location","reason"]}},
+        {"name":"cancel_request","description":"Take back a request of yours that still waits for the user: they said no, or you no longer need it. Its card closes.","inputSchema":{"type":"object","properties":{"requestId":{"type":"string"}},"required":["requestId"]}}
     ])
 }
 
@@ -93,6 +98,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             post(hub, bot, &asker, args, json!({"kind":RequestKind::Login,"title":site,"site":site}))
         }
         "request_app" => app::request(hub, bot, &asker, args).await,
+        "cancel_request" => over::take_back(hub, &asker, args),
         "request_connection" | "request_secret" => {
             let installed = args["connectorId"].as_str().filter(|s| !s.is_empty());
             let (title, registry) = if let Some(id) = installed {
@@ -140,11 +146,12 @@ fn post(hub: &Hub, bot: &str, asker: &str, args: &Value, mut request: Value) -> 
     let entry = hub
         .add_entry(&lane, EntryKind::Notice, hub.store.max_turn(asker), &data)
         .ok_or_else(|| anyhow!("could not save the request"))?;
+    over::asked_again(hub, &entry)?;
     Ok(json!({"requestId":entry.id,"status":"waitingForUser"}))
 }
 
-/// Expires the password, login and connector requests older than [`MAX_AGE`], now and every ten minutes, so none
-/// keeps its bot's dot for good.
+/// Ends the password, login and connector requests older than [`MAX_AGE`] or that nobody waits for any more, now and
+/// every ten minutes, so none keeps its bot's dot for good.
 pub fn watch_age(hub: &Arc<Hub>) {
     let hub = Arc::clone(hub);
     tokio::spawn(async move {
@@ -160,10 +167,23 @@ pub fn watch_age(hub: &Arc<Hub>) {
 
 async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
     let _guard = MUTATION.lock().await;
-    for card in hub.store.requests_waiting_since_before(now - MAX_AGE)? {
-        close(hub, &card, RequestStatus::Expired, "age")?;
+    for card in hub.store.requests_waiting_since_before(i64::MAX)? {
+        if card.created_at < now - MAX_AGE {
+            close(hub, &card, Why::Age)?;
+        } else if over::abandoned(&hub.store, &card)? {
+            close(hub, &card, Why::AskerGone)?;
+        }
     }
     Ok(())
+}
+
+/// Whether `request` is for connector `id`. One to install it names no connector until it is done, only the registry's
+/// entry: `installs_it` says whether that entry is the connector's.
+fn is_for(request: &Value, id: &str, installs_it: impl Fn(&str) -> bool) -> bool {
+    match request["connectorId"].as_str() {
+        Some(connector) => connector == id,
+        None => request["registryName"].as_str().is_some_and(installs_it),
+    }
 }
 
 /// The connector `id` (the registry's `registry`) was removed: the requests that wait for it are cancelled (#1114).
@@ -171,24 +191,22 @@ async fn expire_old(hub: &Hub, now: i64) -> Result<()> {
 /// the user just took it away, so they don't keep the bot waiting on them. A bot that still needs it asks again.
 pub fn connector_removed(hub: &Hub, id: &str, registry: Option<&str>) -> Result<()> {
     for card in hub.store.requests_waiting_since_before(i64::MAX)? {
-        let request = &card.data["connectionRequest"];
-        // A request to install one names no connector until it is done, only the registry's.
-        let its = match request["connectorId"].as_str() {
-            Some(connector) => connector == id,
-            None => registry.is_some_and(|name| request["registryName"] == name),
-        };
-        if its {
-            close(hub, &card, RequestStatus::Cancelled, "connector_removed")?;
+        if is_for(&card.data["connectionRequest"], id, |entry| registry == Some(entry)) {
+            close(hub, &card, Why::ConnectorRemoved)?;
         }
     }
     Ok(())
 }
 
-/// Ends a request `card` nobody will answer as `status`, for `reason`.
-fn close(hub: &Hub, card: &Entry, status: RequestStatus, reason: &str) -> Result<()> {
+/// Ends request `card`, which nobody will answer, for `why`.
+fn close(hub: &Hub, card: &Entry, why: Why) -> Result<()> {
+    let status = if why == Why::Age { RequestStatus::Expired } else { RequestStatus::Cancelled };
     if end(hub, &card.id, status)? {
         let kind = card.data["connectionRequest"]["kind"].clone();
-        let properties = serde_json::Map::from_iter([("kind".to_owned(), kind), ("reason".to_owned(), json!(reason))]);
+        let mut properties = serde_json::Map::from_iter([("kind".to_owned(), kind), ("reason".to_owned(), json!(why))]);
+        if why == Why::Age {
+            properties.insert("connected".to_owned(), over::missed(&hub.store, card)?.into());
+        }
         analytics::capture(hub, Event::ConnectionRequestExpired, properties);
     }
     Ok(())
@@ -303,7 +321,7 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
                 "Login for {site} (username {username}) saved as `{saved}`. Type it with the computer tool type_login; the password is never shown to you. Continue your work."
             )
         };
-        return complete(hub, &e, id, NoteKind::Login, &note);
+        return complete(hub, &e, NoteKind::Login, &note);
     }
     let connector_id = request["connectorId"]
         .as_str()
@@ -315,9 +333,7 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     } else {
         super::update_connectors(&hub.store, |all| {
             let c = all.iter_mut().find(|c| c.id == connector_id).ok_or_else(|| anyhow!("unknown connector"))?;
-            if request["connectorId"].is_null() && request["registryName"].as_str() != c.registry_name.as_deref() {
-                bail!("this connector does not match the request");
-            }
+            ensure!(is_for(request, &c.id, |entry| is_entry(c, entry)), "this connector does not match the request");
             if kind == RequestKind::Secret {
                 let value = text(args, "value")?;
                 if value.len() > super::MAX_CREDENTIAL_BYTES {
@@ -337,9 +353,17 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
             Ok(())
         })?;
         super::verify::verify(&hub.store, connector_id, hub.port).await?;
+        // The other bots that wait for it go on too, once this answer is through (it holds MUTATION).
+        connected(hub, connector_id, Check::Passed);
     }
     // The check can take a while, and removing the connector meanwhile cancels the request (`connector_removed`).
     waiting(hub, id)?;
+    finish_with(hub, &e, connector_id)
+}
+
+/// Request `e`'s connector `connector_id` works: it is on for the bot that asked from now on, which goes on with it.
+fn finish_with(hub: &Arc<Hub>, e: &Entry, connector_id: &str) -> Result<Value> {
+    let request = &e.data["connectionRequest"];
     let bot = text(request, "botId")?;
     // A thread's sessions get its bot's connectors (`Actor::home`), never its own row's.
     let owner = work::owner(&hub.store, bot);
@@ -353,7 +377,7 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     let woke = owner != bot && work::wake(hub, bot)?;
     hub.send_cmd(bot, Cmd::RefreshTools(Refresh::Asked))?;
     let note = set_up(request["title"].as_str().unwrap_or_default());
-    let done = complete(hub, &e, id, NoteKind::Connection, &note);
+    let done = complete(hub, e, NoteKind::Connection, &note);
     if woke {
         // It has work again, unless the request was cancelled meanwhile.
         work::rest(hub, &owner, bot);
@@ -368,18 +392,18 @@ fn set_up(name: &str) -> String {
     )
 }
 
-/// Marks a request ready and resumes its bot once with `note`, unless the request was cancelled meanwhile.
-fn complete(hub: &Arc<Hub>, e: &Entry, id: &str, kind: NoteKind, note: &str) -> Result<Value> {
+/// Marks request `e` ready and resumes its bot once with `note`, unless the request was cancelled meanwhile.
+fn complete(hub: &Arc<Hub>, e: &Entry, kind: NoteKind, note: &str) -> Result<Value> {
     let bot = text(&e.data["connectionRequest"], "botId")?.to_owned();
-    let entry = hub.edit_entry(id, |card| {
+    let entry = hub.edit_entry(&e.id, |card| {
         ensure_waiting(card)?;
         card.data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Ready)?;
         Ok(true)
     })?;
     let thread = hub.store.bot(&bot)?.map(|row| row.config).filter(BotConfig::in_box);
     if let Some(thread) = thread {
-        work::resume(hub, &thread, &ack_id(id), message(kind, note))?;
-    } else if let Some(go_on) = go_on(hub, &ack_id(id), Lane::main(&e.bot_id), kind, note)? {
+        work::resume(hub, &thread, &ack_id(&e.id), message(kind, note))?;
+    } else if let Some(go_on) = go_on(hub, &ack_id(&e.id), Lane::main(&e.bot_id), kind, note)? {
         hub.send_cmd(&resumed(hub, e, &bot)?, go_on)?;
     }
     Ok(json!({"entry":entry}))
@@ -429,6 +453,13 @@ pub(super) mod tests {
     use std::path::{Path, PathBuf};
 
     pub(in crate::market) fn fixture() -> (Arc<Hub>, PathBuf) {
+        let (hub, dir) = unstarted();
+        hub.start().unwrap();
+        (hub, dir)
+    }
+
+    /// [`fixture`] before its workers run: one of them takes the analytics a test wants to read.
+    pub(super) fn unstarted() -> (Arc<Hub>, PathBuf) {
         let dir = std::env::temp_dir().join(format!("codync-credentials-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let store = Store::open(Path::new(":memory:")).unwrap();
@@ -445,7 +476,6 @@ pub(super) mod tests {
             "test".into(),
             19222,
         );
-        hub.start().unwrap();
         (hub, dir)
     }
 
@@ -560,6 +590,100 @@ pub(super) mod tests {
         hub.rewind_entries("bot", taken.seq, taken.turn).unwrap();
         expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
         assert_eq!(hub.store.entry(&taken.id).unwrap().data["connectionRequest"]["status"], "pending");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The user needn't come back to the card (#1900): the app that waited for their sign-in may be gone by then.
+    #[tokio::test]
+    async fn a_request_completes_once_its_connector_was_set_up_elsewhere() {
+        let (hub, dir) = fixture();
+        super::super::update_connectors(&hub.store, |all| {
+            all[0].env.insert("API_KEY".into(), "test-private-key".into());
+            Ok(())
+        })
+        .unwrap();
+        let on = json!({"id":"bot","connectors":["fixture"]});
+        let off = json!({"id":"bot","connectors":[]});
+        for (from, before, method, args) in [
+            ("Extensions, on for the bot", &on, "connectorVerify", json!({"id":"fixture"})),
+            ("the bot's settings, where it was off", &off, "updateBot", on.clone()),
+        ] {
+            hub.update_bot(before).unwrap();
+            let asked = json!({"connectorId":"fixture","reason":"Connect the test service"});
+            let asked = call(&hub, "bot", "request_connection", &asked).await.unwrap();
+            crate::api::dispatch(&hub, &crate::api::devices::Caller::Local, method, args).await.unwrap();
+            completes(&hub, asked["requestId"].as_str().unwrap(), from).await;
+        }
+        assert_eq!(hub.store.badge("bot", i64::MAX).waiting, 0);
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Request card `id` completes without an answer on it, its connector set up `from` elsewhere.
+    async fn completes(hub: &Hub, id: &str, from: &str) {
+        let status = || hub.store.entry(id).unwrap().data["connectionRequest"]["status"].clone();
+        let waited = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while status() != "ready" {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        });
+        assert!(waited.await.is_ok(), "set up in {from}, its card reads {}", status());
+        assert!(hub.store.entry(&format!("connection-ack-{id}")).is_some(), "the bot goes on");
+    }
+
+    /// One answer does for every bot that waits for the connector: here the key the first one asked for.
+    #[tokio::test]
+    async fn answering_one_bots_card_completes_another_bots_for_the_same_connector() {
+        let (hub, dir) = fixture();
+        let mut other = hub.store.bot("bot").unwrap().unwrap().config;
+        other.connectors = vec!["fixture".into()];
+        let other = hub.create_bot(other).unwrap()["id"].as_str().unwrap().to_owned();
+        let args = json!({"connectorId":"fixture","reason":"Connect the test service"});
+        let waits = call(&hub, &other, "request_connection", &args).await.unwrap();
+        let args = json!({"connectorId":"fixture","field":"API_KEY","location":"env","reason":"Connect"});
+        let asked = call(&hub, "bot", "request_secret", &args).await.unwrap();
+        finish(&hub, &json!({"entryId":asked["requestId"],"value":"test-private-key"})).await.unwrap();
+        completes(&hub, waits["requestId"].as_str().unwrap(), "the first bot's card").await;
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn asking_for_the_same_again_leaves_one_card_to_answer() {
+        let (hub, dir) = fixture();
+        let mut asked = Vec::new();
+        for site in ["github.com", "gitlab.com", "github.com"] {
+            let r = call(&hub, "bot", "request_login", &json!({"site":site,"reason":"Sign in"})).await.unwrap();
+            asked.push(r["requestId"].as_str().unwrap().to_owned());
+        }
+        let reads = asked.iter().map(|id| hub.store.entry(id).unwrap().data["connectionRequest"]["status"].clone());
+        assert_eq!(reads.collect::<Vec<_>>(), ["cancelled", "pending", "pending"]);
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_request_in_a_group_goes_with_the_bot_that_asked() {
+        let (hub, dir) = fixture();
+        let mut other = hub.store.bot("bot").unwrap().unwrap().config;
+        other.id = "other".into();
+        hub.store.save_bot(&other).unwrap();
+        let group = json!({"id":"","kind":"group","name":"Crew","members":["bot","other"]});
+        let group = hub.create_bot(serde_json::from_value(group).unwrap()).unwrap()["id"].as_str().unwrap().to_owned();
+        for member in ["bot", "other"] {
+            let chat = crate::chat::group::chats::sync(&hub, &group, &hub.store.bot(member).unwrap().unwrap().config);
+            let chat = chat.unwrap();
+            hub.set_runtime(&chat, |r| r.lane = Some(Lane::main(&group)));
+            call(&hub, &chat, "request_login", &json!({"site":"github.com","reason":"Sign in"})).await.unwrap();
+        }
+        expire_old(&hub, now_ms()).await.unwrap();
+        assert_eq!(hub.store.badge(&group, i64::MAX).waiting, 2, "each asked for itself");
+        hub.update_bot(&json!({"id":group,"members":["other"]})).unwrap();
+        expire_old(&hub, now_ms()).await.unwrap();
+        let waiting = hub.store.waiting_cards(&group).unwrap();
+        let asker = |card: &Entry| card.data["connectionRequest"]["botId"].clone();
+        assert_eq!(waiting.iter().map(asker).collect::<Vec<_>>(), ["other"]);
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

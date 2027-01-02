@@ -186,7 +186,8 @@ A change is reported as `connector_health_changed` (`from` `rejected` to `ok` is
 ## Conversation requests
 
 The built-in `connectors` MCP offers search_connectors, list_connectors,
-request_connection, request_app ([apps through Composio](marketplace/apps.md)), and request_secret. Requests become
+request_connection, request_app ([apps through Composio](marketplace/apps.md)), request_secret, and cancel_request,
+with which a bot takes one of its own back. Requests become
 notice entries with structured connectionRequest data. They identify the requesting
 bot, service, destination field, purpose and status; they contain no credentials.
 
@@ -196,13 +197,10 @@ verifies availability, enables the connector for that bot, and queues a non-secr
 acknowledgement in the original conversation ([in a thread](marketplace/apps.md#when-a-bot-asks-for-an-app),
 its work goes on). Repeated completed submissions
 return the completed entry. Verification failures remain pending so the user can
-correct credentials and retry. Current clients offer no way to cancel a request
-(it stays until it's done); `cancel: true` remains for older clients, and a
-cancelled request rejects submissions. A password, login, connector or app request nobody
-answers in 24 hours is marked `expired` (`market::requests::watch_age`, checked at host start
-and every ten minutes; `connection_request_expired`), so it stops counting as a card that waits
-on the user and clients show it as Expired. Removing its connector
-[cancels it](../design/notification-dots.md#cards-that-wait-on-you).
+correct credentials and retry. Current clients offer no way to cancel a request;
+`cancel: true` remains for older clients, and a cancelled request rejects submissions.
+What completes one without its card, and when one goes by itself (after 24 hours at the
+latest): [request cards](marketplace/request-cards.md).
 
 The host posts one more kind itself, `agent` (`market/agent_sign_in.rs`): when a bot's
 own agent (Claude Code…) refuses a turn because it needs signing in, the chat gets a

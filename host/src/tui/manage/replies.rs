@@ -5,8 +5,13 @@ use std::time::{Duration, Instant};
 
 use super::super::app::{After, AgentModel, App, BotWork, Entry, ModelKey, Overlay, Toggle, rename_fold};
 use super::super::l10n::tr;
-use super::{Market, MemoryMode, Reply, Shell, open_browser, s};
+use super::{Market, MemoryMode, Reply, Shell, Submit, connect_signs_in, open_browser, s};
 use crate::analytics::reported::{ConnectFailure, ConnectOutcome, ConnectorFrom, Reported};
+
+/// Whether `o` is the form that connects the registry's connector `name`.
+fn connects(o: &Overlay, name: &str) -> bool {
+    matches!(o, Overlay::Fields(f) if matches!(&f.submit, Submit::Connector(item) if item["name"] == name))
+}
 
 impl App {
     pub(in crate::tui) fn on_sheet_reply(&mut self, r: Reply, res: Result<Value, String>) {
@@ -75,7 +80,7 @@ impl App {
             }
             Reply::ConnectorDetails(id, check) => self.connector_loaded(&id, check, Ok(&v)),
             Reply::ConnectorKeysSaved(id) => {
-                self.fields_saved(v, "Saved");
+                self.fields_saved(v);
                 self.connector_keys_saved(&id);
             }
             Reply::CallEntries(call) => {
@@ -225,10 +230,11 @@ impl App {
                 self.shell =
                     Some(Shell { id: id.to_owned(), input, backend, login_profile, install, exited: None, out });
             }
-            Reply::FieldsSaved => self.fields_saved(v, "Saved"),
-            Reply::ConnectorInstalled => {
+            Reply::FieldsSaved => self.fields_saved(v),
+            Reply::ConnectorInstalled(name) => self.connector_installed(name, &v["connector"]),
+            Reply::ConnectorChecked(name) => {
                 self.connect_finished(ConnectOutcome::Connected, None);
-                self.fields_saved(v, "Connected");
+                self.connector_form_done(&name, "Connected");
             }
             Reply::ThreadRenamed { bot, task, title } => {
                 self.retitle_older(&bot, &task, &title);
@@ -309,8 +315,8 @@ impl App {
         self.models.insert(key, Some(list));
     }
 
-    /// A Fields sheet's call went through: the sheet closes and `note` flashes.
-    fn fields_saved(&mut self, v: Value, note: &str) {
+    /// A Fields sheet's call went through: the sheet closes.
+    fn fields_saved(&mut self, v: Value) {
         if let Some(i) = self.overlays.iter().rposition(|o| matches!(o, Overlay::Fields(_))) {
             self.overlays.truncate(i);
         }
@@ -324,8 +330,40 @@ impl App {
             a.auth = Some(v);
             a.busy = false;
         }
+        self.flash("Saved");
+        self.refresh_sheets();
+    }
+
+    /// Connect on the form of the registry's connector `name` added it as `connector`: on to its sign-in page when it
+    /// waits for one, else to its check, as on the apps. That check also completes the cards of the bots that wait for
+    /// it (`market::requests::connected`).
+    fn connector_installed(&mut self, name: String, connector: &Value) {
+        let id = s(connector, "id");
+        if connect_signs_in(connector) {
+            self.connector_form_done(&name, "Saved");
+            self.connector_sign_in(&id);
+        } else {
+            self.sheet("connectorVerify", json!({"id": id}), Reply::ConnectorChecked(name));
+        }
+    }
+
+    /// Closes connector `name`'s form and flashes `note`. Esc closed it meanwhile, maybe: another form stays open.
+    fn connector_form_done(&mut self, name: &str, note: &str) {
+        self.overlays.retain(|o| !connects(o, name));
         self.flash(note);
         self.refresh_sheets();
+    }
+
+    /// Connect on connector `name`'s form failed at `step`: the form says why, or the bottom line once Esc closed it.
+    fn connect_failed(&mut self, name: &str, step: ConnectFailure, why: String) {
+        self.connect_finished(ConnectOutcome::Failed, Some(step));
+        match self.overlays.iter_mut().find(|o| connects(o, name)) {
+            Some(Overlay::Fields(f)) => {
+                f.saving = false;
+                f.error = Some(why);
+            }
+            _ => self.flash(&why),
+        }
     }
 
     /// `connector_connect_finished` for a connector form's Connect (the terminal UI has only the Extensions one).
@@ -349,9 +387,11 @@ impl App {
                     f.error = Some(e);
                 }
             }
-            Reply::ConnectorInstalled => {
-                self.connect_finished(ConnectOutcome::Failed, Some(ConnectFailure::Install));
-                self.sheet_error(&Reply::FieldsSaved, e);
+            Reply::ConnectorInstalled(name) => self.connect_failed(name, ConnectFailure::Install, e),
+            // It stays added: the list under the form has it from now on, and the next Connect checks it again.
+            Reply::ConnectorChecked(name) => {
+                self.connect_failed(name, ConnectFailure::Verify, e);
+                self.refresh_sheets();
             }
             Reply::ConnectorDetails(id, check) => self.connector_loaded(id, *check, Err(&e)),
             // The keys are saved even when the check after them fails: the form says why, the page checks again.

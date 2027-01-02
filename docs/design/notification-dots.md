@@ -86,16 +86,7 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 | An agent that says nothing ([silent turns](../features/chat-messages/silent-turns.md)) | No: its turn may still be at work | A press only | The agent says something, its turn ends, Stop, a host restart |
 | Agent sign-in | The turn failed or a fallback took it over; the messages no agent answered wait on the card | Signing in (anywhere) | Nobody needs the sign-in any more: the bot runs other agents, one above a fallback answered, its task is over ([the rule](../features/marketplace/sign-in-cards.md)); a restart keeps any other |
 | Folder trust ([folder trust](../features/folder-trust.md)) | The turn failed; the messages wait on the card | Trust or Not now (a press on any client, `y`/`n` in the terminal UI) | Never by itself (no 24-hour expiry), and a restart keeps it |
-| Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, its connector or app is removed (`market::requests::connector_removed`), or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
-
-Removing a connector cancels the requests that name it, and the requests to install it from the registry, which name
-only the registry's entry. An answer whose check still runs then no longer counts: the card stays cancelled and the
-bot isn't resumed (`market::requests::finish`). Limits:
-
-- A request to install the connector, or to connect its app, is cancelled although it could still be answered; a bot
-  that still needs it has to ask again.
-- One registry entry can be installed twice, run in different ways (hosted and as a package, say). Removing either
-  copy cancels the open requests to install that entry, though the other copy stays.
+| Password, login, connector or app request | No: the bot ends its turn | Filling it in; a connector also by setting it up anywhere else | Its bot asks for the same again, takes it back or is gone, its connector or app is removed, or 24 hours without an answer ([the rule](../features/marketplace/request-cards.md)); a restart keeps it |
 
 A card in a plan thread counts on its bot (the bot's dot and the icon's number). A task row that needs the user names
 the card in the bot's chat it waits on (`work[].card`): its newest waiting card by task or thread, or, when that is a

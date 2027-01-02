@@ -591,7 +591,8 @@ pub enum Event {
     FolderTrustGranted,
     /// The user said Not now on that card (`agent`, `place`).
     FolderTrustDeclined,
-    /// A request card closed with no answer (`kind`, `reason`: `age`, `connector_removed`).
+    /// A request card closed with no answer (`kind`; `reason`: `market::requests::over::Why`; for `age`, `connected`:
+    /// whether its connector worked for the bot all the same).
     ConnectionRequestExpired,
     /// A request card's answer didn't complete it (`connectorRequestFinish`; `kind`, `source`: `chat`, `thread` or
     /// `group`, `error`). Bug: through 2.67.0 `actor_gone` for every card in a thread whose work had ended.

@@ -1,5 +1,5 @@
 import type { ConnectStep } from '@shared/analytics'
-import { needsSignIn, type InstallOption, type InstalledConnector, type MarketConnector } from './market-models.ts'
+import { connectSignsIn, needsSignIn, type InstallOption, type InstalledConnector, type MarketConnector } from './market-models.ts'
 
 // What a connector's detail sheet shows and what its Connect does (kit ConnectorDetail.swift, Android
 // ConnectorDetailState.kt): read from what is installed and the catalog entry only, so opening it never installs,
@@ -56,7 +56,7 @@ export function tapStep(action: ConnectAction): ConnectStep {
   switch (action.kind) {
     case 'setUp': return 'setup'
     case 'install': return 'install'
-    case 'settle': return needsSignIn(action.connector) ? 'sign_in' : 'install'
+    case 'settle': return connectSignsIn(action.connector) ? 'sign_in' : 'install'
   }
 }
 

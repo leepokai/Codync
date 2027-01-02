@@ -14,6 +14,9 @@ struct ConnectionRequestCard: View {
     @State private var value = ""
     @State private var username = ""
     @State private var busy = false
+    /// Its sign-in waits for the browser: Connect opens the page again, for whoever came back without finishing.
+    @State private var signingIn = false
+    @State private var running: Task<Void, Never>?
     @State private var error: String?
 
     private var pending: Bool { request.status == "pending" }
@@ -104,7 +107,7 @@ struct ConnectionRequestCard: View {
                 if busy { Spinner() }
                 Button(L10n.tr(connectTitle)) { connect() }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(busy || (["secret", "login"].contains(request.kind) && value.isEmpty))
+                    .disabled((busy && !signingIn) || (["secret", "login"].contains(request.kind) && value.isEmpty))
             }
         } else {
             HStack(spacing: Space.s6) {
@@ -145,10 +148,13 @@ struct ConnectionRequestCard: View {
 
     private func connect() {
         guard let client = model.client else { return }
-        busy = true
-        error = nil
-        Task {
-            defer { busy = false }
+        let earlier = running
+        running = Task {
+            earlier?.cancel()
+            await earlier?.value
+            busy = true
+            error = nil
+            defer { busy = false; signingIn = false }
             do {
                 if request.kind == "agent" {
                     // The host completes the card and resends the messages once the sheet finds it signed in.
@@ -167,14 +173,19 @@ struct ConnectionRequestCard: View {
                     value = ""
                 } else if let id = request.connectorId {
                     let connectors = try await client.connectors()
+                    signingIn = connectors.first { $0.id == id }?.connectSignsIn == true
                     // Cancelled: the card stays pending.
-                    if connectors.first(where: { $0.id == id })?.needsSignIn == true, try await !signInFlow.signIn(id) { return }
+                    if signingIn, try await !signInFlow.signIn(id) { return }
+                    signingIn = false
                     try await client.finishConnectionRequest(entry.id, connectorId: id)
                 } else if let name = request.registryName {
                     let loaded = try await client.connectorInfo(name)
                     withAnimation(Motion.layout) { item = loaded }
                 }
-            } catch { self.error = error.localizedDescription }
+            } catch {
+                // Cancelled: the next Connect took its place.
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
         }
     }
 }

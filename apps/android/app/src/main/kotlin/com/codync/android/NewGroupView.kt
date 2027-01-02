@@ -69,7 +69,7 @@ import kotlinx.coroutines.launch
             Text(tr(error.orEmpty()), Modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s8), style = Type.footnote,
                 color = Palette.danger, textAlign = TextAlign.Center)
         }
-        GroupPage({ GroupAvatar(plan.choices.map { it.face.avatarFace() }, 84.dp) }) {
+        GroupPage(plan.choices.map { it.face }) {
             CardSection { row { GroupNameField(name, plan.defaultName.ifEmpty { tr("Name your group") }) { name = it } } }
             if (plan.offer.several) GroupComputerSection(plan) { chosen = it }
             NewGroupMembers(plan) { key ->

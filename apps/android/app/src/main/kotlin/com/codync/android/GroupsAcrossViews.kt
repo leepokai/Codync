@@ -84,10 +84,10 @@ internal suspend fun AppStore.offeredBots(): List<RemoteBot> =
     }
 }
 
-/** A group's page, where it is made, changed or only read (iOS `GroupPage`): its [faces] over the groups of rows. */
-@Composable internal fun GroupPage(faces: @Composable () -> Unit, groups: @Composable ColumnScope.() -> Unit) =
+/** A group's page, where it is made, changed or only read (iOS `GroupPage`): its members' [faces] over the groups of rows. */
+@Composable internal fun GroupPage(faces: List<Bot>, groups: @Composable ColumnScope.() -> Unit) =
     CardForm(padding = PaddingValues(start = Space.s20, end = Space.s20, top = Space.s8, bottom = Space.s24)) {
-        Box(Modifier.align(Alignment.CenterHorizontally)) { faces() }
+        Box(Modifier.align(Alignment.CenterHorizontally)) { GroupAvatar(faces.map { it.avatarFace() }, 84.dp) }
         groups()
     }
 
@@ -107,7 +107,7 @@ internal suspend fun AppStore.offeredBots(): List<RemoteBot> =
     var confirmDelete by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(Palette.background)) {
         ModalHeader("Group chat")
-        GroupPage({ BotAvatar(group, state.bots, 84.dp) }) {
+        GroupPage(group.memberBots(state.bots)) {
             CardSection {
                 row { Text(group.name) }
                 row {

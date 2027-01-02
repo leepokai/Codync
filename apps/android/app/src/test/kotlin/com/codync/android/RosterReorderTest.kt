@@ -1,6 +1,7 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
+import com.codync.android.core.StatusGroup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -86,7 +87,8 @@ class RosterReorderTest {
     @Test fun aBotWhoseStatusChangedMovesAmongTheRowsOfItsHeading() {
         val statuses = HeldStatuses().apply { holds = true }
         val group = { bot: Bot -> rosterStatus(bot)?.let { statuses.group(bot.id, it) } }
-        listOf(Bot("a", status = "working"), Bot("b", status = "working"), Bot("c")).forEach { group(it) }
+        assertEquals(listOf(StatusGroup.Working, StatusGroup.Working, StatusGroup.Rest),
+            listOf(Bot("a", status = "working"), Bot("b", status = "working"), Bot("c")).map(group))
         // "a" finished since: its row stands where it did.
         val list = RosterReorder().apply {
             roster = listOf(Bot("a"), Bot("b", status = "working"), Bot("c"))

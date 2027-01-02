@@ -137,6 +137,7 @@ mod recovery_tests {
         let request = store.insert_entry(&lane, EntryKind::User, 7, &json!({"text":"submit"})).unwrap();
         let mut prior: Turn =
             serde_json::from_value(json!({"entries":[request.id],"tried":[],"text":"submit"})).unwrap();
+        assert!(prior.recover(&hub, &lane).is_none());
         for (source, turn, title) in [(&lane, 7, "create draft"), (&lane, 8, "wrong turn"), (&other, 7, "wrong lane")] {
             store
                 .insert_entry(
@@ -156,5 +157,25 @@ mod recovery_tests {
         prior.unsent = false;
         store.kv_set(&super::super::section::fresh_key("a"), &request.seq.to_string()).unwrap();
         assert!(prior.recover(&hub, &lane).is_none());
+        let events = crate::analytics::tests::drained(&hub);
+        let outcomes: Vec<_> = events
+            .iter()
+            .filter(|event| event["event"] == "handoff_recovery")
+            .map(|event| {
+                let fields = &event["properties"];
+                let payload = fields.to_string();
+                assert!(!payload.contains("submit") && !payload.contains("create draft"));
+                (fields["outcome"].as_str(), fields["reason"].as_str())
+            })
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                (Some("empty"), Some("empty")),
+                (Some("recovered"), None),
+                (Some("failed"), Some("unavailable")),
+                (Some("failed"), Some("unavailable")),
+            ]
+        );
     }
 }

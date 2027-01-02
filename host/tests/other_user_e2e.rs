@@ -3,10 +3,12 @@
 #![cfg(unix)]
 
 use common::as_another_user;
+use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde_json::{Value, json};
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 /// Listens on a free port, which it prints first, then the first line of each call it gets; ends with its stdin.
 const LISTENER: &str = r#"
@@ -60,9 +62,15 @@ impl Drop for Listener {
 
 /// The data folder of a user who has run a host before.
 fn home() -> PathBuf {
+    let home = new_home();
+    std::fs::write(home.join("token"), "made-up").expect("write the file");
+    home
+}
+
+/// The data folder of a user who never has.
+fn new_home() -> PathBuf {
     let home = std::env::temp_dir().join(format!("codync-other-user-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&home).expect("create the test folder");
-    std::fs::write(home.join("token"), "made-up").expect("write the file");
     home
 }
 
@@ -98,6 +106,67 @@ fn a_command_tells_when_another_users_program_has_the_port() {
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(said.contains("running:   false"), "this user's host isn't: {said}");
     assert!(said.contains(&format!("port {port} is taken by another program")), "nor says why: {said}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_user_who_never_ran_a_host_is_told_too() {
+    let Some(mut other) = Listener::start() else { return };
+    let (home, port) = (new_home(), other.port.clone());
+    for args in [&["devices"][..], &["pair"], &["send", "--bot", "Mika", "hi"]] {
+        let out = run(&home, &[args, &["--port", &port]].concat(), |_, _| {});
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(other.next_line(), "", "{args:?} called it all the same");
+        assert!(said.contains(&format!("port {port} is taken by another program")), "{args:?}: {said}");
+        assert!(!out.status.success(), "{args:?}: {said}");
+    }
+    // This choice needs no host: it waits for the one this user starts.
+    let out = run(&home, &["analytics", "off", "--port", &port], |_, _| {});
+    let said = [String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)].concat();
+    assert_eq!(other.next_line(), "", "`analytics` called it all the same");
+    assert!(out.status.success() && said.contains("next start"), "{said}");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn the_terminal_ui_tells_a_new_user_that_the_port_is_taken() {
+    let Some(mut other) = Listener::start() else { return };
+    let home = new_home();
+    let size = PtySize { rows: 40, cols: 160, pixel_width: 0, pixel_height: 0 };
+    let pty = native_pty_system().openpty(size).expect("a terminal");
+    let mut tui = CommandBuilder::new(common::host_binary());
+    tui.args(["tui", "--port", &other.port]);
+    tui.env("CODYNC_HOME", &home);
+    tui.env("TERM", "xterm-256color");
+    let mut child = pty.slave.spawn_command(tui).expect("the terminal UI starts");
+    drop(pty.slave);
+    let mut output = pty.master.try_clone_reader().expect("its output");
+    let (shown, screen) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut part = [0; 4096];
+        while let Ok(read @ 1..) = output.read(&mut part) {
+            if shown.send(part[..read].to_vec()).is_err() {
+                return;
+            }
+        }
+    });
+    let (mut raw, deadline) = (Vec::new(), Instant::now() + Duration::from_secs(60));
+    // It draws only the cells that aren't blank: what it says is read without its spaces.
+    let escapes = regex::Regex::new(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|.)|\s").expect("a pattern");
+    let said = loop {
+        let said = escapes.replace_all(&String::from_utf8_lossy(&raw), "").into_owned();
+        if said.contains("Anotheruser'sprogramhasthisport") || said.contains("PressI") {
+            break said;
+        }
+        match screen.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(part) => raw.extend(part),
+            Err(_) => break said,
+        }
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(other.next_line(), "", "the terminal UI called it all the same");
+    assert!(said.contains("Anotheruser'sprogramhasthisport") && !said.contains("PressI"), "{said}");
     let _ = std::fs::remove_dir_all(home);
 }
 

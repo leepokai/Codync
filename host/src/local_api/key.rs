@@ -26,6 +26,14 @@ impl Key {
         Some(Self::local(&text)).filter(|key| !key.text.is_empty())
     }
 
+    /// [`Key::own`], for a call to the host at `base`; without one, why there is no host to call.
+    pub async fn own_for(base: &str) -> Result<Self, Unreached> {
+        match Self::own() {
+            Some(key) => Ok(key),
+            None => Err(direct::without_key(base).await),
+        }
+    }
+
     /// A tool server's: a sandboxed session's own (`sandbox::TOKEN_ENV`; the data folder is hidden there), else this
     /// computer's. Without either it is empty, and the host says so.
     pub fn of_tools() -> Self {
@@ -137,6 +145,26 @@ mod tests {
         let (answer, _open) = tokio::join!(answer, answers);
         let mut answer = answer.expect("before its end").expect("an answer");
         assert_eq!(answer.chunk().await.expect("it goes on").expect("what came first"), "data: 1");
+    }
+
+    #[tokio::test]
+    async fn localhost_reaches_what_listens_on_its_ipv6_address_alone() {
+        let Ok(listener) = TcpListener::bind("[::1]:0").await else {
+            return eprintln!("skipped: this computer has no IPv6");
+        };
+        let port = listener.local_addr().expect("a bound address").port();
+        let answers = async {
+            let (mut caller, _) = listener.accept().await.expect("a caller");
+            assert_ne!(caller.read(&mut [0; 4096]).await.expect("its call"), 0);
+            caller.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nhi").await.expect("it listens");
+        };
+        let call = crate::http().get(format!("http://localhost:{port}/health")).timeout(Duration::from_secs(20));
+        let key = own();
+        let (answer, ()) =
+            tokio::time::timeout(Duration::from_secs(20), async { tokio::join!(key.send(call), answers) })
+                .await
+                .expect("it is called");
+        assert_eq!(answer.expect("an answer").text().await.expect("its text"), "hi");
     }
 
     #[tokio::test]

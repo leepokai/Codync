@@ -11,7 +11,7 @@ use socket2::SockRef;
 use std::error::Error;
 use std::io::ErrorKind;
 use std::mem::MaybeUninit;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::LazyLock;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -21,15 +21,20 @@ use tower::Service;
 /// How long a program that listens may take to take a connection: a computer under load is slow to.
 const TAKEN_WITHIN: Duration = Duration::from_secs(20);
 
-/// Where `url` leads on this computer; none when it leads to another.
-pub(super) fn here(url: &Url) -> Option<SocketAddr> {
-    let ip = match url.host()? {
-        url::Host::Ipv4(ip) => IpAddr::V4(ip),
-        url::Host::Ipv6(ip) => IpAddr::V6(ip),
-        url::Host::Domain(name) => name.eq_ignore_ascii_case("localhost").then_some(Ipv4Addr::LOCALHOST.into())?,
+/// Where `url` leads on this computer, in the order to try; none when it leads to another. `localhost` is both of its
+/// addresses: an SSH forward may listen on either one alone.
+pub(super) fn here(url: &Url) -> Option<Vec<SocketAddr>> {
+    let ips: Vec<IpAddr> = match url.host()? {
+        url::Host::Ipv4(ip) => vec![ip.into()],
+        url::Host::Ipv6(ip) => vec![ip.into()],
+        url::Host::Domain(name) if name.eq_ignore_ascii_case("localhost") => {
+            vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]
+        }
+        url::Host::Domain(_) => return None,
     };
-    let local = url.scheme() == "http" && ip.to_canonical().is_loopback();
-    local.then(|| SocketAddr::new(ip, url.port_or_known_default().unwrap_or_default()))
+    let local = url.scheme() == "http" && ips.iter().all(|ip| ip.to_canonical().is_loopback());
+    let port = url.port_or_known_default().unwrap_or_default();
+    local.then(|| ips.into_iter().map(|ip| SocketAddr::new(ip, port)).collect())
 }
 
 /// Connections to this user's programs, each used again while it is open.
@@ -83,11 +88,31 @@ impl Service<Uri> for Connect {
     }
 
     fn call(&mut self, to: Uri) -> Self::Future {
-        let address = Url::parse(&to.to_string()).ok().and_then(|url| here(&url));
-        Box::pin(async move {
-            let address = address.ok_or_else(|| Unreached::NotListening(format!("{to} isn't this computer")))?;
-            connect(address).await.map(TokioIo::new)
-        })
+        Box::pin(async move { connect_to(&to.to_string()).await.map(TokioIo::new) })
+    }
+}
+
+/// A connection to this user's program at `url`, at the first of its addresses ([`here`]) where one listens.
+async fn connect_to(url: &str) -> Result<TcpStream, Unreached> {
+    let addresses = Url::parse(url).ok().and_then(|url| here(&url));
+    let mut failed = Unreached::NotListening(format!("{url} isn't this computer"));
+    for address in addresses.unwrap_or_default() {
+        match connect(address).await {
+            Ok(stream) => return Ok(stream),
+            // Another user's program at one address says more than nobody at the next.
+            Err(error) if !matches!(failed, Unreached::NotYours(_)) => failed = error,
+            Err(_) => {}
+        }
+    }
+    Err(failed)
+}
+
+/// Why there is no host of this user's to call at `base` when none ran here yet: another user's program has the port, or
+/// nothing more is known. It only connects, and nothing goes over it.
+pub(super) async fn without_key(base: &str) -> Unreached {
+    match connect_to(base).await {
+        Err(taken @ Unreached::NotYours(_)) => taken,
+        _ => Unreached::NotListening("no host of this user's ran here yet".to_owned()),
     }
 }
 

@@ -13,7 +13,8 @@ use std::time::Duration;
 pub(crate) const NOT_RUNNING: &str =
     "codync-host isn't running here. Start it with `codync-host install` (or `serve`).";
 
-/// `local_call` found no host to ask: no token yet, or nothing answering on the port.
+/// `local_call` found no host to ask: none ran here yet, or nothing answers on the port. Another user's program there is
+/// [`Unreached::NotYours`].
 #[derive(Debug)]
 pub(crate) struct NotRunning;
 
@@ -57,7 +58,7 @@ impl std::fmt::Display for Unreached {
 
 impl std::error::Error for Unreached {}
 
-/// Calls `method` on the running host.
+/// Calls `method` on the running host. Without one the error is [`NotRunning`] or [`Unreached::NotYours`].
 pub(crate) async fn local_call(port: u16, method: &str, body: serde_json::Value) -> Result<serde_json::Value> {
     local_call_for(port, method, body, Duration::from_secs(20)).await
 }
@@ -69,11 +70,12 @@ pub(crate) async fn local_call_for(
     body: serde_json::Value,
     timeout: Duration,
 ) -> Result<serde_json::Value> {
-    let key = Key::own().ok_or(NotRunning)?;
-    let res = key.post(port, method, &body, timeout).await.map_err(|e| match e {
+    let unreached = |e| match e {
         Unreached::NotYours(_) => anyhow::Error::new(e),
         _ => anyhow::Error::new(NotRunning),
-    })?;
+    };
+    let key = Key::own_for(&format!("http://127.0.0.1:{port}")).await.map_err(unreached)?;
+    let res = key.post(port, method, &body, timeout).await.map_err(unreached)?;
     let status = res.status();
     let v: serde_json::Value = res.json().await.context("reading the host's answer")?;
     if !status.is_success() {

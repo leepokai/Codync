@@ -1714,6 +1714,7 @@
   "Couldn't restore drafts: {error}": "Entwürfe konnten nicht wiederhergestellt werden: {error}",
   "The Codync host isn't set up on this computer yet.": "Der Codync-Host ist auf diesem Computer noch nicht eingerichtet.",
   "The Codync host on this port isn't yours: it refuses your token ({path}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "Der Codync-Host an diesem Port gehört nicht dir: Er lehnt dein Token ({path}) ab, gehört also zu einem anderen Benutzer oder einer anderen Installation. Starte deinen eigenen mit `codync-host install --port <port>` an einem freien Port und führe dann `codync-host tui --port <port>` aus.",
+  "Another user's program has this port, such as a Codync host of theirs. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "Ein Programm eines anderen Benutzers belegt diesen Port, zum Beispiel dessen Codync-Host. Starte deinen eigenen mit `codync-host install --port <port>` an einem freien Port und führe dann `codync-host tui --port <port>` aus.",
   "This host answers only the programs its own user runs. Run this as that user, without sudo.": "Dieser Host antwortet nur Programmen, die sein eigener Benutzer ausführt. Führe dies als dieser Benutzer aus, ohne sudo.",
   "{path} isn't a private folder.": "{path} ist kein privater Ordner.",
   "Opened {title} in the browser": "{title} im Browser geöffnet",

@@ -1714,6 +1714,7 @@
   "Couldn't restore drafts: {error}": "Não foi possível restaurar os rascunhos: {error}",
   "The Codync host isn't set up on this computer yet.": "O host do Codync ainda não está configurado neste computador.",
   "The Codync host on this port isn't yours: it refuses your token ({path}), so it belongs to another user or install. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "O host do Codync nesta porta não é seu: ele recusa seu token ({path}), então pertence a outro usuário ou a outra instalação. Inicie o seu em uma porta livre com `codync-host install --port <port>` e depois execute `codync-host tui --port <port>`.",
+  "Another user's program has this port, such as a Codync host of theirs. Start your own on a free port with `codync-host install --port <port>`, then run `codync-host tui --port <port>`.": "Um programa de outro usuário ocupa esta porta, como o host do Codync dele. Inicie o seu em uma porta livre com `codync-host install --port <port>` e depois execute `codync-host tui --port <port>`.",
   "This host answers only the programs its own user runs. Run this as that user, without sudo.": "Este host responde apenas aos programas executados pelo próprio usuário dele. Execute isto com esse usuário, sem sudo.",
   "{path} isn't a private folder.": "{path} não é uma pasta privada.",
   "Opened {title} in the browser": "{title} aberto no navegador",

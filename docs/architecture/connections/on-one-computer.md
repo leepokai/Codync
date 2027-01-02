@@ -13,9 +13,9 @@ Several people may use one computer, each with a host of their own, and a port b
 | --- | --- | --- | --- |
 | The host (`api::Peer`) | Once per connection, when a call over it brings a token the host knows | A program of its own user, or the system's | `403`, "This host answers only the programs its own user runs…" (`local_token_rejected`, `reason` `user`) |
 | The proxy that a bot with [a limited network](../../features/codync-sandbox.md#a-bots-network) goes out through (`sandbox::proxy`): what it passes on goes out as its user's | Once per connection, before it reads what the program wants | As the host | `403` (`sandbox_network_blocked`, `reason` `other_user`) |
-| Commands, the status line, bots' tool servers, the terminal UI (`local_api::Key`) | For each new connection, before anything goes over it | A program of this user | "port 19222 is taken by another program (it belongs to another user)…" at once; the terminal UI says that the host on the port isn't yours. The status line prints its own text as ever |
+| Commands, the status line, bots' tool servers, the terminal UI (`local_api::Key`) | For each new connection, before anything goes over it | A program of this user | "port 19222 is taken by another program (it belongs to another user)…" at once, also before a host of this user's ever ran here; the terminal UI says it in its own words and doesn't offer to install there. The status line prints its own text as ever |
 
-A new call that carries the token goes through `local_api::Key`; `repo-lint`'s `local-key` refuses any other way to send it. `status`, `info` and `update` carry none: they read `/health` through `local_api::health`, which asks the same, so an `update` never takes another user's host for its own.
+A new call that carries the token goes through `local_api::Key`; `repo-lint`'s `local-key` refuses any other way to send it; another service's key, or a command that shows the token, says so with `// local-key-ok: <reason>`. `localhost` in an address (`codync-host tui --url`) is tried as `127.0.0.1`, then `::1`. `codync-host analytics` saves the choice for its user's next start when another user has the port. `status`, `info` and `update` carry none: they read `/health` through `local_api::health`, which asks the same, so an `update` never takes another user's host for its own.
 
 ## The port
 

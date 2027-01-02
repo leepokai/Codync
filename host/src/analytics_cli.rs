@@ -1,7 +1,7 @@
 //! `codync-host analytics on|off`: the computer owner's usage analytics choice from the command
 //! line. The Windows installer asks with it (docs/features/analytics.md).
 
-use crate::local_api::{NotRunning, local_call};
+use crate::local_api::{NotRunning, Unreached, local_call};
 use anyhow::{Context, Result};
 use serde_json::json;
 
@@ -26,7 +26,8 @@ pub async fn run(args: AnalyticsArgs) -> Result<()> {
     // A running host keeps the setting in memory, so it has to hear the change.
     match local_call(args.port, "setAnalytics", json!({ "enabled": on })).await {
         Ok(_) => println!("Usage analytics {state}."),
-        Err(e) if e.is::<NotRunning>() => {
+        // Another user's host on the port isn't this user's, whose choice is saved all the same.
+        Err(e) if e.is::<NotRunning>() || e.is::<Unreached>() => {
             let port = args.port;
             tokio::task::spawn_blocking(move || {
                 // Held while saving, so no host starts on the old setting meanwhile.

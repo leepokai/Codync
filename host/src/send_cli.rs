@@ -183,7 +183,7 @@ async fn execute(args: &SendArgs) -> Result<Exit, Failure> {
         .await
         .map_err(|_| Failure::usage("couldn't read the message"))??;
     let base = format!("http://127.0.0.1:{}", args.port);
-    let key = Key::own().ok_or_else(|| Failure::host(NOT_RUNNING))?;
+    let key = Key::own_for(&base).await?;
     let mut feed = BotFeed::connect(&base, &key).await?;
     let bots = feed.bots();
     let bot = resolve_bot(&args.bot, &bots)?;

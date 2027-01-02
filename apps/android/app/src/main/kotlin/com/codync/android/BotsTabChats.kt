@@ -1,7 +1,9 @@
 package com.codync.android
 
 import com.codync.android.core.Bot
+import com.codync.android.core.MergedBot
 import com.codync.android.core.VersionMismatch
+import com.codync.android.core.mergedRoster
 
 // Which chats the Bots tab shows, what it goes on with once the bot of its own is gone, and which computers it says need an update.
 
@@ -40,12 +42,13 @@ internal fun List<AppState>.outdated(shown: List<String>, own: String? = null): 
 internal fun List<AppState>.waitsForBots(own: ShownChat?, shown: List<String>): Boolean =
     own != null && !isGone(own) || any { it.computer.id in shown && it.awaitsBots }
 
-/** The bot at the top of a list of the [shown] computers, a pinned one if there is any; with every bot hidden, the first of those.
+/** The bot at the top of a list of the [shown] computers ([merged]: as one list, in that interleaving), a pinned one if there is any; with every bot hidden, the first of those.
  *  Null while that isn't known, as one of them still sends its bots ([awaitsBots]; iOS `AccountStore.firstBot`). */
-internal fun List<AppState>.firstBot(shown: List<String>): ShownChat? {
+internal fun List<AppState>.firstBot(shown: List<String>, merged: List<String>? = null): ShownChat? {
     val listed = filter { it.computer.id in shown }
     if (listed.any(AppState::awaitsBots)) return null
-    val bots = listed.flatMap { state -> roster(state.bots).map { state to it } }
-    val (state, bot) = bots.firstOrNull { (_, bot) -> bot.pinned } ?: bots.firstOrNull() ?: hiddenRoster(listed) { it.bots }.firstOrNull() ?: return null
-    return ShownChat(state.computer.id, bot.id)
+    val each = listed.flatMap { state -> roster(state.bots).map { MergedBot(state.computer.id, it) } }
+    val bots = merged?.let { mergedRoster(each, it) } ?: each
+    val first = bots.firstOrNull { it.bot.pinned } ?: bots.firstOrNull() ?: hiddenRoster(listed) { it.bots }.firstOrNull()?.let { (state, bot) -> MergedBot(state.computer.id, bot) }
+    return first?.let { ShownChat(it.computerId, it.bot.id) }
 }

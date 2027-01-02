@@ -31,6 +31,9 @@ class BotsTabChatsTest {
         assertFalse(early.waitsForBots(null, listOf("second")))
         val first = computer("first", Bot("old", lastAt = 1), Bot("new", lastAt = 2))
         assertEquals(ShownChat("first", "new"), listOf(first, second).firstBot(shown))
+        val mini = listOf("second/mini", "first/new", "first/old")
+        assertEquals("as one list, another computer's bot can lead it", ShownChat("second", "mini"), listOf(first, second).firstBot(shown, mini))
+        assertEquals(ShownChat("first", "new"), listOf(first, second).firstBot(shown, emptyList()))
         // A pinned bot stands above the other computers' too.
         assertEquals(ShownChat("second", "mini"), listOf(first, computer("second", Bot("mini", pinned = true))).firstBot(shown))
         assertEquals("every bot hidden", ShownChat("second", "away"), listOf(computer("first"), computer("second", Bot("away", hidden = true))).firstBot(shown))

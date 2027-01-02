@@ -73,7 +73,10 @@ private const val BOT_LIST = "Bot list"
     val plain = rememberUnchanged(states.map(AppState::withoutRows))
     val listed = rememberUnchanged(plain.withEachGroupOnce(shownIds))
     val create = remember(app, plain, newBot, newGroup) { newChats(app, plain, newBot, newGroup) }
-    val chats = botsTabChats(app, accounts, states, listed, shownIds)
+    // The bot list's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
+    var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
+    var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
+    val chats = botsTabChats(app, accounts, states, listed, shownIds, mergedOrder.takeUnless { byComputer })
     val own = chats.firstOrNull()
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
@@ -92,9 +95,6 @@ private const val BOT_LIST = "Bot list"
     }
     // The computers the bot list leaves out and each one's section order (the list loads it), which Threads follows too.
     val sectionOrders = remember(app.contextId) { mutableStateMapOf<String, List<String>>() }
-    // The bot list's layout and, with Group by computer off, how its computers' bots interleave: Threads follows them too.
-    var byComputer by remember { mutableStateOf(BotListLayout.byComputer(context)) }
-    var mergedOrder by remember(app.contextId) { mutableStateOf(MergedBotOrder.load(context, app.contextId)) }
     // An open thread's page shows its rows; the list alone doesn't.
     val threadStates = if (thread == null) listed else states
     val threads by remember(threadStates, shownIds, byComputer, mergedOrder) { derivedStateOf {

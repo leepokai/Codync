@@ -130,7 +130,9 @@ mod tests {
         }
 
         async fn stop(&self) {
-            for slot in std::mem::take(&mut *self.hub.network.slots.locked()) {
+            // Not in the loop's head, which would hold the lock all through it: `watch` needs it meanwhile.
+            let slots = std::mem::take(&mut *self.hub.network.slots.locked());
+            for slot in slots {
                 slot.node.shutdown().await;
             }
         }

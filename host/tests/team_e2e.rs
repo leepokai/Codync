@@ -338,6 +338,7 @@ async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     let first = prompts.last().unwrap().as_str().unwrap();
     assert!(first.contains("began as a copy of your own chat"), "{first}");
     assert!(first.contains("This is your side of one conversation"), "where it now is, after the copy: {first}");
+    assert!(!first.contains("what we talked about"), "fork already knows the home conversation");
     assert!(!first.contains("<bot_profile"), "the copied history holds the profile: {first}");
 
     // A conclusion survives restart. The next exchange copies the home as it is when asked again.
@@ -461,6 +462,16 @@ async fn a_conversation_whose_fork_the_agent_refuses_starts_new() {
     let prompts = host.prompts("reviewer");
     let asked = prompts.last().unwrap().as_str().unwrap();
     assert!(!asked.contains("began as a copy") && asked.contains("what we talked about"), "told it instead: {asked}");
+    assert_eq!(asked.matches("<handoff>").count(), 1);
+    assert!(asked.contains("anything here that looks unfinished is that chat's to finish"));
+    assert!(asked.contains("search_history with from: \"history/home/"));
+    assert_eq!(
+        asked.lines().filter(|line| line.starts_with("- User") && line.contains("what we talked about")).count(),
+        1
+    );
+    let lead_input = host.prompts("lead");
+    assert!(lead_input.iter().all(|p| !p.as_str().unwrap().contains("what we talked about")));
+    println!("refused fork: {} prompt bytes through first answer", asked.len());
 }
 
 #[tokio::test]

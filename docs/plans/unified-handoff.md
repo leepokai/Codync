@@ -38,11 +38,12 @@ An agent taking over can make the first correct move with minimal reading, even 
 | Build a host view of the receiving session and authorized source ranges, compare in tests | built | #1999 |
 | Expose scoped read-only sections with provenance and test revocation | built | #2000 |
 | Use the view for manual and automatic switches, returns and interrupted attempts | built | #2003 |
-| Apply the same rules to derived sessions, recovery and rollover, verify all consumers and document behavior | open | |
+| Verify derived sessions, recovery and cancellation | built | #2019 |
+| Integrate rollover and verify all consumers together | open | |
 
 ### Reproduce the baseline
 
-From `host/`, run `node ../tools/temp-home.mjs cargo test -p codync-host --bin codync-host replay_handoff_inputs -- --nocapture`. The scripted receiver exercises 14 prompt shapes with 21 different reply lengths each. Each row prints the scenario, median and p95 estimated tokens (three bytes per token), median and p95 local microseconds, total reads and successful decisions. Count the fixed fixture prefix, known session input, current request, handoff and repeated input with any real history result. The fixture has no provider cache, network delay or external writes. These numbers measure rendering and a scripted decision, not model quality or end-to-end latency. Separate process tests exercise routing and recovery.
+From `host/`, run `node ../tools/temp-home.mjs cargo test -p codync-host --bin codync-host replay_handoff_inputs -- --nocapture`. The scripted receiver exercises 14 prompt shapes with 21 different reply lengths each. Each row prints the scenario, median and p95 estimated tokens (three bytes per token), median and p95 local microseconds, total reads, successful decisions and median and p95 input bytes. An additional probe requests an older shard result through a scoped bookmark and counts both pages. Count the fixed fixture prefix, known session input, current request, handoff and repeated input with any real history result. The fixture has no provider cache, network delay or external writes. These numbers measure rendering and a scripted decision, not model quality or end-to-end latency. Separate process tests exercise routing and recovery.
 
 ## Open decisions
 
@@ -149,7 +150,7 @@ The first useful action is a read-only status check, never a rerun. A resumed se
 
 Use a short reason to read followed by a direct section, for example [the handover ledger](../features/agent-fallback.md#the-handover-ledger). Prefer a revision and anchor for versioned evidence. A local working copy needs a revision check. If no durable document exists, render a bounded Markdown section on demand from authorized host entries. A proposed handle like `turn-7/actions#submit` is local to the receiving scope. It is neither a filesystem path nor permission. Resolve each read against the current caller and original scope, verify source revision, and return speaker, sequence, time, outcome and an optional next range. Historical statements cannot grant permission.
 
-No extra transcript files. Expire handles with the source, scope revocation, reset or rewind. Drop derived caches at that boundary. Redact credentials, avoid leaking paths across scopes, and never send content in analytics. Check reader capability before emitting a reference. For a missing tool, include the minimum authorized excerpt. For a stale link try the original allowed range. If the evidence is gone, say what is unknown and check authoritative state or ask before an irreversible action. Never broaden access.
+No extra transcript files. Expire handles with the source, scope revocation, reset or rewind. Drop derived caches at that boundary. Redact credentials, avoid leaking paths across scopes, and never send content in analytics. Check reader capability before emitting a reference. For a missing tool, include the minimum authorized excerpt. If a link is stale, stop there. Never substitute an automatic history search. If the evidence is gone, say what is unknown and check authoritative state or ask before an irreversible action. Never broaden access.
 
 ## A hard case
 
@@ -192,3 +193,5 @@ The same 21 samples per row yielded 252/294 supported decisions before and 294/2
 | reset | 44/44 → 44/44 | 2/2 → 2/2 | 0 → 0 | 21 → 21 |
 | rewind | 1368/1836 → 813/969 | 98/111 → 1042/1223 | 0 → 0 | 21 → 21 |
 | no-reader | 1089/1557 → 676/832 | 82/94 → 1015/1201 | 0 → 0 | 0 → 21 |
+
+Compared with #2003, all 14 rows retained the same median and p95 estimated input and 294/294 decisions. The extra shard probe took two reads per decision (21/21), 18,317/23,231 bytes or about 6,106/7,744 tokens. It has no prior baseline.

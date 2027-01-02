@@ -42,7 +42,9 @@ enum Action {
 
 // No fixture name or expected answer reaches the receiver.
 fn first_action(input: &str) -> Action {
-    if input.contains("Start an outline") {
+    if input.contains("Report shard seven") {
+        if input.contains("Shard 7: completed") && input.contains(LIMIT) { Action::Explain } else { Action::Missing }
+    } else if input.contains("Start an outline") {
         Action::Outline
     } else if input.contains("Explain the status") && input.contains(HEAD) {
         Action::Explain
@@ -77,7 +79,7 @@ async fn replay_handoff_inputs_until_the_first_supported_action() {
         entries.push(insert(EntryKind::Agent, HEAD));
         transcripts.push((actor, entries));
     }
-    for case in CASES {
+    for case in CASES.into_iter().chain(["read-shard"]) {
         let mut samples = Vec::new();
         for (actor, entries) in &transcripts {
             samples.push(sample(case, &hub, actor, entries).await);
@@ -155,6 +157,7 @@ async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]
     let interrupted = matches!(case, "quota" | "chain" | "restart");
     let (request, expected) = match case {
         "reset" => ("Start an outline.", Action::Outline),
+        "read-shard" => ("Report shard seven.", Action::Explain),
         "fork-refused" => ("Explain the status.", Action::Explain),
         _ if interrupted => ("Find the PR. Do not create another.", Action::Reconcile),
         _ => ("Continue with PR #42.", Action::Inspect),
@@ -171,7 +174,7 @@ async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]
         hub.store
             .insert_entry(&lane, EntryKind::Tool, 2, &json!({"toolKind":"execute","title":LOOKUP,"status":"running"}))
             .unwrap();
-        input.push_str(&crate::agent::fallback::carry::interrupted(&hub.store, &lane, &id, &id).unwrap());
+        input.push_str(&crate::agent::fallback::carry::interrupted(&hub.store, &lane, &[id]).unwrap());
         assert!(input.contains("outcome is unknown"));
     }
     assert_eq!(input.matches(request).count(), 1);
@@ -183,15 +186,20 @@ async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]
     }
     let mut bytes = input.len();
     let mut reads = 0_usize;
-    if first_action(&input) == Action::Missing && reader {
-        let query = if input.contains("PR #42") { "PR #42" } else { "PR" };
-        assert!(input.contains(query));
-        let args = json!({"query":query});
+    let mut next = bookmark;
+    while first_action(&input) == Action::Missing {
+        let from = next.take().expect("no authorized section left");
+        assert!(input.contains(&from));
+        let args = json!({"from":from, "limit":10});
         let page = search_history(hub, actor, &args).await.unwrap();
-        assert_eq!(page["results"][0]["id"], entries[0].id);
+        assert_eq!(page["source"], from);
+        next = page["next"].as_str().map(str::to_owned);
         write!(input, "\nsearch_history({args})\n{page}").unwrap();
         bytes += input.len();
         reads += 1;
+    }
+    if case == "read-shard" {
+        assert_eq!(reads, 2);
     }
     assert!(!input.contains("withdrawn-secret"));
     let action = first_action(&input);
@@ -199,7 +207,7 @@ async fn sample(case: &str, hub: &Arc<Hub>, actor: &BotConfig, entries: &[Entry]
     if case == "return" {
         assert_eq!(reads, 0);
     }
-    (bytes.div_ceil(3), started.elapsed().as_micros(), reads, action == expected)
+    (bytes, started.elapsed().as_micros(), reads, action == expected)
 }
 
 fn report(case: &str, samples: &mut [Sample]) {
@@ -209,5 +217,11 @@ fn report(case: &str, samples: &mut [Sample]) {
     let ok = samples.iter().filter(|s| s.3).count();
     let p95 = samples[19].0;
     samples.sort_unstable_by_key(|s| s.1);
-    println!("replay {case} {median} {p95} {} {} {reads} {ok}", samples[10].1, samples[19].1);
+    println!(
+        "replay {case} {} {} {} {} {reads} {ok} bytes {median} {p95}",
+        median.div_ceil(3),
+        p95.div_ceil(3),
+        samples[10].1,
+        samples[19].1
+    );
 }

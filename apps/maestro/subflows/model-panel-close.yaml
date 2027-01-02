@@ -10,17 +10,15 @@ appId: com.pokai.Codync.ios.dev
     commands:
       - runFlow:
           when:
-            visible: "Search or enter a model ID"
+            visible:
+              text: "Search or enter a model ID"
+              above:
+                id: "delete"
           commands:
-            - runFlow:
-                when:
-                  visible:
-                    id: "delete"
-                commands:
-                  - swipe:
-                      from: "Sheet Grabber"
-                      direction: DOWN
-                  - runFlow: keyboard-gone.yaml
+            - swipe:
+                from: "Sheet Grabber"
+                direction: DOWN
+            - runFlow: keyboard-gone.yaml
       - swipe:
           from: "Sheet Grabber"
           direction: DOWN

@@ -515,6 +515,33 @@ test('a chat left alone is summarized, and again only once it holds 100K more th
   }
 })
 
+test('a summarized chat whose cache is gone is started over only once it holds 100K more than that left', async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  try {
+    const chat = await chatWith(page, `Gone cold e2e ${Date.now()}`, 'claude')
+    botId = chat.id
+    await api(page, 'updateBot', { id: botId, compaction: 'early' })
+    /** The chat holds `used` tokens and its user comes back after 61 minutes, its hour-long cache surely gone. */
+    const comesBackTo = async (used: number) => {
+      const sent = Date.now()
+      await chat.say(`USAGE ${used} SIZE 1000000 WROTE 1h`)
+      await leaveAlone(chat.id, sent, 61)
+      await chat.say('back')
+    }
+    await chat.say('COMPACT_NOW USAGE 30000 SIZE 1000000')
+    await comesBackTo(129_000)
+    await expect(page.locator('.handoff-card, .handoff-folded'), '99K more than the 30K it left').toHaveCount(0)
+    expect(chat.sent('session/new'), 'the same conversation').toHaveLength(1)
+    await comesBackTo(130_000)
+    await expect(page.locator('.handoff-folded'), '100K more: taken by the last message').toHaveCount(1)
+    expect(chat.sent('session/new'), 'a fresh conversation').toHaveLength(2)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
 test("the user's own summary of a full chat offers no new conversation", async () => {
   const { browser, page } = await attach()
   let botId: string | undefined

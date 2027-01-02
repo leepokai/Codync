@@ -111,11 +111,11 @@ internal enum class AppTab { Bots, Threads, More }
     // The chat and the thread of the other two count themselves.
     if (tab == AppTab.More) AnalyticsOnAppear(AnalyticsEvent.ScreenViewed(AnalyticsScreen.More))
     val taps = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
-    // The tab in front, tapped again: a new thread, or back to the first page, and there already to its start (iOS `RootView.choose`).
+    // The tab in front, tapped again: a new thread where one can start, or back to the first page, and there already to its start (iOS `RootView.choose`).
     val pick: (AppTab) -> Unit = { picked ->
         when {
             picked != tab -> onTab(picked)
-            picked == AppTab.Threads -> startThread(NewThreadPlace.Tab)
+            picked == AppTab.Threads -> if (starts.any) startThread(NewThreadPlace.Tab)
             picked == AppTab.More && extensions.page != ExtensionsPage.Cards -> onExtensions(extensions.copy(page = ExtensionsPage.Cards))
             else -> taps.tryEmit(Unit)
         }

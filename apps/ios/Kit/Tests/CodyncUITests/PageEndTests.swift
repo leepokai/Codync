@@ -36,7 +36,8 @@ import UIKit
         @Environment(\.self) private var everything
 
         var body: some View {
-            let entries = everything.description.split(separator: "\n").map(String.init).filter { $0.contains("(__Key_") }
+            // A line each from iOS 27 on; iOS 26 has them all in one.
+            let entries = everything.description.split(separator: /\n|, (?=EnvironmentPropertyKey<)/).map(String.init).filter { $0.contains("__Key_") }
             let _ = heard.told = (heard.asked, entries)
             Color.clear
         }

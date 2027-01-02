@@ -3,6 +3,7 @@ package com.codync.android
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
@@ -30,6 +31,38 @@ class TabRowTest {
         compose.onNode(tab("Threads")).assertIsNotSelected().performClick().assertIsSelected()
         compose.onNode(tab("Bots")).assertIsNotSelected()
         compose.runOnIdle { assertEquals(listOf("Bots", "Threads"), tapped) }
+    }
+
+    @Test fun aSlideAlongTheRowPicksOnlyTheTabItLiftsFrom() {
+        val front = mutableStateOf("Bots")
+        val picked = mutableListOf<String>()
+        val slid = mutableListOf<Boolean>()
+        compose.setContent { Hosted { TabRow(front.value, tabs(null) + TabItem("More", "More", "circle.grid.2x2"), { picked.add(it); front.value = it }, slid = { slid.add(it) }) } }
+        fun slide(from: String, way: Int, lifts: () -> Unit) {
+            compose.onNode(tab(from)).performTouchInput {
+                down(center)
+                repeat(10) { moveBy(Offset(way * 2 * width / 10f, 0f)) }
+            }
+            // All the way there, and nothing is picked yet.
+            compose.runOnIdle(lifts)
+            compose.onNode(tab(from)).assertIsSelected().performTouchInput { up() }
+        }
+        slide("Bots", 1) { assertEquals(emptyList<String>(), picked) }
+        compose.onNode(tab("More")).assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf("More"), picked) }
+        slide("More", -1) { assertEquals(listOf("More"), picked) }
+        compose.onNode(tab("Bots")).assertIsSelected()
+        // Back to where it began: no second tap on the tab in front.
+        compose.onNode(tab("Bots")).performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(width / 10f, 0f)) }
+            repeat(10) { moveBy(Offset(-width / 10f, 0f)) }
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(listOf("More", "Bots"), picked)
+            assertEquals(listOf(true, true, false), slid)
+        }
     }
 
     @Test fun aTabSaysWhatItsDotMeansUntilTheDotIsGone() {

@@ -147,6 +147,7 @@ struct RootView: View {
         // What the button that opens the bot list says for the bots the Bots tab doesn't show.
         let others = bots.filter { $0.ref != accounts.selection }.highestDot(\.bot.dot)
         let dots = self.dots(bots: bots, threads: threads)
+        let starts = accounts.canStartThread(in: threads, hidden: hiddenComputers)
         let bar: Visibility = width == .regular && !tabRowGivesWay ? .visible : .hidden
         let listed = app.drawer.isOpen ? app.drawer.list : nil
         return DrawerStage(app.drawer) {
@@ -154,7 +155,7 @@ struct RootView: View {
         } threads: {
             ThreadListView(roster: threads).tracked(listed == .threads ? .screenViewed(.allWork) : nil)
         } page: {
-            TabView(selection: Binding(get: { app.tab }, set: choose)) {
+            TabView(selection: Binding(get: { app.tab }, set: { choose($0, starts: starts) })) {
                 Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
                     BotsTab(others: others, shown: shown).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .bots)
                 }
@@ -170,7 +171,7 @@ struct RootView: View {
             }
             .tint(Palette.text)
             .tabDots([0: dots[.bots], 1: dots[.threads], 2: dots[.more]])
-            .withTabRow(away: tabRowGivesWay, dots: dots, choose: choose)
+            .withTabRow(away: tabRowGivesWay, dots: dots) { choose($0, starts: starts) }
             .environment(\.openBot) { app.show($0) }
         }
         .tracked(app.tab == .more ? .screenViewed(.more) : nil)
@@ -218,11 +219,12 @@ struct RootView: View {
         }
     }
 
-    /// A tap on the tab in front: the chat's newest message, a new thread, or the cards, from their start once they show.
-    private func choose(_ tab: AppTab) {
+    /// A tap on the tab in front: the chat's newest message, a new thread where one can start (`starts`), or the cards, from
+    /// their start once they show.
+    private func choose(_ tab: AppTab, starts: Bool) {
         guard tab == app.tab else { return app.tab = tab }
         switch tab {
-        case .threads: app.startThread(by: .tab)
+        case .threads: if starts { app.startThread(by: .tab) }
         case .more where !app.extensions.isEmpty: app.extensions = []
         case .bots, .more: app.toStart[tab, default: 0] += 1
         }

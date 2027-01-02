@@ -494,6 +494,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class DrawerUsed(val list: DrawerList, val by: DrawerOpening, val ended: DrawerEnd) : AnalyticsEvent("drawer_used") {
         override val properties get() = mapOf("list" to list.json, "by" to by.json, "ended" to ended.json)
     }
+    /** A finger slid along the row of tabs (iOS `tabsSlid`, which also says how its lens was drawn): whether another tab was [picked]. */
+    data class TabsSlid(val picked: Boolean) : AnalyticsEvent("tabs_slid") {
+        override val properties get() = mapOf("picked" to JsonPrimitive(picked))
+    }
     /** A new thread was asked for (iOS `newThreadOpened`): where. */
     data class NewThreadOpened(val by: NewThreadPlace) : AnalyticsEvent("new_thread_opened") {
         override val properties get() = mapOf("by" to by.json)

@@ -117,6 +117,11 @@ public extension AccountStore {
         let connected = able.filter { $0.connection == .online }
         return connected.isEmpty ? able : connected
     }
+
+    /// Whether a new thread has a bot or a computer to start with.
+    func canStartThread(in roster: [RosterItem], hidden: String) -> Bool {
+        !threadBots(in: roster).isEmpty || !plainThreadStores(hidden: hidden).isEmpty
+    }
 }
 
 extension AccountStore {

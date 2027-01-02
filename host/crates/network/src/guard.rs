@@ -60,6 +60,23 @@ pub fn digest(parts: &[&str]) -> u64 {
     hasher.finish()
 }
 
+#[derive(Debug)]
+pub enum PairLimit {
+    Repeat(u64),
+    Busy(u64),
+}
+
+impl std::fmt::Display for PairLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Repeat(ago) => write!(f, "the same message arrived {ago}s ago; it isn't delivered twice"),
+            Self::Busy(wait) => {
+                write!(f, "too many messages between these two agents; slow down (next one in {wait}s)")
+            }
+        }
+    }
+}
+
 impl Guard {
     /// Whether `computer` may send another message now, whichever of its agents it says it is from.
     pub fn room(&mut self, computer: EndpointId, now: Instant) -> Result<(), String> {
@@ -78,7 +95,7 @@ impl Guard {
         }
     }
 
-    pub fn admit(&mut self, pair: String, said: u64, now: Instant) -> Result<(), String> {
+    pub fn admit(&mut self, pair: String, said: u64, now: Instant) -> Result<(), PairLimit> {
         // A pair quiet for this long says nothing a new one wouldn't.
         let forget = REFILL.mul_f64(BURST).max(REPEAT_WINDOW);
         self.pairs.retain(|_, p| now.duration_since(p.bucket.at) < forget);
@@ -89,10 +106,10 @@ impl Guard {
             && now.duration_since(at) < REPEAT_WINDOW
         {
             let ago = now.duration_since(at).as_secs();
-            return Err(format!("the same message arrived {ago}s ago; it isn't delivered twice"));
+            return Err(PairLimit::Repeat(ago));
         }
         if let Err(wait) = p.bucket.ready(now) {
-            return Err(format!("too many messages between these two agents; slow down (next one in {wait}s)"));
+            return Err(PairLimit::Busy(wait));
         }
         p.bucket.tokens -= 1.0;
         p.last = Some((said, now));
@@ -118,7 +135,7 @@ mod tests {
         for n in 0..5 {
             guard.admit("a>b".into(), n, t).unwrap();
         }
-        assert!(guard.admit("a>b".into(), 9, t).unwrap_err().contains("slow down"));
+        assert!(guard.admit("a>b".into(), 9, t).unwrap_err().to_string().contains("slow down"));
         // Another pair has its own budget.
         guard.admit("a>c".into(), 1, t).unwrap();
         // One refill later, exactly one more.
@@ -132,7 +149,7 @@ mod tests {
         let t = Instant::now();
         let said = digest(&["review src/auth.rs"]);
         guard.admit("a>b".into(), said, t).unwrap();
-        assert!(guard.admit("a>b".into(), said, t).unwrap_err().contains("isn't delivered twice"));
+        assert!(guard.admit("a>b".into(), said, t).unwrap_err().to_string().contains("isn't delivered twice"));
         // Something else is fine, and so is the same thing to another agent.
         guard.admit("a>c".into(), said, t).unwrap();
         guard.admit("a>b".into(), digest(&["and src/db.rs"]), t).unwrap();

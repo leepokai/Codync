@@ -61,6 +61,10 @@ class LocalStoreTest {
             store.saveThreads(newThreadOverOne)
             assertEquals(newThreadOverOne, LocalStore(context, scope).threads())
             assertEquals("another account starts with a new thread", KeptThreads(), other.threads())
+            val withoutBot = newThreadOverOne.copy(picked = NewThreadChoice("mac", model = ThreadPick(Login("codex", "work"), ThreadSetup.Model("gpt-5", mapOf("effort" to "high"))),
+                approval = ThreadSetup.Approval("plan")))
+            store.saveThreads(withoutBot)
+            assertEquals("what it runs on is kept too", withoutBot, LocalStore(context, scope).threads())
             store.erase()
             assertEquals(KeptThreads(), store.threads())
         } finally { store.erase(); other.erase() }

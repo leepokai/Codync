@@ -227,6 +227,24 @@ mod tests {
     use crate::store::{EntryKind, Lane};
     use serde_json::json;
 
+    #[tokio::test]
+    async fn dropping_sessions_removes_only_this_bots_positions_including_removed_logins() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-park-{}", uuid::Uuid::new_v4()));
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = turbo_cfg("park", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, None).await;
+        let ours = left_key(&fixture.actor.base.id, "removed");
+        let other = left_key("another", "removed");
+        for key in [&ours, &other] {
+            hub.store.kv_set(key, "1").unwrap();
+        }
+        fixture.actor.drop_parked();
+        assert_eq!(hub.store.kv_get_json::<i64>(&ours), None);
+        assert_eq!(hub.store.kv_get_json::<i64>(&other), Some(1));
+    }
+
     #[test]
     fn a_return_requires_the_same_session_and_unchanged_earlier_messages() {
         let hub = crate::chat::calls::context::tests::hub();
@@ -234,6 +252,10 @@ mod tests {
         let lane = Lane::main("a");
         let first = store.insert_entry(&lane, EntryKind::User, 1, &json!({"text":"review only"})).unwrap();
         let position = Position { session: "one".into(), through: first.seq, revision: store.current_rev() };
+        for through in [-1, first.seq + 1] {
+            let invalid = Position { through, session: "one".into(), revision: store.current_rev() };
+            assert_eq!(invalid.confirmed(store, "a", "one"), None);
+        }
         for turn in 2..=11 {
             store.insert_entry(&lane, EntryKind::User, turn, &json!({"text":"continue"})).unwrap();
             assert_eq!(position.confirmed(store, "a", "one"), Some(first.seq));

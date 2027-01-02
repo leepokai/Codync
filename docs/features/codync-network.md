@@ -149,8 +149,8 @@ it, removed admins and recovery: [who may do what](codync-network/who-may-do-wha
   writes there only this computer's bot reads.
 - Other computers' bots stay out of the apps' bot lists: a phone chats with a computer's own bots, and a bot
   elsewhere is reached by asking a local one. The network screens list them under their computer.
-- A computer that wakes from sleep drops the connections it kept (the others gave them up meanwhile) and opens new
-  ones within seconds, so letters don't wait on a dead one.
+- A computer that wakes from sleep drops the connections it kept (the others gave them up) and opens new ones within
+  seconds; [one that was only busy keeps them](../design/codync-network.md#how-two-computers-reach-each-other).
 - A letter to a computer that is away waits in the sender's outbox for up to a day, and so does one for a computer
   that has started but not offered its bots yet (it answers *later*; offering them calls everyone back). Letters
   reach a computer in the order sent, an answer that ends a request first. One from a held turn waits only behind others from held turns and

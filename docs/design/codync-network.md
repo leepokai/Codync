@@ -84,6 +84,16 @@ IPv4 UDP port it had last time (the `port` file in its state folder, another one
 a Mac restarted on a new port, a firewalled Windows computer with the `private` connector kept dialing the old
 address it had, and nothing told it the new one.
 
+**Waking up.** The other computers give a connection up after 30 seconds of silence at most. A computer that slept
+longer doesn't know: on macOS and Linux the clock its own timeouts run by (`Instant`) stood still, so its connections
+look open. It therefore compares that clock with the wall clock every 5 seconds (`node/sleep.rs`). Time only the wall
+clock counted, over 5 seconds of it, is sleep or a virtual machine's pause: it closes the connections it kept and asks
+the others at every look for the next 30 seconds. When both clocks went on and the look only came late, the computer was
+too busy, and the connections stay, with the calls on them. Until 2.68.0 a late look alone counted as sleep, so a busy
+computer cut its own calls, and the ones it was answering. On Windows `Instant` runs on through sleep, so there the
+connections time out by themselves as it wakes, and the late look makes it ask as often. A wall clock set forward by
+over 5 seconds still reads as sleep. `network_connections_dropped` counts the drops a connection might have outlived.
+
 The connector picks the relay (`codync-host network create|join --connector …`):
 
 | Connector | Paths | Relay |

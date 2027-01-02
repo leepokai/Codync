@@ -10,6 +10,18 @@ struct ItemGrid<Content: View>: View {
     }
 }
 
+extension Backend {
+    /// How this agent stands on its computer, `install` its latest install there.
+    func marketStatus(_ install: AgentSetup?) -> String {
+        // A failed run says so until the agent is there after all.
+        if let phrase = install?.statusPhrase, install?.isLive == true || installed != true { return phrase }
+        if installed != true, curated == true { return "Not installed" }
+        if needsNode { return "Needs Node.js" }
+        if installed != true { return "Sets up on first use" }
+        return signedIn == false ? "Not signed in" : "Installed"
+    }
+}
+
 struct AgentCard: View {
     let backend: Backend
     let action: () -> Void
@@ -17,15 +29,6 @@ struct AgentCard: View {
     @State private var hovering = false
 
     private var install: AgentSetup? { model.agentSetups.latest(.install, for: backend.id) }
-
-    private var status: String {
-        // A failed run says so until the agent is there after all.
-        if let phrase = install?.statusPhrase, install?.isLive == true || backend.installed != true { return phrase }
-        if backend.installed != true, backend.curated == true { return "Not installed" }
-        if backend.needsNode { return "Needs Node.js" }
-        if backend.installed != true { return "Sets up on first use" }
-        return backend.signedIn == false ? "Not signed in" : "Installed"
-    }
 
     var body: some View {
         Button(action: action) {
@@ -41,7 +44,7 @@ struct AgentCard: View {
                         } else if install?.state == .needsInput {
                             Image(systemName: "exclamationmark.bubble.fill").font(.caption2).foregroundStyle(Palette.attention).accessibilityHidden(true)
                         }
-                        Text(L10n.tr(status))
+                        Text(L10n.tr(backend.marketStatus(install)))
                             .font(.caption)
                             .foregroundStyle(Palette.secondary)
                             .multilineTextAlignment(.center)

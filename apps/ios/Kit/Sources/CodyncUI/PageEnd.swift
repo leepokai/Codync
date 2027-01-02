@@ -7,10 +7,12 @@ public extension EnvironmentValues {
 }
 
 public extension View {
-    /// A page the row of tabs stands on: it scrolls clear of the row, over which stands what waits for an answer, and of the
-    /// fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack, none of its pages has
-    /// the room.
-    func overTabRow() -> some View { modifier(OverTabRow(end: EmptyView(), clearsFade: true)) }
+    /// A page the row of tabs stands on: it scrolls clear of the row, over which stand what waits for an answer and the page's
+    /// own `box`, and of the fade over it. Every page of a stack carries it, one pushed by another page too: put on the stack,
+    /// none of its pages has the room.
+    func overTabRow(@ViewBuilder box: () -> some View = { EmptyView() }) -> some View {
+        modifier(OverTabRow(end: box(), clearsFade: true))
+    }
 
     /// A page with an `end` of its own: `onTabs` it stands over the row, under what waits for an answer, with the fade behind it.
     @ViewBuilder func pageEnd(onTabs: Bool, @ViewBuilder _ end: () -> some View) -> some View {

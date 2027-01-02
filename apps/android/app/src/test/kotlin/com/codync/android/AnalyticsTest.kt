@@ -104,6 +104,10 @@ class AnalyticsTest {
         assertEquals("""{"from":"chat","state":"needs_runtime"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Chat, ConnectorState.NeedsRuntime)))
         assertEquals("drawer_used", AnalyticsEvent.DrawerUsed(DrawerOpening.Swipe, DrawerEnd.Row).name)
         assertEquals("""{"by":"swipe","ended":"row"}""", json(AnalyticsEvent.DrawerUsed(DrawerOpening.Swipe, DrawerEnd.Row)))
+        assertEquals("""{"from":"search","state":"connected"}""", json(AnalyticsEvent.ConnectorDetailOpened(ConnectorFrom.Search, ConnectorState.Connected)))
+        assertEquals("more_searched", AnalyticsEvent.MoreSearched(MoreSearch.Skill).name)
+        assertEquals("""{"outcome":"skill"}""", json(AnalyticsEvent.MoreSearched(MoreSearch.Skill)))
+        assertEquals("""{"outcome":"failed","error":"unreachable"}""", json(AnalyticsEvent.MoreSearched(MoreSearch.Failed, MoreSearchError.Unreachable)))
         assertEquals("group_placed", AnalyticsEvent.GroupPlaced(GroupPlacement.Made(chosen = true), computers = 2).name)
         assertEquals("""{"outcome":"made","chosen":true,"computers":2}""", json(AnalyticsEvent.GroupPlaced(GroupPlacement.Made(chosen = true), computers = 2)))
         assertEquals("""{"outcome":"blocked","why":"account","computers":3}""",

@@ -95,7 +95,8 @@ final class Screenshots: XCTestCase {
         .page("thread-folder", .then, "Browse other folders", "Browse other folders", shows: "Filter this folder"),
 
         .page("extensions", "tab-more", shows: "card-extensions"),
-        .page("network", .then, "Network, *", shows: "Who may message bots here"),
+        .screen("extensions-search", .then, "Search", .type("release"), shows: "Weekly release, *"),
+        .page("network", "tab-more", "Network, *", shows: "Who may message bots here"),
         .page("browsers", "tab-more", "Browser, *", shows: "*ci.pace.example.com"),
 
         .page("workflows", "tab-more", "Workflows, *", shows: "Weekly release, *"),

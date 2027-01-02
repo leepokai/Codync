@@ -543,8 +543,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   "Default · 400K"; Codex's is not read. Moving the bot to another agent, login or model drops it until its next turn
   reads that one's.
 - **Loop guard:** after three host compactions in a day, or one that left 60% of the trigger in use, or one
-  fewer than five turns ago, the host rolls over instead of compacting again (`context_rolled_over`). What a
-  compaction left is the first usage the agent reports after it: for Claude Code its next model call's.
+  fewer than five turns ago, the host rolls over at a turn's end instead of compacting again (`context_rolled_over`).
+  What a compaction left is the first usage the agent reports after it: for Claude Code its next model call's.
 - [A size too small](context-and-memory/size-too-small.md) for what a summary leaves is raised.
 - **Rollover:** also due when a conversation over 100k went cold (its cache expired; not with an
   [idle time](#idle-time-and-chat-size) of the user's own, which it would come before, nor while one compacted before
@@ -679,6 +679,7 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
 - A session a harness has deleted (for example, one cleaned up after a month) can't be resumed. The bot
   starts fresh, but its memory remains.
 - An idle compaction that failed isn't tried again until a new message, turn or change.
+- A handoff card of a host before 2.68.0 for a long absence reads in English in every language until the next message.
 - In the terminal UI, deleting every digit typed for *Idle time* or *Chat size* keeps the last number (←/→ goes back to
   the recommended one), and a 0 is saved as the least allowed. The apps refuse a 0.
 - Memory search is a substring scan, not semantic vectors. A voice call's transcript feeds dreaming from the call's

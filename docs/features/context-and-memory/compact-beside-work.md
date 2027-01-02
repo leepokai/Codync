@@ -7,7 +7,7 @@ A chat or thread that only waits for its own background work is compacted before
 
 ## When
 
-[*Compact while idle*](../context-and-memory.md#idle-time-and-chat-size) is on, its time is up, the chat is past its size (one compacted before: with 100K more than that left), and the agent has a compact command.
+[*Compact while idle*](../context-and-memory.md#idle-time-and-chat-size) is on, its time is up, the chat is past its size (by the recommended one, a chat compacted before needs 100K more than that left), and the agent has a compact command.
 
 | | A bot's own chat | A thread |
 |---|---|---|

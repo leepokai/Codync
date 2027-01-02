@@ -155,9 +155,10 @@ keeps what each computer allows (asked by `remote_computers`, `botComputers` and
 whose user changes a grant tells the bot's home at once (`granted`, from `remote_work::grant_changed`), which asks it
 again; turn start itself asks no computer. Each
 such note is a `notice::Due` (its text, and what to keep as told under which key, once its prompt went out), the shape
-the shared warm patch takes (the cold rebase plan, [#1299](https://github.com/leepokai/Codync/pull/1299)): a thread's
-`<remote_project_instructions>` goes the same way. When the cache is cold and nothing runs, a **cold rebase** may later
-fold what the warm patches said into the instructions; until it is built, they stay appended.
+the shared [warm patch](../architecture/agent-prompt-and-cache.md#5-warm-patch) takes: a thread's
+`<remote_project_instructions>` goes the same way. They stay appended until a
+[rebase](../architecture/agent-prompt-and-cache.md#6-the-rebase) of the bot's chat folds what they said into its
+instructions; none comes for them alone.
 
 ## Asking for a grant
 

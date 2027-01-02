@@ -11,6 +11,7 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 
 | Plan | Updated | When to read it |
 |---|---|---|
+| [Idle stop and the prompt cache](idle-and-prompt-cache.md) | 2027-01-02 | Read before you change when an idle agent stops, or when you ask what a stop costs in prompt cache. |
 | [Phone navigation: three tabs, a drawer and a card page](phone-navigation.md) | 2027-01-02 | Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved. |
 | [Unified agent handoff](unified-handoff.md) | 2027-01-02 | Read before changing what an agent receives after fallback, a manual switch, a return or a session rebuild. |
 | [Android parity and acceptance](android-app.md) | 2027-01-01 | Read before you change the Android app's parity with the iPhone's, or check the app on a real phone. |
@@ -23,7 +24,6 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 | [Codync sandbox: plan](codync-sandbox.md) | 2026-12-28 | Read before you change what the Codync sandbox holds, build its part for outside sources, or decide one of its numbered questions (decided 1 to 15, D1 to D34). |
 | [Computer use and remote screen, split](computer-use-split.md) | 2026-12-28 | Read when you ask why computer use and remote screen are two things, or why a screen permission sits where it does. How both work now is on their feature pages. |
 | [Host handoff state: the database as the source of truth](host-handoff-state.md) | 2026-12-28 | Read before you move more of the host's memory into the database for a restart (ceilings, the network outbox, sign-ins), or when you ask why the handoff works from rows and stored actions. |
-| [Idle stop and the prompt cache](idle-and-prompt-cache.md) | 2026-12-28 | Read before you change when an idle agent stops, or when you ask what a stop costs in prompt cache. |
 | [Requests from other computers: what's left](network-request-trust.md) | 2026-12-28 | Read before you add protection to requests from other computers. What is left after the `auto` and `ask` levels. |
 | [Optional sign-in](optional-sign-in.md) | 2026-12-28 | Read when you ask why an app or a computer may stay signed out, or before you turn on or remove the relay's account check (RELAY_NEEDS_ACCOUNT). |
 | [Personal agent: daily and project work](personal-agent-experience.md) | 2026-12-28 | Read before you plan work on the roadmap's first milestone, the personal agent: intended behavior, order and acceptance. |

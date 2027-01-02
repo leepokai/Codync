@@ -131,7 +131,8 @@ frames its own text in one place:
 ## Append-only
 
 A session's prefix (the agent's tools, then its system prompt, then its history) is never rewritten while it lasts,
-so every turn reads it from the prompt cache. What changes is said after it, as a message. The one exception is the
+so every turn reads it from the prompt cache. What changes is said after it, as a message. The exceptions are
+[tools](../features/context-and-memory/changes-in-a-session.md), once the cache is gone or where one can't wait, and the
 [rebase](agent-prompt-and-cache.md#6-the-rebase) of a bot's own chat, Codync's every compaction but one
 [beside running work](../features/context-and-memory/compact-beside-work.md): the history is folded into a summary
 anyway, so the session starts over from fresh instructions and tools. A thread or group chat never has one.

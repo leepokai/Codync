@@ -17,8 +17,9 @@ every 7 to 9 model calls, and some turns ended with "Autocompact is thrashing", 
   gives 290k. At 300k there was room, and nothing changes. 60% is the loop guard's own share. Claude Code tells the
   window as a turn ends, so in a session's first turn the size is raised then.
 - **When it applies:** the agent starts again with it before the next turn that finds no work of its own in the
-  background (`restart_when_free`), in the same session. The running turn keeps the old size: Claude Code reads its
-  settings as it starts. A chat compacted while idle before that gets it from the start that follows.
+  background, and none that just ended still to be told (`restart_when_free`), in the same session. The running turn
+  keeps the old size: Claude Code reads its settings as it starts. A chat compacted while idle before that gets it from
+  the start that follows.
 - **Whose it is:** the conversation's alone (`raised` on its `compaction.<bot>.<session>` record). The bot's setting
   stays, and a larger one the user picks wins. The host's own end-of-turn threshold follows the raised size.
 - **What the user sees:** a line in the chat with the three numbers. A turn that still ends with Claude Code's error

@@ -217,8 +217,9 @@ the first moment all three hold, and before the turn when a message or another t
    none of the bot's threads working, no agent taken over from the last host still to replace, no compaction the agent
    runs by itself. Held, it is reported once (`rebase`, `outcome: skipped`, `held`), or
    [only compacts, beside the work](#every-compaction-is-a-rebase). A stopped agent is started for it.
-2. **Enough to gain**: a context past the idle-compaction size ([section 8](#8-idle-compaction-is-the-rebase)), and for a
-   chat compacted before, by anyone, 100k more than that left.
+2. **Enough to gain**: a context past the idle-compaction size ([section 8](#8-idle-compaction-is-the-rebase)). By the
+   recommended one, a chat compacted before, by anyone, also needs 100k more than that left. One the user chose is
+   followed as it is, within the loop guard.
 3. **Its time has come**: the user's own *Idle time*, else the recommended one: past `warm_for` minus five minutes where
    `warm_for` is at least 30 minutes (read at most up to an hour), until `cold_after` ([section 9](#9-live-ttl)). For a
    cache not sure to last 30 minutes (a five-minute one, or one with only its longest life known), once it is cold and a

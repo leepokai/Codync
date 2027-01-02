@@ -441,7 +441,7 @@ doubles the write cost on API billing.
 | Trigger | When | Why |
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
-| **Rebase** | At rest, main lane only ([the condition](../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition)): `used` is past the idle size, and 100k past what the last compaction left, at the bot's *Idle time* (recommended: `warm_for` − 5 min until `cold_after`, with `warm_for` ≥ 30 min and read at most an hour, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
+| **Rebase** | At rest, main lane only ([the condition](../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition)): `used` is past the idle size (the recommended one: also 100k past what the last compaction left), at the bot's *Idle time* (recommended: `warm_for` − 5 min until `cold_after`, with `warm_for` ≥ 30 min and read at most an hour, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings; one [beside its work](../features/context-and-memory/compact-beside-work.md) only compacts. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
 | **Rollover** | Returning with a cold cache and `used ≥ 100k`, and 100k past what the last compaction left, or the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
@@ -452,15 +452,17 @@ default is Auto: the host stays out and the harness compacts on its own.
 | Setting | End-of-turn trigger | Cold rollover |
 |---|---|---|
 | Auto (`"off"`, the default) | None: the harness's own auto-compaction | None |
-| Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, and 100k past what the last compaction left |
+| Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
 | A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
 
+After a compaction, any cold rollover also waits for 100k past what that left.
+
 The rebase follows none of them: *Compact while idle* has a time and a size of its own, the recommended ones
 (100k for most providers) until the user picks others
-([its settings](../features/context-and-memory.md#idle-time-and-chat-size)). Their own *Chat size* also holds the cold
-rollover off below it, and their own *Idle time* turns it off: a new conversation would come before the moment they
-chose.
+([its settings](../features/context-and-memory.md#idle-time-and-chat-size)). With their own *Chat size* the cold rollover
+waits for that size instead of the 100k more, and their own *Idle time* turns it off: a new conversation would come
+before the moment they chose.
 
 A size also becomes the agent's own threshold when it starts, so it compacts there itself, mid-turn too: Claude
 Code's `autoCompactWindow` (left out under its 100k minimum), Codex's `model_auto_compact_token_limit`. Auto, Early
@@ -486,9 +488,8 @@ Without `compaction_update`, a fall in context use shows it, and a command turn 
 anyway, so the loop guard holds (`context_compaction_failed`, `unconfirmed`), but not on Kimi Code, which
 [answers before it is done](../upstream-agents/kimi-code.md) (`unfinished`); the usage it reported before is dropped,
 so its next, lower report settles that compaction instead of reading as a second one. An agent that lists no such
-command (Gemini CLI, whose `/compress` works only in its terminal; Droid) gets a handoff card when the
-end-of-turn trigger fires (reason `long`), not offered again in a conversation the user kept over one until the
-setting changes, and the idle and cold rollovers as usual. Agents that report no
+command (Gemini CLI, whose `/compress` works only in its terminal; Droid) goes on in a new session that opens with
+Codync's recap instead, at that trigger and while idle, and gets the cold rollover as usual. Agents that report no
 `usage_update` at all (Cursor, Grok Build, which reports use in its own extension, Auggie, DeepSeek TUI) have no
 setting. Checked against each agent's source on 2026-12-08.
 
@@ -501,10 +502,11 @@ Claude Code's own `idleCompaction` never runs in SDK sessions, so Codync compact
 Claude Code's `/compact`, and always turns Claude Code's off in the session `settings`; a value the user set in their
 own settings shows as the bot's *Compact while idle* ([context and memory](../features/context-and-memory.md#compaction-and-rollover-hostsrcagentbotcompactionrs-rules-in-codync_memcompaction)).
 
-**Loop guard.** It allows at most 3 host-initiated compactions per lane per 24 hours. If post-compaction usage is
-≥ 60% of the trigger, or two compactions happen within 5 turns, the host rolls over instead
-(`context_rolled_over`, with which of the three). Post-compaction usage is the first usage reported after the
-compaction; until then the conversation counts as empty, never as full as it was before. Claude Code gives none for the
+**Loop guard.** At a turn's end it allows at most 3 host-initiated compactions per lane per 24 hours. If post-compaction
+usage is ≥ 60% of the trigger, or two compactions happen within 5 turns, the host rolls over instead
+(`context_rolled_over`, with which of the three). It also holds an idle one by the user's own *Chat size*, not one by the
+recommended size. Post-compaction usage is the first usage reported after the compaction; until then the conversation
+counts as empty, never as full as it was before. Claude Code gives none for the
 compaction's own turn (its last model call ran before the summary), so it comes when the next turn ends: the context
 that turn's last model call sent, its own work included. A next turn that fills the context past 60% by itself
 therefore still rolls over sooner than needed. A compaction Claude Code reports as failed keeps the size it had.

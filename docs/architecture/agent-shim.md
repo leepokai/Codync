@@ -211,8 +211,9 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   reported as `queued_message_restored`). Only one with nothing to run in (its bot gone, a thread whose task ended) is
   marked failed.
 - A taken-over agent's next turn starts a fresh process, set up and loaded by this host (`restart_when_free`), unless
-  the agent still runs work in the background then, which a restart would end: that turn goes on in the same agent,
-  and the one after checks again.
+  the agent still runs work in the background then, or is about to tell what came of some that just ended
+  (`Actor::runs_detached`), which a restart would cut off: that turn goes on in the same agent, and the one after
+  checks again.
 - Anything that can't be taken over (another agent now, the shim gone, a record no actor claims within 2 minutes, a
   row behind what the shim was told, a record whose agent is tied to the host that wrote it) stops the kept agent
   **before** the turn is resumed the old way (`resume_interrupted`), so no session ever has two agents. A crash takes

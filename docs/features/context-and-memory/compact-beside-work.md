@@ -19,7 +19,7 @@ So a five-minute cache, compacted only as a turn comes back, brings one in a thr
 
 ## What happens
 
-1. The agent's command goes out in the process that runs the work, on Claude Code with the keep-list. Codex has that in its config, any other agent in its opening. The list asks for each job, its id and what to do when it ends, since Claude Code tells a compacted session of its commands and workflows again, not of its subagents.
+1. The agent's command goes out in the process that runs the work, on Claude Code with [what a summary keeps](what-a-summary-keeps.md), which every other agent has in its opening. It asks for each job, its id and what to do when it ends, since Claude Code tells a compacted session of its commands and workflows again, not of its subagents.
 2. It is no turn: no reply, no alert, no line when it fails. The chat, or the thread's task, reads "Summarizing the earlier conversation…".
 3. What changed since the session opened [waits on](changes-in-a-session.md#later), until the agent can start again with nothing running.
 4. What ends meanwhile waits in the agent for the summary, and the turn it then begins about it answers in the compacted session. A message waits too, ten minutes at most. Both answered at once are one reply, a paragraph each.

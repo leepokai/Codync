@@ -439,9 +439,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   200k tokens, whichever is less, under Early; run only if still due when its turn comes), and the one condition's.
   One sequence for every agent:
   1. the agent's own command compacts the session as it opened (its recorded servers, its frozen prompt), as a
-     hidden turn, dreaming first: `/compact <keep-list>` for Claude, `/compact` for Codex (whose keep-list is its
-     `CODEX_CONFIG` `compact_prompt`), another agent's the one it lists (`/compact`, `/compress`;
-     `codync_agent::compaction::command`);
+     hidden turn, dreaming first: `/compact <keep-list>` for Claude, `/compact` for Codex, another agent's the
+     one it lists (`/compact`, `/compress`; `codync_agent::compaction::command`);
   2. the agent stops, unless it runs work;
   3. its next start takes the current launch settings and reopens the session, `session/resume` first
      (`Capabilities::reopen`), with the current servers; the session's instruction snapshot is rendered anew
@@ -454,11 +453,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   `session/resume` nor `session/load`) keeps its process after the compaction, and what changed goes on as warm
   patches; the condition doesn't run for it. The agent's own compaction, at its limit or
   [at rest](#a-compaction-at-rest), is not a rebase: it keeps its process and session. The user's own
-  `/compact` doesn't count toward the loop guard (its notice says `byHost: false`), and one that fails says why (`tell_not_compacted`). The keep-list is also in the opening. It is one text for every agent
-  (`chat::context::keep_list`): codync-mem's `KEEP` (what a summary keeps), then a sentence naming the
-  tags whose content Codync gives again after a summary (`codync_instructions`, the profiles, `bot_skills`,
-  `bot_memory` and their updates), for the summary to leave out; `codync_note` isn't among them, since most notes
-  are sent once.
+  `/compact` doesn't count toward the loop guard (its notice says `byHost: false`), and one that fails says why (`tell_not_compacted`). The keep-list, one text for every agent and also in the opening:
+  [what a summary keeps](context-and-memory/what-a-summary-keeps.md).
 - **The rebase condition** (`codync_mem::compaction::Idle`, `Actor::check_rebase`), checked on every input
   that can change it: a turn's end, a background job's end, a thread's report (the rebase goes before the report's
   turn), a warm patch added (a setting, a

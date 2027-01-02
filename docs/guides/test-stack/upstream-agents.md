@@ -89,7 +89,8 @@ What only its adapter does, each tied to a row or section of [claude-code.md](..
 ### Claude Code and Codex
 
 - `ask-bot` (a bot asks another with `send_message`: the answer is read by the bot's fork, whose conclusion wakes the chat, and the chat says it in its own words; [conversations](../../features/conversations.md))
-- `hand-over` (the chat hands work to a thread with `add_task`: the thread's report comes home the same way).
+- `hand-over` (the chat hands work to a thread with `add_task`: the thread's report comes home the same way)
+- `summary-prompt` (the request for a summary asks for one, with all that [it keeps](../../features/context-and-memory/what-a-summary-keeps.md)).
 
 ### Codex
 

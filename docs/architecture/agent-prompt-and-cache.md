@@ -156,17 +156,15 @@ old picture. Why not rewrite the instructions: that is the turn that writes ever
 It is **one action, the same for every agent**, always the same sequence, with no "only if something changed" branch:
 
 1. **Compact, with everything old unchanged**: the agent's own compact command (`/compact`, `/compress`, …,
-   `codync_agent::compaction::command`) in the session as it opened. The keep-list sent with it, and also in the
-   opening for agents whose command takes no text, tells the summary to leave out what Codync's own tags hold
-   (`codync_instructions`, `agent_profile`, `bot_profile`, `bot_skills`, `bot_memory`, `warm_patch`;
-   `chat::context::keep_list`), since Codync gives them again. `codync_note` is not in the
-   list: most notes are said once and aren't sent again.
+   `codync_agent::compaction::command`) in the session as it opened. [What a summary keeps](../features/context-and-memory/what-a-summary-keeps.md),
+   sent with it and also in the opening for agents whose command takes no text, tells the summary to leave out what
+   Codync's own tags hold, since Codync gives them again.
 2. **Stop the agent process.**
 3. **Start it with the current launch settings** (the current MCP server set, the latest instructions on the agent's
    system channel) and **resume** the session (`session/resume`, else `session/load`).
 4. **The next message carries the latest instructions**, marked as replacing earlier ones, for agents whose
    instructions live in the first message. The marker stays even though the summary was told to leave the old ones
-   out: the keep-list is guidance, not a guarantee.
+   out: that is guidance, not a guarantee.
 
 An agent with **no compact command** gets a new session seeded with Codync's summary instead (`agent::fallback::carry`).
 An agent that can **reopen no session** (neither `session/resume` nor `session/load`) keeps its process after the

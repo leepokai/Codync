@@ -282,6 +282,17 @@ What else to know:
 
 In the terminal UI these are the **Idle time** and **Chat size** fields after **Compact while idle**: ←/→ goes through the list, the recommended value included, and typing digits sets your own, in minutes or in K. Deleting the digits keeps the last number; ←/→ brings the recommended value back.
 
+### What a summary keeps
+
+Codync tells every agent what to keep when it summarizes a chat: your latest request and every "don't" in your own words, decisions with their reasons, open tasks with their next step, work still running in the background, and exact paths, links and IDs. What an earlier summary says and is still true stays as it was written. File contents and logs are left out, with the name of the file or command that shows them again.
+
+You can add to that:
+
+- **For a project:** write it in the project's `CLAUDE.md` (Claude Code) or `AGENTS.md` (Codex), under a heading such as **Compact instructions**. The agent has it at hand in every summary, and Codync tells it to follow it first.
+- **For one summary, with Claude Code:** type it after the command, for example `/compact keep the API design and the failing tests`. Codex takes `/compact` with words after it as an ordinary message.
+
+When Codex runs on a model of OpenAI or Azure, their servers write the summary and take no instructions for it: what Codync and the project say is only part of the chat they read. On any other model, a `compact_prompt` in Codex's own config still counts, and Codync's words come after it.
+
 ### Agents that get it after their first reply
 
 Other agents get the setting after their first reply, once they tell Codync how full the chat is: OpenCode, Qwen Code, Copilot CLI, Goose, Mistral Vibe, pi, CodeBuddy, Hermes, Kilo, Gemini CLI, Antigravity and Droid among them. Codync has them summarize with their own command (**/compact** or **/compress**). Gemini CLI and Droid have no such command Codync can send, so instead the chat goes on in a new session that starts with Codync's summary of it. For these agents a size only sets when Codync steps in; their own automatic summarizing keeps the setting you gave it in the agent. Agents that don't report how full the chat is (Cursor, Grok Build, Auggie) don't have the setting: they summarize on their own.

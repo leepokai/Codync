@@ -1,0 +1,10 @@
+# Has a new thread's box written in, so its choices stand over it. From the + over the list it opens so on the iPhone already,
+# where a second tap would put the system's AutoFill menu over them.
+appId: com.pokai.Codync.ios.dev
+---
+- runFlow:
+    when:
+      notVisible:
+        id: "thread-who"
+    commands:
+      - runFlow: open-box.yaml

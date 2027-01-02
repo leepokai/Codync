@@ -49,6 +49,18 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     #expect(ask.access == .ask)
 }
 
+@Test func aRuleSaysWhichOfItsPartsNamesNobodyNow() throws {
+    let note = { (missing: String) in
+        let json = #"{"fromComputer":"laptop","fromAgent":"lead","toAgent":"writer","access":"deny"\#(missing)}"#
+        return try JSONDecoder().decode(NetworkView.Rule.self, from: Data(json.utf8)).note
+    }
+    #expect(try note(#","missing":"fromComputer""#) == "No effect: laptop isn't in this network.")
+    #expect(try note(#","missing":"toAgent""#) == "No effect: no bot here is called writer.")
+    #expect(try note(#","missing":"fromAgent""#) == "laptop offers no bot called lead.")
+    #expect(try note("") == nil)
+    #expect(try note(#","missing":"later""#) == nil, "a part this app doesn't know says nothing")
+}
+
 @Test func theRulesFooterSaysWhatAComputerNoRuleMatchesGets() throws {
     let network = { (json: String) in try JSONDecoder().decode(NetworkView.Network.self, from: Data(json.utf8)) }
     #expect(try network(#"{"id":"n","name":"home","defaultAccess":"auto"}"#).rulesFooter(listed: false).contains("gets Auto"))

@@ -21,24 +21,25 @@ class WorkScreensTest : Screens() {
     @Test fun `thread-approval`() = screen { openThread("Deploy the staging build") }
     @Test fun `thread-failed`() = screen { openThread("Today 4:41\u202fAM") }
     @Test fun `thread-told`() = screen { openThread(CHART); tap("What it was told") }
-    @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { openThread(CHART); tap("Model") }
+    @Test fun `thread-model`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { openThread(CHART); write(); tap("Model") }
     @Test fun `thread-usage`() = screen(twist = { tell("task-thread-chart", RUNS_ON) }) { openThread(CHART); tap("Usage, Weekly · 47% used") }
     @Test fun `task-words`() = screen { openThread(NOTES); tap(NOTES) }
     @Test fun `thread-quotes`() = screen(twist = { answer("threadEntries", QUOTES) }) { openThread(CHART) }
     @Test fun `thread-request`() = screen(twist = { tell("task-thread-chart", """{"talk": false, "source": {"kind": "request", "id": "relay"},
         "worktree": {"path": "/Users/demo/code/pace/.worktrees/chart", "branch": "feat/chart"}}""") }) { openThread(CHART) }
     @Test fun `thread-unread`() = screen(twist = { refuse("threadEntries", "The thread couldn't be read.") }) { openThread(CHART) }
-    @Test fun `thread-read-only`() = screen(twist = { tell("task-thread-plan-sync", RUNS_ON) }) { openThread(SYNC); tap("Model") }
+    @Test fun `thread-read-only`() = screen(twist = { tell("task-thread-plan-sync", RUNS_ON) }) { openThread(SYNC); write(); tap("Model") }
     @Test fun `threads-empty`() = screen(twist = { forget() }) { openThreads() }
     @Test fun `no-threads`() = screen(twist = { forget(); tell("""{"startThread": false}""") }) { page(LinkPage.Threads) }
     @Test fun `thread-plan`() = screen { openThread(SYNC) }
     @Test fun plan() = screen { openThread(SYNC); tap("Plan") }
     @Test fun `plan-versions`() = screen(twist = { answer("readPlan", VERSIONS) }) { openThread(SYNC); tap("Plan"); tap("Versions") }
     @Test fun `thread-new`() = screen { page(LinkPage.Threads) }
-    @Test fun `thread-bot`() = screen { page(LinkPage.Threads); tap("Choose a bot") }
-    @Test fun `thread-computer`() = screen { page(LinkPage.Threads); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders") }
+    @Test fun `thread-new-writing`() = screen { page(LinkPage.Threads); write() }
+    @Test fun `thread-bot`() = screen { page(LinkPage.Threads); write(); tap("Choose a bot") }
+    @Test fun `thread-computer`() = screen { page(LinkPage.Threads); write(); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders") }
     @Test fun `thread-computer-folder`() = screen(twist = { answer("remoteBrowse", """{"folders": ["/Users/demo/code/pace", "/Users/demo/projects/site"]}""") }) {
-        page(LinkPage.Threads); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders"); tap("mac-mini")
+        page(LinkPage.Threads); write(); tap("Choose a bot"); tap("Scout"); tap("Workspace"); tap("Browse other folders"); tap("mac-mini")
     }
     @Test fun `thread-folder`() = screen(twist = { answer("listDirs", FOLDERS) }) { folders(); tap("/Users/demo/code/pace") }
     @Test fun `thread-folder-first`() = screen { folders() }
@@ -70,6 +71,7 @@ class WorkScreensTest : Screens() {
     /** Where a new thread may work, on this computer. */
     private fun StoryApp.folders() {
         page(LinkPage.Threads)
+        write()
         tap("Workspace")
         tap("Browse other folders")
     }

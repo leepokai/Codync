@@ -58,6 +58,7 @@ import com.codync.android.core.ComposioApp
 import com.codync.android.core.MarketConnector
 import com.codync.android.core.Entry
 import com.codync.android.core.LinkState
+import com.codync.android.core.Login
 import com.codync.android.core.PendingSend
 import com.codync.android.core.PullRequest
 import com.codync.android.core.ShownPull
@@ -309,7 +310,10 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     if (talks) ThreadComposer(state, store, draftKey, task.talkFiles, queued, steer = { store.steerThread(bot.id, task.id, it) },
         remove = { store.unqueueThread(bot.id, task.id, it) }, edit = { store.recallQueued(it, draftKey, bot.id, task.id) },
         working = live, stop = stop,
-        accessory = { Box(Modifier.weight(1f, fill = false)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot, modifier = modifier) { message, clear -> store.sendToThread(bot.id, task.id, message, draftKey); clear() }
+        accessory = { written -> Box(Modifier.weight(1f, fill = false).waits(written)) { ThreadRunsOn(bot, task, state, store) } }, bot = bot, modifier = modifier,
+        running = task.model?.takeIf { state.switchesThreadModels }?.let {
+            BoxModel(modelChipName(state, store, Login(task.agentOf(bot) ?: bot.backend, task.loginProfile), it) ?: tr("Default"), task.fallback?.headBack)
+        }) { message, clear -> store.sendToThread(bot.id, task.id, message, draftKey); clear() }
     else if (readOnly != null) Row(modifier.fillMaxWidth().padding(horizontal = Space.s20, vertical = Space.s10), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.s8, Alignment.CenterHorizontally)) {
         Text(tr(readOnly), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, textAlign = TextAlign.Center)

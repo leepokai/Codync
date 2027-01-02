@@ -116,31 +116,44 @@ public extension ButtonStyle where Self == SecondaryButtonStyle {
 public struct ChoicePicker<ID: Hashable>: View {
     @Binding var selection: ID
     let options: [(id: ID, label: String)]
+    /// Shows the options as they are, never translated: names.
+    let verbatim: Bool
     /// A line under each option in the menu.
     var detail: ((ID) -> String)?
+    /// What the pill says, where that isn't the whole label of its choice.
+    var shown: String?
+    /// Whether an option can be picked now.
+    var isEnabled: (ID) -> Bool
 
-    public init(selection: Binding<ID>, options: [(id: ID, label: String)], detail: ((ID) -> String)? = nil) {
+    public init(selection: Binding<ID>, options: [(id: ID, label: String)], verbatim: Bool = false, detail: ((ID) -> String)? = nil,
+                shown: String? = nil, isEnabled: @escaping (ID) -> Bool = { _ in true }) {
         _selection = selection
         self.options = options
+        self.verbatim = verbatim
         self.detail = detail
+        self.shown = shown
+        self.isEnabled = isEnabled
     }
 
     public var body: some View {
-        DropdownMenu {
-            options.map { option in
-                MenuItem(option.label, selected: option.id == selection,
-                         detail: detail.map { L10n.tr($0(option.id)) }) { selection = option.id }
-            }
-        } label: {
+        let current = shown ?? items.first { $0.selected == true }?.shownTitle() ?? L10n.tr("Choose")
+        DropdownMenu { items } label: {
             HStack(spacing: Space.s6) {
-                Text(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose")).lineLimit(2).multilineTextAlignment(.leading)
+                Text(current).lineLimit(2).multilineTextAlignment(.leading)
                 Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.secondary)
             }
             .font(.body)
             .foregroundStyle(Palette.text)
             .outlinedPill()
         }
-        .help(L10n.tr(options.first { $0.id == selection }?.label ?? "Choose"))
+        .help(current)
+    }
+
+    var items: [MenuItem] {
+        options.map { option in
+            MenuItem(option.label, selected: option.id == selection, verbatim: verbatim,
+                     detail: detail.map { L10n.tr($0(option.id)) }, enabled: isEnabled(option.id)) { selection = option.id }
+        }
     }
 }
 

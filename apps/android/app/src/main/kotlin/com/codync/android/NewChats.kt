@@ -6,8 +6,8 @@ import com.codync.android.core.LinkState
 internal class NewChats(val bot: (() -> Unit)?, val group: (() -> Unit)?)
 
 /**
- * A new bot starts on the first of [states] online, else on one it can wait for (its sheet can move it); a group chat gathers
- * one computer's bots, so that has to be online (iOS `AppStore.newBot`, `newGroup`).
+ * A new bot starts on the first of [states] online, else on one it can wait for (its sheet can move it); a group chat is
+ * made on a computer that one of its bots is on, so one has to be online (iOS `AppStore.newBot`, `newGroup`).
  */
 internal fun newChats(app: AccountContext, states: List<AppState>, bot: (String) -> Unit, group: (String) -> Unit): NewChats {
     val available = availableComputers(app, states)

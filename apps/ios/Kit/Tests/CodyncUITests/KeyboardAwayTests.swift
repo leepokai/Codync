@@ -301,7 +301,7 @@ private final class Finger: UITouch {
 
         let artifact = Artifact(id: "a1", botId: "b1", title: "Weekly report", size: 1, sha256: "", createdAt: 1, updatedAt: 1, entryId: "e9")
         let message = try await field(of: ArtifactMessage(botId: "b1", artifact: artifact, drafted: true))
-        let start = ComposerStart(draftKey: BotStore.newThreadDraft, ready: true, takesKeyboard: .constant(false)) { _ in }
+        let start = ComposerStart(draftKey: BotStore.newThreadDraft, ready: true, takesKeyboard: .constant(false), opening: BoxOpening()) { _ in }
         let newThread = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil), start: start))
         let chat = try await field(of: Composer(botId: "b1", replyingTo: .constant(nil)))
         #expect(await until { KeyboardAway.leftOut.contains(chat) })

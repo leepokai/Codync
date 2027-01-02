@@ -47,6 +47,7 @@ struct ModelChip: View {
         .codyncSheet(isPresented: $open) {
             ModelSheet(bot: bot, draft: $form.draft, pick: $pick, error: saveError)
         }
+        .opensForBox($open)
         // A change made elsewhere (a bot that manages the team, another device) replaces each field not edited here.
         .onChange(of: BotDraft(bot)) {
             if form.draft.id == bot.id { form.follow(bot) } else { form = AutosavedDraft(bot) }

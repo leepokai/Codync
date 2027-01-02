@@ -68,7 +68,7 @@ public struct NewBotView: View {
         VStack(alignment: .leading, spacing: Space.s6) {
             if computers.count > 1 {
                 ValueRow("Computer") {
-                    ChoicePicker(selection: $computer, options: computers)
+                    ChoicePicker(selection: $computer, options: computers, verbatim: true)
                         .accessibilityLabel(L10n.tr("Computer"))
                 }
             }

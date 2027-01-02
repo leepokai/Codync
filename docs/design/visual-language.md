@@ -39,7 +39,7 @@ rules (which control, which menu) are in [UI conventions](ui-conventions.md).
 | Glass on a phone that saves battery or draws slowly | nearly solid, by itself: [light glass](visual-language/light-glass.md) |
 | Identity | the bot's own color, on its avatar only; an agent's brand colors, on its logo only ([agent logos](#agent-logos)) |
 
-No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
+No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted; the lens under a finger on [the phones' tabs](ui-conventions/phone-tab-lens.md) also has an edge and color at its rim), no status dots beside every row, no
 tinted backgrounds for emphasis. Both themes are designed, not inverted: each token has its dark value in the same file.
 
 The desktop palette is a quiet neutral set (`styles/theme.css`): light ground `#ffffff`, list column `#f6f6f6`, ink
@@ -131,7 +131,7 @@ One scale of corners, the same on every client (the phones' `Radius.s`):
 | `radius-m` | 12 | A field on the page, a bordered list box, a list's selected row |
 | `radius-l` | 16 | A card that asks nothing: a settled one, a file, a notice; on the desktop bubbles, sheets, dialogs and menu rows |
 | `radius-xl` | 22 | Cards that ask, the message box; on the desktop menus |
-| `radius-pill` | half its height | Chips and buttons |
+| `radius-pill` | half its height | Chips and buttons, a phone's message box at rest |
 
 - The phones' chat bubble is 18, a corner of its own (`Radius.bubble`). An icon's or a logo's tile has 28 % of its size,
   as an app icon has (desktop `tileRadius`, the phones' `Radius.tile`).

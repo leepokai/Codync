@@ -51,6 +51,7 @@ class NewThreadDraftTest {
     }
 
     @Test fun itsChoicesAreOffWhileTheThreadIsOnItsWay() = withScoutAndPacer { _, _ ->
+        openBox()
         val choices = listOf(hasTestTag("thread-who"), hasTestTag("thread-folder"), hasContentDescription("Model")).map { compose.onNode(it) }
         choices.forEach { it.assertIsEnabled() }
         compose.runOnUiThread { busy = setOf(startThreadKey("Scout")) }
@@ -87,7 +88,15 @@ class NewThreadDraftTest {
 
     private fun holds(words: String) = box.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(words)))
 
+    /** The choices over the box come as it is written in, or hold words. */
+    private fun openBox() {
+        box.performClick()
+        compose.waitUntil(5_000) { keyboardIsUp }
+        compose.waitForIdle()
+    }
+
     private fun pick(row: String, from: String = "thread-who") {
+        if (compose.onAllNodesWithTag(from).fetchSemanticsNodes().isEmpty()) openBox()
         compose.onNodeWithTag(from).performClick()
         compose.onNodeWithText(row).performClick()
     }

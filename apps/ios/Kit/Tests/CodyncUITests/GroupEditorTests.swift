@@ -22,7 +22,7 @@ import UIKit
         #expect(await until { self.store.bot(name == nil ? "r" : "g") != nil })
         let group = store.bot("g")
         window.rootViewController = UIHostingController(rootView: NavigationStack {
-            if let group { GroupEditorView(group: group) } else { NewGroupView() }
+            if let group { GroupEditorView(group: group) } else { NewGroupView(stores: [store]) }
         }.environment(store))
         window.makeKeyAndVisible()
         #expect(await until { self.window.firstTextView?.text == name ?? "" })

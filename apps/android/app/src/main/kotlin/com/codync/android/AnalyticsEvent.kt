@@ -500,6 +500,14 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class TabsSlid(val picked: Boolean) : AnalyticsEvent("tabs_slid") {
         override val properties get() = mapOf("picked" to JsonPrimitive(picked))
     }
+    /** The model panel was opened from a message box at rest (iOS `messageBoxModelOpened`): by what. */
+    data class MessageBoxModelOpened(val by: MessageBoxModel) : AnalyticsEvent("message_box_model_opened") {
+        override val properties get() = mapOf("by" to by.json)
+    }
+    /** What was opened from a message box that was written in closed (iOS `messageBoxReturned`): whether the [writing] went on. */
+    data class MessageBoxReturned(val writing: Boolean) : AnalyticsEvent("message_box_returned") {
+        override val properties get() = mapOf("writing" to JsonPrimitive(writing))
+    }
     /** A new thread was asked for (iOS `newThreadOpened`): where. */
     data class NewThreadOpened(val by: NewThreadPlace) : AnalyticsEvent("new_thread_opened") {
         override val properties get() = mapOf("by" to by.json)
@@ -567,6 +575,7 @@ internal enum class FoldedRows(override val wire: String) : CatalogValue { Talks
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 /** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */
+internal enum class MessageBoxModel(override val wire: String) : CatalogValue { Fallback("fallback"), Action("action") }
 internal enum class PlanUnavailableAt(override val wire: String) : CatalogValue { Menu("menu"), Command("command") }
 /** Why the Threads list moved on open (`thread_list_moved_on_open`'s `cause`). */
 internal enum class ThreadListMove(override val wire: String) : CatalogValue {

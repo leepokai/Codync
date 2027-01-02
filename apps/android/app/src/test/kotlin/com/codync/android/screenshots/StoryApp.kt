@@ -223,6 +223,12 @@ internal class StoryApp(private val compose: ComposeTestRule) : AutoCloseable {
     fun tap(label: String) = act(label) { performClick() }
     fun hold(label: String) = act(label) { performTouchInput { longClick() } }
 
+    /** Taps the message box, which has the model and the dictation engine only while it is written in, and a new thread's choices over it. */
+    fun write() {
+        compose.onAllNodes(hasSetTextAction()).onLast().performClick()
+        settle()
+    }
+
     /** Picks [action] of [label]'s own: a button inside it, which a screen reader offers under this name. */
     @OptIn(ExperimentalTestApi::class)
     fun choose(action: String, label: String) = act(label) { performCustomAccessibilityActionWithLabel(action) }

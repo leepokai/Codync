@@ -10,22 +10,27 @@ struct OnComputer: View {
     }
 }
 
-/// The row over the bots of a computer that a group can take in: its name, who else reads the group then, and a `note`.
+/// The row over the bots of a computer that a group can take in: its name, who else reads the group where it is a `cloud`
+/// one, and a note.
 struct CandidatesHeading: View {
     let computer: String
-    let bots: [GroupCandidate]
+    let cloud: Bool
+    /// What there is to say while the computer is `away`. Its room is kept all along, over the name, so that no row moves
+    /// when the computer goes or comes back.
     var note: String?
+    var away = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
+            if let note, !away { Text(note).font(.caption).hidden() }
             Text(verbatim: computer).font(.footnote.weight(.medium)).foregroundStyle(Palette.secondary).lineLimit(1)
-            if bots.contains(where: \.cloud) {
+            if cloud {
                 Text(L10n.tr("A cloud computer: its provider can read what is said in the group."))
                     .font(.caption)
                     .foregroundStyle(Palette.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let note { Text(note).font(.caption).foregroundStyle(Palette.tertiary) }
+            if let note, away { Text(note).font(.caption).foregroundStyle(Palette.tertiary) }
         }
         .listRowSeparator(.hidden, edges: .bottom)
         .listRowInsets(.bottom, 0)

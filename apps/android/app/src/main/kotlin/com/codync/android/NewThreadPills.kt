@@ -22,7 +22,7 @@ import com.codync.android.core.place
 import com.codync.android.core.threadFolder
 import com.codync.android.design.*
 
-// The three choices over a new thread's box (iOS `NewThreadPills`): who it is with, where it works and what it runs on.
+// A new thread's choices (iOS `NewThreadPills`): over its box who it is with and where it works, in it what it runs on.
 
 /**
  * Who a new thread is with: [bot] (null for no bot, or for one that went away with its computer). The menu has the [bots] it can be with
@@ -97,6 +97,7 @@ private fun whoRows(bots: List<WorkingBot>, plains: List<AppState>, choice: NewT
             if (inWorktree) Symbol("arrow.triangle.branch", size = 12.dp, tint = Palette.secondary)
         }
     }
+    HoldsBox(browsing)
     CodyncSheet(browsing, { browsing = false }) {
         ThreadFolderPicker(box, store, bot?.id, picked ?: box.home.ifEmpty { null }, choice.remote?.computer,
             pickHere = { work(it); browsing = false }) { choose(choice.copy(cwd = null, remote = it)); browsing = false }
@@ -119,11 +120,6 @@ private fun placeRows(bot: Bot, choice: NewThreadChoice, choose: (NewThreadChoic
     )
 }
 
-/** What a new thread runs on: its agent's logo and the model, which open the model panel ([open]). */
-@Composable internal fun NewThreadModel(box: AppState, store: AppStore, shown: ThreadPick, enabled: Boolean, open: () -> Unit) {
-    val name = modelChipName(box, store, shown.login, shown.model) ?: tr("Default")
-    BoxPill(tr("Model"), Modifier.semantics { stateDescription = name }, open, enabled) {
-        AgentIcon(agentRegistry(box, shown.login.backend), 16.dp)
-        Text(name, style = Type.subheadline, color = Palette.text, maxLines = 1)
-    }
-}
+/** What a new thread runs on, in its box's row as a chat's ([ModelChip]): its agent's logo and the model, which open the model panel ([open]). */
+@Composable internal fun NewThreadModel(box: AppState, store: AppStore, shown: ThreadPick, enabled: Boolean, open: () -> Unit) =
+    ModelChipLabel(agentRegistry(box, shown.login.backend), modelChipName(box, store, shown.login, shown.model), enabled = enabled, open = open)

@@ -10,7 +10,7 @@ What a card that waits for an answer shows. The line it folds to once answered: 
 The card shows the command, each file's patch and the arguments, with [credentials hidden](../chat-messages.md#tool-calls) but nothing else shortened (`host/src/agent/bot/approval_request.rs`; a part the agent put only on the running call is taken from there).
 
 - **On the wire**: `arguments` holds them, without what the card's command and changes already say; `input` stays the shortened one a step has, for older apps. What the request's own text (`detail`) says too shows once, where older apps read it: in the arguments of a call with a label, in the text of any other.
-- **The one limit** is 64 KB a part (`MAX_CARD`). Past it the part ends in how many lines or characters are left out, and `approval_cut` is sent. A step's own output and patches stay cut at 6,000 bytes, and say so.
+- **The one limit** is 64 KB a part (`MAX_CARD`). Past it the part ends in how many lines or characters are left out, and `approval_cut` is sent. A step's own output and patches stay cut at 6,000 bytes, and say so ([the whole output](../context-and-memory/whole-step-texts.md) stays on the host).
 - **Clients cut nothing.** Each part is as tall as its words, wrapped, up to 320 points, then scrolls inside the card with **Scroll to see all of it** under it (`WholeBox` on the desktop, iOS and Android). The terminal draws the card in full, with a line over the answers that counts what is above.
 - **The agent's own words** for the call are its claim, not the request: they come last, as **Agent’s note: …**. The host moves them from the arguments to `detail`, whole, for apps that don't know the note.
 

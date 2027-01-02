@@ -12,6 +12,7 @@ What is proposed, approved or being built. Built and dropped plans stand in the 
 | Plan | Updated | When to read it |
 |---|---|---|
 | [Phone navigation: three tabs, a drawer and a card page](phone-navigation.md) | 2027-01-02 | Read before you change how the iPhone and Android apps are moved around in (their tabs, the drawer with the lists, the cards of the third), or ask why a phone screen moved. |
+| [One summary while idle, then Recap](recap.md) | 2027-01-02 | Read before you change when an idle conversation is summarized or started over, what a Recap holds, or how an agent opens an earlier message or step by its number. |
 | [Unified agent handoff](unified-handoff.md) | 2027-01-02 | Read before changing what an agent receives after fallback, a manual switch, a return or a session rebuild. |
 | [Android parity and acceptance](android-app.md) | 2027-01-01 | Read before you change the Android app's parity with the iPhone's, or check the app on a real phone. |
 | [Cloud review and CI automation](review-and-ci-flow.md) | 2026-12-31 | Read before you add a review, a scanner or a deploy to CI, to see what is built, planned and decided against. |

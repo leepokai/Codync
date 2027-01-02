@@ -610,6 +610,7 @@ impl Store {
         c.execute_batch(super::durable::TABLES)?;
         c.execute_batch(super::rounds::TABLES)?;
         c.execute_batch(super::rounds::records::TABLES)?;
+        c.execute_batch(super::step_texts::TABLES)?;
         // An older one waits for the host that will serve it: `codync-host install` or `reset-token` may open it here
         // while the host before goes on writing it.
         if version(&c)? == 0 {

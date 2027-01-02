@@ -105,7 +105,7 @@ A chat-launched run also shows its approval steps in the starting chat. The card
 
 The host keeps the last 50 versions. The first save of a revision is a version; another save within five minutes does not add one.
 
-Deleting a workflow leaves an externally modified file alone. Otherwise it removes the approved file and deletes its nodes, edges, versions, triggers, secrets, receipts, runs and steps explicitly. SQLite foreign keys are off.
+Deleting a workflow leaves an externally modified file alone. Otherwise it removes the approved file and deletes its nodes, edges, versions, triggers, secrets, receipts, runs and steps explicitly. SQLite foreign keys are on.
 
 Deleting a bot pauses workflows it owns or that name it in the node index and bumps their revisions. The file and original access restrictions stay in place. Choose another executor before resuming.
 

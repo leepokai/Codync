@@ -22,7 +22,7 @@ A node has `id`, `kind`, `at`, `fields`, and optional schedule, size and style. 
 
 Schema 7 creates `workflows`, `workflow_nodes`, `workflow_edges`, `workflow_versions`, `workflow_runs`, `workflow_steps`, `workflow_webhook_secrets`, `workflow_webhook_receipts`. Schema 8 adds `workflows.source` and `script_text`, the same script columns on versions and runs, `workflow_runs.exec` and `output`, step `label`, `phase` and `schema_json`, and `workflow_run_notes`. Schema 9 adds `workflows.owner_bot_id`. NULL means a person created it. A bot id means that bot created it through the workflows tools. Schema 10 adds `workflow_versions.source` (`graph` or `script`). Restoring a graph version copies that graph. A script version is compiled again.
 
-SQLite foreign keys are off. Delete removes the child rows explicitly.
+Delete removes the child rows explicitly. The SQLite built in enforces foreign keys too, so a row it doesn't name (`workflow_executions`) goes with its step's.
 
 Clients share the same JSON shape. Swift, Kotlin and TypeScript decode it. An unknown node kind is not dropped silently: the terminal's outline falls back to settings mode, and the phones list it in reading order.
 

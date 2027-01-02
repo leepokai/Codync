@@ -3,6 +3,7 @@
 //! task in the box names it, is parked out of `bots`: the transcript, session and folder stay, so the thread still
 //! opens, and a message reopens it as before. `threadKeepDays` (kv, the user's choice; none: [`DEFAULT_DAYS`]) deletes a
 //! thread that many days after it last ended, with its transcript and own folder; a stored 0 keeps threads for good.
+//! The chats that stay let go of what they keep whole of a step (`store::step_texts`) at the same age.
 
 use super::tasks::{self, Task};
 use crate::analytics::errors::host_error;
@@ -200,8 +201,8 @@ pub fn prune(hub: &Arc<Hub>) {
     }
 }
 
-/// The threads that last ended longer ago than the user keeps them go, with their transcripts and own folders;
-/// whether any went.
+/// The threads that last ended longer ago than the user keeps them go, with their transcripts and own folders, and the
+/// whole texts of steps as old in the chats that stay; whether any thread went.
 fn delete_old(hub: &Arc<Hub>) -> bool {
     let chosen = chosen_days(&hub.store);
     let days = chosen.unwrap_or(DEFAULT_DAYS);
@@ -209,6 +210,9 @@ fn delete_old(hub: &Arc<Hub>) -> bool {
         return false;
     }
     let before = now_ms() - i64::from(days) * DAY_MS;
+    if let Err(error) = hub.store.drop_step_texts_before(before) {
+        host_error!(hub, "couldn't delete old steps' whole texts", error: &error);
+    }
     let old = match hub.store.drop_archived_before(before) {
         Ok(old) => old,
         Err(error) => {
@@ -382,7 +386,7 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::store::rounds::Levels;
-    use crate::store::{EntryKind, Lane};
+    use crate::store::{Entry, EntryKind, Lane, StepPart, StepText};
 
     const THREAD: &str = "thread-old";
 
@@ -590,6 +594,35 @@ mod tests {
         assert!(super::super::entries(&hub, "b1", THREAD, 500).is_err(), "gone");
         assert_eq!(hub.store.history(THREAD, i64::MAX, 10).expect("read").len(), 0, "with its transcript");
         assert!(hub.store.parked_thread(THREAD).expect("read").is_none());
+    }
+
+    /// A chat that is never deleted keeps what a step left out of its entry as long as a thread is kept: then the
+    /// entry alone is left. A thread's goes when the thread does.
+    #[tokio::test]
+    async fn a_chat_that_stays_lets_go_of_whole_step_texts_as_old_as_the_threads_that_go() {
+        let hub = ended_thread(10);
+        let step = |chat: &str, days: i64| {
+            let data = json!({"title": "cargo test", "output": "its start"});
+            let step = hub.store.insert_entry(&Lane::main(chat), EntryKind::Tool, 1, &data).expect("a step");
+            hub.store.backdate_entry(&step.id, now_ms() - days * DAY_MS);
+            let whole = StepText { text: "its start and its end".into(), left_out: 0 };
+            hub.store.set_step_text(step.seq, StepPart::Output, Some(&whole)).expect("kept");
+            step
+        };
+        let (old, newer) = (step("b1", 40), step("b1", 20));
+        let (group, thread) = (step("groupchat-g-b1", 40), step(THREAD, 40));
+        let kept = |step: &Entry| hub.store.step_text(step.seq, StepPart::Output).is_some();
+        set_keep_days(&hub, 0).expect("forever");
+        prune(&hub);
+        assert!([&old, &newer, &group, &thread].into_iter().all(kept), "kept for good");
+
+        set_keep_days(&hub, 30).expect("set");
+        assert_eq!([&old, &newer, &group, &thread].map(kept), [false, true, false, true]);
+        assert_eq!(hub.store.entry(&old.id).expect("its entry stays").data["output"], "its start");
+
+        super::super::age(&hub, "b1");
+        set_keep_days(&hub, 7).expect("set");
+        assert!(!kept(&thread), "gone with its thread");
     }
 
     /// Whether each `threads_deleted` event `hub` queued so far came from the default.

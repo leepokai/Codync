@@ -75,6 +75,7 @@ mod silence;
 pub use silence::WentSilent;
 mod start_failure;
 mod steer;
+mod step_texts;
 mod subagents;
 mod tool_entry;
 mod tool_input;
@@ -244,6 +245,7 @@ fn at_rest(
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        step_texts: HashMap::new(),
         scripts: Scripts::default(),
         allowed: HashMap::new(),
         first_call: None,
@@ -711,6 +713,9 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    /// The running calls' arguments and output, whole, by call, for when each ends.
+    #[handoff(derived = "what is kept of them beside their entries: arguments as they come, output as the host stops")]
+    step_texts: HashMap<String, step_texts::Heard>,
     #[handoff(derived = "not handed over: a card that lacks its script then says it doesn't show all of it")]
     scripts: Scripts,
     /// The cards the user allowed this turn, by the call each let through: one that fails says so on its card.
@@ -1087,6 +1092,8 @@ impl Actor {
 
     /// The actor's end: its agent stays in its shim for the next host, or stops here with what waits on it.
     async fn shut_down(&mut self) {
+        // The next host isn't told again what its steps printed so far.
+        self.keep_cut_texts();
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
         let kept = self.leave_running().await;
         if !kept {
@@ -1437,6 +1444,7 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            step_texts: std::collections::HashMap::new(),
             scripts: super::Scripts::default(),
             allowed: std::collections::HashMap::new(),
             first_call: None,

@@ -18,6 +18,7 @@ mod plans;
 mod remote_activity;
 pub mod rounds;
 mod schema;
+mod step_texts;
 mod workspaces;
 
 pub use actions::{ActionRow, ActionState, Move};
@@ -36,6 +37,7 @@ pub use model::{
 pub use plans::Plan;
 pub use remote_activity::RemoteActivity;
 pub use schema::SCHEMA;
+pub use step_texts::{StepPart, StepText};
 
 use crate::LockExt;
 use anyhow::Result;

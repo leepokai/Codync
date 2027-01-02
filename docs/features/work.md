@@ -1239,7 +1239,7 @@ only recalled, never listed.
   after it last ended (`DEFAULT_DAYS`, 30, while the kv has no choice; every choice is stored, 0 "keep forever" and 30
   included, so a later default never overrides it; hosts before 2.57.3 stored "keep forever" as no key, so those got
   the default too): the archived task, its parked thread bot with its
-  transcript (`Hub::delete_bot`), its own folder (a thread without a bot) and an untouched worktree. A thread that worked a later task stays with it. It runs at host
+  transcript (`Hub::delete_bot`, [its steps' whole texts](context-and-memory/whole-step-texts.md#where-and-how-long) too), its own folder (a thread without a bot) and an untouched worktree. A thread that worked a later task stays with it. It runs at host
   start, once a day and as the choice changes. The `threadKeepDays` event goes out after the deletion, as the choice
   changes and whenever the daily look deleted some, and apps list their older threads again on every one, the same
   number or not. Writing to a thread reopens it and its clock starts again when it ends.

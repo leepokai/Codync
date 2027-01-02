@@ -9,6 +9,8 @@
 # "... quota" streams Antigravity's quota notice, waits for `release` and answers `refusal`.
 # "... count" streams "1 ", "2 ", … every 20 ms, with a tool call after every 20th, until `release`; then notes how
 # many in `counted` and says "Done.".
+# "... log" runs two commands that print a long log: one the first half at once and all of it once `release` appears,
+# the other, with long arguments, all of it at once and then no more than that it ended.
 # "CHAT <tool> <json>" calls that tool of Codync's chat server through its real helper and says "Answer: " with what
 # came back, which may wait across a host restart.
 # Run with the argument "modes", its sessions list Manual and Bypass permissions (opening in Manual) and each mode
@@ -120,6 +122,20 @@ def turn(rid, text):
         with open("counted", "w") as f:
             f.write(str(n))
         say("Done.")
+    elif text.endswith("log"):
+        def step(call, update, status, printed=None, **more):
+            if printed:
+                more["content"] = [{"type": "content", "content": {"type": "text", "text": printed}}]
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": {
+                "sessionUpdate": update, "toolCallId": call, "status": status, **more}}})
+        log = "".join(f"test {n} ... ok\n" for n in range(2000))
+        step("l1", "tool_call", "in_progress", log[:len(log) // 2], title="cargo test", kind="execute")
+        step("l2", "tool_call", "in_progress", log, title="mcp__ci__run", kind="other", rawInput={"script": "word " * 200})
+        while not os.path.exists("release"):
+            time.sleep(0.05)
+        step("l1", "tool_call_update", "completed", log + "test result: FAILED")
+        step("l2", "tool_call_update", "completed")
+        say("Finished.")
     elif text.endswith("quota"):
         say("Usage Limit Reached")
         while not os.path.exists("release"):

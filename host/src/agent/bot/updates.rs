@@ -228,15 +228,16 @@ impl Actor {
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
                 let working = activity(&data).to_owned();
-                if let Some(e) = self.add_said(EntryKind::Tool, turn, data)
-                    && self.tools.insert(tool_id, e.id).is_some()
-                {
-                    let properties = json!({"agent": self.cfg.backend});
-                    crate::analytics::capture(
-                        &self.hub,
-                        crate::analytics::Event::ToolCardRepeated,
-                        properties.as_object().cloned().unwrap_or_default(),
-                    );
+                if let Some(e) = self.add_said(EntryKind::Tool, turn, data) {
+                    self.keep_texts(&tool_id, call.input, call.content.as_deref(), &e);
+                    if self.tools.insert(tool_id, e.id).is_some() {
+                        let properties = json!({"agent": self.cfg.backend});
+                        crate::analytics::capture(
+                            &self.hub,
+                            crate::analytics::Event::ToolCardRepeated,
+                            properties.as_object().cloned().unwrap_or_default(),
+                        );
+                    }
                 }
                 self.set_activity(&working);
             }
@@ -354,6 +355,7 @@ impl Actor {
         crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
         let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
         self.hub.set_entry(&entry_id, &e.data);
+        self.keep_texts(&call.id, call.input, call.content.as_deref(), &e);
         self.note_failed(&call.id, &e.data);
         if let Some(working) = working {
             self.set_activity(&working);

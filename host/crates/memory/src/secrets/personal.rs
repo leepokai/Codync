@@ -14,7 +14,7 @@ pub(super) fn findings(text: &str) -> Vec<(&'static str, String)> {
 
 /// The passwords `text` gives, each a label right before its value: "password is hunter22", "密碼是 1234". A value
 /// of letters alone ("password is required.") or a reference to where it lives (`$DB_PASSWORD`) is no password.
-fn passwords(text: &str) -> Vec<&str> {
+pub(super) fn passwords(text: &str) -> Vec<&str> {
     static LABELED: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r#"(?i)(?:password|passwd|passcode|passphrase|密碼|密码)\s*(?:is|was|=|:|：|是|為|为)\s*(["'`「]?)([^\s"'`」，。、,;]{4,})"#,

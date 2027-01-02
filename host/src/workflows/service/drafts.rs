@@ -53,11 +53,13 @@ BEGIN DELETE FROM workflow_drafts WHERE id=OLD.id; END;",
 
     pub(crate) fn leave_blank(&self, hub: &Hub, id: &str, ticket: &str) -> Result<Value> {
         let _gate = self.enter();
-        let discarded = hub.store.with_immediate(|tx| {
-            // Never call the ordinary delete path. It can stop work and remove history.
-            let eligible = tx
-                .prepare(
-                    "SELECT 1 FROM workflow_drafts d JOIN workflows w ON w.id=d.id
+        let discarded = hub
+            .store
+            .with_immediate(|tx| {
+                // Never call the ordinary delete path. It can stop work and remove history.
+                let eligible = tx
+                    .prepare(
+                        "SELECT 1 FROM workflow_drafts d JOIN workflows w ON w.id=d.id
                  JOIN workflow_files f ON f.workflow_id=w.id AND f.digest=d.digest
                  WHERE d.id=?1 AND d.ticket=?2 AND w.revision=1 AND w.source='graph'
                  AND w.enabled=1 AND w.created_at=w.updated_at AND w.next_run_number=1
@@ -73,18 +75,22 @@ BEGIN DELETE FROM workflow_drafts WHERE id=OLD.id; END;",
                  AND NOT EXISTS (SELECT 1 FROM workflow_upgrades WHERE workflow_id=?1)
                  AND NOT EXISTS (SELECT 1 FROM kv WHERE k=?3)
                  AND NOT EXISTS (SELECT 1 FROM bots WHERE json_extract(config,'$.workflow')=?1)",
-                )?
-                .exists(params![id, ticket, worker::key(id)])?;
-            tx.execute("DELETE FROM workflow_drafts WHERE id=?1 AND ticket=?2", params![id, ticket])?;
-            if !eligible {
-                return Ok(false);
-            }
-            // Verify the actual file against the creation digest before retiring it.
-            definitions::read(tx, id)?;
-            definitions::retire(tx, id)?;
-            tx.execute("DELETE FROM workflows WHERE id=?1", [id])?;
-            Ok(true)
-        });
+                    )?
+                    .exists(params![id, ticket, worker::key(id)])?;
+                tx.execute("DELETE FROM workflow_drafts WHERE id=?1 AND ticket=?2", params![id, ticket])?;
+                if !eligible {
+                    return Ok(Ok(false));
+                }
+                // Verify the actual file against the creation digest before retiring it.
+                // Commit ticket consumption even when the file check fails. Return the error to the caller.
+                if let Err(error) = definitions::read(tx, id) {
+                    return Ok(Err(error));
+                }
+                definitions::retire(tx, id)?;
+                tx.execute("DELETE FROM workflows WHERE id=?1", [id])?;
+                Ok(Ok(true))
+            })
+            .and_then(std::convert::identity);
         let outcome = match discarded {
             Ok(true) => "discarded",
             Ok(false) => "kept",
@@ -160,9 +166,12 @@ mod tests {
             .join(h.store.kv_get("test.workflow.home").unwrap())
             .join("workflows")
             .join(format!("{id}.js"));
+        let original = std::fs::read(&path).unwrap();
         std::fs::write(&path, "// edited").unwrap();
         assert!(h.workflows.leave_blank(&h, &id, &ticket).is_err());
-        assert_eq!(std::fs::read_to_string(path).unwrap(), "// edited");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "// edited");
+        std::fs::write(&path, original).unwrap();
+        assert_eq!(h.workflows.leave_blank(&h, &id, &ticket).unwrap()["discarded"], false);
         assert_eq!(h.workflows.list(&h).unwrap()["workflows"].as_array().unwrap().len(), 1);
     }
 

@@ -36,7 +36,7 @@ The app list includes distinct `triggerKinds` in display order (schedule, webhoo
 
 An editor can send `createWorkflow` with `blankDraft: true`, an empty graph and the fallback title Workflow. The Host picks the first free name (Workflow, Workflow 2, …) and returns `draftTicket` alongside the detail. Use that detail directly. Only on leaving an untouched canvas, send `discardWorkflowDraft` with the id and ticket. An older Host omits the ticket and keeps the file.
 
-The Host forgets tickets on restart, a separate detail read or an update. Cleanup checks the original file digest, location, version and execution history, bindings and empty graph in one transaction. A missing or edited file stays in place. Existing workflows never receive a ticket.
+The Host forgets tickets on restart, a separate detail read or an update. Cleanup checks the original file digest, location, version and execution history, bindings and empty graph in one transaction. A missing or edited file stops cleanup and consumes the matching ticket, so restoring the file cannot make a repeated request succeed. Existing workflows never receive a ticket.
 
 ## Claude Code native runs
 

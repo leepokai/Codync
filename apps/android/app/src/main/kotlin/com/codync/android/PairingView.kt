@@ -305,7 +305,7 @@ internal val PAGE_TITLE = Type.title.semibold.copy(letterSpacing = (-0.5).sp)
 private const val WEBSITE_LINK = "https://www.codync.dev"
 
 /** Tailscale gives every device an address in 100.64.0.0/10 on its VPN (`tun`) interface. */
-private fun tailscaleConnected(): Boolean = try {
+internal fun tailscaleConnected(): Boolean = try {
     NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().any { network ->
         network.isUp && network.name.startsWith("tun") && network.inetAddresses.toList().any { address ->
             val bytes = (address as? Inet4Address)?.address

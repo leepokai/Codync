@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 import Network
 
-/// The end-to-end encrypted channel to one computer (§6, §7): direct WebSocket on the LAN when it
-/// answers within 1.5 s, otherwise the cloud relay. Inner RPC multiplexes calls and streams over
+/// The end-to-end encrypted channel to one computer (§6, §7): a direct WebSocket with a head start
+/// over the cloud relay. Inner RPC multiplexes calls and streams over
 /// one channel; the relay adds presence and the offline mailbox. Reconnects by itself until `shutdown()`.
 public actor ChannelTransport: RemoteTransport {
     static let identityChanged = "This computer's identity changed. Pair it again to keep using it."
@@ -18,7 +18,7 @@ public actor ChannelTransport: RemoteTransport {
     /// Pairing mode (§4.1): the only request allowed is `pair`; the host then closes with 4100.
     let pairingCode: String?
     let dial: Dialer
-    /// How long the direct addresses get before the relay is tried.
+    /// How long direct handshakes can stay in the race.
     let directBudget: Duration
     /// How long they get with no relay to try after them (no cloud, or direct only), as on Android: a slow handshake
     /// (a busy computer, a weak network) is still the only way in, and cutting it at `directBudget` failed pairings.
@@ -45,6 +45,9 @@ public actor ChannelTransport: RemoteTransport {
     private var supervisor: Task<Void, Never>?
     private var monitor: NWPathMonitor?
     private var lastInterfaces: [String]?
+    var cellular = false
+    var lastRoute: HostRoute?
+    var initialHello: Task<Data, Error>?
     /// Relay upgrades refused with 403 since the last handshake. Right after a pairing or an
     /// approval the device can reach the relay before the host's new ACL does, so a few are retried.
     var refusals = 0
@@ -106,15 +109,15 @@ public actor ChannelTransport: RemoteTransport {
     }
 
     func start() {
-        guard supervisor == nil, !closed else { return }
-        supervisor = Task { await self.run() }
-        guard watchesNetwork else { return }
-        // A new network path (Wi-Fi ↔ cellular) can make direct possible again, or dead.
+        guard supervisor == nil, monitor == nil, !closed else { return }
+        guard watchesNetwork else {
+            supervisor = Task { await self.run() }
+            return
+        }
+        // Use the initial path for the first dial too, not just for subsequent network changes.
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] path in
-            guard path.status == .satisfied else { return }
-            let interfaces = path.availableInterfaces.map(\.name)
-            Task { await self?.networkChanged(interfaces) }
+            Task { await self?.networkChanged(path) }
         }
         monitor.start(queue: .global(qos: .utility))
         self.monitor = monitor
@@ -146,7 +149,12 @@ public actor ChannelTransport: RemoteTransport {
         wake()
     }
 
-    private func networkChanged(_ interfaces: [String]) {
+    private func networkChanged(_ path: NWPath) {
+        guard !closed else { return }
+        cellular = path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.other)
+        if supervisor == nil { supervisor = Task { await self.run() } }
+        guard path.status == .satisfied else { return }
+        let interfaces = path.availableInterfaces.map(\.name)
         // The monitor reports the current path right away, then every small path change
         // (DNS, expensive/constrained flags); only a different set of interfaces is a new network.
         defer { lastInterfaces = interfaces }

@@ -258,9 +258,10 @@ data class Bot(
 object HostClient {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun hello(channel: EncryptedChannel, computer: Computer): Computer {
-        val response = channel.call("hello")
-        val hello = response.jsonObject
+    suspend fun hello(channel: EncryptedChannel, computer: Computer): Computer =
+        updatedComputer(channel.call("hello").jsonObject, computer)
+
+    fun updatedComputer(hello: JsonObject, computer: Computer): Computer {
         require(hello.text("computerId") == computer.id && hello.text("signKey") == computer.signKey) {
             "This computer's identity changed. Pair it again."
         }

@@ -4,7 +4,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
@@ -13,6 +16,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -255,6 +260,55 @@ class ChannelIntegrationTest {
         enqueueHost(closeOnHello = 4400)
         val closed = runCatching { withTimeout(5_000) { HostConnector.connect(computer(), identity()) } }.exceptionOrNull()
         assertEquals(VersionRefusal(null, null), (closed as VersionRefused).refusal)
+    }
+
+    @Test fun `the relay starts while direct can still win and the losing dial is cancelled`() = runBlocking {
+        enqueueHost()
+        val previous = LocalCloud.allowed
+        val dial = HostConnector.dial
+        val racing = CompletableDeferred<Unit>()
+        val cancelledRelay = CompletableDeferred<Unit>()
+        LocalCloud.allowed = true
+        HostConnector.dial = { request ->
+            if (request.url.encodedPath == "/channel") {
+                racing.await()
+                dial(request)
+            } else {
+                racing.complete(Unit)
+                try { awaitCancellation() } finally { cancelledRelay.complete(Unit) }
+            }
+        }
+        try {
+            val target = computer().copy(cloud = server.url("/").toString())
+            withTimeout(5_000) {
+                HostConnector.connect(target, identity()).use { channel ->
+                    assertEquals(HostRoute.Direct, channel.route)
+                    assertTrue(cancelledRelay.isCompleted)
+                }
+            }
+        } finally { HostConnector.dial = dial; LocalCloud.allowed = previous }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun `reconnecting after a closed relay gives direct no head start`() = runTest {
+        enqueueHost(asRelay = true)
+        val previous = LocalCloud.allowed
+        val dial = HostConnector.dial
+        LocalCloud.allowed = true
+        try {
+            val target = computer().copy(cloud = server.url("/").toString())
+            val lastRoute = withContext(Dispatchers.IO) {
+                HostConnector.connect(target.copy(urls = emptyList()), identity()).use { it.route }
+            }
+            assertEquals(HostRoute.Relay, lastRoute)
+            val relayAt = CompletableDeferred<Long>()
+            HostConnector.dial = { request ->
+                if (request.url.encodedPath != "/channel") relayAt.complete(testScheduler.currentTime)
+                awaitCancellation()
+            }
+            val retry = async { HostConnector.connect(target, identity(), lastRoute = lastRoute) }
+            try { assertEquals(0L, relayAt.await()) } finally { retry.cancelAndJoin() }
+        } finally { HostConnector.dial = dial; LocalCloud.allowed = previous }
     }
 
     @Test fun `an unauthenticated direct LAN version refusal falls back to the relay on automatic route`() = runBlocking {

@@ -2,10 +2,13 @@ package com.codync.android.core
 
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -23,9 +26,23 @@ private const val UNREACHABLE_DIRECTLY = "Can't reach your computer. Check you'r
 private val Throwable?.isNoAnswer get() = this == null || this is java.net.SocketException ||
     this is java.net.UnknownHostException || this is java.io.InterruptedIOException
 
+/** Only rule out literal IPv4 addresses. A hostname may resolve differently on this network. */
+data class DirectNetwork(val cellular: Boolean, val tailscale: Boolean) {
+    internal fun allows(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4 || parts.any { it.toIntOrNull() !in 0..255 }) return true
+        val a = parts[0].toInt()
+        val b = parts[1].toInt()
+        if (a == 100 && b in 64..127) return tailscale
+        return !cellular || !(a == 10 || a == 172 && b in 16..31 || a == 192 && b == 168)
+    }
+}
+
 object HostConnector {
     /** Opens the socket to a computer or its relay; a test that plays the computer puts its own here. */
     internal var dial: suspend (Request) -> ChannelSocket = OkHttpChannelSocket::dial
+    /** Supplied by the app so the JVM client doesn't depend on Android's connectivity service. */
+    var network: () -> DirectNetwork = { DirectNetwork(cellular = false, tailscale = true) }
 
     /**
      * Pairs with [certificate] as the account proof; a computer in no account first asks its user (up to 90 seconds),
@@ -65,11 +82,11 @@ object HostConnector {
 
     /** [discovered]: addresses found on the local network, for a computer with no relay to learn them from. */
     suspend fun connect(computer: Computer, identity: DeviceIdentity, appVersion: String? = null,
-        discovered: List<String> = emptyList()): EncryptedChannel =
-        connect(computer, identity, null, appVersion, discovered)
+        discovered: List<String> = emptyList(), lastRoute: HostRoute? = null): EncryptedChannel =
+        connect(computer, identity, null, appVersion, discovered, lastRoute)
 
     private suspend fun connect(computer: Computer, identity: DeviceIdentity, pairing: Pairing?, appVersion: String?,
-        discovered: List<String> = emptyList()): EncryptedChannel {
+        discovered: List<String> = emptyList(), lastRoute: HostRoute? = null): EncryptedChannel {
         computer.validate()
         if (computer.route == ConnectionRoute.CloudflareFirst && computer.cloud != null) {
             try { return relay(computer, identity, pairing, appVersion) }
@@ -79,51 +96,72 @@ object HostConnector {
             catch (error: VersionRefused) { throw error }
             catch (_: IOException) { /* Try the direct candidates below. */ }
         }
-        val candidates = (computer.urls + discovered).distinct()
+        val automatic = computer.cloud != null && computer.route == ConnectionRoute.Automatic
+        val path = withContext(Dispatchers.IO) { network() }
+        val candidates = (computer.urls + discovered).distinct().map { it.toHttpUrl() }.filter { path.allows(it.host) }
+        val budget = if (computer.route == ConnectionRoute.DirectOnly || computer.cloud == null) 15_000L else 1_500L
         var directError: Throwable? = null
+        var relayError: Throwable? = null
         var ownedWinner: EncryptedChannel? = null
-        val direct = try { coroutineScope {
-            val attempts = Channel<Result<EncryptedChannel>>(Channel.UNLIMITED,
-                onUndeliveredElement = { result -> result.getOrNull()?.close() })
+        val winner = try { coroutineScope {
+            val attempts = Channel<Pair<HostRoute, Result<EncryptedChannel>>>(Channel.UNLIMITED,
+                onUndeliveredElement = { (_, result) -> result.getOrNull()?.close() })
+            val noDirect = CompletableDeferred<Unit>()
             val jobs = candidates.map { base -> launch {
                 var channel: EncryptedChannel? = null
                 try {
-                    val url = base.toHttpUrl().newBuilder().encodedPath("/channel").query("v=1").build()
-                    val socket = dial(Request.Builder().url(url).build())
-                    channel = EncryptedChannel(socket, HostRoute.Direct, computer, identity, pairing != null)
-                    val started = channel.start()
-                    attempts.send(Result.success(started))
+                    val started = withTimeoutOrNull(budget) {
+                        val url = base.newBuilder().encodedPath("/channel").query("v=1").build()
+                        val socket = dial(Request.Builder().url(url).build())
+                        val direct = EncryptedChannel(socket, HostRoute.Direct, computer, identity, pairing != null)
+                        channel = direct
+                        direct.start()
+                    } ?: throw java.net.SocketTimeoutException()
+                    attempts.send(HostRoute.Direct to Result.success(started))
                     channel = null // Ownership passed to the result queue.
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Throwable) {
-                    attempts.send(Result.failure(error))
+                    attempts.send(HostRoute.Direct to Result.failure(error))
                 } finally { channel?.close() }
             } }
+            val fallback = if (!automatic) null else launch {
+                if (jobs.isNotEmpty() && lastRoute != HostRoute.Relay) withTimeoutOrNull(150) { noDirect.await() }
+                val result = try { Result.success(relay(computer, identity, pairing, appVersion)) }
+                catch (error: CancellationException) { throw error }
+                catch (error: Throwable) { Result.failure(error) }
+                attempts.send(HostRoute.Relay to result)
+            }
             try {
-                val budget = if (computer.route == ConnectionRoute.DirectOnly || computer.cloud == null) 15_000L else 1_500L
-                withTimeoutOrNull(budget) {
-                    var winner: EncryptedChannel? = null
-                    repeat(candidates.size) {
-                        if (winner == null) {
-                            val outcome = attempts.receive()
-                            winner = outcome.getOrNull()
-                            ownedWinner = winner
-                            // A version refusal says the most: an address that didn't answer doesn't hide it.
-                            if (directError !is VersionRefused) directError = outcome.exceptionOrNull() ?: directError
-                        }
+                var remaining = jobs.size
+                while (remaining > 0 || fallback != null && relayError == null && ownedWinner == null) {
+                    val (route, outcome) = attempts.receive()
+                    val connected = outcome.getOrNull()
+                    if (connected != null) {
+                        // An offline mailbox is useful only if no direct handshake succeeds.
+                        ownedWinner?.close()
+                        ownedWinner = connected
+                        if (route == HostRoute.Relay && connected.state.value is LinkState.ComputerOffline) continue
+                        return@coroutineScope connected
                     }
-                    winner
+                    val error = requireNotNull(outcome.exceptionOrNull())
+                    if (error is SecurityException) throw error
+                    if (route == HostRoute.Relay) relayError = error
+                    else {
+                        // A plaintext direct version refusal is unsigned: still ask the pinned computer via relay.
+                        if (directError !is VersionRefused) directError = error
+                        if (--remaining == 0) noDirect.complete(Unit)
+                    }
                 }
+                ownedWinner
             } finally {
                 jobs.forEach { it.cancel() }
+                fallback?.cancel()
                 attempts.cancel()
             }
         } } catch (error: Throwable) { ownedWinner?.close(); throw error }
-        if (direct != null) return direct
-        if (directError is SecurityException) throw requireNotNull(directError)
-        // Plaintext direct reject/4400 is unsigned: ask the pinned computer through the relay before trusting it.
-        if (computer.cloud != null && computer.route == ConnectionRoute.Automatic) return relay(computer, identity, pairing, appVersion)
+        if (winner != null) return winner
+        relayError?.let { throw it }
         if (directError is VersionRefused) throw requireNotNull(directError)
         // With no relay, a computer that's off and a phone that's away look the same. An answer from the host says more.
         if (directError.isNoAnswer && (computer.cloud == null || computer.route == ConnectionRoute.DirectOnly)) {

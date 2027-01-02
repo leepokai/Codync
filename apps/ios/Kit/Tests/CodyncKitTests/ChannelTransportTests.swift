@@ -188,7 +188,8 @@ private func waitFor(_ states: AsyncStream<LinkState>, _ match: (LinkState) -> B
     #expect(await waitFor(a) { $0 == .ready(.direct) } == .ready(.direct))
     #expect(await waitFor(b) { $0 == .ready(.direct) } == .ready(.direct))
 
-    // The transport asks for hello by itself and merges what it learns.
+    // Sync shares the transport's hello. Both the store and the address observer get that one reply.
+    let syncHello = Task { try await t.helloForSync() }
     let first = try await host.receive()
     #expect(first["m"] as? String == "hello")
     // Subscribe before answering. The merge is yielded once; a listener that
@@ -206,6 +207,7 @@ private func waitFor(_ states: AsyncStream<LinkState>, _ match: (LinkState) -> B
     }
     try await host.send(["id": first["id"] ?? 0, "ok": helloBody()])
     let merged = try #require(await waiter.value)
+    #expect(try JSONDecoder().decode(Hello.self, from: await syncHello.value).name == merged.name)
     #expect(merged.boxKey == v.str("keys", "hostBoxPub"))
     #expect(merged.urls == ["http://10.0.0.2:19222"])
     #expect(merged.cloud?.absoluteString == "https://cloud.example.dev")
@@ -317,6 +319,38 @@ private func waitFor(_ states: AsyncStream<LinkState>, _ match: (LinkState) -> B
     try await Task.sleep(for: .milliseconds(500)) // sleep-ok: the late answer under test, not a wait for an event.
     try await host.accept()
     #expect(await t.settled(within: .seconds(5)) == .ready(.direct))
+    await t.shutdown()
+}
+
+@Test func onlyUnreachableIPv4LiteralsAreSkipped() throws {
+    for host in ["10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.0.1", "100.64.0.1", "100.127.255.255"] {
+        let url = try #require(URL(string: "ws://\(host)"))
+        #expect(!ChannelTransport.canDial(url, cellular: true, tailscale: false))
+        #expect(ChannelTransport.canDial(url, cellular: false, tailscale: true))
+    }
+    let vpn = try #require(URL(string: "ws://100.64.0.1"))
+    #expect(!ChannelTransport.canDial(vpn, cellular: false, tailscale: false))
+    #expect(ChannelTransport.canDial(vpn, cellular: true, tailscale: true))
+    for host in ["100.63.255.255", "100.128.0.0", "172.15.0.1", "172.32.0.1", "host.example", "[::1]"] {
+        let url = try #require(URL(string: "ws://\(host)"))
+        #expect(ChannelTransport.canDial(url, cellular: true, tailscale: false))
+    }
+}
+
+@Test(.timeLimit(.minutes(1))) func directCanStillWinAfterTheRelayStarts() async throws {
+    let (dial, sockets) = fakeDialer()
+    var computer = relayComputer()
+    computer.urls = ["http://host.example"]
+    computer.route = .automatic
+    let t = testChannel(computer, dial: dial)
+    await t.start()
+    var it = sockets.makeAsyncIterator()
+    var direct = HostSide(try #require(await it.next()))
+    let relay = try #require(await it.next())
+    guard case .relay = relay.endpoint else { Issue.record("expected the relay"); return }
+    try await direct.accept()
+    #expect(await t.settled(within: .seconds(5)) == .ready(.direct))
+    await #expect(throws: SocketClosed.self) { _ = try await relay.receive() }
     await t.shutdown()
 }
 

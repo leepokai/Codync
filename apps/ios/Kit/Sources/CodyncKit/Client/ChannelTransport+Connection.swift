@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import os
 
 private let log = Logger(subsystem: "com.pokai.Codync", category: "Channel")
@@ -57,9 +58,14 @@ extension ChannelTransport {
             let saved = computer.urls
             found = await discovered(computer.id).filter { !saved.contains($0) }
         }
-        let directURLs = (computer.urls + found).compactMap(Self.channelURL)
+        let tailscale = Tailscale.isConnected
+        let directURLs = (computer.urls + found).compactMap(Self.channelURL).filter {
+            Self.canDial($0, cellular: cellular, tailscale: tailscale)
+        }
         if !directURLs.isEmpty {
-            switch await raceDirect(directURLs) {
+            switch await race(directURLs, relay: route == .automatic ? computer.cloud : nil) {
+            case let .relay(socket, first):
+                return await serve(socket, route: .relay, keys: nil, first: first)
             case let .connected(socket, keys):
                 if !found.isEmpty { await Analytics.shared.capture(.computerFoundOnNetwork) }
                 return await serve(socket, route: .direct, keys: keys)
@@ -75,12 +81,13 @@ extension ChannelTransport {
             case .none: break
             }
         }
-        // Already tried first, or ruled out by the user (privacy): no second relay attempt.
+        // Already raced, tried first, or ruled out by the user (privacy): no second relay attempt.
         guard let cloud = computer.cloud else { return .retry(HostError.unreachableDirectly.localizedDescription) }
         guard route == .automatic else {
             let failure = route == .directOnly ? HostError.unreachableDirectly : HostError.unreachable
             return .retry(failure.localizedDescription)
         }
+        guard directURLs.isEmpty else { return .retry(HostError.unreachable.localizedDescription) }
         let socket: any ChannelSocket
         do {
             socket = try await dial(.relay(relayRequest(cloud)))
@@ -88,6 +95,14 @@ extension ChannelTransport {
             return .retry(HostError.unreachable.localizedDescription)
         }
         return await serve(socket, route: .relay, keys: nil)
+    }
+
+    /// Only filter IPv4 literals. DNS names can have different answers on different networks.
+    static func canDial(_ url: URL, cellular: Bool, tailscale: Bool) -> Bool {
+        guard let host = url.host(), let ip = IPv4Address(host) else { return true }
+        let a = ip.rawValue[0], b = ip.rawValue[1]
+        if a == 100, (64...127).contains(b) { return tailscale }
+        return !cellular || !(a == 10 || a == 172 && (16...31).contains(b) || a == 192 && b == 168)
     }
 
     /// `http://h:p` → `ws://h:p/channel?v=1`.
@@ -128,11 +143,55 @@ extension ChannelTransport {
 
     private enum DirectResult: Sendable {
         case connected(any ChannelSocket, RelayCrypto.ChannelKeys)
+        case relay(any ChannelSocket, Result<String, Error>)
         /// Authenticated (the pinned key signed it): the identity changed.
         case outcome(Outcome)
         /// An unauthenticated `reject` from some address.
         case rejected(Outcome)
         case none
+    }
+
+    /// URLSession returns a socket before it opens. Race the first relay message, not socket allocation.
+    private func race(_ urls: [URL], relay: URL?) async -> DirectResult {
+        guard let relay else { return await raceDirect(urls) }
+        let delay: Duration = lastRoute == .relay ? .zero : .milliseconds(150)
+        return await withTaskGroup(of: DirectResult.self) { group in
+            group.addTask { await self.raceDirect(urls) }
+            group.addTask { [dial] in
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let socket = try? await dial(.relay(self.relayRequest(relay))) else { return .none }
+                return await withTaskCancellationHandler {
+                    let deadline = Task {
+                        try await Task.sleep(for: .seconds(15))
+                        socket.close(code: 1000)
+                    }
+                    defer { deadline.cancel() }
+                    do { return .relay(socket, .success(try await socket.receive())) }
+                    catch { return .relay(socket, .failure(error)) }
+                } onCancel: { socket.close(code: 1000) }
+            }
+            var winner = DirectResult.none
+            for await result in group {
+                if group.isCancelled {
+                    switch result {
+                    case let .connected(socket, _), let .relay(socket, _): socket.close(code: 1000)
+                    default: break
+                    }
+                    continue
+                }
+                switch result {
+                case .none, .rejected: continue // An unsigned direct refusal doesn't rule out the relay.
+                case .relay(_, .failure): winner = result // A direct handshake may still succeed.
+                case let .relay(_, .success(text)) where (try? Self.decodeWire(text))?.online != true:
+                    winner = result // An offline mailbox mustn't displace a working direct connection.
+                default:
+                    if case let .relay(socket, _) = winner { socket.close(code: 1000) }
+                    winner = result
+                    group.cancelAll()
+                }
+            }
+            return winner
+        }
     }
 
     /// Every direct candidate in parallel; the first finished handshake within the budget wins.
@@ -250,7 +309,8 @@ extension ChannelTransport {
     }
 
     /// Runs one socket until it ends.
-    private func serve(_ socket: any ChannelSocket, route: HostRoute, keys: RelayCrypto.ChannelKeys?) async -> Outcome {
+    private func serve(_ socket: any ChannelSocket, route: HostRoute, keys: RelayCrypto.ChannelKeys?,
+                       first: Result<String, Error>? = nil) async -> Outcome {
         let (outbox, sink) = AsyncStream<String>.makeStream()
         linkGeneration += 1
         let generation = linkGeneration
@@ -266,9 +326,16 @@ extension ChannelTransport {
         if closed || restartRequested { socket.close(code: 1000) }
 
         var end: Outcome
+        var pending = first
         do {
             while true {
-                let text = try await socket.receive()
+                let text: String
+                if let first = pending {
+                    pending = nil
+                    text = try first.get()
+                } else {
+                    text = try await socket.receive()
+                }
                 if let outcome = handle(text, generation: generation) {
                     end = outcome
                     socket.close(code: 1000)

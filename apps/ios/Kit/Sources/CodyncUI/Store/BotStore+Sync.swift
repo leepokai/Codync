@@ -62,12 +62,18 @@ extension BotStore {
     private func refreshHello(_ client: HostClient) async throws {
         iconsEpoch &+= 1
         let epoch = iconsEpoch
+        let data: Data
+        if let channel = client.transport as? ChannelTransport {
+            data = try await channel.helloForSync()
+        } else {
+            data = try await client.transport.call("hello", body: Data(), timeout: 20)
+        }
         let h: Hello
         do {
-            h = try await client.hello()
+            h = try JSONDecoder().decode(Hello.self, from: data)
         } catch let error as DecodingError {
             // Its version and `minApp` still say which side to update.
-            let version: HostVersion = try await client.call("hello")
+            let version = try JSONDecoder().decode(HostVersion.self, from: data)
             guard !Task.isCancelled, !retired else { return }
             log.error("undecodable hello from host \(version.version)")
             noteHostVersion(version)

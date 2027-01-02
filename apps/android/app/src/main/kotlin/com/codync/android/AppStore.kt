@@ -53,6 +53,7 @@ class AppStore internal constructor(
     internal var connectionJob: Job? = null
     internal var graceJob: Job? = null
     internal var channel: EncryptedChannel? = null
+    internal var lastRoute: HostRoute? = null
     internal var foreground = false
     internal val foregroundState = MutableStateFlow(false)
     internal val setupTerminals = mutableMapOf<String, SetupTerminalSession>()

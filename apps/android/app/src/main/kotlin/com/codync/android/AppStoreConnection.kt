@@ -88,7 +88,8 @@ fun AppStore.connect() {
                 val target = state.value.computer
                 // With no relay, a changed address can only be found on the network.
                 val found = if (target.cloud == null) LocalDiscovery.urls(application, target.id).filter { it !in target.urls } else emptyList()
-                val active = HostConnector.connect(target, identity, BuildConfig.VERSION_NAME, found)
+                val active = HostConnector.connect(target, identity, BuildConfig.VERSION_NAME, found, lastRoute)
+                lastRoute = active.route
                 if (found.isNotEmpty()) Analytics.capture(AnalyticsEvent.ComputerFoundOnNetwork)
                 connected = active
                 channel = active
@@ -112,9 +113,9 @@ fun AppStore.connect() {
                             }
                             if (link is LinkState.Ready) {
                                 reportedRefusal = null
-                                val fromHost = HostClient.hello(active, state.value.computer)
                                 val hello = active.call("hello").jsonObject
-                                // This phone's picks (color, route, push) may have changed during those calls.
+                                val fromHost = HostClient.updatedComputer(hello, state.value.computer)
+                                // This phone's picks (color, route, push) may have changed during the call.
                                 changeComputer { current -> if (current.id == fromHost.id) fromHost.keepingDevicePicks(current) else current }
                                 val rosterOwed = adoptHello(active, hello, requireNotNull(iconEpoch))
                                 backoff = 1_000

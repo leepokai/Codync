@@ -3385,6 +3385,7 @@
   "Pick the variables this login profile should use. Their values are copied now and kept on {name}.": "이 로그인 프로필이 사용할 변수를 고르세요. 값은 지금 복사되어 {name}에 보관됩니다.",
   "Values are kept on {name} only and never shown again.": "값은 {name}에만 보관되며 다시 표시되지 않습니다.",
   "Follow-up in {when}: {note}": "{when} 후 다시 확인: {note}",
+  "{name} looks stuck: a step has shown nothing new for {count} minutes": "{name}: 멈춘 것 같습니다. 한 단계에서 {count}분 동안 새 소식이 없습니다",
   "{name} looks stuck: the same step {count} times in a row": "{name}: 멈춘 것 같습니다. 같은 단계를 {count}번 연속 반복했습니다",
   "{name} looks stuck: its last {count} steps failed": "{name}: 멈춘 것 같습니다. 최근 {count}개 단계가 실패했습니다",
   "{name} looks stuck: nothing new for {count} minutes": "{name}: 멈춘 것 같습니다. {count}분 동안 새 소식이 없습니다",

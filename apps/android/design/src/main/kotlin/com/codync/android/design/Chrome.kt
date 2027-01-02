@@ -53,7 +53,7 @@ import kotlin.math.roundToInt
  * It stays as far from the bar's edge as the buttons do, and so clear of the handle a sheet has there.
  */
 @Composable fun HeaderTitle(title: String, textAlign: TextAlign = TextAlign.Start) =
-    Text(title, Modifier.padding(vertical = Space.s10), style = Type.body.semibold, color = Palette.text, textAlign = textAlign, maxLines = 3)
+    Text(title, style = Type.body.semibold, color = Palette.text, textAlign = textAlign, maxLines = 3)
 
 /** A modal's title row: title, optional trailing actions, and a close button. */
 @Composable fun ModalHeader(title: String, trailing: @Composable RowScope.() -> Unit = {}) = ModalHeader({ HeaderTitle(tr(title)) }, trailing)

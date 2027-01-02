@@ -50,7 +50,7 @@ internal class NewGroupOffer(states: List<AppState>, asked: Map<String, List<Rem
                 roster(state.bots).filter { it.kind != "group" }.map { Choice(GroupPick(computer.id, it.id, it.name), it) })
         } + others.map { other ->
             // As the first that knows them said: one that is there now, or else one that is away, whose word can be old.
-            val said = (asks + reached.map { it.id }).map { by -> asked[by].orEmpty().filter { it.computer == other.knownTo[by] } }
+            val said = reached.map { it.id }.map { by -> asked[by].orEmpty().filter { it.computer == other.knownTo[by] } }
             val bots = said.firstOrNull { it.isNotEmpty() }.orEmpty()
             Place(other.computer, bots.any { it.cloud }, bots.any { it.online },
                 bots.map { Choice(GroupPick(other.computer.id, it.id.substringBefore('@'), it.face.name, named = true), it.face) })

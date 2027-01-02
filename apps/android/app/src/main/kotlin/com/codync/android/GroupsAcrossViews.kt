@@ -67,8 +67,8 @@ internal suspend fun AppStore.offeredBots(): List<RemoteBot>? =
  * back; not in a large text, where it would leave a quarter of the screen empty.
  */
 @Composable internal fun CandidatesHeading(computer: String, cloud: Boolean, note: String? = null, away: Boolean = false) = Column {
-    if (note != null && !away && !largeText()) Text(note, Modifier.alpha(0f).clearAndSetSemantics {}, style = Type.caption)
-    Text(computer, style = Type.footnote.medium, color = Palette.secondary)
+    if (note != null && !away) Text(note, Modifier.alpha(0f).clearAndSetSemantics {}, style = Type.caption)
+    Text(computer, style = Type.footnote.medium, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     if (cloud) Text(tr("A cloud computer: its provider can read what is said in the group."), style = Type.caption, color = Palette.tertiary)
     if (note != null && away) Text(note, style = Type.caption, color = Palette.tertiary)
 }
@@ -78,7 +78,7 @@ internal suspend fun AppStore.offeredBots(): List<RemoteBot>? =
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s14)) {
         BotAvatar(bot, bots, 32.dp)
         Column(Modifier.weight(1f)) {
-            Text(bot.name, style = Type.body, color = if (dimmed) Palette.secondary else Palette.text)
+            Text(bot.name, style = Type.body, color = if (dimmed) Palette.secondary else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (line != null) Text(line, style = Type.caption, color = Palette.secondary)
         }
         trailing()

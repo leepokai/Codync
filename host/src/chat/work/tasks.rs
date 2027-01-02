@@ -1559,14 +1559,15 @@ fn summary(live: &[(Status, &str, &str)], most: Option<u8>, slow: bool, whose: &
         "{whose} work in the background: {working} working, {} waiting; {ceiling}.",
         count(|s| s == Status::Waiting)
     );
-    // Nothing new starts past the ceiling, but the user may write to a thread that ended, or lower the ceiling.
+    // Nothing new starts past the ceiling, but the user may take up a thread that ended (with a message, or by completing
+    // its card), or lower the ceiling.
     if let Some(most) = most
         && let Some(over) = over_ceiling(working, Some(most))
     {
         let _ = write!(
             text,
-            " {over} more than that work now (the user wrote to a thread that had ended, or lowered the ceiling); \
-             nothing new starts until fewer than {most} work."
+            " {over} more than that work now (the user wrote to a thread that had ended, completed a card there, or \
+             lowered the ceiling); nothing new starts until fewer than {most} work."
         );
     }
     for (status, title, id) in live {
@@ -1742,7 +1743,8 @@ mod tests {
         assert!(
             over.starts_with(
                 "Your work in the background: 2 working, 1 waiting; at most 1 run at once, the rest wait their turn. 1 \
-                 more than that work now (the user wrote to a thread that had ended, or lowered the ceiling)"
+                 more than that work now (the user wrote to a thread that had ended, completed a card there, or \
+                 lowered the ceiling)"
             ),
             "{over}"
         );

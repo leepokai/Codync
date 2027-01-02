@@ -1,6 +1,7 @@
 """ACP agent for the connector page's end-to-end checks (apps/desktop/e2e/connector-detail.spec.ts,
 apps/maestro/connector-request.yaml): a prompt whose last line is `REQUEST <registryName>` asks for that connector with
-the built-in connectors server's `request_connection`, so a connection request card shows in the chat; `LOGIN <site>`
+the built-in connectors server's `request_connection`, so a connection request card shows in the chat, and `CONNECT
+<connectorId>` for an installed one (apps/desktop/e2e/connector-sign-in.spec.ts); `LOGIN <site>`
 asks for a login with `request_login`, and `SECRET <connectorId>` for an installed connector's key with `request_secret`
 (both apps/desktop/e2e/waiting-cards.spec.ts); `APP <toolkit>` asks for an app such as gmail with `request_app`
 (apps/desktop/e2e/app-request.spec.ts); anything else is answered with "ok".
@@ -59,6 +60,8 @@ for line in sys.stdin:
         command, _, name = last.partition(" ")
         if command == "REQUEST":
             say("Requested: " + request("request_connection", {"registryName": name, "reason": "to test the card"}))
+        elif command == "CONNECT":
+            say("Requested: " + request("request_connection", {"connectorId": name, "reason": "to test the card"}))
         elif command == "LOGIN":
             say("Requested: " + request("request_login", {"site": name, "reason": "to test the card"}))
         elif command == "APP":

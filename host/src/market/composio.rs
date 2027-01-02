@@ -5,7 +5,7 @@
 //! tools find, connect and run the apps.
 //!
 //! The rest of this file works only on a computer that saved a Composio Platform API key while an app had a field for
-//! one (before 2.22.1; [`has_key`]). There, connecting an app goes through
+//! one (through 2.22.1; [`has_key`]). There, connecting an app goes through
 //! Composio's hosted auth link (OAuth works from the phone: Composio owns the
 //! callback) or, for key-based apps, a form whose fields the toolkit declares.
 //! Each connected app shows up as a connector `composio-<toolkit>`; a bot with
@@ -91,11 +91,17 @@ pub(super) fn has_key(store: &Store) -> Result<bool> {
     Ok(load(store)?.is_some())
 }
 
-/// Composio's own connector, however it was added: from the registry, or by its URL (with a consumer key, say).
-pub(super) fn installed(store: &Store) -> Result<Vec<Connector>> {
+/// Whether `c` is what the registry's `entry` installs: it was installed from there, or for Composio's own, it was added
+/// by its URL (with a consumer key, say).
+pub(super) fn is_entry(c: &Connector, entry: &str) -> bool {
     let at_composio = |url: &str| reqwest::Url::parse(url).is_ok_and(|url| url.host_str() == Some(CONNECT_HOST));
+    c.registry_name.as_deref() == Some(entry) || (entry == REGISTRY_NAME && c.url.as_deref().is_some_and(at_composio))
+}
+
+/// Composio's own connector, however it was added.
+pub(super) fn installed(store: &Store) -> Result<Vec<Connector>> {
     let mut all = super::connectors(store)?;
-    all.retain(|c| c.registry_name.as_deref() == Some(REGISTRY_NAME) || c.url.as_deref().is_some_and(at_composio));
+    all.retain(|c| is_entry(c, REGISTRY_NAME));
     Ok(all)
 }
 

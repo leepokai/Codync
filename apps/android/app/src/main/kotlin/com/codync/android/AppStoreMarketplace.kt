@@ -166,23 +166,14 @@ internal fun AppStore.appConnection(owner: String, slug: String, resumeId: Strin
     AppConnectionSession(contextScope, transport, resumeId)
 }
 internal fun AppStore.closeAppConnection(owner: String) { appConnections.remove(owner)?.close(); refreshPlugins() }
-fun AppStore.completeConnectionRequest(entryId: String, connectorId: String? = null, value: String? = null,
-    username: String? = null, cancel: Boolean = false) = action("connection:$entryId") {
-    try {
-        finishConnectionRequest(entryId, connectorId, value, username, cancel)
-        if (cancel) cancelOAuthPending(entryId)
-    } catch (cancelled: CancellationException) { throw cancelled }
-    catch (_: Exception) { throw IOException(if (cancel) "Cancellation wasn't confirmed. Reconnect and check this request."
-        else "Connection wasn't confirmed. Check its setup and refresh before trying again.") }
-}
 suspend fun AppStore.finishConnectionRequest(entryId: String, connectorId: String? = null, value: String? = null,
-    username: String? = null, cancel: Boolean = false, expectedGeneration: Int = state.value.generation) {
+    username: String? = null, expectedGeneration: Int = state.value.generation) {
     // Own the API reply and its mirror write together; retirement joins both.
     val request = contextScope.async {
         check(state.value.generation == expectedGeneration) { "The active account changed." }
         val active = ready()
         check(state.value.generation == expectedGeneration) { "The active account changed." }
-        val payload = buildJsonObject { put("entryId", entryId); put("cancel", cancel)
+        val payload = buildJsonObject { put("entryId", entryId)
             connectorId?.let { put("connectorId", it) }; value?.let { put("value", it) }; username?.let { put("username", it) } }
         val response = active.call("connectorRequestFinish", payload, 120_000)
         val entry = Entry.decode(response.jsonObject.getValue("entry").jsonObject)

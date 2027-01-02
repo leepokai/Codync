@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { answerMcp } from './mcp-server.ts'
 import { api, attach, openInstalled, openPage } from './sandbox.ts'
 
 type Connector = { id: string; name: string; needsReconnect?: boolean }
@@ -25,16 +26,7 @@ async function mcpServer(oauth = false) {
       }
       if (path !== '/mcp') return send(404, {})
       if (oauth || req.headers.authorization !== GOOD_KEY) return res.writeHead(401, { 'www-authenticate': 'Bearer' }).end()
-      if (req.method !== 'POST') return res.writeHead(405).end()
-      const msg = JSON.parse(raw) as { id?: number; method: string }
-      if (msg.id === undefined) return res.writeHead(202).end()
-      if (msg.method === 'initialize') {
-        return send(200, { jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'e2e', version: '1' } } })
-      }
-      if (msg.method === 'tools/list') {
-        return send(200, { jsonrpc: '2.0', id: msg.id, result: { tools: [{ name: 'e2e_lookup', description: 'Looks something up.', inputSchema: { type: 'object' } }] } })
-      }
-      send(200, { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'unknown method' } })
+      return answerMcp(req, raw, res)
     })
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))

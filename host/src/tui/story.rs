@@ -528,19 +528,8 @@ struct Visit {
 }
 
 impl Visit {
-    /// Hears every answer still on its way: the played host answers as soon as its task runs.
     async fn settle(&mut self) {
-        let mut quiet = 0;
-        while quiet < 3 {
-            tokio::task::yield_now().await;
-            match self.rx.try_recv() {
-                Ok(m) => {
-                    self.app.on_msg(m);
-                    quiet = 0;
-                }
-                Err(_) => quiet += 1,
-            }
-        }
+        super::app::settle(&mut self.app, &mut self.rx).await;
     }
 
     fn draw(&mut self) -> Drawn {

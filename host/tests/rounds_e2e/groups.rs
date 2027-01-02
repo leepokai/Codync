@@ -143,7 +143,9 @@ async fn midway(host: &Host) -> (String, Vec<String>) {
     script(host, &members[2], &json!([{"when": "Which day?", "say": "cy"}]));
     say(host, &group, "@all @Cy Which day?").await;
     hears(host, &group, "ada").await;
-    common::eventually("Bo is at it", FLOW, async || prompts(host, &members[1]).len() == 1).await;
+    // The host that dies here knows it: one that dies before it saved that Bo has the question makes Bo begin again.
+    let knows = || open_rounds(host).iter().any(|round| round["sides"][&members[1]]["turn"].is_object());
+    common::eventually("Bo is at it", FLOW, async || prompts(host, &members[1]).len() == 1 && knows()).await;
     assert!(prompts(host, &members[2]).is_empty(), "the last one waits for Bo");
     (group, members)
 }

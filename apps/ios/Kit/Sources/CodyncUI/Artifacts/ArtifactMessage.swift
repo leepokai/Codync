@@ -38,21 +38,17 @@ struct ArtifactMessage: View {
 
     private var button: some View {
         let label = Composer.placeholder(about: artifact)
-        return Button {
+        return Button(label, systemImage: "text.bubble") {
             withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { opened = .button }
             report(open: true, by: .button)
-        } label: {
-            Image(systemName: "text.bubble")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(Palette.text)
-                // As tall as the box's corners are round, so opening only changes its size.
-                .frame(width: Radius.xl * 2, height: Radius.xl * 2)
-                .contentShape(Circle())
         }
-        .buttonStyle(PressScale())
-        .glass(in: RoundedRectangle(cornerRadius: Radius.xl, style: .continuous), as: .button)
+        .labelStyle(.iconOnly)
+        // design-value-ok: match the conversation's Jump to latest symbol
+        .font(.system(size: 18, weight: .medium))
+        .controlSize(.large)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
         .glassEffectID(ArtifactBox.glassID, in: glass)
-        .accessibilityLabel(label)
         .accessibilityFocused($onButton)
         .help(label)
         .frame(maxWidth: .infinity, alignment: .trailing)

@@ -9,6 +9,8 @@ pub enum NoteKind {
     Restart,
     /// The user stopped the agent's turn to have it go on in another permission mode.
     NewMode,
+    /// The user had the agent started again, as it had said nothing for long.
+    StartedAgain,
     /// What other bots asked this one in their conversations, which its own chat didn't see.
     Conversations,
     /// A conversation's session began as a copy of the bot's own chat.
@@ -58,6 +60,7 @@ impl NoteKind {
         match self {
             Self::Restart => "restart",
             Self::NewMode => "new_mode",
+            Self::StartedAgain => "started_again",
             Self::Conversations => "conversations",
             Self::ForkedChat => "forked_chat",
             Self::NewChat => "new_chat",

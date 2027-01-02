@@ -242,9 +242,9 @@ impl Host {
         bot
     }
 
-    /// The bot every new host makes by itself, put on `tests/fixtures/<fixture>` with `args`. A test whose host keeps its
-    /// own clock (`CODYNC_BUILT_IN_SCHEDULES=on`) does this first, or that bot's check-in could start a real agent.
-    pub async fn scripted_lead(&self, fixture: &str, args: &str) -> String {
+    /// The bot every new host makes by itself, in the background. A test that counts the bots, or has one change the
+    /// team, waits for it first: made while a card waits, it turns the change down.
+    pub async fn lead(&self) -> String {
         let mut lead = None;
         super::eventually("the host made its lead bot", Duration::from_secs(60), async || {
             let sync = self.snapshot().await;
@@ -253,7 +253,13 @@ impl Host {
             lead.is_some()
         })
         .await;
-        let lead = lead.expect("waited for above");
+        lead.expect("waited for above")
+    }
+
+    /// That bot, put on `tests/fixtures/<fixture>` with `args`. A test whose host keeps its own clock
+    /// (`CODYNC_BUILT_IN_SCHEDULES=on`) does this first, or that bot's check-in could start a real agent.
+    pub async fn scripted_lead(&self, fixture: &str, args: &str) -> String {
+        let lead = self.lead().await;
         let command = super::fixture_command(fixture, args);
         self.call("updateBot", json!({"id": lead, "backend": "custom", "command": command})).await;
         lead

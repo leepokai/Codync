@@ -5,6 +5,7 @@
 
 use super::super::Actor;
 use crate::agent::fallback;
+use crate::chat::memory::section::fresh_key;
 use crate::hub::{AgentStep, Hub};
 use crate::store::{BotConfig, Store};
 
@@ -25,11 +26,6 @@ fn parked_key(bot: &str, login: &str) -> String {
 /// The chat's last entry when the main session left the agent on `login`: what it saw.
 pub(super) fn left_key(bot: &str, login: &str) -> String {
     format!("fallback.left.{bot}.{login}")
-}
-
-/// The chat's last entry when the user started a new session: no agent hears what came before it.
-pub(super) fn fresh_key(bot: &str) -> String {
-    format!("fallback.fresh.{bot}")
 }
 
 /// This bookkeeping failing costs a resume or a catch-up, not the turn: logged.

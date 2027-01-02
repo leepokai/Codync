@@ -112,6 +112,8 @@ class AnalyticsTest {
         assertEquals("""{"from":"extensions","step":"sign_in"}""", json(AnalyticsEvent.ConnectorConnectTapped(ConnectorFrom.Extensions, ConnectStep.SignIn)))
         assertEquals("connector_connect_finished", AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Chat, ConnectOutcome.Connected).name)
         assertEquals("""{"from":"extensions","outcome":"cancelled"}""", json(AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Extensions, ConnectOutcome.Cancelled)))
+        assertEquals("connector_sign_in_unopened", AnalyticsEvent.ConnectorSignInUnopened(SignInUnopened.NotStarted).name)
+        assertEquals("""{"reason":"no_browser"}""", json(AnalyticsEvent.ConnectorSignInUnopened(SignInUnopened.NoBrowser)))
         // `error` is only there when the Connect failed.
         assertEquals("""{"from":"extensions","outcome":"failed","error":"sign_in"}""",
             json(AnalyticsEvent.ConnectorConnectFinished(ConnectorFrom.Extensions, ConnectOutcome.Failed(ConnectFailure.SignIn))))
@@ -275,5 +277,10 @@ class AnalyticsTest {
         assertEquals("keyboard_stayed", AnalyticsEvent.KeyboardStayed(KeyboardGesture.Tap).name)
         val gestures = KeyboardGesture.entries.map { JsonObject(AnalyticsEvent.KeyboardStayed(it).properties).toString() }
         assertEquals(listOf("""{"by":"tap"}""", """{"by":"drag"}"""), gestures)
+    }
+
+    @Test fun `a cut message box says only that`() {
+        assertEquals("message_box_cut", AnalyticsEvent.MessageBoxCut.name)
+        assertEquals("{}", JsonObject(AnalyticsEvent.MessageBoxCut.properties).toString())
     }
 }

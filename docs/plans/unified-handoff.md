@@ -1,7 +1,7 @@
 ---
 description: Read before changing what an agent receives after fallback, a manual switch, a return or a session rebuild.
-status: proposed
-updated: 2027-01-01
+status: building
+updated: 2027-01-02
 ---
 
 # Unified agent handoff
@@ -34,11 +34,15 @@ An agent taking over can make the first correct move with minimal reading, even 
 
 | Part | State | Pull request |
 |---|---|---|
-| Capture current prompt fixtures and replay costs for each entry point | open | |
-| Build a host view of the receiving session and authorized source ranges, compare in tests | open | |
-| Expose scoped read-only sections with provenance and test revocation | open | |
+| Capture current prompt fixtures and replay costs for each entry point | built | #1995 |
+| Build a host view of the receiving session and authorized source ranges, compare in tests | built | #1999 |
+| Expose scoped read-only sections with provenance and test revocation | built | #2000 |
 | Use the view for manual and automatic switches, returns and interrupted attempts | open | |
 | Apply the same rules to derived sessions, recovery and rollover, verify all consumers and document behavior | open | |
+
+### Reproduce the baseline
+
+From `host/`, run `node ../tools/temp-home.mjs cargo test -p codync-host --bin codync-host replay_handoff_inputs -- --nocapture`. The scripted receiver exercises 14 prompt shapes with 21 different reply lengths each. Each row prints the scenario, median and p95 estimated tokens (three bytes per token), median and p95 local microseconds, total reads and successful decisions. Count the fixed fixture prefix, known session input, current request, handoff and repeated input with any real history result. The fixture has no provider cache, network delay or external writes. These numbers measure rendering and a scripted decision, not model quality or end-to-end latency. Separate process tests exercise routing and recovery.
 
 ## Open decisions
 

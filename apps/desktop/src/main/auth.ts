@@ -1,14 +1,14 @@
 import { BrowserAuthentication } from './browser-authentication'
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain } from 'electron'
 import { identity } from './environment'
-import { activate, present } from './headless'
+import { activate, openOutside, present } from './headless'
 
 // Browser sign-ins that come back to this app on a custom scheme (ASWebAuthenticationSession's
 // job on the iPhone): connector OAuth (`codync://oauth`) and the account (`com.pokai.Codync://callback`).
 
 export const SCHEMES = [identity.scheme, identity.appId]
 
-const browser = new BrowserAuthentication((url) => shell.openExternal(url))
+const browser = new BrowserAuthentication(openOutside)
 /** The window a sign-in started from, brought back in front when the browser returns. */
 let origin: BrowserWindow | null = null
 

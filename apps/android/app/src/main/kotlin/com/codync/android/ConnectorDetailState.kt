@@ -43,7 +43,7 @@ internal sealed interface ConnectAction {
     val step: ConnectStep get() = when (this) {
         SetUp -> ConnectStep.Setup
         is Install -> ConnectStep.Install
-        is Settle -> if (connector.needsSignIn) ConnectStep.SignIn else ConnectStep.Install
+        is Settle -> if (connector.connectSignsIn) ConnectStep.SignIn else ConnectStep.Install
     }
 }
 

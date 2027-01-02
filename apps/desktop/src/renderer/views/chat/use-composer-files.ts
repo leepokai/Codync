@@ -35,7 +35,7 @@ export function useComposerFiles(enabled: boolean, key: string) {
   }
   return {
     files,
-    clear: () => setFiles(() => []),
+    sent: (went: OutgoingFile[]) => setFiles((list) => list.filter((x) => !went.includes(x))),
     remove: (id: string) => setFiles((list) => list.filter((x) => x.id !== id)),
     pick: () => void window.codync.app.pickFiles().then(append),
     drop: {

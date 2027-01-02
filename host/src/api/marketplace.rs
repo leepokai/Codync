@@ -5,6 +5,7 @@ use super::str_arg;
 use crate::agent::bot::{Cmd, Refresh};
 use crate::hub::Hub;
 use crate::market;
+use crate::market::requests::Check;
 use crate::market::{Installed, connector_ids, enable_new};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -44,7 +45,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             if ready.is_ok() || rotated {
                 refresh_tools_for_bots_using(hub, id, Refresh::Edited);
             }
-            ready?
+            let ready = ready?;
+            market::requests::connected(hub, id, Check::Passed);
+            ready
         }
         "credentialStatus" => market::passwords::status(&hub.store)?,
         "credentialLogins" => market::logins::list(&hub.store)?,
@@ -133,7 +136,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "connectorVerify" => {
             let id = str_arg(&b, "id")?;
-            ending_pause(hub, id, market::verify::verify(&hub.store, id, hub.port)).await?
+            let checked = ending_pause(hub, id, market::verify::verify(&hub.store, id, hub.port)).await?;
+            market::requests::connected(hub, id, Check::Passed);
+            checked
         }
         "composioCall" => {
             json!({"result": market::composio::call(&hub.store, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?})
@@ -213,7 +218,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             if refresh {
                 refresh_tools_for_bots_using(hub, id, Refresh::Edited);
             }
-            updated?
+            let updated = updated?;
+            if refresh {
+                market::requests::connected(hub, id, Check::Passed);
+            }
+            updated
         }
         "connectorSignIn" => {
             // The browser can only reach this host's loopback page when it runs on this computer.
@@ -227,6 +236,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "connectorSignInFinish" => {
             let c = market::oauth::finish(&hub.store, str_arg(&b, "state")?, b["code"].as_str(), b["error"].as_str())
                 .await?;
+            market::requests::connected(hub, &c.id, Check::Due);
             json!({"connector": c.public()})
         }
         "connectorTarget" => {

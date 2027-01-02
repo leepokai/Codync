@@ -18,7 +18,7 @@ use super::l10n::{fill, tr};
 use super::manage::Reply;
 
 /// Methods that start an agent or download something: they can take minutes.
-const SLOW: [&str; 10] = [
+const SLOW: [&str; 11] = [
     "agentMcp",
     "agentAuth",
     "agentAuthenticate",
@@ -27,7 +27,8 @@ const SLOW: [&str; 10] = [
     "installConnector",
     "installSkill",
     "importConnectors",
-    // Starts the connector to list its tools: as long as a check (90 s).
+    // A check starts the connector to list its tools (up to 90 s), and so does its page.
+    "connectorVerify",
     "connectorDetails",
     // Saves the keys, then checks the connector before answering (up to 90 s).
     "credentialUpdateConnector",

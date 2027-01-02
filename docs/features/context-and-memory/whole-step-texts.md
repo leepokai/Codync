@@ -23,6 +23,10 @@ had no room for:
 - At most 100,000 bytes a text. Past that its start and its end, half each, with how many bytes are missing between
   them in the text and in `left_out`.
 - An update after the end (work in the background) replaces the text, and a short one removes it.
+- **A restart in the middle of a step.** The agent goes on, and doesn't say again what it told the host before. So the
+  arguments are written as they come, and what a step printed so far as the host stops. A crash leaves no time for that:
+  the end brings the whole output again (Claude Code's and Codex's always does), but a step whose agent then says only
+  that it ended has no more than its entry.
 - The entry, the history and the sync stay as they were: nothing tells an app that more was kept.
 
 ## What is left out
@@ -30,11 +34,14 @@ had no room for:
 - **What Codync keeps elsewhere.** The result of Codync's own tools (chats, memory, tasks, other bots, routines) and of
   the `remote` tools is a copy. It would outlive what the user deletes there, or the right to read another computer. An
   agent asks again instead. Those that act on something outside Codync are kept: `computer`, `browser`, `composio` and
-  a dev server's log. One function decides (`step_texts::copies`), and a server it doesn't name isn't kept.
+  a dev server's log. One function decides (`step_texts::copies`), and a server of Codync's it doesn't name isn't kept.
+  It goes by the call's label, else by how its agent writes a call (`own_tool::Spelling::server`): `remote`'s tools and
+  a new one have no label on an agent with a way of its own.
 - **A script that may have called one of those** (OpenCode's Code Mode), read from its code.
 - **A workflow's log**, which no agent can look up.
 - **Secrets.** A line with a key, a token or a password reads `[withheld]` (`codync_mem::secrets::mask`), a key block
-  as one. An argument with a credential's name reads `••••`. Card numbers stay: one timestamp in ten passes their
+  as one, with what shares its lines. Around a cut, a secret is looked for 16 KB further, as half of one is none any
+  rule knows. An argument with a credential's name reads `••••`. Card numbers stay: one timestamp in ten passes their
   checksum, and logs are full of them.
 
 ## Where, and how long

@@ -111,8 +111,12 @@ pub fn parse(title: &str, dotted: bool) -> Option<(&str, &str)> {
 }
 
 fn named<'a>((server, tool): (&'a str, &'a str)) -> Option<(&'a str, &'a str)> {
-    let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     (word(server) && word(tool)).then_some((server, tool))
+}
+
+/// Whether `name` can be a server's or a tool's, which a file's or a sentence isn't.
+pub fn word(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The server as Codync requested it, for one the agent knows by another name (`codync-chat`, `codync_chat`), and

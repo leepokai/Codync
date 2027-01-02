@@ -1,14 +1,15 @@
 //! What a step was asked and what it returned, whole, where its entry keeps only the start (`agent::bot::step_texts`).
 //! Kept beside the entry and gone with it; never part of what a client is sent.
 
-use super::Store;
 use super::entries::NOT_REMOVED;
 use super::model::thread_ids;
+use super::{Store, logged};
 use crate::LockExt;
 use anyhow::Result;
 use flate2::Compression;
+use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
-use rusqlite::params;
+use rusqlite::{OptionalExtension as _, params};
 use std::io::Write;
 
 /// The table, made with the others (`Store::open`): nothing older changes, so the schema stays. Whatever deletes an
@@ -67,6 +68,24 @@ impl Store {
         Ok(())
     }
 
+    /// What is kept of `part` of the step whose entry is `seq`.
+    pub fn step_text(&self, seq: i64, part: StepPart) -> Option<StepText> {
+        let sql = "SELECT body, left_out FROM step_texts WHERE entry = ?1 AND part = ?2";
+        let row = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?));
+        let kept = self.db.locked().query_row(sql, params![seq, part.as_str()], row).optional();
+        let (body, left_out) = logged("step_text", kept).flatten()?;
+        let text = std::io::read_to_string(ZlibDecoder::new(&*body))
+            .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't unpack a step's text"))
+            .ok()?;
+        Some(StepText { text, left_out: usize::try_from(left_out).unwrap_or_default() })
+    }
+
+    /// Keeps nothing any more of the step whose entry is `seq`.
+    pub fn drop_step_texts(&self, seq: i64) -> Result<()> {
+        self.db.locked().execute("DELETE FROM step_texts WHERE entry = ?1", [seq])?;
+        Ok(())
+    }
+
     /// Lets go of the texts of the steps made before `before` in every chat that stays (a bot's, a group's, a page's):
     /// a thread's go when it does.
     pub fn drop_step_texts_before(&self, before: i64) -> Result<()> {
@@ -77,20 +96,6 @@ impl Store {
         );
         self.db.locked().execute(&sql, [before])?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-impl Store {
-    /// What is kept of `part` of the step whose entry is `seq`.
-    pub fn step_text(&self, seq: i64, part: StepPart) -> Option<StepText> {
-        use rusqlite::OptionalExtension as _;
-        let sql = "SELECT body, left_out FROM step_texts WHERE entry = ?1 AND part = ?2";
-        let row = |r: &rusqlite::Row<'_>| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, i64>(1)?));
-        let kept = self.db.locked().query_row(sql, params![seq, part.as_str()], row).optional().expect("it reads");
-        let (body, left_out) = kept?;
-        let text = std::io::read_to_string(flate2::read::ZlibDecoder::new(&*body)).expect("it unpacks");
-        Some(StepText { text, left_out: usize::try_from(left_out).expect("a length") })
     }
 }
 

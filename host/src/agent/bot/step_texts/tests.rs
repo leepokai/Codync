@@ -31,8 +31,14 @@ fn prints(actor: &mut Actor, status: &str, text: &str) {
         "status": status, "content": content})));
 }
 
+/// It says no more than that `c1` ended.
+fn ends(actor: &mut Actor) {
+    actor.on_update(Event::parse(&json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1",
+        "status": "completed"})));
+}
+
 fn step(actor: &Actor) -> Entry {
-    actor.hub.store.entry(&actor.tools["c1"]).expect("the step")
+    actor.tools.values().next().and_then(|entry| actor.hub.store.entry(entry)).expect("the step")
 }
 
 fn kept(actor: &Actor, part: StepPart) -> Option<StepText> {
@@ -90,7 +96,9 @@ async fn a_running_steps_output_is_kept_once_it_ends_or_its_turn_is_cut_off() {
     let mut fixture = working("claude").await;
     let actor = &mut fixture.actor;
     starts(actor, "cargo test", "execute", &json!({"command": "cargo test"}));
-    prints(actor, "in_progress", &long("test 41"));
+    actor.on_update(Event::parse(&json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1",
+        "status": "in_progress", "rawInput": {"command": "cargo test", "cwd": "host"},
+        "content": [{"type": "content", "content": {"type": "text", "text": long("test 41")}}]})));
     assert_eq!(output_of(actor), None, "it still runs");
     actor.close_attempt(true);
     assert_eq!(output_of(actor), Some(long("test 41")));
@@ -134,11 +142,14 @@ async fn no_secret_stays_in_what_is_kept() {
     assert_eq!(output_of(actor), Some(long("[withheld]\ndone")));
 }
 
+fn key_block() -> String {
+    format!("-----BEGIN {0} KEY-----\n{1}\n-----END {0} KEY-----\n", "RSA PRIVATE", "MIIEow+x\n".repeat(200))
+}
+
 /// Half a key is no secret any rule knows.
 #[test]
 fn a_key_the_cut_falls_in_goes_whole() {
-    let block =
-        format!("-----BEGIN {0} KEY-----\n{1}\n-----END {0} KEY-----\n", "RSA PRIVATE", "MIIEow+x\n".repeat(200));
+    let block = key_block();
     let log = |before: usize| format!("{}\n{block}{}", "a".repeat(before), "b\n".repeat(MOST));
     for cut in [log(MOST / 2 - 900), log(MOST / 2 - block.len() + 10)] {
         let kept = within(&cut).text;
@@ -146,6 +157,20 @@ fn a_key_the_cut_falls_in_goes_whole() {
     }
     let log = format!("{}{block}{}", "a\n".repeat(MOST), "b".repeat(MOST / 2 - 900));
     assert!(!within(&log).text.contains("MIIEow"));
+}
+
+/// Where what is looked at for a cut ends, a key may end too: hidden lines before it must not bring that in.
+#[test]
+fn hidden_lines_bring_in_nothing_from_past_the_cut() {
+    let (block, hidden) = (key_block(), format!("password is hunter22 {}\n", "a".repeat(2 * KEY_BLOCK)));
+    let apart = "b".repeat(MOST / 2 + KEY_BLOCK - hidden.len() - 900);
+    for log in [
+        format!("{hidden}{apart}\n{block}{}", "c\n".repeat(MOST)),
+        format!("{}{block}{apart}\n{hidden}", "c\n".repeat(MOST)),
+    ] {
+        let kept = within(&log).text;
+        assert!(!kept.contains("MIIEow") && kept.contains("[withheld]"), "{}", kept.len());
+    }
 }
 
 #[tokio::test]
@@ -158,6 +183,8 @@ async fn what_codync_keeps_elsewhere_or_read_on_another_computer_is_not_kept_aga
         ("mcp__chat__report_conclusion", false),
         ("mcp__team__list_bots", false),
         ("mcp__remote__remote_bash", false),
+        ("mcp__remote_remote_bash", false),
+        ("rg mcp__remote__remote_bash src", true),
         ("mcp__chat__dev_server_logs", true),
         ("mcp__browser__read", true),
         ("mcp__github__list_issues", true),
@@ -171,6 +198,54 @@ async fn what_codync_keeps_elsewhere_or_read_on_another_computer_is_not_kept_aga
     }
 }
 
+/// A call of `server`'s `tool` as `agent` writes it: its id, its title and its arguments.
+fn written(agent: &str, server: &str, tool: &str) -> (String, String, Value) {
+    let (mut id, mut input) = ("c1".to_owned(), json!({}));
+    let title = match agent {
+        "antigravity" => {
+            input = json!({"ServerName": server, "ToolName": tool, "Arguments": {}});
+            format!("MCP Tool {tool}")
+        }
+        "copilot" => format!("{server}-{tool}"),
+        "gemini" => {
+            id = format!("mcp_{server}_{tool}__mcp_{server}_{tool}_1797765248548_0");
+            format!("{tool}(path: notes.md)")
+        }
+        "goose" => format!("{server}: {} · notes.md", tool.replace('_', " ")),
+        "hermes" => format!("mcp__editor_{server}_6050ea2f__{tool}"),
+        "kilo" => format!("{server}_{tool}"),
+        "qwen" => format!("{tool} ({server} MCP Server): {{}}"),
+        other => unreachable!("{other} has no way of its own"),
+    };
+    (id, title, input)
+}
+
+/// No label is read for a tool Codync has no sentence for: `remote`'s, and a new one of another server.
+#[tokio::test]
+async fn a_tool_without_a_sentence_is_told_from_an_outside_one_on_every_agent() {
+    let mut wrong = Vec::new();
+    for agent in ["antigravity", "copilot", "gemini", "goose", "hermes", "kilo", "qwen"] {
+        for (server, tool, kind, keeps) in [
+            ("remote", "remote_read", "other", false),
+            ("remote", "remote_bash", "execute", false),
+            ("chat", "a_new_tool", "other", false),
+            ("browser", "a_new_tool", "other", true),
+            ("github", "list_issues", "other", true),
+        ] {
+            let mut fixture = working(agent).await;
+            let actor = &mut fixture.actor;
+            let (id, title, input) = written(agent, server, tool);
+            actor.on_update(Event::parse(&json!({"sessionUpdate": "tool_call", "toolCallId": id, "title": title,
+                "kind": kind, "status": "completed", "rawInput": input,
+                "content": [{"type": "content", "content": {"type": "text", "text": long("the end")}}]})));
+            if output_of(actor).is_some() != keeps {
+                wrong.push(format!("{title} on {agent}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[tokio::test]
 async fn a_script_that_may_have_asked_codync_is_not_kept() {
     for (code, keeps) in [
@@ -179,6 +254,7 @@ async fn a_script_that_may_have_asked_codync_is_not_kept() {
         ("return await tools.memory.search_history({});", false),
         ("const said = await tools.memory.search_history({}); return said;", false),
         ("const file = await tools.remote.remote_read({}); return file;", false),
+        ("const mail = await tools.codync.check_inbox({}); return mail;", false),
     ] {
         let mut fixture = working("opencode").await;
         let actor = &mut fixture.actor;
@@ -186,13 +262,51 @@ async fn a_script_that_may_have_asked_codync_is_not_kept() {
         prints(actor, "completed", &long("the end"));
         assert_eq!(output_of(actor).is_some(), keeps, "{code}");
     }
-    // The host that took the turn over never heard the script.
-    let mut fixture = working("opencode").await;
-    let actor = &mut fixture.actor;
-    starts(actor, "execute", "other", &json!({"code": "return await tools.github.list_issues({});"}));
-    actor.step_texts.clear();
-    prints(actor, "completed", &long("the end"));
-    assert_eq!(output_of(actor), None);
+}
+
+/// An agent says a script once: the host that takes the turn over has what the one before it kept.
+#[tokio::test]
+async fn a_script_from_before_a_restart_is_judged_by_all_of_it() {
+    let long_script = |call: &str| format!("{}{call}", "// a line of the script\n".repeat(40));
+    let (github, memory) = ("await tools.github.list_issues({});", "await tools.memory.search_history({});");
+    for (code, lost, keeps) in [
+        (github.to_owned(), false, true),
+        (long_script(github), false, true),
+        (long_script(memory), false, false),
+        // A host from before this one kept only its start: the rest may have asked.
+        (long_script(github), true, false),
+    ] {
+        let mut fixture = working("opencode").await;
+        let actor = &mut fixture.actor;
+        starts(actor, "execute", "other", &json!({"code": code}));
+        actor.step_texts.clear();
+        if lost {
+            actor.hub.store.set_step_text(step(actor).seq, StepPart::Input, None).expect("forgotten");
+        }
+        prints(actor, "completed", &long("the end"));
+        assert_eq!(output_of(actor).is_some(), keeps, "{code} {lost}");
+    }
+}
+
+/// An agent says a call's arguments once, and may say no more at its end than that it ended.
+#[tokio::test]
+async fn what_the_host_before_heard_of_a_step_stays_unless_it_turns_out_to_be_a_copy() {
+    for (renamed, keeps) in [(None, true), (Some("mcp__remote__remote_bash"), false)] {
+        let mut fixture = working("claude").await;
+        let actor = &mut fixture.actor;
+        let input = json!({"body": "word ".repeat(200)});
+        starts(actor, "mcp__github__create_issue", "other", &input);
+        assert_eq!(kept(actor, StepPart::Input).map(|kept| kept.text), Some(input.to_string()), "while it runs");
+        prints(actor, "in_progress", &long("test 41"));
+        actor.shut_down().await;
+        if let Some(title) = renamed {
+            actor.on_update(Event::parse(&json!({"sessionUpdate": "tool_call_update", "toolCallId": "c1",
+                "title": title})));
+        }
+        ends(actor);
+        assert_eq!(kept(actor, StepPart::Input).is_some(), keeps, "{renamed:?}");
+        assert_eq!(output_of(actor), keeps.then(|| long("test 41")), "{renamed:?}");
+    }
 }
 
 #[tokio::test]

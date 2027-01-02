@@ -3,12 +3,13 @@
 //! Each way counts only on the agent that writes it ([`Spelling::of`]) and only where that agent itself writes it, never
 //! from words the model chose: what a label says is what the user approves.
 
-use super::tool_input;
+use super::{tool_input, tool_label};
+use crate::mcp::BUILTIN_SERVERS;
 use codync_agent::mcp_names::{Renamed, name_of};
 use serde_json::Value;
 use std::borrow::Cow;
 
-/// Codync's own MCP servers.
+/// Codync's own MCP servers that a label is read for.
 const SERVERS: [&str; 11] = [
     "chat",
     "team",
@@ -22,6 +23,12 @@ const SERVERS: [&str; 11] = [
     "browser",
     "composio",
 ];
+
+/// Every one of Codync's servers, `remote` too, whose tools have no sentence to label them with: those a session is
+/// given, and the one the user's agents may have in their own config (`codync-host network`).
+fn every_server() -> impl Iterator<Item = &'static str> {
+    BUILTIN_SERVERS.into_iter().chain(["codync"])
+}
 
 /// Codync's server and its tool in `action`, OpenCode's `<server>_<tool>`, the server as the agent knows it.
 pub fn own_server<'a>(action: &'a str, renamed: &'a Renamed) -> Option<(&'a str, &'a str)> {
@@ -98,6 +105,14 @@ impl Spelling {
         SERVERS.into_iter().find_map(|server| {
             let (tool, input) = self.call_of(call, name_of(renamed, server))?;
             known(server, &tool).then(|| OwnCall { server, tool: tool.into_owned(), input })
+        })
+    }
+
+    /// The server of Codync's whose tool `call` names, also one [`Self::read`] finds no sentence for (`remote`'s, a new
+    /// tool).
+    pub fn server(self, call: &Call, renamed: &Renamed) -> Option<&'static str> {
+        every_server().find(|server| {
+            self.call_of(call, name_of(renamed, server)).is_some_and(|(tool, _)| tool_label::word(&tool))
         })
     }
 
@@ -181,8 +196,12 @@ pub fn unread(title: &str, input: &Value, renamed: &Renamed) -> Option<&'static 
     SERVERS.into_iter().find(|server| names(title, server, renamed) || names(code, server, renamed))
 }
 
-/// Whether `text`, a call's title or its code, names a tool of Codync's `server`.
-pub fn names(text: &str, server: &str, renamed: &Renamed) -> bool {
+/// The servers of Codync's that `text`, a call's title or its code, names a tool of.
+pub fn named(text: &str, renamed: &Renamed) -> impl Iterator<Item = &'static str> {
+    every_server().filter(move |server| names(text, server, renamed))
+}
+
+fn names(text: &str, server: &str, renamed: &Renamed) -> bool {
     let server = name_of(renamed, server);
     let names = [format!("mcp__{server}_"), format!("tools.{server}."), format!("await {server}.")];
     names.iter().any(|name| text.contains(name.as_str()))

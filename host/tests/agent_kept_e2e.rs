@@ -936,19 +936,20 @@ async fn lines_read_again_after_a_crash_find_the_entries_they_made() {
     counted_once(&host, &bot, &folder).await;
 }
 
-/// What the host keeps of its steps' output beside their entries.
-fn whole_outputs(home: &Path) -> Vec<String> {
+/// What the host keeps of its steps' `part` (`input`, `output`) beside their entries, the oldest step's first.
+fn whole_texts(home: &Path, part: &str) -> Vec<String> {
     let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's database");
-    let mut kept = db.prepare("SELECT body FROM step_texts WHERE part = 'output'").expect("the table is there");
-    let bodies = kept.query_map([], |r| r.get::<_, Vec<u8>>(0)).expect("it reads");
+    let sql = "SELECT body FROM step_texts WHERE part = ?1 ORDER BY entry";
+    let mut kept = db.prepare(sql).expect("the table is there");
+    let bodies = kept.query_map([part], |r| r.get::<_, Vec<u8>>(0)).expect("it reads");
     let text = |body: rusqlite::Result<Vec<u8>>| {
         std::io::read_to_string(flate2::read::ZlibDecoder::new(&*body.expect("a row"))).expect("it unpacks")
     };
     bodies.map(text).collect()
 }
 
-/// A command still printing as the host stops: the next host keeps all it printed, beside an entry as short as any, and
-/// it goes with the chat.
+/// Commands still running as the host stops: the next host keeps all one printed, beside an entry as short as any, and
+/// what the host before heard of one that says no more than that it ended. Both go with the chat.
 #[tokio::test]
 async fn a_step_a_restart_falls_in_keeps_its_whole_output_until_its_chat_goes() {
     if common::python_missing() {
@@ -958,7 +959,8 @@ async fn a_step_a_restart_falls_in_keeps_its_whole_output_until_its_chat_goes() 
         let mut host = kept_host().await;
         let (bot, folder) = kept_bot(&host).await;
         host.call("send", json!({"botId": bot, "text": "log"})).await;
-        wait_for(&host, &bot, "the command prints", |e| e["kind"] == "tool").await;
+        let runs = |title: &'static str| move |e: &Value| e["kind"] == "tool" && e["data"]["title"] == title;
+        wait_for(&host, &bot, "both commands print", runs("mcp__ci__run")).await;
         if crash {
             host.crash();
         }
@@ -967,14 +969,21 @@ async fn a_step_a_restart_falls_in_keeps_its_whole_output_until_its_chat_goes() 
         wait_for(&host, &bot, "the reply ends", says("Finished.")).await;
         idle(&host, &bot).await;
 
-        let whole = whole_outputs(&host.home);
-        assert_eq!(whole.len(), 1, "crash {crash}");
+        let whole = whole_texts(&host.home, "output");
         assert!(whole[0].starts_with("test 0 ... ok\n") && whole[0].ends_with("test 1999 ... ok\ntest result: FAILED"));
-        let step = wait_for(&host, &bot, "the step", |e| e["kind"] == "tool").await;
+        let step = wait_for(&host, &bot, "the step", runs("cargo test")).await;
         assert!(step.to_string().len() < 7000, "{step}");
+        let arguments = json!({"script": "word ".repeat(200)}).to_string();
+        assert_eq!(whole_texts(&host.home, "input"), [arguments], "crash {crash}");
+        // A crash loses what a command printed before it and doesn't print again.
+        if !crash {
+            assert_eq!(whole.get(1).map(|said| said.ends_with("test 1999 ... ok\n")), Some(true));
+        }
 
         host.call("deleteBot", json!({"botId": bot})).await;
-        assert_eq!(whole_outputs(&host.home), Vec::<String>::new(), "crash {crash}");
+        for part in ["input", "output"] {
+            assert_eq!(whole_texts(&host.home, part), Vec::<String>::new(), "{part}, crash {crash}");
+        }
     }
 }
 

@@ -4,6 +4,7 @@
 
 use super::own_tool::own_server;
 use super::tool_input;
+use super::tool_label::word;
 use codync_agent::acp::{Permission, ScriptCall};
 use codync_agent::events::{ToolCall, ToolContent};
 use codync_agent::mcp_names::Renamed;
@@ -97,7 +98,6 @@ pub(super) fn asked(mut permission: Permission, renamed: &Renamed) -> Permission
 
 /// The title the call would have by itself: an MCP tool's as `tool_label::parse` reads it, else its action.
 fn title(call: &ScriptCall, action: &str, renamed: &Renamed) -> String {
-    let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
     let named = call.mcp.as_ref().map(|(server, tool)| (server.as_str(), tool.as_str()));
     match named.or_else(|| own_server(action, renamed)) {
         Some((server, tool)) if word(server) && word(tool) => format!("mcp__{server}__{tool}"),

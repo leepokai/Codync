@@ -714,7 +714,7 @@ struct Actor {
     #[handoff(durable)]
     tools: HashMap<String, String>,
     /// The running calls' arguments and output, whole, by call, for when each ends.
-    #[handoff(derived = "not handed over: a call's end brings its whole output again, its entry has its arguments")]
+    #[handoff(derived = "what is kept of them beside their entries: arguments as they come, output as the host stops")]
     step_texts: HashMap<String, step_texts::Heard>,
     #[handoff(derived = "not handed over: a card that lacks its script then says it doesn't show all of it")]
     scripts: Scripts,
@@ -1092,11 +1092,12 @@ impl Actor {
 
     /// The actor's end: its agent stays in its shim for the next host, or stops here with what waits on it.
     async fn shut_down(&mut self) {
+        // The next host isn't told again what its steps printed so far.
+        self.keep_cut_texts();
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
         let kept = self.leave_running().await;
         if !kept {
             self.forget_row();
-            self.keep_cut_texts();
         }
         self.files.cancel();
         // What its turn held goes with it. Not once the thread runs again already: the user wrote to its thread as this

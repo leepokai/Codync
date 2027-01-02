@@ -74,7 +74,7 @@ pub(super) fn attach(store: &Store, runs: &mut [Value]) -> Result<()> {
 }
 
 fn source(store: &Store, cfg: &BotConfig) -> Option<Value> {
-    if cfg.is_group_chat() || cfg.id.starts_with("thread-workflow-") {
+    if cfg.is_group_chat() || crate::workflows::worker::private(&cfg.id) {
         return None;
     }
     if cfg.in_box() {

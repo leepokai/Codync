@@ -13,7 +13,7 @@ from your backup. Back up the Codync data folder and any linked files together.
 ## Runs started by Claude Code
 
 Claude Code controls runs it starts with its own Workflow tool. Codync can record the steps and models
-Claude Code reports while connected. Open **Workflows** and select a **Claude Code** entry to see the phases, models and statuses it reported. The list includes up to 50 recent Claude Code runs. These records are read-only. While the run is active, a step stays in progress until Claude Code reports how it ended. If the run ends without a final update for that step, the step shows Interrupted. When Claude Code omits the duration and end time of a finished or failed step, Codync estimates the duration from its last progress update. Cached results show no duration.
+Claude Code reports while connected. Open **Workflows** and select a **Claude Code** entry to see the phases, models and statuses it reported. The list includes up to 50 recent Claude Code runs. These records are read-only. While the run is active, a step stays in progress until Claude Code reports how it ended. If the run ends without a final update for that step, the step shows Interrupted. When Claude Code omits the duration and end time of a finished or failed step, Codync estimates the duration from its last progress update. Cached results show no duration. For new runs, Codync records the local Git branch at start when it can identify one. Switching branches later leaves that record unchanged.
 If Codync reconnects to the same agent after a restart, its running workflows keep their history. Stopping a thread that’s waiting for a workflow marks the run as stopped.
 If Codync loses contact before it sees the result, the final status is unknown.
 

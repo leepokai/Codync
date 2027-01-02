@@ -4,6 +4,17 @@ description: Read when reviewing execution settings, project dependencies, Claud
 
 # Workflow execution
 
+## Contents
+
+- [Reviewing a run](#reviewing-a-run)
+- [Workflow list](#workflow-list)
+- [Claude Code native runs](#claude-code-native-runs)
+- [Nested workflows](#nested-workflows)
+- [Project scripts](#project-scripts)
+- [Agent definitions and tool restrictions](#agent-definitions-and-tool-restrictions)
+- [Isolated agent steps](#isolated-agent-steps)
+- [Script token budgets](#script-token-budgets)
+
 ## Reviewing a run
 
 Desktop and terminal show a review before starting a script locally. Changing the starter clears the previous preview immediately. Only the response for the current selection can enable the two approval actions.
@@ -19,11 +30,17 @@ settings, step choices, agent definitions or nested workflows invalidates that p
 Only `remember: true` saves the binding in the same transaction that creates the run. A one-time run keeps its plan
 in the run snapshot and never replaces an earlier binding. Neither method is available to paired devices.
 
+## Workflow list
+
+The app list includes distinct `triggerKinds` in display order (schedule, webhook, manual). A missing or empty list means manual. The list reads the trigger index without opening scripts or returning webhook secrets.
+
 ## Claude Code native runs
 
 Claude Code keeps control of its own Workflow tool. For native Claude sessions the host records observed
 background workflow starts, phase and agent updates, and ends separately from runnable definitions.
 The four clients opt in to the latest 50 observations with `workflows({includeNative: true})`. Only the list and `workflowRun` understand the `claude:` prefix. Opening a row goes directly to the observed run, with no editing or execution controls. An interrupted observation says Interrupted. While a run is live, an agent update such as `progress` or an unfamiliar nonterminal state keeps the step running. An explicit terminal state wins. After the run ends, an unfinished step shows Interrupted.
+Native rows include the original `workflowTitle`, `startedAt`, and optional `branch` and `origin`. The run detail uses the same origin. Resolve the title at read time from the thread's current task or the main bot. No available chat means no navigation target. At start the Host looks up the matching tool entry in the same chat and checks `args.dir` inside the working folder or a configured project, then the working folder. Only the local branch name is saved with the run. Missing history stays unknown. No tool arguments are copied to the run.
+
 A reported step duration takes precedence over an explicit end time. For a non-cached completed or failed step (`done`, `completed`, `error` or `failed`) with neither, the Host estimates its end from `lastProgressAt` when it is at or after the start. A progress update alone never ends a running step. Cached results have no elapsed time.
 
 `workflowNativeRuns` pages 50 summaries using the previous page’s last sequence as `before`.

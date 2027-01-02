@@ -1238,7 +1238,6 @@
   "{name} couldn't answer here: {error}": "{name} 无法在这里回复：{error}",
   "Kept this conversation.": "已保留这个对话。",
   "This conversation is long and has gone quiet, so your next message starts a fresh one carrying this summary.": "这个对话很长，而且已经有一段时间没有新消息，所以你的下一条消息会带着这份摘要开始新对话。",
-  "You've been away a while and this conversation has been summarized several times, so your next message starts a fresh one carrying this summary.": "你离开了一阵子，而且这个对话已经压缩过好几次，所以你的下一条消息会带着这份摘要开始新对话。",
   "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary.": "压缩这个对话已经腾不出足够的空间，所以你的下一条消息会带着这份摘要开始新对话。",
   "Started a fresh conversation with this summary.": "已带着这份摘要开始新对话。",
   "This conversation already moved on.": "这个对话已经继续往下进行了。",

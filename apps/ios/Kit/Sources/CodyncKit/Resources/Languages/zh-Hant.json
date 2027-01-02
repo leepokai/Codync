@@ -1238,7 +1238,6 @@
   "{name} couldn't answer here: {error}": "{name} 無法在這裡回覆：{error}",
   "Kept this conversation.": "保留了這個對話。",
   "This conversation is long and has gone quiet, so your next message starts a fresh one carrying this summary.": "這個對話很長，而且安靜了一段時間，所以你的下一則訊息會開始新的對話，並帶上這份摘要。",
-  "You've been away a while and this conversation has been summarized several times, so your next message starts a fresh one carrying this summary.": "你離開了一陣子，而且這個對話已經壓縮過好幾次，所以你的下一則訊息會開始新的對話，並帶上這份摘要。",
   "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary.": "壓縮這個對話已經騰不出足夠的空間，所以你的下一則訊息會開始新的對話，並帶上這份摘要。",
   "Started a fresh conversation with this summary.": "已帶著這份摘要開始新的對話。",
   "This conversation already moved on.": "這個對話已經往下進行了。",

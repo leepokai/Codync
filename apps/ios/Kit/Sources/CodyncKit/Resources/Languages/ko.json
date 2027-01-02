@@ -1238,7 +1238,6 @@
   "{name} couldn't answer here: {error}": "{name}이(가) 여기서 답하지 못했습니다: {error}",
   "Kept this conversation.": "이 대화를 유지했습니다.",
   "This conversation is long and has gone quiet, so your next message starts a fresh one carrying this summary.": "이 대화는 길고 한동안 활동이 없었으므로, 다음 메시지를 보내면 이 요약을 이어받은 새 대화가 시작됩니다.",
-  "You've been away a while and this conversation has been summarized several times, so your next message starts a fresh one carrying this summary.": "한동안 자리를 비웠고 이 대화는 이미 여러 번 요약되었으므로, 다음 메시지를 보내면 이 요약을 이어받은 새 대화가 시작됩니다.",
   "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary.": "이 대화는 요약해도 더 이상 충분한 공간이 확보되지 않으므로, 다음 메시지를 보내면 이 요약을 이어받은 새 대화가 시작됩니다.",
   "Started a fresh conversation with this summary.": "이 요약을 이어받아 새 대화를 시작했습니다.",
   "This conversation already moved on.": "이 대화는 이미 더 진행되었습니다.",

@@ -51,6 +51,9 @@ while its cache lasts.
 | Gone sooner, or only its longest life is stated | When the user comes back, once it is surely gone | Compacting ahead would cost a summary nobody may need. Coming back, a summary is cheaper than writing the whole chat to a new cache |
 | Nothing stated | None yet | A guess could throw a warm cache away |
 
+A computer that slept past the moment catches up as it wakes, but not once the cache is surely gone: the summary would
+then read the whole chat at full price.
+
 ### The recommended size
 
 The smallest size, in steps of 10K from 100K up, from which compacting costs no more than writing the whole chat to a
@@ -65,6 +68,9 @@ about 30K, Claude Code with about 70K). Below 100K a chat is quick and cheap to 
 that is the least. For example, GPT-5.5 reads at 0.1×, writes at 1× and answers at 6× its input price:
 `110K × 0.1 + 48K + 50K = 109K`, just under the 110K of writing it again, so its size is 110K. Where no price is known,
 or nothing says whose cache it is, the size is 100K.
+
+A chat compacted before, whoever ran it, waits until it holds 100K more than that left. The formula counts what a
+summary frees: right after one, another frees next to nothing, and each loses some of what the last one kept.
 
 ### Held against real use
 

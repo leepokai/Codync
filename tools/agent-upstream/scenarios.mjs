@@ -1052,9 +1052,9 @@ const WAIT_SUMMARY = "UPSTREAM-WAIT-SUMMARY: a command runs in the background";
 // A long chat, whose provider keeps it in its cache for an hour.
 const LONG_CHAT = { input_tokens: 12, output_tokens: 3, cache_creation_input_tokens: 150_000, cache_creation: { ephemeral_1h_input_tokens: 150_000 } };
 
-/** A long chat left for an hour while a command of its still runs is compacted beside it: Claude Code goes on and so
- * does the command, the message its user comes back with is answered from the summary, and so is the command's end
- * (`agent/bot/in_place.rs`, claude-code/background-work.md). */
+/** A long chat left until its cache is about to go, while a command of its still runs, is compacted beside it: Claude
+ * Code goes on and so does the command, the message its user comes back with is answered from the summary, and so is the
+ * command's end (`agent/bot/in_place.rs`, claude-code/background-work.md). */
 const compactBeside = {
   name: "compact-beside",
   agents: ["claude"],
@@ -1076,11 +1076,13 @@ const compactBeside = {
       const bot = await t.bot({ mode: "bypassPermissions" });
       completed(await t.send(bot.id, `${mark}: run a command in the background`).done);
       await t.idle(bot.id);
-      t.leftAlone(bot.id, 60);
+      // In its cache's last five minutes, when an idle chat is compacted: once the cache is surely gone, it isn't any more.
+      t.leftAlone(bot.id, 57);
       const answer = await t.send(bot.id, `${mark}-BACK: how far is it?`).done;
       const entries = await t.history(bot.id);
       completed(answer, entries);
-      const compactions = entries.filter((e) => e.kind === "notice" && e.data.compaction).length;
+      // Only the host's own: without one, the fall from LONG_CHAT to this answer's size reads as one the agent ran.
+      const compactions = entries.filter((e) => e.kind === "notice" && e.data.compaction?.byHost).length;
       if (compactions !== 1) throw new Error(`${compactions} compactions before the message`);
       if (answer.reply !== "answered from the summary") throw new Error(`the message was ${answer.reply}`);
       writeFileSync(path.join(bot.cwd, "end"), "");

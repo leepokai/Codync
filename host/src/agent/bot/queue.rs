@@ -223,7 +223,7 @@ impl Actor {
                     || cfg.cache_warming != self.cfg.cache_warming
                     || cfg.harness_mcp != self.cfg.harness_mcp;
                 self.restart_before_turn |= now || applies.contains(&Apply::Now);
-                if !self.restart_before_turn && self.conn.is_some() && applies.last() == Some(&Apply::AtRebase) {
+                if !self.restart_before_turn && self.conn.is_some() && applies.last() == Some(&Apply::Later) {
                     self.settings_waiting = true;
                 }
                 // Owed even with no process to restart, or across a host restart: the next reopen takes the servers
@@ -311,15 +311,15 @@ impl Actor {
             || cfg.agent_messaging != self.cfg.agent_messaging
             || super::compaction::agent_compact_at(cfg) != super::compaction::agent_compact_at(&self.cfg);
         let mut applies: Vec<Apply> = tools.into_iter().map(|change| self.connectors_reach(change)).collect();
-        applies.push(tools_change::setting(settings, self.can_rebase()));
+        applies.push(tools_change::setting(settings, self.changes_wait()));
         applies
     }
 
-    /// Changes that waited for the rebase apply before the next turn once none can come to the session (*Compact
-    /// while idle* turned off, in this edit or after the one that made them wait): a setting the agent reads as it
-    /// starts, or a server set that differs from the one it opened with.
+    /// Changes that waited apply before the next turn once none wait in the session any more (*Compact while idle* turned
+    /// off, in this edit or after the one that made them wait): a setting the agent reads as it starts, or a server set
+    /// that differs from the one it opened with.
     async fn apply_stranded(&mut self) {
-        if self.restart_before_turn || self.conn.is_none() || self.can_rebase() {
+        if self.restart_before_turn || self.conn.is_none() || self.changes_wait() {
             return;
         }
         let servers = match self.session_id.clone() {
@@ -337,7 +337,7 @@ impl Actor {
     /// session may go on with the tools it has (its cache may still be warm, and they wait: `tools_wait`; no session:
     /// nothing to keep).
     fn connectors_reach(&self, change: tools_change::Change) -> Apply {
-        let warm = self.session_id.as_deref().is_some_and(|sid| !self.session_cold(sid));
+        let warm = self.session_id.as_deref().is_some_and(|sid| !self.takes_changes(sid));
         tools_change::reach(change, self.adapter().defers_mcp_tools(), warm && self.tools_wait())
     }
 
@@ -1439,7 +1439,7 @@ pub(super) mod turbo_tests {
         let mut on = fixture.actor.cfg.clone();
         on.connectors = vec!["github".into()];
         fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(on)), &done_tx).await;
-        assert!(!fixture.actor.restart_before_turn, "its tools wait for the rebase; a warm patch says so");
+        assert!(!fixture.actor.restart_before_turn, "its tools wait for the cache to go; a warm patch says so");
         fixture.actor.on_cmd(Cmd::RefreshTools(Refresh::Back), &done_tx).await;
         assert!(!fixture.actor.restart_before_turn, "a connector back waits the same way");
 
@@ -1547,7 +1547,7 @@ pub(super) mod turbo_tests {
     }
 
     #[tokio::test]
-    async fn a_thread_keeps_the_tools_it_opened_with_while_its_cache_is_warm_though_no_rebase_comes_to_it() {
+    async fn a_thread_keeps_the_tools_it_opened_with_while_its_cache_is_warm() {
         crate::agent::init_runtime();
         let dir = fixture_dir("thread-warm-reopen");
         let mut cfg = turbo_cfg("thread-warm-reopen", &dir, None, false);
@@ -1555,7 +1555,7 @@ pub(super) mod turbo_tests {
         let hub = hub();
         let cfg = thread_of(&hub, "warm-owner", cfg);
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
-        assert!(!fixture.actor.can_rebase());
+        assert!(!fixture.actor.changes_wait());
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
 
@@ -1613,7 +1613,7 @@ pub(super) mod turbo_tests {
     }
 
     #[tokio::test]
-    async fn a_warm_reopen_no_rebase_can_come_to_sends_the_current_servers() {
+    async fn a_warm_reopen_where_no_change_waits_sends_the_current_servers() {
         crate::agent::init_runtime();
         let dir = fixture_dir("warm-reopen-off");
         let mut cfg = turbo_cfg("warm-reopen-off", &dir, None, false);
@@ -1628,7 +1628,7 @@ pub(super) mod turbo_tests {
         fixture.actor.cfg.lead = true;
         fixture.actor.kill_agent().await;
         run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
-        let opens = opens(&wait_for_prompts(&fixture.log, 2, "warm reopen, no rebase").await);
+        let opens = opens(&wait_for_prompts(&fixture.log, 2, "warm reopen, nothing waits").await);
         assert_eq!(opens.len(), 2, "{opens:?}");
         assert!(opens[1].1.iter().any(|(_, args)| args.contains("--lead")), "the current set: {opens:?}");
     }
@@ -1640,7 +1640,12 @@ pub(super) mod turbo_tests {
     }
 
     /// Runs one turn of `text` in the bot's chat to its end.
-    async fn run_turn(fixture: &mut TurboFixture, text: &str, done_tx: &DoneTx, done_rx: &mut DoneRx) {
+    pub(in crate::agent::bot) async fn run_turn(
+        fixture: &mut TurboFixture,
+        text: &str,
+        done_tx: &DoneTx,
+        done_rx: &mut DoneRx,
+    ) {
         let lane = fixture.actor.lane.clone();
         fixture.actor.start_turn(lane, &[], text, false, done_tx).await.expect("the turn starts");
         finish(fixture, done_tx, done_rx).await;
@@ -1664,17 +1669,14 @@ pub(super) mod turbo_tests {
     }
 
     /// The rebase condition holds for the bot's session: *Compact while idle* on, its hour-long cache five minutes
-    /// from expiring, and a setting waiting for the agent's next start.
-    fn rebase_due_now(actor: &mut Actor, away_ms: i64) {
+    /// from expiring, and 150k tokens in use.
+    fn rebase_due_now(actor: &mut Actor) {
         a_rebase_can_come(actor);
-        actor.session_id = Some(SID.to_owned());
-        let mut c = actor.conversation(SID);
-        c.last_turn = now_ms() - away_ms;
-        actor.save_conversation(SID, &c);
-        actor.settings_waiting = true;
+        left(actor, 150_000, NEAR_EXPIRY);
     }
 
-    /// A rebase can come to the bot's session (`Actor::can_rebase`): *Compact while idle* on and an hour-long cache.
+    /// An idle rebase can come to the bot's session, and changes wait in it: *Compact while idle* on and an hour-long
+    /// cache.
     pub(in crate::agent::bot) fn a_rebase_can_come(actor: &mut Actor) {
         actor.cfg.idle_compaction = true;
         actor.base.idle_compaction = true;
@@ -1683,11 +1685,16 @@ pub(super) mod turbo_tests {
 
     /// The bot's session keeps its cache exactly `ms`.
     fn caches_for(actor: &Actor, ms: i64) {
-        let record = json!({"ttl": CacheTtl::exact(ms, Source::Usage), "prefix": ""});
+        caches(actor, CacheTtl::exact(ms, Source::Usage));
+    }
+
+    /// The bot's session keeps its cache as `ttl` says.
+    pub(in crate::agent::bot) fn caches(actor: &Actor, ttl: CacheTtl) {
+        let record = json!({"ttl": ttl, "prefix": ""});
         actor.hub.store.kv_set(&format!("cache.{}.{SID}", actor.cfg.id), &record.to_string()).expect("a TTL");
     }
 
-    /// The bot's chat has `used` tokens of a million in use, and was left `minutes` ago with nothing to fold.
+    /// The bot's chat has `used` tokens of a million in use, and was left `minutes` ago with no setting waiting.
     pub(in crate::agent::bot) fn left(actor: &mut Actor, used: u64, minutes: i64) {
         actor.session_id = Some(SID.to_owned());
         actor.settings_waiting = false;
@@ -1696,7 +1703,17 @@ pub(super) mod turbo_tests {
         actor.save_conversation(SID, &c);
     }
 
-    const NEAR_EXPIRY: i64 = 56 * 60_000;
+    /// Minutes idle at which an hour-long cache is about to go.
+    const NEAR_EXPIRY: i64 = 56;
+
+    /// The bot's chat was compacted once, which left 40k tokens of it, has `used` in use by now, and its hour-long cache
+    /// is about to go.
+    pub(in crate::agent::bot) fn left_compacted(actor: &mut Actor, used: u64) {
+        left(actor, used, NEAR_EXPIRY);
+        let mut c = actor.conversation(SID);
+        (c.compactions, c.after) = (1, Some(40_000));
+        actor.save_conversation(SID, &c);
+    }
 
     #[tokio::test]
     async fn a_rebase_compacts_in_the_session_as_it_opened_then_stops_and_resumes_with_the_current_servers() {
@@ -1713,7 +1730,7 @@ pub(super) mod turbo_tests {
         fixture.actor.cfg.lead = true;
         fixture.actor.compacted(SID, "own", None);
         run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
-        // Its description changes while warm: a warm patch now, its opening's at the rebase.
+        // Its description changes while warm: a warm patch, folded into its opening by the rebase.
         fixture.actor.cfg.description = "Ships releases".into();
 
         let rebase = super::super::rebase::Rebase::new(RebaseCause::IdleTick, codync_mem::compaction::Cache::Warm);
@@ -1726,8 +1743,9 @@ pub(super) mod turbo_tests {
         assert_eq!(fixture.actor.hub.store.kv_get(&after).as_deref(), Some("warm"), "the next turn is the first after");
         assert!(fixture.actor.waiting_patches(SID).await.is_empty(), "everything folded in");
         fixture.actor.rebase_input();
-        rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
-        fixture.actor.settings_waiting = false;
+        a_rebase_can_come(&mut fixture.actor);
+        let used = fixture.actor.conversation(SID).used;
+        left(&mut fixture.actor, used, NEAR_EXPIRY);
         assert!(!fixture.actor.check_rebase(RebaseCause::Message).await, "nothing left to rebase for");
         run_turn(&mut fixture, "third", &done_tx, &mut done_rx).await;
         assert!(fixture.actor.hub.store.kv_get(&after).is_none(), "taken by that turn's end");
@@ -1789,7 +1807,7 @@ pub(super) mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         actor.hub.run_built_in_schedules();
-        rebase_due_now(actor, NEAR_EXPIRY);
+        rebase_due_now(actor);
         let lane = actor.lane.clone();
         let message = Queued::User { lane, entry_id: "m1".into(), text: "hello".into() };
 
@@ -1800,7 +1818,7 @@ pub(super) mod turbo_tests {
         assert!(actor.check_rebase(RebaseCause::Message).await, "the message waits for it");
         let Some(Queued::Rebase(rebase)) = actor.queue.front() else { panic!("the rebase goes first") };
         assert_eq!(rebase.cache, codync_mem::compaction::Cache::Warm);
-        assert!(rebase.patches.contains(&prompt::PatchKind::Settings), "{:?}", rebase.patches);
+        assert!(rebase.size && rebase.patches.is_empty(), "{rebase:?}");
         actor.queue.clear();
 
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "tried on these inputs");
@@ -1808,21 +1826,14 @@ pub(super) mod turbo_tests {
         assert!(actor.check_rebase(RebaseCause::Patch).await, "a new input checks again");
         actor.queue.clear();
 
-        rebase_due_now(actor, 2 * 60 * 60_000);
         actor.rebase_input();
-        assert!(actor.check_rebase(RebaseCause::Wake).await);
-        assert!(
-            matches!(actor.queue.front(), Some(Queued::Rebase(r)) if r.cache == codync_mem::compaction::Cache::Cold)
-        );
-        actor.queue.clear();
-
-        actor.rebase_input();
-        rebase_due_now(actor, 10 * 60_000);
+        left(actor, 150_000, 10);
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "the cache is far from expiring");
-        rebase_due_now(actor, NEAR_EXPIRY);
-        actor.settings_waiting = false;
-        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "nothing to fold");
-        rebase_due_now(actor, NEAR_EXPIRY);
+        left(actor, 150_000, 120);
+        for late in [RebaseCause::Wake, RebaseCause::IdleTick, RebaseCause::Message] {
+            assert!(!actor.check_rebase(late).await, "the computer slept past it, and the cache is gone: {late:?}");
+        }
+        rebase_due_now(actor);
         actor.cfg.idle_compaction = false;
         actor.base.idle_compaction = false;
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "*Compact while idle* off");
@@ -1835,7 +1846,7 @@ pub(super) mod turbo_tests {
         let cfg = turbo_cfg("rebase-tests-host", &dir, None, false);
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
-        rebase_due_now(actor, NEAR_EXPIRY);
+        rebase_due_now(actor);
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "the bot is idle");
         assert!(!actor.check_rebase(RebaseCause::Wake).await, "the computer woke");
         assert!(actor.check_rebase(RebaseCause::Message).await, "someone writes: it goes ahead of the message");
@@ -1963,8 +1974,10 @@ pub(super) mod turbo_tests {
         reports(actor, 300, 149_000);
         let hour = "Claude Code reports that this chat's cache lasts 1 hour.";
         assert_eq!(advised(actor), ("55 minutes".to_owned(), hour.to_owned()));
-        left(actor, 150_000, 54);
-        assert!(!actor.check_rebase(RebaseCause::Message).await, "still cached, as its turn reported");
+        for (minutes, when) in [(54, "still cached, as its turn reported"), (61, "gone, and not made up for")] {
+            left(actor, 150_000, minutes);
+            assert!(!actor.check_rebase(RebaseCause::Message).await, "{when}");
+        }
         left(actor, 150_000, 56);
         assert!(actor.check_rebase(RebaseCause::IdleTick).await, "at the new time, nobody there");
         actor.queue.clear();
@@ -2195,7 +2208,9 @@ pub(super) mod turbo_tests {
         lists_compact(&fixture.actor);
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
-        rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
+        rebase_due_now(&mut fixture.actor);
+        // A setting the agent reads as it starts waited for its cache to go: the rebase folds it in.
+        fixture.actor.settings_waiting = true;
 
         let lane = fixture.actor.lane.clone();
         fixture.actor.queue.push_back(Queued::User { lane, entry_id: "m1".into(), text: "hello".into() });
@@ -2269,7 +2284,7 @@ pub(super) mod turbo_tests {
     }
 
     #[tokio::test]
-    async fn a_setting_read_at_start_waits_for_the_rebase_and_keep_warm_pings_apply_now() {
+    async fn a_setting_read_at_start_waits_for_the_cache_to_go_and_keep_warm_pings_apply_now() {
         crate::agent::init_runtime();
         let dir = fixture_dir("restart-split");
         let mut cfg = turbo_cfg("restart-split", &dir, None, false);
@@ -2283,10 +2298,10 @@ pub(super) mod turbo_tests {
             std::mem::take(&mut fixture.actor.restart_before_turn)
         };
 
-        // No rebase can come: Antigravity's TTL is unknown, so the agent restarts for it as before.
+        // Antigravity's TTL is unknown: nothing says how long it would wait, so the agent restarts for it.
         fixture.actor.cfg.idle_compaction = true;
         fixture.actor.base.idle_compaction = true;
-        assert!(toggle(&mut fixture).await, "an unknown TTL never holds the condition: now");
+        assert!(toggle(&mut fixture).await, "an unknown TTL has no end to wait for: now");
         a_rebase_can_come(&mut fixture.actor);
         fixture.actor.cfg.idle_compaction = false;
         fixture.actor.base.idle_compaction = false;
@@ -2294,8 +2309,8 @@ pub(super) mod turbo_tests {
         assert!(!fixture.actor.settings_waiting);
 
         a_rebase_can_come(&mut fixture.actor);
-        assert!(!toggle(&mut fixture).await, "an hour-long cache and the switch on: it waits for the rebase");
-        assert!(fixture.actor.settings_waiting, "and is a reason for it");
+        assert!(!toggle(&mut fixture).await, "an hour-long cache and the switch on: it waits");
+        assert!(fixture.actor.settings_waiting, "for the agent's next start");
 
         let mut warming = fixture.actor.cfg.clone();
         warming.cache_warming = !warming.cache_warming;
@@ -2310,7 +2325,8 @@ pub(super) mod turbo_tests {
         let mut cfg = turbo_cfg("rebase-background", &dir, None, false);
         cfg.mode = Some("default".into());
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-        lists_compact(&fixture.actor);
+        // No compact command to run beside the work: its rebase is a new session.
+        assert!(fixture.actor.compact_command().is_none());
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
         let (hub, id) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
@@ -2321,7 +2337,7 @@ pub(super) mod turbo_tests {
             activity: None,
             started_at: 0,
         };
-        rebase_due_now(&mut fixture.actor, NEAR_EXPIRY);
+        rebase_due_now(&mut fixture.actor);
         hub.run_built_in_schedules();
 
         // A dev server the agent started still runs: the rebase's stop would end it.
@@ -2391,7 +2407,7 @@ pub(super) mod turbo_tests {
     }
 
     #[tokio::test]
-    async fn turning_compact_while_idle_off_applies_what_waited_for_the_rebase() {
+    async fn turning_compact_while_idle_off_applies_what_waited() {
         crate::agent::init_runtime();
         let dir = fixture_dir("rebase-switched-off");
         let mut cfg = turbo_cfg("rebase-switched-off", &dir, None, false);
@@ -2399,14 +2415,16 @@ pub(super) mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
         let (done_tx, mut done_rx) = mpsc::unbounded_channel();
         run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
-        // A setting the agent reads as it starts waits for the rebase (an earlier edit).
-        rebase_due_now(&mut fixture.actor, 10 * 60_000);
-        assert!(fixture.actor.conn.is_some() && fixture.actor.can_rebase() && fixture.actor.settings_waiting);
+        // A setting the agent reads as it starts waits for the cache to go (an earlier edit).
+        a_rebase_can_come(&mut fixture.actor);
+        left(&mut fixture.actor, 30_000, 10);
+        fixture.actor.settings_waiting = true;
+        assert!(fixture.actor.conn.is_some() && fixture.actor.changes_wait());
 
         let mut off = fixture.actor.cfg.clone();
         off.idle_compaction = false;
         fixture.actor.on_cmd(Cmd::Reconfigure(Box::new(off)), &done_tx).await;
-        assert!(fixture.actor.restart_before_turn, "no rebase comes now: the next turn starts the agent with it");
+        assert!(fixture.actor.restart_before_turn, "nothing waits now: the next turn starts the agent with it");
         assert!(!fixture.actor.settings_waiting);
     }
 

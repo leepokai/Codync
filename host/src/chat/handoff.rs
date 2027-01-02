@@ -36,8 +36,6 @@ pub enum Status {
 pub enum Reason {
     /// A large conversation whose prompt cache expired: going on would read it all again at full price.
     Cold,
-    /// A long absence after several summaries.
-    Away,
     /// Summaries stopped freeing room.
     Full,
 }
@@ -47,9 +45,6 @@ impl Reason {
         match self {
             Self::Cold => {
                 "This conversation is long and has gone quiet, so your next message starts a fresh one carrying this summary."
-            }
-            Self::Away => {
-                "You've been away a while and this conversation has been summarized several times, so your next message starts a fresh one carrying this summary."
             }
             Self::Full => {
                 "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary."
@@ -212,6 +207,31 @@ mod tests {
         let card = draft(&hub, &cfg, "s1", Reason::Cold).unwrap();
         call(&hub, "keepConversation", &json!({"entryId": card.id})).unwrap();
         assert!(kept(&hub.store, "b"));
+        drop(hub);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_card_waiting_for_a_reason_that_is_gone_still_opens_edits_and_starts_what_it_promised() {
+        let dir = std::env::temp_dir().join(format!("codync-handoff-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::open(&dir.join("t.db")).unwrap();
+        let line = "You've been away a while, so your next message starts a fresh one carrying this summary.";
+        let data = json!({
+            "text": line, "style": "info", "author": "b",
+            "handoff": {"status": "draft", "reason": "away", "text": "We ship on Friday."},
+        });
+        let card = store.insert_entry(&Lane::main("b"), EntryKind::Notice, 1, &data).unwrap();
+        store.kv_set(&key("b"), &card.id).unwrap();
+        let hub = Hub::new(store, "test".into(), Identity::load_or_create(&dir).unwrap(), "token".into(), 0);
+        assert_eq!(pending(&hub.store, "b"), Some((card.id.clone(), "We ship on Friday.".into())));
+        assert_eq!(hub.store.entry(&card.id).unwrap().data["text"], line, "it keeps the words it was stored with");
+
+        call(&hub, "editHandoff", &json!({"entryId": card.id, "text": "We ship on Monday."})).unwrap();
+        assert_eq!(pending(&hub.store, "b"), Some((card.id.clone(), "We ship on Monday.".into())));
+        sent(&hub, "b", &card.id);
+        assert!(pending(&hub.store, "b").is_none());
+        assert_eq!(hub.store.entry(&card.id).unwrap().data["handoff"]["status"], json!(Status::Sent));
         drop(hub);
         std::fs::remove_dir_all(dir).ok();
     }

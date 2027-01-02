@@ -46,10 +46,11 @@ They read the bounds, never the source.
 
 | What | Reads |
 |---|---|
-| The [rebase](../../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition) of waiting changes, and the recommended time for a chat's size | `warm_for` less five minutes, where it is at least 30 minutes and read as an hour at most. Else `cold_after` |
-| Whether a [change may wait](changes-in-a-session.md#a-tool-given) for a rebase | The same moment, when it comes within the hour |
+| The recommended time of a [rebase](../../architecture/agent-prompt-and-cache.md#7-when-the-rebase-runs-one-condition) | `warm_for` less five minutes, where it is at least 30 minutes and read as an hour at most, until `cold_after`. Else `cold_after`, as the user comes back |
+| Whether a [change may wait](changes-in-a-session.md#later) | That time, when it comes within the hour |
+| From when on one that waited may come | `cold_after` where that is within the hour, else `warm_for`, read as an hour at most. In a thread or group chat `cold_after` |
 | The [idle stop](../../architecture/conversation-runtime.md) of a bot's own agent | `warm_for` plus five minutes, read as an hour at most, and only where it is exact or observed. A provider's minimum never holds a process. Claude's agent stops after 10 minutes whatever the time, as a reopened session reads the cache (`Adapter::resume_reads_cache`) |
-| Starting a cold conversation over with a handoff card, and a [warm reopen](changes-in-a-session.md#warm-reopen) | `cold_after` |
+| Starting a cold conversation over with a handoff card | `cold_after` |
 
 ## Seeing it
 

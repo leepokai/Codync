@@ -98,6 +98,14 @@ impl CacheTtl {
         self.cold_after.is_some_and(|cold| away_ms >= cold)
     }
 
+    /// Whether a change that breaks the cache may come in `away_ms` after the last call, having waited for it: once it is
+    /// surely gone, where that is within the hour, else once it isn't surely there any more, an hour at the most. Codex's
+    /// is said to last from 30 minutes to a day: a tool given to it would wait the day.
+    pub fn lets_changes_in(self, away_ms: i64) -> bool {
+        let gone = self.cold_after.filter(|cold| *cold <= Self::ONE_HOUR);
+        away_ms >= gone.unwrap_or(self.warm_for.min(Self::ONE_HOUR))
+    }
+
     /// What a turn that came `gap_ms` after the last call tells (`seen`) of a cache so far taken to last this: one
     /// still there lasts at least that long, one gone at most. None where a better source already said it, or the cache
     /// went sooner than it surely lasts: something else ended it then.
@@ -176,6 +184,24 @@ mod tests {
         assert!(cold.cold(3 * HOUR_MS));
         let later = cold.observed(4 * HOUR_MS, Seen::Gone).expect("another");
         assert_eq!(later.cold_after, Some(3 * HOUR_MS), "the least gap stays");
+    }
+
+    #[test]
+    fn a_change_waits_for_the_end_of_the_cache_an_hour_at_most() {
+        let day = CacheTtl::ONE_DAY;
+        // What is known of the cache, in minutes; and after how many a change may come in.
+        let table = [
+            ((60, Some(60)), 60),
+            ((5, Some(5)), 5),
+            ((5, Some(45)), 45),
+            ((30, Some(day / MIN)), 30),
+            ((120, None), 60),
+            ((day / MIN, Some(day / MIN)), 60),
+        ];
+        for ((warm, cold), after) in table {
+            let ttl = CacheTtl::between(warm * MIN, cold.map(|minutes| minutes * MIN), Source::Default);
+            assert!(!ttl.lets_changes_in(after * MIN - 1) && ttl.lets_changes_in(after * MIN), "{ttl:?}");
+        }
     }
 
     #[test]

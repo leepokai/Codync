@@ -1,7 +1,7 @@
 //! What a session knows of the bot's connectors: the ones it opened with, and what it heard since. A connector turned
 //! on, paused or back while the session's cache is warm reaches it as a `<warm_patch kind="connectors">` on its next
-//! message, and its tools come when the conversation is next folded in; the session's tool list stays as the cache
-//! holds it ([warm patch](../../../docs/architecture/agent-prompt-and-cache.md#5-warm-patch)). An agent that restarts
+//! message, and its tools come once that cache is gone; until then the session's tool list stays as the cache holds it
+//! ([warm patch](../../../docs/architecture/agent-prompt-and-cache.md#5-warm-patch)). An agent that restarts
 //! into the session with the current servers opens with them ([`opened`]), so it hears nothing: on an agent that defers
 //! its MCP tools (Claude Code), the agent's own notice of new tools says it ([a tool
 //! given](../../../docs/features/context-and-memory/changes-in-a-session.md#a-tool-given)).
@@ -163,7 +163,7 @@ pub fn compacted(store: &Store, bot: &str, session: &str) {
 
 /// What changed from `heard` to `now`, for a session that opened with `opened`.
 fn changes(opened: &[Known], heard: &[Known], now: &[Known]) -> Vec<String> {
-    const LATER: &str = "its tools arrive after this conversation is next summarized";
+    const LATER: &str = "its tools join your tool list later, once this conversation has been quiet a while";
     let find = |list: &[Known], id: &str| list.iter().find(|k| k.id == id).map(|k| k.state);
     let mut lines = Vec::new();
     for k in now {
@@ -200,7 +200,7 @@ mod tests {
         let now = [known("gh", State::On), known("linear", State::On)];
         assert_eq!(
             changes(&opened, &opened, &now),
-            ["- LINEAR is on; its tools arrive after this conversation is next summarized."]
+            ["- LINEAR is on; its tools join your tool list later, once this conversation has been quiet a while."]
         );
         // Off and on again before the session heard: its tools never left.
         assert_eq!(changes(&opened, &[], &opened), ["- GH is on again."]);
@@ -215,7 +215,7 @@ mod tests {
         // Opened while it was paused: its tools aren't there yet.
         assert_eq!(
             changes(&paused, &paused, &opened),
-            ["- GH is back; its tools arrive after this conversation is next summarized."]
+            ["- GH is back; its tools join your tool list later, once this conversation has been quiet a while."]
         );
     }
 
@@ -242,7 +242,7 @@ mod tests {
         let owed = due(&store, "b", "s", &both).expect("linear turned on");
         let open = format!("<{} kind=\"connectors\">", crate::prompt::Tag::WarmPatch.name());
         assert!(owed.text.starts_with(&open), "{}", owed.text);
-        assert!(owed.text.contains("linear is on; its tools arrive"), "{}", owed.text);
+        assert!(owed.text.contains("linear is on; its tools join your tool list later"), "{}", owed.text);
         crate::remote_work::notice::mark_told(&store, &owed.key, &owed.told);
         assert!(due(&store, "b", "s", &both).is_none(), "said once");
         compacted(&store, "b", "s");

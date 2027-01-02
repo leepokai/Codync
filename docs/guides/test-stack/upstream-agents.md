@@ -80,7 +80,7 @@ What only its adapter does, each tied to a row or section of [claude-code.md](..
 - `compaction` (`/compact`: a compaction notice and a next turn)
 - `background` (a thread's command sent to the background is reported and then ends)
 - `own-turn` (a command sent to the background in a bot's own chat ends: the turn Claude Code begins about it shows in the chat)
-- `compact-beside` (a long chat left while such a command runs is compacted, the command goes on, and its end is answered from the summary)
+- `compact-beside` (a long chat left until its cache is about to go, while such a command runs, is compacted, the command goes on, and its end is answered from the summary)
 - `peer` (a bot allowed the agent's own session messaging is woken by another bot's `SendMessage`: its turn shows in the chat)
 - `commands` (a skill in the check's home is among the bot's commands)
 - `mid-response` (the provider fails partway through a reply in a thread: the partial reply and the error stay, the message goes out again, and that turn's clock starts with it)

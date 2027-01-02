@@ -266,18 +266,28 @@ impl Actor {
     }
 
     /// The servers session `slot` opened with, when it will be reopened while its cache holds: not one the agent holds
-    /// now, nor one whose cache is gone, nor one whose tools don't wait (`tools_wait`), which would otherwise never get
-    /// a server given while it was warm.
+    /// now, nor one that takes changes by now (`takes_changes`), nor one whose tools don't wait (`tools_wait`), which
+    /// would otherwise never get a server given while it was warm.
     fn kept_servers(&mut self, slot: Option<&str>) -> Option<Vec<opened_servers::Opened>> {
         let sid = self.session_for(slot)?;
-        if self.holds(&sid) || self.session_cold(&sid) || !self.tools_wait() {
+        if self.holds(&sid) || self.takes_changes(&sid) || !self.tools_wait() {
             return None;
         }
         opened_servers::load(&self.hub.store, &self.cfg.id, &sid)
     }
 
+    /// Whether the running agent starts again for session `slot`, which takes changes by now (`takes_changes`): a tool
+    /// given or a setting turned since waited for that ([`Apply::Later`]). A stopped agent needs no asking, as its next
+    /// start brings them.
+    async fn brings_what_waited(&mut self, slot: Option<&str>) -> bool {
+        let Some(sid) = self.session_for(slot).filter(|sid| self.holds(sid) && self.takes_changes(sid)) else {
+            return false;
+        };
+        self.settings_waiting || self.servers_changed(&sid).await
+    }
+
     /// Whether the servers session `sid` opened with differ from the ones it would get now: a connector or project
-    /// server that waits for the rebase. A session with no record says nothing.
+    /// server that waits for its cache to go. A session with no record says nothing.
     pub(super) async fn servers_changed(&self, sid: &str) -> bool {
         let Some(opened) = opened_servers::load(&self.hub.store, &self.cfg.id, sid) else { return false };
         let mut servers = match self.mcp_servers() {
@@ -390,10 +400,11 @@ impl Actor {
         // its next new session gets the new tools.
         let stale = std::mem::take(&mut self.restart_before_turn);
         let when_free = self.restart_when_free.take();
-        if let Some(conn) =
-            self.conn.as_ref().filter(|c| (stale || when_free.is_some()) && c.sessions.reopen().is_some())
-        {
-            if !stale && (self.runs_in_background() || background_work::background_work(&conn.acp).await) {
+        // What waited for the cache to go comes the same way, but never at the price of work the agent still runs, or
+        // of what it is about to say of work that just ended.
+        let restarts = stale || when_free.is_some() || self.brings_what_waited(slot).await;
+        if restarts && self.conn.as_ref().is_some_and(|c| c.sessions.reopen().is_some()) {
+            if !stale && self.runs_detached().await {
                 self.restart_when_free = when_free;
             } else {
                 self.kill_agent().await;

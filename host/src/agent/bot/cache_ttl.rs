@@ -10,8 +10,9 @@
 //! 4. `codync_mem::prompt_caches`: what was found of the provider's cache, for the agent, its sign-in and its model.
 //!
 //! Who goes by it reads the answer alone ([`known_cache`], `Actor::prompt_cache`), never where it came from; only the
-//! apps' words name that (`crate::agent::idle_compaction`). The rebase condition and the idle stop read its lower
-//! bound, the rollover for a cold cache and a cold rebase its upper one; the rebase forgets it.
+//! apps' words name that (`crate::agent::idle_compaction`). The idle stop reads its lower bound, the rollover for a cold
+//! cache its upper one, the rebase condition and a change that waits for the cache to go (`Actor::takes_changes`) both;
+//! the rebase forgets it.
 
 use super::{Actor, Adapter};
 use crate::store::{BotConfig, Store};
@@ -206,13 +207,21 @@ impl Actor {
         self.prompt_cache().ttl
     }
 
-    /// Whether session `session`'s cache is certainly gone: past its TTL's upper bound since its last turn. An unknown
-    /// bound, or a session with no turn recorded, is never cold.
-    pub(super) fn session_cold(&self, session: &str) -> bool {
-        self.cold_in(&self.cfg.id, session)
+    /// Whether session `session` takes what changed since it opened (a tool given, a setting its agent reads as it
+    /// starts) the next time its agent starts: once its cache is certainly gone, and in the bot's own chat once the
+    /// change has waited long enough for that ([`CacheTtl::lets_changes_in`]). One with no turn recorded doesn't.
+    pub(super) fn takes_changes(&self, session: &str) -> bool {
+        let chat = &self.cfg.id;
+        if !self.rebases() {
+            return self.cold_in(chat, session);
+        }
+        let last = self.conversation(session).last_turn;
+        last > 0 && self.cache_in(chat, session).ttl.lets_changes_in(crate::store::now_ms() - last)
     }
 
-    /// [`Self::session_cold`] of a session of `chat`, another chat of the same bot's on the same agent (a fork's source).
+    /// Whether the cache of session `session` of `chat`, a chat of this bot's on the agent it runs, is certainly gone:
+    /// past its TTL's upper bound since its last turn. An unknown bound, or a session with no turn recorded, is never
+    /// cold.
     pub(super) fn cold_in(&self, chat: &str, session: &str) -> bool {
         let last = super::compaction::conversation(&self.hub.store, chat, session).last_turn;
         last > 0 && self.cache_in(chat, session).ttl.cold(crate::store::now_ms() - last)

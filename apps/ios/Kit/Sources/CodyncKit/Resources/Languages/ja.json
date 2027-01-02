@@ -1238,7 +1238,6 @@
   "{name} couldn't answer here: {error}": "{name} はここで回答できませんでした: {error}",
   "Kept this conversation.": "この会話をそのまま続けます。",
   "This conversation is long and has gone quiet, so your next message starts a fresh one carrying this summary.": "この会話は長く、しばらくやり取りがないため、次のメッセージでこの要約を引き継いだ新しい会話が始まります。",
-  "You've been away a while and this conversation has been summarized several times, so your next message starts a fresh one carrying this summary.": "しばらく間が空き、この会話はすでに何度も要約されているため、次のメッセージでこの要約を引き継いだ新しい会話が始まります。",
   "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary.": "この会話は要約しても十分な空きを確保できなくなったため、次のメッセージでこの要約を引き継いだ新しい会話が始まります。",
   "Started a fresh conversation with this summary.": "この要約を引き継いで新しい会話を始めました。",
   "This conversation already moved on.": "この会話はすでに先へ進んでいます。",

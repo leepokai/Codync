@@ -398,7 +398,7 @@ Follow-ups run on your computer, so the host has to be running and the computer 
 
 ## Fresh conversations
 
-When a conversation in a bot's own chat has grown long, Codync may start the agent over with a summary instead of carrying all of it. The chat then shows a card saying why: the conversation is long and has gone quiet, you've been away a while after several summaries, or summarizing no longer frees enough room. Your next message starts the fresh conversation. While Claude Code still runs a workflow, a subagent or a monitor for the chat, no card comes: what that finds belongs in this conversation.
+When a conversation in a bot's own chat has grown long, Codync may start the agent over with a summary instead of carrying all of it. The chat then shows a card saying why: the conversation is long and has gone quiet, or summarizing no longer frees enough room. Your next message starts the fresh conversation. While Claude Code still runs a workflow, a subagent or a monitor for the chat, no card comes: what that finds belongs in this conversation.
 
 Codync learns how much a summary freed from the first reading of the chat's size after it, which with Claude Code comes at the end of the next turn. If that one turn is very large, the summary looks as if it freed little, and you may be offered a fresh conversation the next time the chat is full, when another summary would have done.
 
@@ -412,7 +412,7 @@ Before your next message, you can:
 
 Afterwards the card folds into one line that unfolds to what was carried.
 
-Fresh conversations come only from a bot whose [Summarize long chats](/docs/bots#summarize-long-chats) setting is something other than Auto, the default. Changing it takes back a card the new setting no longer calls for, and the conversation carries on. With an **Idle time** of your own for [Compact while idle](/docs/bots#when-an-idle-chat-is-summarized), a chat isn't started over for having gone quiet, and setting one takes back such a card.
+Fresh conversations come only from a bot whose [Summarize long chats](/docs/bots#summarize-long-chats) setting is something other than Auto, the default. Changing it takes back a card the new setting no longer calls for, and the conversation carries on. With an **Idle time** of your own for [Compact while idle](/docs/bots#when-an-idle-chat-is-summarized), a chat isn't started over for having gone quiet, and setting one takes back such a card. A chat that [was summarized before](/docs/bots#when-an-idle-chat-is-summarized) isn't either, until it holds 100K more than that summary left.
 
 ## Notifications
 

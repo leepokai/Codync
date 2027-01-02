@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, jsonLines, openDetails, typeMessage } from './sandbox.ts'
+import { api, attach, jsonLines, leaveAlone, openDetails, typeMessage } from './sandbox.ts'
 import type { IdleAdvice } from '../src/shared/models.ts'
 
 // A scripted agent that answers `initialize` the way Claude's adapter does and reports the context use a message names
@@ -478,6 +478,64 @@ test('a chat that fills up again turns later is summarized again, not started ov
     await chat.say('next')
     await expect(page.locator('.handoff-card, .handoff-folded'), 'offered, or taken by the last message').toHaveCount(0)
     expect(chat.sent('session/new'), 'the same conversation').toHaveLength(1)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a chat left alone is summarized, and again only once it holds 100K more than that left', async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  try {
+    const chat = await chatWith(page, `Left alone e2e ${Date.now()}`, 'claude')
+    botId = chat.id
+    const summaries = () => compactions(chat.sent('session/prompt'))
+    /** The chat holds `used` tokens and its user comes back after 57 minutes: its hour-long cache is about to go, so their
+     *  message waits for a summary where one is due. */
+    const comesBackTo = async (used: number) => {
+      const sent = Date.now()
+      await chat.say(`USAGE ${used} SIZE 1000000 WROTE 1h`)
+      await leaveAlone(chat.id, sent, 57)
+      await chat.say('back')
+    }
+    await comesBackTo(150_000)
+    expect(summaries()).toBe(1)
+    await chat.say('USAGE 30000 SIZE 1000000')
+    await comesBackTo(130_000)
+    expect(summaries(), '100K more than the 30K it left, however few turns ago').toBe(2)
+    for (const used of [30_000, 40_000, 50_000, 60_000]) await chat.say(`USAGE ${used} SIZE 1000000`)
+    await comesBackTo(129_000)
+    expect(summaries(), '99K more, however many turns ago').toBe(2)
+    await expect(page.locator('.handoff-card, .handoff-folded'), 'offered, or taken by the last message').toHaveCount(0)
+    expect(chat.sent('session/new'), 'the same conversation').toHaveLength(1)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('a summarized chat whose cache is gone is started over only once it holds 100K more than that left', async () => {
+  const { browser, page } = await attach()
+  let botId: string | undefined
+  try {
+    const chat = await chatWith(page, `Gone cold e2e ${Date.now()}`, 'claude')
+    botId = chat.id
+    await api(page, 'updateBot', { id: botId, compaction: 'early' })
+    /** The chat holds `used` tokens and its user comes back after 61 minutes, its hour-long cache surely gone. */
+    const comesBackTo = async (used: number) => {
+      const sent = Date.now()
+      await chat.say(`USAGE ${used} SIZE 1000000 WROTE 1h`)
+      await leaveAlone(chat.id, sent, 61)
+      await chat.say('back')
+    }
+    await chat.say('COMPACT_NOW USAGE 30000 SIZE 1000000')
+    await comesBackTo(129_000)
+    await expect(page.locator('.handoff-card, .handoff-folded'), '99K more than the 30K it left').toHaveCount(0)
+    expect(chat.sent('session/new'), 'the same conversation').toHaveLength(1)
+    await comesBackTo(130_000)
+    await expect(page.locator('.handoff-folded'), '100K more: taken by the last message').toHaveCount(1)
+    expect(chat.sent('session/new'), 'a fresh conversation').toHaveLength(2)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

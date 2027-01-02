@@ -672,7 +672,6 @@
   "{name} couldn't answer here: {error}": "{name} non è riuscito a rispondere qui: {error}",
   "Kept this conversation.": "Questa conversazione è stata mantenuta.",
   "This conversation is long and has gone quiet, so your next message starts a fresh one carrying this summary.": "Questa conversazione è lunga ed è ferma da un po', quindi il tuo prossimo messaggio ne avvia una nuova con questo riassunto.",
-  "You've been away a while and this conversation has been summarized several times, so your next message starts a fresh one carrying this summary.": "Sei via da un po' e questa conversazione è già stata riassunta più volte, quindi il tuo prossimo messaggio ne avvia una nuova con questo riassunto.",
   "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary.": "Riassumere questa conversazione non libera più abbastanza spazio, quindi il tuo prossimo messaggio ne avvia una nuova con questo riassunto.",
   "Started a fresh conversation with this summary.": "È stata avviata una nuova conversazione con questo riassunto.",
   "This conversation already moved on.": "Questa conversazione è già andata avanti.",

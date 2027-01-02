@@ -1,7 +1,7 @@
 ---
 description: Read before you change when an idle agent stops, or when you ask what a stop costs in prompt cache.
 status: building
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 # Idle stop and the prompt cache
@@ -199,9 +199,9 @@ a warm one as a write the size of the new message.
   minutes (and checks every second) for tests.
 - **The rebase instead of compacting before stopping** (`agent/bot/rebase.rs`, [warm patch and rebase](../archive/cold-rebase.md)):
   the idle tick checks the rebase condition before the stop (the cache five minutes from its lower bound's end, at
-  most an hour, or past its upper bound, or the bot's own idle time come; something to fold). The agent no longer waits past its stop for it: one
-  already stopped is started for the rebase, which stops it again itself, and the next message reopens the session
-  with the latest instructions and servers. *Built in phase 5 of that plan; it replaced "compact before stopping"
+  most an hour, and not yet past its upper bound, or the bot's own idle time come; the chat past its idle size). The
+  agent no longer waits past its stop for it: one already stopped is started for the rebase, which stops it again
+  itself, and the next message reopens the session with the latest instructions and servers. *Built in phase 5 of that plan; it replaced "compact before stopping"
   (`idle_compaction_ahead`), which held the agent past its stop for an idle compaction.* Compacting at the
   10-minute stop instead was rejected: the cache still has 50 minutes and a reopen reads it, so the lossy summary
   would save nothing.

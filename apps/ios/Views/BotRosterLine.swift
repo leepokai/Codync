@@ -65,6 +65,11 @@ enum RosterLine: Identifiable {
         }
     }
 
+    /// The id of a pinned workflow's row.
+    var workflowRow: String? {
+        if case .workflow = self { id } else { nil }
+    }
+
     var botRef: BotReference? {
         if case let .bot(item, _) = self { item.ref } else { nil }
     }

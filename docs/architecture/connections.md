@@ -4,7 +4,7 @@ description: Read before you change who may reach a computer, pairing, the accou
 
 # Connections and accounts
 
-Who may reach a computer, how, and what each state is called. How the code does it: [sign-in and pairing](connections/sign-in-and-pairing.md). Why: [require sign-in](../archive/require-sign-in.md) (2026-11-02), and [optional sign-in](../plans/optional-sign-in.md), which changed rules 2 and 3 on 2026-11-06. Wire details stay in [remote relay](../reference/remote-relay.md).
+Who may reach a computer, how, and what each state is called. How the code does it: [sign-in and pairing](connections/sign-in-and-pairing.md), and for programs on the host's own computer [on one computer](connections/on-one-computer.md). Why: [require sign-in](../archive/require-sign-in.md) (2026-11-02), and [optional sign-in](../plans/optional-sign-in.md), which changed rules 2 and 3 on 2026-11-06. Wire details stay in [remote relay](../reference/remote-relay.md).
 
 **People sign in; computers join an account.** An app someone uses (iPhone, Android, desktop) may sign in. A host never signs in: it may be *in* an account, which the cloud records as the computer's owner. The computer keeps no account credentials, so a compromised server gives up its own bots, never the account.
 
@@ -57,7 +57,7 @@ The terminal UI and the CLI are the computer's own console, not apps in this sen
 2. **Apps may stay signed out.** A signed-out phone pairs only with a computer in no account, and only directly: Wi-Fi, Tailscale or anything else off Codync's infrastructure.
 3. **The Codync relay needs one account at both ends.** A computer in an account takes only phones of that account, and they may use the relay. A computer in no account takes any phone it confirms, directly only, whether the phone is signed in or not.
 4. **A computer is in at most one account.** Changing accounts means leaving one and joining the other.
-5. **Manage comes from the OS account.** Whoever sits at a computer can read `~/.codync/token`; Codync doesn't pretend to stop them. A managed computer keeps every setting of its own.
+5. **Manage comes from the OS account.** Whoever sits at a computer can read `~/.codync/token`; Codync doesn't pretend to stop them. Where several people use one computer, each one's host answers only their own programs ([on one computer](connections/on-one-computer.md)). A managed computer keeps every setting of its own.
 6. **Signing out affects only that app.** A phone keeps its key, computers and drafts and only stops getting alerts, so signing back in needs no scan or check; **Start over** and **Delete account** hand the key back and erase the data ([accounts on a phone](#accounts-on-a-phone)). The computer stays in its account; leaving takes **Remove from account**.
 
 ## Pairing a phone

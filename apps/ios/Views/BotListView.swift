@@ -185,7 +185,8 @@ struct BotListView: View {
     private var arrangement: [AnyHashable] {
         let bots = accounts.roster(of: shownIDs).map { [$0.ref.computerId, $0.ref.botId, $0.bot.section ?? "", $0.bot.pinned ? "pinned" : ""] }
         let rows = self.rows
-        return [Set(bots), Set(rows.compactMap(\.botRef)), rows.compactMap(\.workflowRow), Set(hiddenItems(shownStores).map(\.ref)), accounts.computers.map(\.id), hiddenComputers, collapsedComputers,
+        return [Set(bots), Set(rows.compactMap(\.botRef)), rows.compactMap(\.workflowRow), Set(hiddenItems(shownStores).map(\.ref)),
+                accounts.computers.map(\.id), hiddenComputers, collapsedComputers,
                 collapsedRosterSections, sectionOrderData, openHidden, byComputer, byStatus, pinRevision, query ?? ""]
     }
 

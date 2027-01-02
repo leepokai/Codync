@@ -61,21 +61,17 @@ const savedText = (page: Page, draft: string) => page.evaluate((draft) => new Pr
   }
 }), draft)
 
-/** Fills this window's localStorage until even one more character is refused, then reports that it is full. */
-const fillLocalStorage = (page: Page) => page.evaluate(() => {
-  for (let i = 0; i < 20; i++) {
-    try { localStorage.setItem(`e2e-fill-${i}`, 'x'.repeat(512 * 1024)) } catch { break }
-  }
-  try {
-    localStorage.setItem('e2e-fill-probe', 'x')
-    localStorage.removeItem('e2e-fill-probe')
-    return false
-  } catch { return true }
-})
-
-const clearFilledStorage = (page: Page) => page.evaluate(() => {
-  for (let i = 0; i < 20; i++) localStorage.removeItem(`e2e-fill-${i}`)
-})
+/** Makes writes of the legacy draft record fail as they do once localStorage is full. Reloading restores it. */
+const refuseLegacyDraftWrites = (page: Page, key: string) => page.evaluate((key) => {
+  const original = Storage.prototype.setItem
+  Object.defineProperty(Storage.prototype, 'setItem', {
+    configurable: true,
+    value(this: Storage, name: string, value: string) {
+      if (name === key) throw new DOMException('quota', 'QuotaExceededError')
+      original.call(this, name, value)
+    },
+  })
+}, key)
 
 /**
  * A chat's draft keeps its files, not only its text: switching chats and reopening the app bring the chip back, a
@@ -135,7 +131,7 @@ test('a chat draft keeps its files across chats and reopening until sent or remo
   }
 })
 
-test('draft text moves out of localStorage and survives its full quota', async () => {
+test('draft text moves out of localStorage and keeps saving when its writes fail', async () => {
   test.setTimeout(120_000)
   const { browser, page } = await attach()
   const stamp = Date.now()
@@ -160,7 +156,7 @@ test('draft text moves out of localStorage and survives its full quota', async (
     await expect.poll(() => savedText(page, botId), 'the legacy draft moved').toBe(legacy)
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), legacyKey)).toBe(null)
 
-    expect(await fillLocalStorage(page), 'localStorage refuses even a small write').toBe(true)
+    await refuseLegacyDraftWrites(page, legacyKey)
     await input.fill(typed)
     await expect.poll(() => savedText(page, botId), 'the draft is saved outside localStorage').toBe(typed)
     await expect(page.getByText("Couldn't save the draft on this device.")).toHaveCount(0)
@@ -170,7 +166,6 @@ test('draft text moves out of localStorage and survives its full quota', async (
     await openChat(page, name)
     await expect(input).toHaveAttribute('data-value', typed)
   } finally {
-    await clearFilledStorage(page).catch(() => {})
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }

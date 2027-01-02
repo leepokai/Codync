@@ -85,6 +85,15 @@ class NewGroupPlanTest {
         assertEquals("who is away can't be asked", listOf("book"), offer(asleep = true).asks)
     }
 
+    /** What that one said can be old. */
+    @Test fun whoIsOnAComputerOnlyOthersKnowIsSaidByOneThatIsThereBeforeOneThatIsAway() {
+        val said = mapOf("mini" to listOf(RemoteBot("scout@desk", "Scout")), "book" to listOf(RemoteBot("editor@desk", "Editor")))
+        fun onDesk(asleep: Boolean) = NewGroupOffer(
+            listOf(reached("mini", listOf("book", "desk"), asleep = asleep), reached("book", listOf("mini", "desk"))), said).places.last().bots.map { it.face.name }
+        assertEquals(listOf("Scout"), onDesk(asleep = false))
+        assertEquals(listOf("Editor"), onDesk(asleep = true))
+    }
+
     @Test fun aComputerThatIsAwayIsNotCalledAStranger() {
         val all = listOf(reached("mini", listOf("book")), reached("book", listOf("mini"), asleep = true))
         val both = plan(all, "book", "mini")

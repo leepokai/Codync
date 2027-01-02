@@ -277,21 +277,15 @@ pub fn interrupted(
     // turn but may follow its first effects, so read from the first entry.
     let end = store.entry(last).ok_or(Recovery::Unavailable)?;
     // Queue order can differ from storage order. Check both against the reset boundary.
-    if end.bot_id != lane.chat
-        || end.seq <= start
-        || end.kind != crate::store::EntryKind::User.as_str()
-        || !crate::chat::memory::section::heard(&end)
-        || end.data["removed"] == true
-    {
-        return Err(Recovery::Unavailable);
-    }
-    if request.bot_id != lane.chat
-        || request.seq <= start
-        || request.kind != crate::store::EntryKind::User.as_str()
-        || !crate::chat::memory::section::heard(&request)
-        || request.data["removed"] == true
-    {
-        return Err(Recovery::Unavailable);
+    for input in [&request, &end] {
+        if input.bot_id != lane.chat
+            || input.seq <= start
+            || input.kind != crate::store::EntryKind::User.as_str()
+            || !crate::chat::memory::section::heard(input)
+            || input.data["removed"] == true
+        {
+            return Err(Recovery::Unavailable);
+        }
     }
     let mut tools = store
         .tools_after(lane, request.seq, None, ledger::READS)

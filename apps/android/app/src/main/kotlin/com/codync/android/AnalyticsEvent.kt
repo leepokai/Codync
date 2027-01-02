@@ -258,6 +258,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class ConnectorDetailOpened(val from: ConnectorFrom, val state: ConnectorState) : AnalyticsEvent("connector_detail_opened") {
         override val properties get() = mapOf("from" to from.json, "state" to state.json)
     }
+    /** A connector's sign-in was to open its page, and nothing opened (#1900). */
+    data class ConnectorSignInUnopened(val reason: SignInUnopened) : AnalyticsEvent("connector_sign_in_unopened") {
+        override val properties get() = mapOf("reason" to reason.json)
+    }
     /** Connect tapped on a connector's detail sheet: [step] says what the tap did. */
     data class ConnectorConnectTapped(val from: ConnectorFrom, val step: ConnectStep) : AnalyticsEvent("connector_connect_tapped") {
         override val properties get() = mapOf("from" to from.json, "step" to step.json)
@@ -402,6 +406,8 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class KeyboardStayed(val by: KeyboardGesture) : AnalyticsEvent("keyboard_stayed") {
         override val properties get() = mapOf("by" to JsonPrimitive(by.wire))
     }
+    /** For a second a message box had less room than its line and its buttons take, so some of them were cut ([tellsWhenCut]). */
+    data object MessageBoxCut : AnalyticsEvent("message_box_cut")
     /** A plan thread's plan was shown in its sheet ([version]: the one shown; iOS `planViewed`). Never its text. */
     data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {
         override val properties get() = mapOf("version" to JsonPrimitive(version))
@@ -835,6 +841,9 @@ internal sealed class ConnectOutcome(override val wire: String) : CatalogValue {
     data object Cancelled : ConnectOutcome("cancelled")
     data class Failed(val step: ConnectFailure) : ConnectOutcome("failed")
 }
+
+/** Why a connector's sign-in opened no page: another one was still under way, or nothing on the phone opens links. */
+internal enum class SignInUnopened(override val wire: String) : CatalogValue { NotStarted("not_started"), NoBrowser("no_browser") }
 
 /** Which step of a Connect failed. */
 internal enum class ConnectFailure(override val wire: String) : CatalogValue { Install("install"), SignIn("sign_in"), Verify("verify"), Other("other") }

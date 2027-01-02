@@ -77,7 +77,8 @@ can be traced from the events around it:
 - **A property that is a number or a word** (`maxThreads`: a count or `unlimited`; `idleCompactionAfter`: minutes or
   `recommended`) has the type Numeric in our PostHog project, so HogQL's `properties.maxThreads` reads the word as
   null. Count the word as the `bot_updated` events whose `fields` name the setting and whose value is null, or read
-  what was sent: `JSONExtractRaw(toString(properties), 'maxThreads')`.
+  what was sent: `JSONExtractRaw(toString(properties), 'maxThreads')`. Read `work_added`'s `folder` that way too: its
+  type there is Boolean, so its words read as null.
 - The *Rules* above apply: feature use only, never content. List each new event and property in
   [analytics events](../reference/analytics-events.md), and check they arrive in PostHog
   (`env = dev`) during the change's e2e test. `tools/repo-lint.mjs` (`analytics-catalogue`) fails an event a sender

@@ -151,6 +151,7 @@ export default defineConfig([
     files: ['src/main/**/*.ts', 'src/preload/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: [{ group: ['**/renderer/**'], message: 'The main process never imports renderer code: move what both need into src/shared/.' }] }],
+      'no-restricted-properties': ['error', { object: 'shell', property: 'openExternal', message: "Open it with openOutside (src/main/headless.ts): a headless e2e run must not open a page in this computer's browser." }],
     },
   },
   {

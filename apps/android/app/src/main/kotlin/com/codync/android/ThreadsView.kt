@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
+import com.codync.android.core.BotOn
 import com.codync.android.core.ComputerSelection
 import com.codync.android.core.LinkState
 import com.codync.android.core.NotificationDot
@@ -71,7 +72,9 @@ import com.codync.android.core.threadSections
 import com.codync.android.design.*
 
 /** A bot in the Threads list, with its computer's state. */
-internal class WorkingBot(val state: AppState, val bot: Bot)
+internal class WorkingBot(val state: AppState, val bot: Bot) {
+    val on: BotOn get() = BotOn(state.computer.id, bot.id)
+}
 
 /** A page pushed over the Threads list. */
 internal sealed interface ThreadsRoute
@@ -95,7 +98,7 @@ internal data object NewThreadRoute : ThreadsRoute
     bottomInset: Dp, open: ThreadsRoute?, openThread: (ThreadsRoute?) -> Unit) {
     val bots = threadBots(roster)
     val shown = ComputerSelection(filter.states.map { it.computer.id }, filter.hidden).shown.mapNotNull { id -> filter.states.firstOrNull { it.computer.id == id } }
-    val plain = plainComputer(shown)
+    val plains = plainComputers(shown)
     // A thread that starts once its page was left opens nowhere.
     val current by rememberUpdatedState(open)
     // The threads a thread's plan links opened over it (iOS pushes them the same way): Back returns to the one before.
@@ -113,8 +116,8 @@ internal data object NewThreadRoute : ThreadsRoute
                 val stack = listOfNotNull(open as? ThreadRef) + linked
                 linked = openPlanLink(bot, task, stack, page.copy(taskId = task)).drop(1)
             }, back = back)
-            NewThreadRoute -> NewThreadPage(bots, plain, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
-            else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plain != null, openThread)
+            NewThreadRoute -> NewThreadPage(bots, plains, filter.states, app.lastNewThread, accounts, back = { openThread(null) }) { if (current == NewThreadRoute) openThread(it) }
+            else -> ThreadsList(app, account, roster, filter, accounts, bottomInset, shown, bots.isNotEmpty() || plains.isNotEmpty(), openThread)
         }
     }
 }

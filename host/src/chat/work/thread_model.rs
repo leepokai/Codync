@@ -15,7 +15,7 @@ use super::tasks::{self, Model, Setup, Task};
 use super::thread::Refused;
 use crate::LockExt;
 use crate::agent::bot::Cmd;
-use crate::agent::fallback::{end_rest, head_rest, login};
+use crate::agent::fallback::{end_rest, head_rest, login, rests_with_room};
 use crate::hub::Hub;
 use crate::store::{BotConfig, now_ms};
 use anyhow::Result;
@@ -253,8 +253,9 @@ pub fn switch_back(hub: &Hub, bot: &str, id: &str) -> Result<()> {
         return Ok(());
     }
     let from = crate::agent::fallback::effective(&row.config, step);
+    let trigger = crate::analytics::Returned::Manual { had_room: rests_with_room(hub, &row.config) };
     leave_offline(hub, &from, &row.config, row.session_id, step, true)?;
-    crate::analytics::agent_returned(hub, &row.config.backend, crate::analytics::Returned::Manual);
+    crate::analytics::agent_returned(hub, &row.config.backend, trigger);
     hub.emit_bot(bot);
     Ok(())
 }

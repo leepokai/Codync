@@ -64,6 +64,13 @@ class ConnectorDetailStateTest {
         assertEquals(ConnectStep.Install, ConnectAction.Settle(installed()).step)
     }
 
+    @Test fun `Connect signs in again once the server refused the sign-in the connector holds`() {
+        assertEquals(ConnectStep.SignIn, ConnectAction.Settle(installed("signedIn").copy(needsReconnect = true)).step)
+        assertEquals(ConnectStep.Install, ConnectAction.Settle(installed("signedIn")).step)
+        // A refused key has no sign-in page.
+        assertEquals(ConnectStep.Install, ConnectAction.Settle(installed("none").copy(needsReconnect = true)).step)
+    }
+
     @Test fun `Connect waits for required keys, except to retry a saved connector`() {
         val keyed = option("npm", inputs = listOf(MarketInput("KEY", secret = true, required = true),
             MarketInput("URL", required = true, defaultValue = "x")))

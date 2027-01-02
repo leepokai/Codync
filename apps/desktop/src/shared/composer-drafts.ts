@@ -82,7 +82,7 @@ export class ComposerDrafts {
     try {
       for (const [draft, legacy] of this.legacyRows) {
         if (this.touched.has(draft) || savedDrafts.has(draft)) continue
-        await shelf.put(draft, this.values.get(draft) ?? legacy)
+        await shelf.put(draft, legacy)
       }
     } catch {
       this.onSaveError?.()

@@ -328,14 +328,11 @@ What the user asked for is not gathered here. Standing rules reach every session
 [memory](context-and-memory.md), which every new session gets whichever agent runs it, and what was said in this chat
 comes from the user's own messages:
 
-- **The latest 12 messages** in full (2,000 bytes each), as before.
-- **The user's earlier messages**, theirs only and cut to 900 bytes (about 300 tokens: 300 CJK characters), as far back as they fit. The bot's earlier
-  replies stay in the history; a line says when not everything is repeated.
+- Keep up to four recent messages (2,000 bytes each) and earlier inputs including thread briefs (900 bytes each) that fit. App and host notices keep their own labels. Check missing instructions before irreversible work.
+- Read omitted replies through a [scoped history section](agent-fallback/history-sections.md) when available. Returning sessions use only the gap after leaving. A mismatched session or revised earlier message invalidates the position.
+- For a matching interrupted request, check the recorded actions in that turn and lane. A missing receipt requires a read-only check before retrying.
 
-**How much it takes.** A recap may fill a tenth of the next agent's window, and never more than 20,000 tokens: a
-model with a wider window reads further back itself. The window is the one that agent last reported when a turn of the
-bot's own chat ended (`kv` `fallback.window.<bot>.<agent>`); an agent that never finished one there gets the latest 12
-messages alone. A catch-up isn't sized: it repeats at most 20 messages. Tokens are
+**How much it takes.** Recaps and catch-ups use a tenth of the reported window up to 20,000 tokens, or 4,000 when unknown. Tokens are
 counted as three bytes each, which holds for CJK text (a character is three bytes and about a token) and errs on the
 small side for Latin text. The summary, the plan and the ledger always go; the messages share what they leave, and the
 newest message always goes.
@@ -474,6 +471,6 @@ All additive (no `minApp` change):
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model, `mode` after a switch of permission mode on Cline, `chat` when it can't fork)
-  or catch-up (`window_known`: a recap sized to the agent's window); `turn_finished` each time an agent had the turn.
+  or catch-up (`window_known`: a recap or catch-up sized to the agent's window); `turn_finished` each time an agent had the turn.
   Both carry `loginProfile: true` when a login profile is involved (the step left or the one taking over; never
   which), which tells a move to another login profile of the same agent from one to another agent.

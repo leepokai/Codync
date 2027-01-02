@@ -37,7 +37,7 @@ An agent taking over can make the first correct move with minimal reading, even 
 | Capture current prompt fixtures and replay costs for each entry point | built | #1995 |
 | Build a host view of the receiving session and authorized source ranges, compare in tests | built | #1999 |
 | Expose scoped read-only sections with provenance and test revocation | built | #2000 |
-| Use the view for manual and automatic switches, returns and interrupted attempts | open | |
+| Use the view for manual and automatic switches, returns and interrupted attempts | built | #2003 |
 | Apply the same rules to derived sessions, recovery and rollover, verify all consumers and document behavior | open | |
 
 ### Reproduce the baseline
@@ -170,4 +170,25 @@ Replay the same synthetic transcripts before and after with scripted agents. For
 
 For each fixture count prefix, new turn, handoff, subsequent model calls and document results through the first correct action, each input once per actual call. Report cached reads separately, wall time, read count, median and p95 by scenario. Use measured tokens when available and label byte estimates separately. Record failures and timeouts alongside successful costs. Require zero scope leaks, lost test constraints or duplicate external effects, no lower completion rate and lower median total input on long-history cases. Report short-case and tail regressions before approval.
 
-Add content-free PostHog usage, result and failure categories with the feature. Validate in host tests and headless desktop plus phone flows with scripted agents, including pending, resumed and carried states. Update feature and user docs together. Keep the existing renderer available during comparison in tests, remove it at cutover and revert the affected change if correctness regresses. No performance results are claimed by this proposal.
+Add content-free PostHog usage, result and failure categories with the feature. Validate in host tests and headless desktop plus phone flows with scripted agents, including pending, resumed and carried states. Update feature and user docs together. Keep the existing renderer available during comparison in tests, remove it at cutover and revert the affected change if correctness regresses. The replay below measures synthetic input only.
+
+### Switch replay results
+
+The same 21 samples per row yielded 252/294 supported decisions before and 294/294 after. Restart now reconstructs a recorded command from the store. The no-reader case keeps the earlier scope. No external action was executed. These fixtures cannot establish delivery guarantees or model behavior. No provider cache was used. The local time includes the credential check and, for restart, fixture writes. Several timings increased even as estimated input fell.
+
+| Case | Estimated tokens before → after (median/p95) | Local µs before → after (median/p95) | Reads before → after | Correct before → after |
+|---|---|---|---|---|
+| quota | 1252/1720 → 897/1053 | 99/104 → 1079/1275 | 0 → 0 | 21 → 21 |
+| manual-picks | 2325/3261 → 741/897 | 243/278 → 1060/1257 | 21 → 0 | 21 → 21 |
+| shared-login | 72/72 → 72/72 | 4/5 → 5/5 | 0 → 0 | 21 → 21 |
+| lost-login | 2325/3261 → 741/897 | 237/266 → 1083/1246 | 21 → 0 | 21 → 21 |
+| in-place-model | 72/72 → 72/72 | 4/5 → 5/5 | 0 → 0 | 21 → 21 |
+| reopen | 2360/3296 → 759/915 | 244/272 → 1094/1272 | 21 → 0 | 21 → 21 |
+| return | 1707/2487 → 718/874 | 108/135 → 1027/1227 | 0 → 0 | 21 → 21 |
+| chain | 1262/1730 → 907/1063 | 86/97 → 1047/1242 | 0 → 0 | 21 → 21 |
+| restart | 2333/3269 → 827/983 | 204/249 → 1250/1445 | 21 → 0 | 0 → 21 |
+| fork-refused | 1150/1618 → 737/893 | 76/87 → 1026/1191 | 0 → 0 | 21 → 21 |
+| edited-rollover | 72/72 → 72/72 | 5/5 → 5/5 | 0 → 0 | 21 → 21 |
+| reset | 44/44 → 44/44 | 2/2 → 2/2 | 0 → 0 | 21 → 21 |
+| rewind | 1368/1836 → 813/969 | 98/111 → 1042/1223 | 0 → 0 | 21 → 21 |
+| no-reader | 1089/1557 → 676/832 | 82/94 → 1015/1201 | 0 → 0 | 0 → 21 |

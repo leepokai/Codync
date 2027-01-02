@@ -58,6 +58,7 @@ data class ThreadSetup(
     }
 
     /** The mode it works in ([ModeChoice]); null: the agent's default. */
+    @Serializable
     data class Approval(val mode: String? = null) {
         companion object {
             /** As the host sends it; null for none. */

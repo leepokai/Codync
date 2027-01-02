@@ -91,7 +91,7 @@ private sealed interface DetailsPage {
     NavStack(listOf<DetailsPage>(DetailsPage.Root) + threads.map(DetailsPage::Thread), key = { (it as? DetailsPage.Thread)?.taskId.orEmpty() }, pop = back) { page ->
         when (page) {
             // An older thread of the bot's opens here too; a fallback a thread's failure offers is on the Settings page under it.
-            is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, inDetails = true, openDetails = { threads = emptyList(); tab = it.tab },
+            is DetailsPage.Thread -> ThreadChat(state.withOlder(bot), page.taskId, state, store, tabs = null, openDetails = { threads = emptyList(); tab = it.tab },
                 openArtifact = openArtifact, openThread = { threads = openPlanLink(bot, it, threads, it) }, back = back)
             DetailsPage.Root -> Column(Modifier.fillMaxSize().background(Palette.background)) {
                 // The corner buttons have a bar of their own, so the page scrolls under the pinned tabs, never under them.

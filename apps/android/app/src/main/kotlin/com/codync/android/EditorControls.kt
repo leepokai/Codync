@@ -92,17 +92,17 @@ import com.kyant.shapes.RoundedRectangle
     }
 }
 
-/** A grid that wraps onto centered rows, for the avatar and member choices. */
-@Composable internal fun ChoiceGrid(spacing: Dp = Space.s10, content: @Composable FlowRowScope.() -> Unit) =
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterHorizontally),
-        verticalArrangement = Arrangement.spacedBy(spacing), content = content)
+/** A grid that wraps onto centered rows, for the avatar's choices. */
+@Composable private fun ChoiceGrid(content: @Composable FlowRowScope.() -> Unit) =
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s10, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(Space.s10), content = content)
 
 /** A tappable choice in a [ChoiceGrid]: dims while pressed; put the [ring] on what shows it's chosen. */
-@Composable internal fun Modifier.choice(chosen: Boolean, label: String, role: Role = Role.RadioButton, choose: () -> Unit) =
-    plainButton(role = role, action = choose).semantics { contentDescription = label; selected = chosen }
+@Composable private fun Modifier.choice(chosen: Boolean, label: String, choose: () -> Unit) =
+    plainButton(role = Role.RadioButton, action = choose).semantics { contentDescription = label; selected = chosen }
 
-/** The accent ring around a chosen shape, color or member (iOS `strokeBorder(Palette.accent)`). */
-@Composable internal fun Modifier.ring(chosen: Boolean) = clip(Capsule()).border(2.dp, if (chosen) Palette.accent else Color.Transparent, Capsule()).padding(Space.s4)
+/** The accent ring around a chosen shape or color (iOS `strokeBorder(Palette.accent)`). */
+@Composable private fun Modifier.ring(chosen: Boolean) = clip(Capsule()).border(2.dp, if (chosen) Palette.accent else Color.Transparent, Capsule()).padding(Space.s4)
 
 /** A card of on/off switches for the connectors or skills installed on the computer. */
 @Composable internal fun PluginToggles(title: String, empty: String, items: List<Triple<String, String, String>>, selection: List<String>,

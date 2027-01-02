@@ -41,22 +41,28 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.LocalStandsStill
 import com.codync.android.design.LocalSwipeKeeper
+import com.codync.android.design.LocalTabShown
 import com.codync.android.design.Palette
 import com.codync.android.design.SwipeKeeper
 import com.codync.android.design.tr
 import com.kyant.shapes.UnevenRoundedRectangle
 import kotlin.math.roundToInt
 
+/** What TalkBack calls the list as it comes, and the button to it. */
+internal val DrawerList.title: String get() = when (this) {
+    DrawerList.Bots -> "Bot list"
+    DrawerList.Threads -> "Thread list"
+}
+
 /** The drawer or another page lies over the page this is in: what comes to a chat there isn't read yet (iOS `standsAside`). */
 internal val LocalStandsAside = compositionLocalOf { false }
 
 /**
- * The [drawer] under a tab's [page], which moves aside as a whole (iOS `DrawerStage`); [panel] is its list, which TalkBack calls
- * [title] as it comes. [swipes]: whether a swipe on the page opens it. Both are placed anew at each step, not moved by a layer: a menu
+ * The [drawer] under a tab's [page], which moves aside as a whole (iOS `DrawerStage`), and its two lists: [bots], and once they have been
+ * asked for [threads]. [swipes]: whether a swipe on the page opens it. All are placed anew at each step, not moved by a layer: a menu
  * opens where its row was placed last.
  */
-@Composable internal fun DrawerStage(drawer: Drawer, title: String, swipes: Boolean, panel: @Composable () -> Unit, page: @Composable () -> Unit) {
-    val called = tr(title)
+@Composable internal fun DrawerStage(drawer: Drawer, swipes: Boolean, bots: @Composable () -> Unit, threads: @Composable () -> Unit, page: @Composable () -> Unit) {
     val density = LocalDensity.current
     val focus = LocalFocusManager.current
     val keeper = remember { SwipeKeeper() }
@@ -64,9 +70,8 @@ internal val LocalStandsAside = compositionLocalOf { false }
     Box(Modifier.fillMaxSize().clipToBounds().background(Palette.background)
         .onSizeChanged { drawer.fit(it.width.toFloat(), with(density) { Drawer.width(it.width.toDp()).toPx() }) }
         .movedBySwipes(drawer, keeper, swipes), contentAlignment = AbsoluteAlignment.TopLeft) {
-        CompositionLocalProvider(LocalStandsStill provides !drawer.isShown) {
-            Box(Modifier.underPage(drawer).readOut(drawer.isOpen).semantics { paneTitle = called }) { panel() }
-        }
+        DrawerPanel(drawer, DrawerList.Bots, bots)
+        if (drawer.listsThreads) DrawerPanel(drawer, DrawerList.Threads, threads)
         Box(Modifier.fillMaxSize().absoluteOffset { IntOffset(drawer.x.roundToInt(), 0) }) {
             Box(Modifier.fillMaxSize().readOut(!drawer.isShown)) { CompositionLocalProvider(LocalSwipeKeeper provides keeper, LocalStandsAside provides drawer.isShown, content = page) }
             if (drawer.isShown) PageEdge(drawer)
@@ -79,12 +84,21 @@ internal val LocalStandsAside = compositionLocalOf { false }
     }
 }
 
-/** The list's room, as wide as the drawer: it comes in from a little to the left with the page, and is laid aside while none of it shows. */
-private fun Modifier.underPage(drawer: Drawer) = layout { measurable, room ->
+/** One of the lists, which stays alive behind the other. What opens over it closes with it. */
+@Composable private fun DrawerPanel(drawer: Drawer, list: DrawerList, content: @Composable () -> Unit) {
+    val called = tr(list.title)
+    val isOpen = drawer.isOpen && drawer.list == list
+    CompositionLocalProvider(LocalStandsStill provides !drawer.shows(list), LocalTabShown provides isOpen) {
+        Box(Modifier.underPage(drawer, list).readOut(isOpen).semantics { paneTitle = called }) { content() }
+    }
+}
+
+/** The room of [shown], as wide as the drawer: it comes in from a little to the left with the page, and is laid aside while none of it shows. */
+private fun Modifier.underPage(drawer: Drawer, shown: DrawerList) = layout { measurable, room ->
     val width = if (drawer.fillsScreen) room.maxWidth else Drawer.width(room.maxWidth.toDp()).roundToPx()
     val list = measurable.measure(Constraints.fixed(width, room.maxHeight))
     layout(width, room.maxHeight) {
-        if (drawer.isShown) list.placeWithLayer(((drawer.progress - 1f) * 34.dp.toPx()).roundToInt(), 0)
+        if (drawer.shows(shown)) list.placeWithLayer(((drawer.progress - 1f) * 34.dp.toPx()).roundToInt(), 0)
     }
 }
 

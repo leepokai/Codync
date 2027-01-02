@@ -29,6 +29,8 @@ class AppStore internal constructor(
     internal val opened: (AppStore, String, Boolean) -> Unit,
     /** A usage read finished (the account refreshes the Usage widget). */
     internal val usageRead: suspend (AppStore) -> Unit = {},
+    /** A task left its bot's box from here ([dropWork]): the account has the Threads tab, which may show its thread. */
+    internal val dropped: (ThreadReference) -> Unit = {},
 ) {
     internal val interruptedBrowsers = mutableMapOf<String, String>()
     internal val browserGrants = mutableMapOf<String, String>()

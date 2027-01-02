@@ -123,7 +123,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
             </label>,
             candidates.map((bot) => candidate(bot, () => toggle(bot.id))),
             byComputer(elsewhere).flatMap(({ computer, bots }) => [
-              <CandidatesHeading key={computer} computer={computer} bots={bots} />,
+              <CandidatesHeading key={computer} computer={computer} cloud={bots.some((bot) => bot.cloud)} />,
               ...bots.map((bot) => candidate(asBot(bot), () => toggleRemote(bot), computer, bot.online ? undefined : fill(tr('Asked once {computer} is back'), { computer }))),
             ]),
           ] : candidates.length + elsewhere.length ? (

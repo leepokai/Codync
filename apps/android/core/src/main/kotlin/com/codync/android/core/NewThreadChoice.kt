@@ -31,12 +31,23 @@ data class NewThreadChoice(
     /** With a bot, a folder on another computer in place of one here. */
     val remote: RemoteFolder? = null,
     val place: ThreadPlace? = null,
-    /** With a bot, the model picked, on the agent and login its threads started on then. Without one the computer keeps what the
-     *  last thread ran on (`lastPlainThread`). */
+    /** The model picked: with a bot, on the agent and login its threads started on then; without one, with its agent and login. */
     val model: ThreadPick? = null,
+    /** Without a bot, the mode it works in once a [model] was picked; null: the agent's Auto mode. */
+    val approval: ThreadSetup.Approval? = null,
 ) {
     /** The bot it is with; null for none. */
     val bot: BotOn? get() = botId?.let { BotOn(computerId, it) }
+
+    /** What the next one starts from: without a bot the computer keeps what it ran on (`lastPlainThread`). */
+    val forNext: NewThreadChoice get() = if (botId == null) copy(model = null, approval = null) else this
+
+    /** Without a bot, what it runs on: what was picked, else what the [last] one on that computer did (`lastPlainThread`), else [first]. */
+    fun plainPick(last: ThreadSetup?, first: ThreadPick): ThreadPick = model ?: last?.let(ThreadPick::lastOf) ?: first
+
+    /** Its mode, which goes with the agent; null: that one's Auto mode. */
+    fun plainApproval(last: ThreadSetup?): ThreadSetup.Approval? =
+        if (model == null) last?.takeIf { ThreadPick.lastOf(it) != null }?.approval else approval
 
     companion object {
         /**

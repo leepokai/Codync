@@ -56,6 +56,12 @@ test('a network rule takes one of four levels, and an Ask rule reads as one', as
     await expect(dialog.getByText('Ask: any bot on any computer → any bot here', { exact: true })).toBeVisible()
     const saved = (await api<View>(page, 'networkView', {})).networks.find((n) => n.id === made)?.rules
     expect(saved).toEqual([{ fromComputer: '*', fromAgent: '*', toAgent: '*', access: 'ask' }])
+    // A rule for a computer that isn't in the network says so under it, and the others say nothing.
+    const gone = { fromComputer: 'laptop', fromAgent: '*', toAgent: '*', access: 'allow' }
+    await api(page, 'setNetworkRules', { network: made, rules: [gone, ...saved!] })
+    const row = dialog.locator('.settings-row', { hasText: 'Allow: any bot on laptop → any bot here' })
+    await expect(row).toContainText("No effect: laptop isn't in this network.")
+    await expect(dialog.getByText('No effect:')).toHaveCount(1)
   } finally {
     if (made) await api(page, 'networkLeave', { network: made }).catch(() => {})
     await openPage(page, 'Bots').catch(() => {})

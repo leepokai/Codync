@@ -268,9 +268,16 @@ impl Workflows {
         let mut workflows = store::list(&hub.store)?;
         workflows.retain(|row| !row.is_null());
         hub.store.with_immediate(|tx| {
+            let mut triggers = tx.prepare(
+                "SELECT DISTINCT kind FROM workflow_triggers WHERE workflow_id=?1
+                 ORDER BY CASE kind WHEN 'schedule' THEN 0 WHEN 'webhook' THEN 1 ELSE 2 END",
+            )?;
             for row in &mut workflows {
                 let id = row["id"].as_str().context("missing workflow id")?;
+                let kinds =
+                    triggers.query_map([id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
                 row["location"] = super::definitions::location::describe(tx, id)?;
+                row["triggerKinds"] = json!(kinds);
             }
             Ok(())
         })?;

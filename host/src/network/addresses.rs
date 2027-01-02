@@ -64,6 +64,11 @@ impl<'a> Addresses<'a> {
         Ok(bot.map(|bot| self.of_bot(&bot.config)))
     }
 
+    /// Whether a session or a bot here goes by `address` now: not one that is gone, nor one that took another since.
+    pub fn in_use(&self, address: &str) -> Result<bool> {
+        Ok(self.now(address)?.is_some_and(|now| now.eq_ignore_ascii_case(address)))
+    }
+
     /// The address `bot` goes by now, which a rule that names it is read with ([`Self::now`]), also while no network
     /// offers it ([`super::Network::handle_of`]): it is hidden, or none is up yet.
     pub fn of_bot(&self, bot: &BotConfig) -> String {

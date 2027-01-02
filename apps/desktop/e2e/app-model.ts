@@ -2,6 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import type { AgentSetup } from '../src/shared/agent-setups.ts'
 import type { UpdateState } from '../src/shared/ipc.ts'
 import type { Backend, Hello } from '../src/shared/models.ts'
+import type { Network, NetworkComputer, NetworkView } from '../src/shared/network.ts'
 import { api, d1, hostAuth, sandbox } from './sandbox.ts'
 
 // The app model, reached through React's fiber tree: what a spec reads or changes beyond what the bridge offers.
@@ -146,16 +147,27 @@ export async function showUpdate(page: Page, update: Partial<UpdateState>) {
   }, update)).toPass({ timeout: 10_000 })
 }
 
-/** Until the window loads again, holds back which bots of other computers a group here can take in, which a sandbox has none
- * of: `tell` answers all who asked, and who asks later, with `bots` (the host's `groupBots`). */
+/** Until the window loads again, puts this computer in a network with another one of the user's, `laptop` (a sandbox is in
+ * none), and holds back which bots from there a group here can take in: `tell` answers all who asked, and who asks later,
+ * with `bots` (the host's `groupBots`). */
 export async function holdGroupBots(page: Page) {
   await exposeConnectedApp(page)
   await page.evaluate(() => {
     type Client = { call(method: string, ...rest: unknown[]): Promise<unknown> }
-    const client = ((window as unknown as { e2eApp(): App | undefined }).e2eApp()!.local as unknown as { client: Client }).client
+    type Host = { client: Client; network: NetworkView | null; setNetwork(view: NetworkView): void }
+    const host = (window as unknown as { e2eApp(): App | undefined }).e2eApp()!.local as unknown as Host
+    const { client } = host
     const call = client.call.bind(client)
     const told = new Promise((tell) => Object.assign(window, { e2eTellGroupBots: tell }))
     client.call = (method, ...rest) => (method === 'groupBots' ? told : call(method, ...rest))
+    const computer = (name: string, fields: Partial<NetworkComputer>): NetworkComputer =>
+      ({ name, role: 'member', me: false, online: true, canRemove: false, canPromote: false, agents: [], ...fields })
+    const laptop = computer('laptop', { own: true, agents: [{ id: 'far-1', name: 'Far 1', kind: 'codync' }] })
+    const home: Network = {
+      id: 'e2e', key: 'e2e', name: 'home', computer: 'here', role: 'member', canInvite: false, canRecover: false, connector: 'public',
+      computers: [computer('here', { me: true }), laptop], rules: [],
+    }
+    host.setNetwork({ assistants: false, assistantsAvailable: false, ...host.network, joined: true, networks: [home] })
   })
   return { tell: (bots: object[]) => page.evaluate((bots) => (window as unknown as { e2eTellGroupBots(answer: object): void }).e2eTellGroupBots({ bots }), bots) }
 }

@@ -113,10 +113,12 @@ private func task(_ id: String, _ status: String = "done", thread: Bool = true, 
         let roster = [try #require(phone.accounts.item(phone.computer.id, botId: "b1"))]
         #expect(phone.store.hello == nil)
         #expect(phone.accounts.threadBots(in: roster).map(\.ref.botId) == ["b1"])
+        #expect(phone.accounts.canStartThread(in: roster, hidden: ""))
         // One that can't start threads says so.
         await phone.remote.setHello(#"{"hostId":"h1","name":"Mac","version":"3.0.0","os":"macos","backends":[],"rev":0}"#)
         #expect(await until { phone.store.hello != nil })
         #expect(phone.accounts.threadBots(in: roster).isEmpty)
+        #expect(!phone.accounts.canStartThread(in: roster, hidden: ""))
     }
 
     /// It stays as it was last seen while it shows, and the launch after that knows.

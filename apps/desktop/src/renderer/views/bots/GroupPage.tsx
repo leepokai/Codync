@@ -1,5 +1,4 @@
-import type { ReactNode } from 'react'
-import type { GroupCandidate } from '@shared/groups-across'
+import type { ReactNode, Ref } from 'react'
 import type { Bot } from '@shared/models'
 import { oneLine } from '@shared/one-line'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
@@ -8,7 +7,6 @@ import { TextArea } from '../../components/Primitives'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
-import { CloudNote } from './parts'
 import './bots.css'
 
 /** A group's page, where it is made (`NewGroupView`) or changed (`GroupEditorView`): its members' faces over cards of
@@ -63,15 +61,18 @@ export function GroupNameField({ name, prompt, autoFocus, onChange, onReturn }: 
   )
 }
 
-/** The bots a group has or can take in, one a row, over a `note` on the ones picked and how they answer. */
-export function MembersSection({ note, children }: { note?: string; children: ReactNode }) {
+/** The bots a group has or can take in, one a row, over the `notes` on the ones picked and how they answer. `ref` is
+ * those notes, which a row can lead to. */
+export function MembersSection({ notes = [], ref, children }: { notes?: string[]; ref?: Ref<HTMLDivElement>; children: ReactNode }) {
   const tr = useTr()
   return (
     <CardSection
       title="Members"
       footer={
-        <VStack gap={8}>
-          {note ? <Text size="caption" tone="secondary">{note}</Text> : null}
+        <VStack>
+          <div ref={ref} className="members-notes" role="status">
+            {notes.map((note) => <Text key={note} as="div" size="caption" tone="secondary">{note}</Text>)}
+          </div>
           <Text size="caption" tone="secondary">{tr(`The bot that answered last replies. @mention the ones you want, or @all: of several, the last one you mention sums up.`)}</Text>
         </VStack>
       }
@@ -81,14 +82,17 @@ export function MembersSection({ note, children }: { note?: string; children: Re
   )
 }
 
-/** The row over the bots of another computer that a group can take in: its name, who else reads the group then, and a
- * `note`. */
-export function CandidatesHeading({ computer, bots, note }: { computer: string; bots: GroupCandidate[]; note?: string }) {
+/** The row over the bots of one computer that a group can take in: its name, who else reads the group where it is a
+ * `cloud` one, and the `note` on it while it is `away`. The note's room is kept all along, over the name, so that no row
+ * moves when the computer goes or comes back. */
+export function CandidatesHeading({ computer, cloud, note, away = false }: { computer: string; cloud: boolean; note?: string; away?: boolean }) {
+  const tr = useTr()
   return (
     <VStack gap={2}>
+      {note && !away ? <Text size="caption" aria-hidden className="unseen">{note}</Text> : null}
       <Text size="footnote" weight="medium" tone="secondary" truncate>{computer}</Text>
-      <CloudNote bots={bots} />
-      {note ? <Text size="caption" tone="tertiary">{note}</Text> : null}
+      {cloud ? <Text size="caption" tone="tertiary">{tr('A cloud computer: its provider can read what is said in the group.')}</Text> : null}
+      {note && away ? <Text size="caption" tone="tertiary">{note}</Text> : null}
     </VStack>
   )
 }

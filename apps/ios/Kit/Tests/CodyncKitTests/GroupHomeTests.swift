@@ -131,13 +131,19 @@ private func other(_ name: String, own: Bool = true, kind: String = "codync") ->
 }
 
 @Test func theUsersComputersOnlyANetworkKnowsAreFoundOnceAndNoneOfTheAppsOwn() {
-    let mini = reached("1", [("home", "mini", [other("book"), other("desk"), other("friend", own: false), other("phone", kind: "claude-code")])])
+    let mini = reached("1", [("home", "mini", [other("book"), other("desk"), other("friend", own: false)])])
     let book = reached("2", [("home", "book", [other("mini"), other("desk")])])
     let others = GroupHomes.Computer.others([mini, book])
     #expect(others.map(\.computer.name) == ["desk"])
     #expect(others.map(\.computer.live) == [false])
     #expect(others.map(\.knownTo) == ["1"])
     #expect(others.map(\.address) == ["desk"])
+}
+
+/// Who has to be asked follows from it: nobody tells mini of another computer's first bot.
+@Test func oneThatHadNoBotYetWhenMiniLastHeardOfItIsFoundToo() {
+    let others = GroupHomes.Computer.others([reached("1", [("home", "mini", [other("desk", kind: "claude-code")])])])
+    #expect(others.map(\.computer.name) == ["desk"] && others.map(\.knownTo) == ["1"])
 }
 
 @Test func oneOfSeveralNetworksIsPartOfWhatAComputerCallsAnother() {

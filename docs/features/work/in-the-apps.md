@@ -103,7 +103,7 @@ the app.
 - **It can stop early at [older threads](../work.md#older-threads).** It asks for the next page as its end comes into
   view, and again each time the number of its threads changes. A page whose threads are all listed already, as after a
   day on which many ended, changes nothing, so the list stays there until its end has left the view and come back. Tried
-  on Android (`ThreadsView.kt`), read in the code on iPhone (`ThreadList.swift`). The desktop asks again after every page
+  on Android (`ThreadListView.kt`), read in the code on iPhone (`ThreadList.swift`). The desktop asks again after every page
   (`ListEnd`).
 - **The count beside a heading of Group by status** is in the heading's `secondary` ink on iPhone. On Android, on the
   desktop and in the iPhone's own bot list it is in `tertiary`.

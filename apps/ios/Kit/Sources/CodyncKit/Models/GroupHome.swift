@@ -1,6 +1,6 @@
 import Foundation
 
-/// Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers.md#making-one).
+/// Which computer a new group is made on, and who it can take in there (docs/features/groups-across-computers/making-one.md).
 /// Android's GroupHome.kt and the desktop's group-home.ts say the same, on the cases of docs/reference/fixtures/group-home.json.
 /// It is the app's own, since only the app knows every computer it reaches.
 public struct GroupHomes: Sendable {

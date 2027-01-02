@@ -6,7 +6,8 @@ a turn whose text is `change skills` writes `changed.json` over it and says `ski
 line `approve <word>` (the host wraps a message in tags) starts two calls of one MCP tool, with the words `one` and `two`,
 asks to approve the tool with `<word>`, and ends once answered: allowed, each call first returns its word. A running
 turn takes the reviewer it is given (`turn/settings/update`). Every request, and every answer to its own, is logged to
-`requests.jsonl` there. `codex login status` says signed out.
+`requests.jsonl` there. `config.json` there is what its config files hold for `config/read` (`null`: it doesn't know
+that request). `codex login status` says signed out.
 """
 
 import json
@@ -31,6 +32,19 @@ def skills():
         return None
     with open("skills.json", encoding="utf-8") as f:
         return {"data": [{"cwd": os.getcwd(), "errors": [], "skills": json.load(f)}]}
+
+
+def config():
+    if not os.path.exists("config.json"):
+        return {"config": {}}
+    with open("config.json", encoding="utf-8") as f:
+        held = json.load(f)
+    return None if held is None else {"config": held}
+
+
+def reply(rid, result):
+    """Answers request `rid` with `result`; with none, as a Codex that doesn't know the request."""
+    write({"id": rid, "result": result} if result else {"id": rid, "error": {"code": -32601, "message": "unknown"}})
 
 
 def log(line):
@@ -75,8 +89,9 @@ for raw in sys.stdin:
     if method == "thread/start":
         write({"id": rid, "result": {"thread": {"id": "t1", "turns": []}, "model": "gpt", "approvalPolicy": "on-request"}})
     elif method == "skills/list":
-        listed = skills()
-        write({"id": rid, "result": listed} if listed else {"id": rid, "error": {"code": -32601, "message": "unknown"}})
+        reply(rid, skills())
+    elif method == "config/read":
+        reply(rid, config())
     elif method == "model/list":
         write({"id": rid, "result": {"data": []}})
     elif method == "turn/settings/update":

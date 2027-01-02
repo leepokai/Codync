@@ -17,6 +17,7 @@ use anyhow::Result;
 use codync_agent::acp::{self, Capabilities, Incoming};
 use codync_agent::events::{Event, Task, TaskChange, Update};
 use codync_agent::mcp_names::{self, Renamed};
+use codync_agent::native::codex;
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -106,15 +107,19 @@ impl Actor {
         slots
     }
 
-    /// What every session request carries: the folder and MCP servers, and for an agent that takes folders besides
-    /// its own, the memory folders and the bot's projects (an agent that holds to its workspace, like Antigravity,
-    /// refuses to read a project's files otherwise, though the bot is told to read them by path). They are for their
-    /// files: a project's agent settings reach the chat only while the user has them on (`project_settings`), so an
-    /// agent that would take them from the folder itself isn't given it until then.
+    /// What every session request carries: the folder and MCP servers; for Codex, what a summary keeps, as its
+    /// `/compact` takes no words; and for an agent that takes folders besides its own, the memory folders and the bot's
+    /// projects (an agent that holds to its workspace, like Antigravity, refuses to read a project's files otherwise,
+    /// though the bot is told to read them by path). They are for their files: a project's agent settings reach the
+    /// chat only while the user has them on (`project_settings`), so an agent that would take them from the folder
+    /// itself isn't given it until then.
     fn session_params(&self, servers: &Value, session: Option<&str>) -> Value {
         let mut params = json!({"cwd": self.cfg.cwd, "mcpServers": servers});
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
+        }
+        if self.adapter() == Adapter::Codex {
+            params["_meta"] = codex::summary::meta(&context::keep_list());
         }
         if self.cfg.plain {
             return params;
@@ -473,8 +478,11 @@ impl Actor {
             let profile = self.cfg.login_profile.as_deref();
             let on_profile = crate::agent::login_profiles::prepare(&self.hub, &self.cfg.backend, profile).await?;
             let (mut env, grants) = crate::agent::auth::launch_env(&self.hub.store, &self.cfg.backend, profile)?;
-            if self.cfg.backend == "codex" && !env.iter().any(|(k, _)| k == codync_agent::native::codex::CODEX_CONFIG) {
-                env.push((codync_agent::native::codex::CODEX_CONFIG.into(), codex_config(&self.cfg).to_string()));
+            if self.cfg.backend == "codex"
+                && !env.iter().any(|(k, _)| k == codex::CODEX_CONFIG)
+                && let Some(config) = codex_config(&self.cfg)
+            {
+                env.push((codex::CODEX_CONFIG.into(), config.to_string()));
             }
             if pi {
                 let dir = crate::service::data_dir().join("pi");

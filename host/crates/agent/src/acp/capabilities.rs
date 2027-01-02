@@ -150,7 +150,8 @@ pub enum Adapter {
     /// Codync's Claude Code adapter ([`native::claude`](crate::native::claude)): takes `_meta.systemPrompt` and
     /// `_meta.claudeCode.options`, and `/compact <instructions>`.
     Claude,
-    /// Codync's Codex adapter ([`native::codex`](crate::native::codex)): `/compact`.
+    /// Codync's Codex adapter ([`native::codex`](crate::native::codex)): `/compact`, and what a summary keeps in
+    /// `_meta` ([`summary::meta`](crate::native::codex::summary::meta)).
     Codex,
     #[default]
     Other,

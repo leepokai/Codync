@@ -317,8 +317,7 @@ pub(crate) enum Instructions {
     FirstMessage,
 }
 
-/// Which adapter answered `initialize`, where Codync treats it apart from the others (Codex's `/compact` keep-list is
-/// in `CODEX_CONFIG`).
+/// Which adapter answered `initialize`, where Codync treats it apart from the others.
 pub(crate) use codync_agent::acp::Adapter;
 
 /// Why the agent starts again before the next turn that finds no work of its own in the background.

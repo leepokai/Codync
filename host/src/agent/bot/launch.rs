@@ -70,14 +70,10 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     options
 }
 
-/// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
-/// and the size the user set, where Codex compacts on its own.
-pub(super) fn codex_config(cfg: &BotConfig) -> Value {
-    let mut config = json!({"compact_prompt": crate::chat::context::keep_list()});
-    if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
-        config["model_auto_compact_token_limit"] = tokens.into();
-    }
-    config
+/// Codex's `CODEX_CONFIG`: the size the user set, where Codex compacts on its own; none leaves it Codex's.
+pub(super) fn codex_config(cfg: &BotConfig) -> Option<Value> {
+    let tokens = super::compaction::agent_compact_at(cfg)?;
+    Some(json!({"model_auto_compact_token_limit": tokens}))
 }
 
 /// Ways to start the bot's agent over ACP, best first: its own command, else its backend's.
@@ -829,11 +825,10 @@ mod tests {
             )
             .unwrap()
         };
-        let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
-        assert_eq!(limit(json!(300_000)), 300_000);
-        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], crate::chat::context::keep_list());
+        let config = |c: Value| codex_config(&bot(c));
+        assert_eq!(config(json!(300_000)), Some(json!({"model_auto_compact_token_limit": 300_000})));
         for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
-            assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
+            assert_eq!(config(agents_own.clone()), None, "{agents_own}: the user's Codex setting");
         }
     }
 

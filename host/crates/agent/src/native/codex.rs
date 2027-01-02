@@ -16,6 +16,7 @@ mod input;
 mod question;
 mod session;
 mod skills;
+pub mod summary;
 
 use super::{Record, status_update, text};
 use crate::events::{Compaction, CompactionState, Event, ToolCall, ToolContent, TurnEnd, TurnOutcome, Usage};

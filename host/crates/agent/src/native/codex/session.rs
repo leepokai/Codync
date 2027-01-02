@@ -9,6 +9,7 @@ use super::config::{self, Config};
 use super::input;
 use super::question;
 use super::skills::{self, Skill};
+use super::summary;
 use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
 use crate::events::{Event, ToolCall, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RpcError};
@@ -149,7 +150,9 @@ impl Session {
             let hello = json!({"clientInfo": info, "capabilities": {"experimentalApi": true}});
             acp.request("initialize", hello).await?;
             acp.notify("initialized", json!({})).await?;
-            let opened = acp.request(start.method(), thread_params(start, params, history)).await?;
+            let mut opening = thread_params(start, params, history);
+            summary::ask_for(&acp, params, &mut opening["config"]).await;
+            let opened = acp.request(start.method(), opening).await?;
             let (models, skills) =
                 tokio::join!(acp.request("model/list", json!({})), acp.request("skills/list", json!({"cwds": [cwd]})));
             // A Codex without `skills/list` goes on with `/compact` alone.

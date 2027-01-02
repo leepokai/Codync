@@ -183,13 +183,13 @@ mod tests {
                 "[mcp_servers.db]\ncommand = \"db\"\n[mcp_servers.tracker]\ncommand = \"a project's own\"\n",
             ),
         ]);
-        home.env.push((CODEX_CONFIG.to_owned(), r#"{"compact_prompt": "keep"}"#.to_owned()));
+        home.env.push((CODEX_CONFIG.to_owned(), r#"{"model_auto_compact_token_limit": 300000}"#.to_owned()));
         let (config, _) = home.launch("codex", CODEX_CONFIG);
         let command = json!({"enabled": false, "command": "true"});
         let url = json!({"enabled": false, "url": "http://localhost"});
         assert_eq!(
             config,
-            json!({"compact_prompt": "keep", "features": {"apps": false, "plugins": false},
+            json!({"model_auto_compact_token_limit": 300_000, "features": {"apps": false, "plugins": false},
                 "mcp_servers": {"tracker": url, "docs.v2": command, "db": command}})
         );
     }

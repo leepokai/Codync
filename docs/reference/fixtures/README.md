@@ -8,7 +8,7 @@ description: "Read before you change a fixture that several apps read: the demo'
 
 [long-words.json](long-words.json) is what makes that story's names, titles and paths as long as one could be: `more` is added to each of the `fields`, before a file's ending. Every app and the terminal [measure their texts](../../guides/ui-screenshots.md#text-that-fits) on it, so a field that is new in the story and holds a name belongs in the list (`optionId` is in it because the answer in `selected` may be one).
 
-[group-home.json](group-home.json) has the cases of which computer a new group is made on, and who can be picked with whom ([making one](../../features/groups-across-computers.md#making-one)). Each app runs its own copy of the rule on them: `apps/desktop/src/shared/group-home.test.ts`, `apps/ios/Kit/Tests/CodyncKitTests/GroupHomeTests.swift` (through the link beside it) and `apps/android/core/src/test/kotlin/com/codync/android/core/GroupHomeTest.kt` (path from `core/build.gradle.kts`).
+[group-home.json](group-home.json) has the cases of which computer a new group is made on, and who can be picked with whom ([making one](../../features/groups-across-computers/making-one.md)). Each app runs its own copy of the rule on them: `apps/desktop/src/shared/group-home.test.ts`, `apps/ios/Kit/Tests/CodyncKitTests/GroupHomeTests.swift` (through the link beside it) and `apps/android/core/src/test/kotlin/com/codync/android/core/GroupHomeTest.kt` (path from `core/build.gradle.kts`).
 
 ## Cryptographic vectors
 

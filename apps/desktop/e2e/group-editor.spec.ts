@@ -80,10 +80,11 @@ test("a new group's sheet is as tall as its bots, and grows down under them as a
     expect(short, 'taller than for a few bots').toBeGreaterThan(560)
     expect(await showsAll(), 'every bot in sight').toBe(true)
 
-    // They come later than the page, then one is picked, which has more to say under the rows.
+    // They come later than the page, then one joins a bot from here, which has more to say under the rows.
     await tell([1, 2].map((n) => ({ id: `far-${n}@laptop`, name: `Far ${n}`, about: '', computer: 'laptop', online: true, cloud: false })))
     const far = sheet.getByRole('button', { name: 'Far 2', exact: true })
     await expect(far).toHaveAccessibleDescription('On laptop')
+    await rows.first().click()
     await far.click()
     await expect(sheet.getByText('A bot on another computer takes part once you allow it there.')).toBeVisible()
     await frames(page, 2)

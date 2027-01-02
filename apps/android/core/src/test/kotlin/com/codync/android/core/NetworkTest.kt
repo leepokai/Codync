@@ -52,6 +52,18 @@ class NetworkTest {
         assertEquals("Auto: any bot on any computer → any bot here", home.describe(NetworkRule(access = "auto")) { it })
     }
 
+    @Test fun `a rule says which of its parts names nobody now`() {
+        fun note(missing: String?) = WireJson.decodeFromJsonElement<NetworkRule>(buildJsonObject {
+            put("fromComputer", "laptop"); put("fromAgent", "lead"); put("toAgent", "writer"); put("access", "deny")
+            missing?.let { put("missing", it) }
+        }).note { it }
+        assertEquals("No effect: laptop isn't in this network.", note("fromComputer"))
+        assertEquals("No effect: no bot here is called writer.", note("toAgent"))
+        assertEquals("laptop offers no bot called lead.", note("fromAgent"))
+        assertNull(note(null))
+        assertNull("a part this app doesn't know says nothing", note("later"))
+    }
+
     @Test fun `the rules footer says what a computer no rule matches gets`() {
         val auto = WireJson.decodeFromJsonElement<NetworkInfo>(WireJson.parseToJsonElement("""{"id": "n", "name": "home", "defaultAccess": "auto"}"""))
         assertTrue(auto.copy(defaultAccess = "ask").rulesFooter(listed = false) { it }.contains("gets Ask for every request"))

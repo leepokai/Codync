@@ -95,6 +95,13 @@ internal class StoryComputer(story: JsonObject, override val seed: ByteArray) : 
         events = events.map { if (it.isHello) JsonObject(it + more) else it }
     }
 
+    /** Leaves it alone in its networks, each under a key of its own: it shares none with another computer. */
+    fun leaveNetworks() {
+        hello = hello.alone(id).jsonObject
+        events = events.map { it.alone(id).jsonObject }
+        answers = answers.map { (question, answer) -> question to answer.alone(id) }
+    }
+
     /** One more line the computer sends after the story's own. */
     fun send(event: String) {
         events = events + JsonObject(mapOf("rev" to events.last().getValue("rev")) + Json.parseToJsonElement(event).jsonObject)
@@ -148,6 +155,16 @@ private val JsonObject.isHello: Boolean get() = this["type"] == JsonPrimitive("h
 private fun JsonElement.with(id: String, more: JsonObject): JsonElement = when (this) {
     is JsonObject -> JsonObject(mapValues { (_, value) -> value.with(id, more) }).let { if (it["id"] == JsonPrimitive(id)) JsonObject(it + more) else it }
     is JsonArray -> JsonArray(map { it.with(id, more) })
+    else -> this
+}
+
+/** Every network in it as the computer [id] would tell of one that only it is in. */
+private fun JsonElement.alone(id: String): JsonElement = when (this) {
+    is JsonObject -> JsonObject(mapValues { (_, value) -> value.alone(id) }).let { network ->
+        val computers = network["computers"] as? JsonArray ?: return@let network
+        JsonObject(network + mapOf("key" to JsonPrimitive(id), "computers" to JsonArray(computers.filter { it.jsonObject["me"] == JsonPrimitive(true) })))
+    }
+    is JsonArray -> JsonArray(map { it.alone(id) })
     else -> this
 }
 

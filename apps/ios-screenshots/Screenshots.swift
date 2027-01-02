@@ -17,6 +17,8 @@ final class Screenshots: XCTestCase {
         // It opens with an avatar picked at random.
         .screen("new-bot", .then, "New bot", "pebble shape", "Blue", shows: "Name your bot"),
         .page("new-group", "New", "New group chat", shows: "Create"),
+        .page("new-group-picked", .then, "Pacer", "Tester", shows: "The group works only while MacBook Pro is on and awake."),
+        .page("new-group-offline", "New", "New group chat", .below("Builder"), shows: "Connect build-box to create the group."),
         .screen("computers-menu", "Computers, *", shows: "Manage computers"),
         .page("computers", .then, "Manage computers", shows: "MCP access"),
         .screen("computer-menu", .then, .hold("MacBook Pro"), shows: "Rename…"),

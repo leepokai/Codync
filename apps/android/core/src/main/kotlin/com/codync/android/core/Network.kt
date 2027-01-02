@@ -186,4 +186,24 @@ data class NetworkAgent(
 
 /** `{fromComputer, fromAgent, toAgent, access}`, `*` meaning any. */
 @Serializable
-data class NetworkRule(val fromComputer: String = "*", val fromAgent: String = "*", val toAgent: String = "*", val access: String = "deny")
+data class NetworkRule(
+    val fromComputer: String = "*",
+    val fromAgent: String = "*",
+    val toAgent: String = "*",
+    val access: String = "deny",
+    /** The part of it that names nobody now, as the computer finds it (`fromComputer`, `fromAgent`, `toAgent`); null while
+     * every part names someone, and from hosts before 2.68.0. */
+    val missing: String? = null,
+) {
+    /** What it says of that part, through [tr]: with its computer or its bot here gone it has no effect; a bot its computer
+     * doesn't offer may still write. Null for a part this app doesn't know. */
+    fun note(tr: (String) -> String): String? {
+        val template = when (missing) {
+            "fromComputer" -> "No effect: {computer} isn't in this network."
+            "toAgent" -> "No effect: no bot here is called {bot}."
+            "fromAgent" -> "{computer} offers no bot called {bot}."
+            else -> return null
+        }
+        return fill(tr(template), "computer" to fromComputer, "bot" to if (missing == "toAgent") toAgent else fromAgent)
+    }
+}

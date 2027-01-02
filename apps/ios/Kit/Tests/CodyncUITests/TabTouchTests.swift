@@ -26,6 +26,8 @@ struct TabTouchTests {
         let slide = slid(.zero, CGSize(width: 90, height: 0), CGSize(width: 5, height: 0))
         #expect(slide.picked(at: CGPoint(x: 200, y: 26), front: 0) == 2)
         #expect(slide.picked(at: CGPoint(x: 48, y: 26), front: 0) == nil, "no second tap: it came back")
+        let whereItBegan = slid(.zero, CGSize(width: 90, height: 0), .zero)
+        #expect(whereItBegan.picked(at: CGPoint(x: 43, y: 26), front: 0) == nil, "nor to the very point")
     }
 
     @Test func aFingerThatLeftTheRowPicksNothing() {
@@ -35,6 +37,9 @@ struct TabTouchTests {
     }
 
     @Test func theNextTouchStartsAsATap() {
-        #expect(!slid(.zero, CGSize(width: 90, height: 0), .zero).slides)
+        var touch = slid(.zero, CGSize(width: 90, height: 0))
+        touch.ended()
+        touch.moved(by: .zero)
+        #expect(!touch.slides)
     }
 }

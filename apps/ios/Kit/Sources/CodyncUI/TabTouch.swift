@@ -16,10 +16,13 @@ public struct TabTouch: Equatable, Sendable {
         self.place = place
     }
 
-    /// The finger has moved this far from where it came down; at 0 it just did.
+    /// The finger is this far from where it came down. Once it slid it is no tap, also back where it began.
     public mutating func moved(by way: CGSize) {
-        slides = way != .zero && (slides || hypot(way.width, way.height) > Self.slop)
+        slides = slides || hypot(way.width, way.height) > Self.slop
     }
+
+    /// The finger is gone: the next one starts as a tap.
+    public mutating func ended() { slides = false }
 
     /// The middle of the ground under a finger, never past the first or the last tab's; nil where it has left the row.
     public func ground(at finger: CGPoint) -> CGFloat? {

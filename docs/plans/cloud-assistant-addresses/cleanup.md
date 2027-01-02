@@ -59,7 +59,7 @@ the first app version that has C, and write its line in compatibility.md (what a
 | `setNetworkRules` | desktop network rule editor (`store/network.ts`), terminal UI (`tui/manage/network_rules.rs`); the host builds that network's rows (`access::set_network`) | either keep it as the one way to edit one network's rows (it is not only an alias since C's review) and just drop "alias" from the docs, or move both editors to `setAccessRules`: decide in D2 |
 | `networkView.assistants` | desktop bot editor (`BotEditorView.tsx` shows the switch only when it's true) | the access view (any `cloud:` row above Deny) |
 | bot `reachableByAssistants` | every client's bot editor (desktop, iOS `Bot.swift`/`Models.swift`, Android `BotDraft.kt`/`HostClient.kt`, terminal UI `tui/app/bot.rs`); host `hub/sync.rs` derives it from the table, `hub/bots.rs` writes the row | the bot's `cloud:* → <bot> deny` row. If the per-bot switch stays (likely: phones may flip it, §3), keep the field as the table's view and drop only `BotConfig.reachable_by_assistants` (`store/model.rs`), which nothing reads after migration |
-| each network's `rules` in `networkView` | older apps only | drop |
+| each network's `rules` in `networkView` | every client's list of a network's rules (looked up 2027-01-02): desktop `NetworkCard.tsx`, iPhone `NetworkPage.swift`, Android `NetworkPage.kt`, terminal UI `tui/manage/network.rs`. Each rule also says [which part of it names nobody](../../features/codync-network/rules-that-name-nobody.md) (`missing`) | the network's rows in `accessRules`, which have no `missing` yet; then drop |
 
 **Then remove**:
 

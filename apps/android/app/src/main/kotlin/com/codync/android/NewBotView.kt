@@ -60,7 +60,7 @@ import com.codync.android.design.*
                 keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                 actions = KeyboardActions(onDone = { if (online && !saving) create() }))
             AvatarPicker(draft.avatarShape, draft.avatarColor, { draft = draft.copy(avatarShape = it) }, { draft = draft.copy(avatarColor = it) })
-            if (computers.size > 1) ValueRow("Computer") { ChoicePicker(state.computer.id, computers, choose, label = "Computer") }
+            if (computers.size > 1) ValueRow("Computer") { ChoicePicker(state.computer.id, computers, choose, label = "Computer", verbatim = true) }
             if (!online) Text(tr(if (computers.size > 1) "Connect this computer to create the bot, or choose another computer."
                 else "Connect this computer to create the bot."), style = Type.caption, color = Palette.warning)
             AnimatedVisibility(state.error != null, enter = fadeIn(Motion.fade()), exit = fadeOut(Motion.fade())) {

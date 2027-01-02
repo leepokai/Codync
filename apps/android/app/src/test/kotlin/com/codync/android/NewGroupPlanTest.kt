@@ -67,6 +67,11 @@ class NewGroupPlanTest {
         assertEquals("one too old to tell still has groups of its own bots", true, plan(listOf(old, book), "mini").home.computer?.live)
     }
 
+    /** Nobody tells mini of another computer's first bot. */
+    @Test fun aComputerTheAppDoesNotReachIsAskedForAlsoWhileNoneOfItsBotsIsKnown() {
+        assertEquals(listOf("mini"), NewGroupOffer(listOf(reached("mini", listOf("desk"))), emptyMap()).asks)
+    }
+
     @Test fun aComputerThatIsAwayIsNotCalledAStranger() {
         val all = listOf(reached("mini", listOf("book")), reached("book", listOf("mini"), asleep = true))
         val both = plan(all, "book", "mini")

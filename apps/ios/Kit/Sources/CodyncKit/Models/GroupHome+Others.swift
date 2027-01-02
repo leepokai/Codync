@@ -10,7 +10,7 @@ public extension GroupHomes.Computer {
     }
 
     /// The ones `reached` computers name beside themselves. None while one of `reached` never said its own name in its
-    /// networks: it may be that one.
+    /// networks: it may be that one. One without bots counts too: its first may have come since they last heard of it.
     static func others(_ reached: [GroupHomes.Computer]) -> [Other] {
         guard reached.allSatisfy({ $0.networks != nil }) else { return [] }
         var known = Set(reached.flatMap { ($0.networks ?? []).compactMap { Place(network: $0, computer: $0.computer) } })
@@ -18,7 +18,7 @@ public extension GroupHomes.Computer {
             let networks = asked.networks ?? []
             return networks.flatMap { network in
                 (network.computers ?? []).compactMap { row -> Other? in
-                    guard !row.me, row.own == true, row.agents?.contains(where: { $0.kind == "codync" }) == true,
+                    guard !row.me, row.own == true,
                           let place = Place(network: network, computer: row.name), known.insert(place).inserted else { return nil }
                     let alone = NetworkView.Network(id: network.id, key: place.key, name: network.name, computer: row.name)
                     return Other(computer: .init(id: "\(place.key)/\(row.name)", name: row.name, live: false, takes: true, networks: [alone]),

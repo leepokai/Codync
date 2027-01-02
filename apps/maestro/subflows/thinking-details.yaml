@@ -1,4 +1,4 @@
-# Switches Show thinking details (Settings › Chat) from the bot list, and comes back to it: with it on, a tap on a chat's
+# Switches Show thinking details (Settings › Chat) and comes back to the bot list: with it on, a tap on a chat's
 # working line unfolds the turn's steps. It is off by default and kept by the phone, so a flow switches it twice.
 appId: com.pokai.Codync.ios.dev
 ---

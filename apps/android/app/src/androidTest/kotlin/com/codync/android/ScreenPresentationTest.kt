@@ -45,6 +45,7 @@ class ScreenPresentationTest {
 
     @Test fun backLeavesTheAccountSheetsPagesBeforeTheSheet() = compose.withPreviewAccounts(computer) { accounts ->
         compose.setContent { Hosted { CodyncApp(fixture(), computers, accounts) } }
+        compose.openBotList()
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Account").assertIsDisplayed()
         snapshot("account-sheet")
@@ -66,13 +67,14 @@ class ScreenPresentationTest {
     @Test fun aLinkClosesTheAccountSheetItWouldOpenUnder() = compose.withPreviewAccounts(computer) { accounts ->
         val context = mutableStateOf(fixture())
         compose.setContent { Hosted { CodyncApp(context.value, computers, accounts) } }
+        compose.openBotList()
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Show status").assertIsDisplayed()
         compose.runOnUiThread { context.value = context.value.copy(navigationRequest = 1, navigationPage = LinkPage.Threads) }
         compose.onNodeWithText("Show status").assertDoesNotExist()
         compose.onNode(tab("Threads")).assertIsSelected()
-        // Opened again, the sheet starts at its first page.
+        // Opened again, there from the Threads tab, the sheet starts at its first page.
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Scan a computer's code").assertIsDisplayed()
     }
@@ -98,12 +100,21 @@ class ScreenPresentationTest {
         compose.onNodeWithContentDescription("Save").assertIsNotEnabled()
         compose.onNode(hasSetTextAction() and hasText(bot.name)).performTextReplacement("Discard this draft")
         snapshot("bot-settings-sheet")
-        compose.onNodeWithContentDescription("Close").performClick()
+        compose.closeSheet()
         compose.onNodeWithContentDescription("Save").assertDoesNotExist()
         compose.rosterAction(bot.name, "Edit profile")
         compose.onNode(hasSetTextAction() and hasText(bot.name)).assertIsDisplayed()
         compose.runOnUiThread { state.value = state.value.copy(generation = state.value.generation + 1) }
         compose.onNodeWithContentDescription("Save").assertDoesNotExist()
+    }
+
+    @Test fun aNewGenerationClosesTheBotList() = compose.withPreviewAccounts(computer) { accounts ->
+        val state = mutableStateOf(fixture())
+        compose.setContent { Hosted { CodyncApp(state.value, computers, accounts) } }
+        compose.openBotList()
+        compose.onNodeWithTag("close-drawer").assertIsDisplayed()
+        compose.runOnUiThread { state.value = state.value.copy(generation = state.value.generation + 1) }
+        compose.onNodeWithTag("close-drawer").assertDoesNotExist()
     }
 
     @Test fun onlyABotsTouchAndHoldMenuStartsANewSession() = compose.withPreviewAccounts(computer) { accounts ->

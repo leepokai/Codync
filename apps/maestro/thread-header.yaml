@@ -25,18 +25,22 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*${output.bot.task}.*"
     timeout: 20000
-# Its task takes a thread and ends within a moment: the row opens the thread only once it has one.
+# Its task takes a thread within a moment: the row opens the thread only once it has one.
 - waitForAnimationToEnd:
     timeout: 3000
 - tapOn: ".*${output.bot.task}.*"
 - extendedWaitUntil:
     visible: "Message this thread"
     timeout: 10000
+# Its context comes with its answer, and a busy computer can take over a minute to start its agent.
+- extendedWaitUntil:
+    visible: "Report ${output.bot.task}.*"
+    timeout: 180000
 # The ring of its weekly limit, and no Try again on a thread that is done.
 - extendedWaitUntil:
     visible:
       id: "thread-usage"
-    timeout: 20000
+    timeout: 200000
 - assertNotVisible:
     id: "thread-quick-action"
 - takeScreenshot: thread-header-ring
@@ -117,22 +121,9 @@ onFlowComplete:
 - assertVisible:
     id: "thread-usage"
 - takeScreenshot: thread-header-try-again
-# Open chat leads to the chat of the thread's bot, also once a link has led away from that chat. Only the iPhone goes
-# that way first: its system stack showed an empty page then, and Android has no such stack.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - tapOn:
-          id: "thread-more"
-      - tapOn: "Open chat"
-      - runFlow:
-          file: subflows/open-link.yaml
-          env:
-            LINK: codync-dev://plugins
-            FROM: "Ask ${output.bot.name}"
-            EXPECT: "Credentials"
-      - runFlow: subflows/show-threads.yaml
+# Open chat leads to the chat of the thread's bot, also when a page was left open over that chat behind another tab: the
+# page closes, and the next one opened there is whole. Only the iPhone goes that way twice: its system stack can show an
+# empty page then (docs/design/ui-conventions/phone-navigation.md#bots), and Android has no such stack.
 - tapOn:
     id: "thread-more"
 - tapOn: "Open chat"
@@ -140,4 +131,54 @@ onFlowComplete:
     visible: "Ask ${output.bot.name}"
     timeout: 10000
 - takeScreenshot: thread-header-chat
-- runFlow: subflows/thread-back.yaml
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # The thread's report in the chat, never the message that asked for it: it opens what the two told each other.
+      - tapOn: ".*${output.bot.renamedInRow},?( ·)? Done.*"
+      - extendedWaitUntil:
+          visible: "Message · @ to pick.*"
+          timeout: 10000
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: codync-dev://plugins
+            FROM: "Message · @ to pick.*"
+            EXPECT: "Credentials"
+      - runFlow: subflows/show-threads.yaml
+      - tapOn:
+          id: "thread-more"
+      - tapOn: "Open chat"
+      - extendedWaitUntil:
+          visible: "Ask ${output.bot.name}"
+          timeout: 10000
+      - assertNotVisible: "Message · @ to pick.*"
+      - tapOn: ".*${output.bot.renamedInRow},?( ·)? Done.*"
+      - extendedWaitUntil:
+          visible: "Message · @ to pick.*"
+          timeout: 10000
+      - takeScreenshot: thread-header-chat-again
+      - runFlow: subflows/thread-back.yaml
+      # What the chat has open over the whole screen closes when a link leads to another tab, or the page the link asks for
+      # would open under it, and it can be opened again after.
+      - tapOn: "${output.bot.name}, view details"
+      - runFlow:
+          file: subflows/open-link.yaml
+          env:
+            LINK: codync-dev://plugins
+            FROM: "Close details"
+            EXPECT: "Credentials"
+      - assertNotVisible: "Close details"
+      - takeScreenshot: thread-header-details-closed
+      - tapOn:
+          id: "tab-bots"
+      - extendedWaitUntil:
+          visible: "Ask ${output.bot.name}"
+          timeout: 10000
+      - assertNotVisible: "Close details"
+      - tapOn: "${output.bot.name}, view details"
+      - extendedWaitUntil:
+          visible: "Close details"
+          timeout: 10000
+      - tapOn: "Close details"

@@ -95,7 +95,7 @@ using complete SDP.
 
 The roster shows activity, notification dots, groups, pin/hide actions and sections
 (Move to section in a bot's menu; tap a section's header to fold it on this phone, touch and hold it to rename or remove it; bots in none sit under a "Bots" label);
-touch and hold a bot, then move it, to reorder within its section (the order syncs through the host). What a row says: [the bot list](../../docs/design/ui-conventions/phone-navigation.md#the-bot-list).
+touch and hold a bot, then move it, to reorder within its section (the order syncs through the host). What a row says: [the bot list](../../docs/design/ui-conventions/phone-bot-list.md).
 Cached bots remain readable offline, faint while their computer can't be reached. An
 unreachable computer is distinguished from an empty online roster. Chat supports
 final replies, Markdown/code, permissions, reactions, quote replies (touch and hold a

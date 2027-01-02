@@ -140,8 +140,17 @@ final class AppStore {
     private(set) var contextID: String
     /// Bumped by Start over so the whole UI is rebuilt, even though the local context keeps its id.
     private(set) var generation = 0
-    var tab = AppTab.bots
-    /// The bot or group being made, from the bot list.
+    var tab = AppTab.bots {
+        didSet { if tab != .bots { accounts.cancelVoiceCallRequests() } }
+    }
+
+    /// The bot list, under the page at its left.
+    let drawer = Drawer()
+    /// A page opened from the Bots tab's chat stands over it; set to false, it closes.
+    var chatCovered = false
+    /// A keyboard is on the screen, which needs the room of what can wait.
+    var keyboardIsUp = false
+    /// The bot or group being made, from the bot list or an empty Bots tab.
     var creating: NewTarget?
     var showComputers = false
     /// The usage limits, opened by a link or a widget.
@@ -153,7 +162,7 @@ final class AppStore {
     var extensions: [ExtensionsPage] = []
     /// The computer the More tab shows. Nil follows the last active one.
     var extensionsComputer: ComputerID?
-    /// Counts, for each tab, the taps on it that bring its list back to its start.
+    /// Counts, for each tab, the taps on it that bring its page back to its start (the Bots tab's chat, to its newest message).
     var toStart: [AppTab: Int] = [:]
     /// While an account is being left: its stores stay open until its computers have been told.
     var leaving = false
@@ -201,8 +210,8 @@ final class AppStore {
     /// The computer the More tab's cards and pages are about.
     var extensionsStore: BotStore? { extensionsComputer.flatMap(accounts.store(for:)) ?? currentStore }
 
-    /// Opens what a link, an alert or a shortcut leads to, in place of the sheets over the tabs. A sheet still on its way up
-    /// arrives first: the system never draws a page pushed under it meanwhile.
+    /// Opens what a link, an alert or a shortcut leads to, in place of the sheets over the tabs and the drawer beside them. A
+    /// sheet still on its way up arrives first: the system never draws a page pushed under it meanwhile.
     private func replaceSheets(_ open: @escaping () -> Void) {
         let replace = { [self] in
             closeSheets()
@@ -217,6 +226,7 @@ final class AppStore {
         showComputers = false
         showUsage = false
         creating = nil
+        drawer.close(.left)
     }
 
     /// The sheet on its way up, over the tabs or over another one.
@@ -226,18 +236,24 @@ final class AppStore {
         return sequence(first: root, next: \.presentedViewController).first(where: \.isBeingPresented)
     }
 
-    /// Opens a bot's chat on the Bots tab.
+    /// Opens a bot's chat on the Bots tab, in place of the page that may stand over it.
     func show(_ ref: BotReference) {
         replaceSheets { [self] in
             tab = .bots
-            accounts.selection = ref
+            chatCovered = false
+            accounts.show(ref)
         }
+    }
+
+    /// Opens the chat of the bot tapped in the drawer.
+    func choose(_ ref: BotReference) {
+        drawer.close(.row)
+        show(ref)
     }
 
     /// Opens a thread over the Threads tab's list, once its computer has it.
     func show(_ link: ThreadDeepLink) {
         replaceSheets { [self] in
-            accounts.selection = nil
             pendingThread = link
             tab = .threads
         }
@@ -246,7 +262,6 @@ final class AppStore {
     /// Opens the More tab at `pages`, on one computer.
     func showExtensions(_ pages: [ExtensionsPage], on computerId: ComputerID?) {
         replaceSheets { [self] in
-            accounts.selection = nil
             extensionsComputer = computerId
             extensions = pages
             tab = .more
@@ -279,6 +294,9 @@ final class AppStore {
     /// What was open, back to how the app opens: an account or computers left behind take their pages along.
     private func leavePlaces() {
         tab = .bots
+        drawer.close(.left)
+        drawer.fillsScreen = false
+        chatCovered = false
         creating = nil
         showComputers = false
         showUsage = false

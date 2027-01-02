@@ -37,7 +37,7 @@ env:
           stopApp: false
 # An account with no computer starts on first-run setup's install page, which it skips to reach the bots.
 - extendedWaitUntil:
-    visible: "(Install Codync.*|Skip|No bots yet|Manage computers)"
+    visible: "(Install Codync.*|Skip|Threads.*)"
     timeout: 20000
 - runFlow:
     when:
@@ -52,17 +52,7 @@ env:
       visible: "Skip"
     commands:
       - tapOn: "Skip"
-# The bot list's filter button (top right) is named Computers too, and opens a menu that leads there.
-- runFlow:
-    when:
-      notVisible: "Manage computers"
-    commands:
-      - tapOn: "Computers, .*Filter conversations"
-- runFlow:
-    when:
-      visible: "Manage computers"
-    commands:
-      - tapOn: "Manage computers"
+- runFlow: subflows/computers.yaml
 - extendedWaitUntil:
     visible: "Codync Cloud"
     timeout: 20000

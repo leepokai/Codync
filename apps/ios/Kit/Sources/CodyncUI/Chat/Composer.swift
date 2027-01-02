@@ -23,6 +23,8 @@ struct Composer: View {
     var stopThread: (() -> Void)?
     /// A new thread's box: its own draft and its send.
     var start: ComposerStart?
+    /// What stays free under it.
+    var bottom = Space.s16
     @Environment(BotStore.self) private var model
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -160,7 +162,7 @@ struct Composer: View {
                 CameraCard(attach: { append([$0]) == 1 }, close: { showCamera(false) })
                     .padding(.horizontal, Space.s16)
                     .padding(.top, Space.s6)
-                    .padding(.bottom, Space.s16)
+                    .padding(.bottom, bottom)
                     .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
             } else {
                 field.transition(.opacity)
@@ -202,9 +204,11 @@ struct Composer: View {
         .fileImporter(isPresented: $pickingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { add(urls) }
         }
+        .closesBehind($pickingFiles)
             .quietPresentation(shown: pickingPhotos) {
                 $0.photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
             }
+            .closesBehind($pickingPhotos)
             .onChange(of: photoItems) { _, items in
                 guard !items.isEmpty else { return }
                 photoItems = []
@@ -212,7 +216,7 @@ struct Composer: View {
             }
         .padding(.horizontal, Space.s16)
         .padding(.top, Space.s6)
-        .padding(.bottom, Space.s16)
+        .padding(.bottom, bottom)
     }
 
     private var trailing: ComposerButton {

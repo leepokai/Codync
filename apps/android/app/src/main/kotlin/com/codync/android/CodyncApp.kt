@@ -68,6 +68,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
     var groupEditor by remember { mutableStateOf<Editing<GroupDraft>?>(null) }
     var tab by rememberSaveable { mutableStateOf(AppTab.Bots) }
     var extensions by rememberSaveable { mutableStateOf(ExtensionsPlace()) }
+    val drawer = rememberDrawer()
     // The last link shown, and the store that counted it: requests count from 0 again in each generation and each process.
     var handledNavigation by rememberSaveable { mutableStateOf(accounts.activityOwnerId to 0) }
     var handledGeneration by rememberSaveable { mutableIntStateOf(app.generation) }
@@ -76,13 +77,18 @@ private data class Editing<T>(val computerId: String, val draft: T)
         creating = null; access = null; editor = null; groupEditor = null
     }
     // A new account or a fresh start drops whatever was open for the old one.
-    LaunchedEffect(app.generation) { if (handledGeneration != app.generation) { closeAll(); pairingNew = false; extensions = ExtensionsPlace(); handledGeneration = app.generation } }
-    // A notification, widget or link: close every sheet, then show what it asks for: usage and the computers as sheets over the tab in front,
-    // which stays as it was, the rest on its own tab.
+    LaunchedEffect(app.generation) {
+        if (handledGeneration != app.generation) {
+            closeAll(); drawer.close(DrawerEnd.Left); pairingNew = false; extensions = ExtensionsPlace(); handledGeneration = app.generation
+        }
+    }
+    // A chat, notification, widget or link: close every sheet and the drawer, then show what it asks for: usage and the computers as sheets over
+    // the tab in front, which stays as it was, the rest on its own tab.
     LaunchedEffect(app.navigationRequest) {
         val handled = handledNavigation.second.takeIf { handledNavigation.first == accounts.activityOwnerId } ?: 0
         if (handled != app.navigationRequest) {
             closeAll()
+            drawer.close(DrawerEnd.Left)
             when (app.navigationPage) {
                 LinkPage.Bots -> tab = AppTab.Bots
                 LinkPage.Threads -> tab = AppTab.Threads
@@ -94,6 +100,7 @@ private data class Editing<T>(val computerId: String, val draft: T)
             handledNavigation = accounts.activityOwnerId to app.navigationRequest
         }
     }
+    LaunchedEffect(tab) { if (tab != AppTab.Bots) accounts.dropCallRequests() }
     val signedIn = app.account.userId != null
     // Signed out, a build with accounts offers signing in or going on without one (iOS `mustSignIn`).
     val required = app.account.configured && !app.withoutAccount
@@ -173,9 +180,9 @@ private data class Editing<T>(val computerId: String, val draft: T)
                     }
                     Root.Tabs -> MainTabs(app, states, accounts, account = openAccount, manage = { showComputers = true },
                         newBot = { creating = NewTarget(group = false, computerId = it) }, newGroup = { creating = NewTarget(group = true, computerId = it) },
-                        edit = edit, extensions = extensions, onExtensions = { extensions = it }, tab = tab, onTab = { tab = it }) { chat ->
+                        edit = edit, extensions = extensions, onExtensions = { extensions = it }, tab = tab, onTab = { tab = it }, drawer = drawer) { chat, tabs ->
                         // A conversation, talking to the computer the bot lives on.
-                        accounts.store(chat.computer.id)?.let { store -> ChatScreen(chat, store) { bot -> edit(chat.computer.id, bot) } }
+                        accounts.store(chat.computer.id)?.let { store -> ChatScreen(chat, store, { bot -> edit(chat.computer.id, bot) }, tabs) }
                     }
                 }
             }

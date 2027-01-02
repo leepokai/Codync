@@ -18,6 +18,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.codync.android.core.*
 import com.codync.android.design.Text
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -36,24 +38,25 @@ class LayoutTest {
         })
     private val computers = hasContentDescription("Computers,", substring = true)
 
-    @Test fun theRosterShowsFiveRowsAndKeepsActionsOnDemand() = compose.withPreviewAccounts(computer) { accounts ->
+    @Test fun theBotListShowsFiveRowsAndKeepsActionsOnDemand() = compose.withPreviewAccounts(computer) { accounts ->
         compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to state), accounts) } }
+        compose.openBotList()
         (1..5).forEach { compose.onNodeWithText("Bot $it").assertIsDisplayed() }
-        // Unread shows as the row's dot (the Bots tab has its own).
+        // Unread shows as the row's dot.
         compose.onNodeWithTag("dot-unread").assertIsDisplayed()
         snapshot("roster")
         compose.onNodeWithText("New bot").assertDoesNotExist()
         compose.onNodeWithText("Account").assertDoesNotExist()
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Account").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Close").performClick()
+        compose.closeSheet()
         compose.onNodeWithText("Account").assertDoesNotExist()
         compose.onNodeWithContentDescription("New").performClick()
         compose.onNodeWithText("New group chat").assertIsDisplayed()
         compose.onNodeWithText("New bot").performClick()
         compose.onNodeWithContentDescription("Create").assertIsDisplayed()
         compose.onNode(hasSetTextAction() and hasText("Name your bot")).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Close").performClick()
+        compose.closeSheet()
         compose.onNodeWithContentDescription("Create").assertDoesNotExist()
         compose.onNodeWithContentDescription("Account").performClick()
         compose.onNodeWithText("Settings").performClick()
@@ -67,17 +70,51 @@ class LayoutTest {
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithText("Choose your widget").assertIsDisplayed()
         snapshot("widget-gallery")
-        compose.onNodeWithContentDescription("Close").performClick()
+        compose.closeSheet()
         // The sheet slides away on a spring; until it's gone, its dim takes the next tap.
         repeat(50) { if (compose.onAllNodesWithText("Choose your widget").fetchSemanticsNodes().isNotEmpty()) compose.mainClock.advanceTimeBy(100) }
         compose.onNodeWithText("Choose your widget").assertDoesNotExist()
         compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Show status").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithContentDescription("Close").performClick()
+        compose.closeSheet()
         compose.onNodeWithText("Account").assertDoesNotExist()
-        compose.onNode(tab("Bots")).assertIsSelected()
         compose.onNodeWithText("Bot 5").assertIsDisplayed()
+        // The rest of the page beside the list brings it back.
+        compose.onNodeWithTag("close-drawer").performClick()
+        compose.onNodeWithText("Bot 5").assertDoesNotExist()
+        compose.onNode(tab("Bots")).assertIsSelected()
+    }
+
+    @Test fun aTappedBotsChatTakesTheBotsTabFromWhereverTheListWasOpened() = compose.withPreviewAccounts(computer) { accounts ->
+        compose.runOnUiThread { accounts.showChats(emptyList()) }
+        compose.setContent {
+            // Which chat shows, and that its tab comes to the front, is the account's.
+            val live by accounts.state.collectAsState()
+            Hosted { CodyncApp(app.copy(chats = live.chats, navigationRequest = live.navigationRequest, navigationPage = live.navigationPage), mapOf(computer.id to state), accounts) }
+        }
+        fun read() = compose.runOnIdle { requireNotNull(accounts.store(computer.id)).reading }
+        // None was chosen yet: the list's first. Its own unread messages are in sight, so nothing has a dot.
+        compose.onNode(chatTitle and hasText("Bot 1")).assertIsDisplayed()
+        assertEquals(listOf("bot-1"), read())
+        val unread = hasContentDescription("Unread")
+        compose.onNode(tab("Bots") and unread).assertDoesNotExist()
+        // The open list covers it: what comes then waits to be read.
+        compose.openBotList()
+        assertEquals(emptyList<String>(), read())
+        compose.onNodeWithTag("close-drawer").performClick()
+        compose.onNodeWithTag("close-drawer").assertDoesNotExist()
+        assertEquals(listOf("bot-1"), read())
+        compose.onNode(tab("More")).performClick()
+        compose.onNode(tab("Bots") and unread).assertIsDisplayed()
+        compose.openBotList()
+        compose.onNodeWithText("Bot 3").performClick()
+        compose.onNodeWithTag("close-drawer").assertDoesNotExist()
+        compose.onNode(tab("Bots")).assertIsSelected()
+        compose.onNode(chatTitle and hasText("Bot 3")).assertIsDisplayed()
+        assertEquals(listOf("bot-3"), read())
+        // Now the button to the list speaks for the first.
+        compose.onNode(hasTestTag("open-drawer") and hasStateDescription("Unread")).assertIsDisplayed()
     }
 
     @Test fun aLinkPicksItsTabEvenWhenItArrivesWithTheTabs() = compose.withPreviewAccounts(computer) { accounts ->
@@ -106,12 +143,17 @@ class LayoutTest {
     }
 
     @Test fun aTapOnTheTabInFrontReturnsToItsStart() = compose.withPreviewAccounts(computer) { accounts ->
-        val many = state.copy(bots = (1..40).map { Bot("bot-$it", "Bot $it") })
-        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to many), accounts) } }
-        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(35)
-        compose.onNodeWithText("Bot 1").assertDoesNotExist()
+        val now = System.currentTimeMillis()
+        val said = (1L..40L).map { Entry("said-$it", it, "bot-1", rev = it, kind = "agent", createdAt = now + it,
+            data = buildJsonObject { put("text", "Answer $it"); put("author", "bot-1"); put("final", true) }) }
+        val long = state.copy(entries = said, historyEnd = mapOf("bot-1" to HistoryEnd.Complete))
+        compose.setContent { Hosted { CodyncApp(app, mapOf(computer.id to long), accounts) } }
+        // The Bots tab's start is its chat's newest message.
+        compose.onNodeWithText("Answer 40").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        compose.onNodeWithText("Answer 40").assertDoesNotExist()
         compose.onNode(tab("Bots")).performClick()
-        compose.onNodeWithText("Bot 1").assertIsDisplayed()
+        compose.onNodeWithText("Answer 40").assertIsDisplayed()
         // The More tab starts with its cards: a page open over them closes.
         compose.openMarketplace()
         compose.onNode(tab("More")).performClick()
@@ -174,17 +216,23 @@ class LayoutTest {
         compose.mainClock.advanceTimeBy(1_000)
     }
 
-    @Test fun theTabsGiveWayToAChatAndToTheKeyboard() = compose.withPreviewAccounts(computer) { accounts ->
-        val shown = mutableStateOf(state)
+    @Test fun theTabsStayUnderTheirChatAndGiveWayToAPageOverItAndToTheKeyboard() = compose.withPreviewAccounts(computer) { accounts ->
+        val own = listOf(ShownChat(computer.id, "bot-1"))
+        val chats = mutableStateOf(own)
         compose.setContent {
-            Hosted { MainTabs(app, listOf(shown.value), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) { Text("The chat") } }
+            Hosted {
+                MainTabs(app.copy(chats = chats.value), listOf(state), accounts, {}, {}, {}, {}, { _, _ -> }, ExtensionsPlace(), {}, AppTab.Bots, {}) { chat, _ ->
+                    Text("The chat of ${chat.selectedBot}")
+                }
+            }
         }
+        compose.onNodeWithText("The chat of bot-1").assertIsDisplayed()
         compose.onNode(tab("Bots")).assertIsDisplayed()
-        compose.runOnUiThread { shown.value = state.copy(selectedBot = "bot-1") }
-        compose.onNodeWithText("The chat").assertIsDisplayed()
+        compose.runOnUiThread { chats.value = own + ShownChat(computer.id, "bot-2") }
+        compose.onNodeWithText("The chat of bot-2").assertIsDisplayed()
         compose.onNode(tab("Bots")).assertDoesNotExist()
-        compose.runOnUiThread { shown.value = state }
-        compose.onNodeWithText("The chat").assertDoesNotExist()
+        compose.runOnUiThread { chats.value = own }
+        compose.onNodeWithText("The chat of bot-2").assertDoesNotExist()
         compose.onNode(tab("Bots")).assertIsDisplayed()
         keyboard(800)
         compose.onNode(tab("Bots")).assertDoesNotExist()
@@ -205,6 +253,7 @@ class LayoutTest {
                 Hosted { CodyncApp(app, mapOf(computer.id to state), accounts) }
             }
         }
+        compose.openBotList()
         val account = compose.onNodeWithContentDescription("Account").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val summary = compose.onNode(computers).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val new = compose.onNodeWithContentDescription("New").assertIsDisplayed().fetchSemanticsNode().boundsInRoot

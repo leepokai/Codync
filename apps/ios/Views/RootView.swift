@@ -10,7 +10,7 @@ struct RootView: View {
     /// Chose to go on without signing in (docs/architecture/connections/sign-in-and-pairing.md); signing in or starting
     /// over ends it.
     @AppStorage("withoutAccount") private var withoutAccount = false
-    /// The Bots tab's computers left out, its section order and layout, which the Threads tab follows.
+    /// The bot list's computers left out, its section order and layout, which the Threads tab follows.
     @AppStorage("hiddenComputers") private var hiddenComputers = ""
     @AppStorage("rosterSectionOrder") private var sectionOrderData = Data()
     @AppStorage(ListLayout.botsByComputer) private var botsByComputer = true
@@ -29,15 +29,6 @@ struct RootView: View {
     @State private var startedCloud = false
     /// Cloud computers the wait was left with Back: setup doesn't wait for them again.
     @State private var passedCloud: Set<String> = []
-
-    /// The Bots tab's stack, a new one each time its chat closes behind another tab: the system leaves that pop unfinished,
-    /// and the next chat opened on it stayed empty.
-    @State private var botsStack = 0
-
-    /// The open bot, as a NavigationStack path.
-    private var path: Binding<[BotReference]> {
-        Binding(get: { accounts.selection.map { [$0] } ?? [] }, set: { accounts.selection = $0.last })
-    }
 
     var body: some View {
         Group {
@@ -145,53 +136,43 @@ struct RootView: View {
         }
     }
 
-    /// The system's tabs, each kept alive (scroll position, open chat; the bot list starts over after `botsStack`), under
-    /// the app's own row of them. In a window as wide as an iPad's the system's bar along the top stands in the row's place.
+    /// The system's tabs, each kept alive (scroll position, open chat), under the app's own row of them, and the bot list in
+    /// the drawer at their left. In a window as wide as an iPad's the system's bar along the top stands in the row's place.
     private var tabs: some View {
         let threads = accounts.threadRoster(hidden: hiddenComputers, sectionOrder: RosterSectionOrder(data: sectionOrderData),
                                             merged: botsByComputer ? nil : mergedOrder)
-        // A dot, no count: the highest of the shown bots' chats, and of the threads the user started.
-        let shown = ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown
-        let botsDot = accounts.roster(of: Set(shown)).highestDot(\.bot.dot)
-        let threadsDot = ThreadSections.dot(in: threads) { $0.bot }
-        // A workflow's run waits for an approval, on any computer.
-        let extensionsDot: NotificationDot? = accounts.computers.contains { accounts.store(for: $0.id)?.runWaits == true } ? .needsYou : nil
-        let dots = [AppTab.bots: botsDot, .threads: threadsDot, .more: extensionsDot].compactMapValues { $0 }
+        let shown = Set(ComputerSelection(all: accounts.computers.map(\.id), hidden: hiddenComputers).shown)
+        let bots = accounts.roster(of: shown)
+        // What the button that opens the bot list says for the bots the Bots tab doesn't show.
+        let others = bots.filter { $0.ref != accounts.selection }.highestDot(\.bot.dot)
+        let dots = self.dots(bots: bots, threads: threads)
         let bar: Visibility = width == .regular && !tabRowGivesWay ? .visible : .hidden
-        return TabView(selection: Binding(get: { app.tab }, set: choose)) {
-            Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
-                NavigationStack(path: path) {
-                    BotListView()
-                        .overTabRow()
-                        .navigationDestination(for: BotReference.self) { ref in
-                            ChatScreen(ref: ref)
-                        }
+        return DrawerStage(app.drawer, swipes: app.tab != .threads) {
+            BotListView().tracked(app.drawer.isOpen ? .screenViewed(.bots) : nil)
+        } page: {
+            TabView(selection: Binding(get: { app.tab }, set: choose)) {
+                Tab(L10n.tr(AppTab.bots.title), image: "bot", value: AppTab.bots) {
+                    BotsTab(others: others, shown: shown).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .bots)
                 }
-                .id(botsStack)
-                .toolbar(bar, for: .tabBar)
+                .tabDot(dots[.bots])
+                Tab(L10n.tr(AppTab.threads.title), systemImage: "checklist", value: AppTab.threads) {
+                    ThreadsTab(roster: threads).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .threads)
+                }
+                .tabDot(dots[.threads])
+                Tab(L10n.tr(AppTab.more.title), systemImage: "circle.grid.2x2", value: AppTab.more) {
+                    ExtensionsTab(others: others).toolbar(bar, for: .tabBar).environment(\.standsBehind, app.tab != .more)
+                }
+                .tabDot(dots[.more])
             }
-            .tabDot(botsDot)
-            Tab(L10n.tr(AppTab.threads.title), systemImage: "checklist", value: AppTab.threads) {
-                ThreadsTab(roster: threads).toolbar(bar, for: .tabBar)
-            }
-            .tabDot(threadsDot)
-            Tab(L10n.tr(AppTab.more.title), systemImage: "circle.grid.2x2", value: AppTab.more) {
-                ExtensionsTab().toolbar(bar, for: .tabBar)
-            }
-            .tabDot(extensionsDot)
+            .tint(Palette.text)
+            .tabDots([0: dots[.bots], 1: dots[.threads], 2: dots[.more]])
+            .withTabRow(away: tabRowGivesWay, dots: dots, choose: choose)
         }
-        .tint(Palette.text)
-        .tabDots([0: botsDot, 1: threadsDot, 2: extensionsDot])
-        .withTabRow(away: tabRowGivesWay, dots: dots, choose: choose)
-        .tracked(.screenViewed(screen))
+        .tracked(screen.map { .screenViewed($0) })
         .createsBots()
-        // Opening a bot (notification, widget, link) always lands on the Bots tab.
-        .onChange(of: accounts.selection) { _, ref in
-            if ref != nil {
-                app.tab = .bots
-            } else if app.tab != .bots {
-                botsStack += 1
-            }
+        // Without a chat to show, or once its bot is gone, the Bots tab goes on with the list's first one.
+        .onChange(of: accounts.selectionIsGone ? accounts.firstBot(of: shown, merged: botsByComputer ? nil : mergedOrder) : nil, initial: true) { _, first in
+            if let first { accounts.selection = first }
         }
         // Over the tabs once the launch splash is gone, never over welcome or setup.
         .codyncSheet(isPresented: Binding(get: { app.whatsNew.isPresented && !app.launching },
@@ -201,19 +182,36 @@ struct RootView: View {
         }
     }
 
-    private var screen: AnalyticsEvent.Screen {
+    /// The tabs' dots, no counts: what waits on a tab behind the one in front. On the More tab the button that opens
+    /// the bot list speaks for the bots it lists, and the Bots tab for the one it shows.
+    private func dots(bots: [RosterItem], threads: [RosterItem]) -> [AppTab: NotificationDot] {
+        var dots: [AppTab: NotificationDot] = [:]
         switch app.tab {
-        case .bots: .bots
+        case .bots: break
+        case .threads: dots[.bots] = bots.highestDot(\.bot.dot)
+        case .more: dots[.bots] = bots.first { $0.ref == accounts.selection }?.bot.dot
+        }
+        if app.tab != .threads { dots[.threads] = ThreadSections.dot(in: threads) { $0.bot } }
+        // A workflow's run waits for an approval, on any computer.
+        if app.tab != .more, accounts.computers.contains(where: { accounts.store(for: $0.id)?.runWaits == true }) {
+            dots[.more] = .needsYou
+        }
+        return dots
+    }
+
+    /// Nil on the Bots tab, whose chat reports itself.
+    private var screen: AnalyticsEvent.Screen? {
+        switch app.tab {
+        case .bots: nil
         case .threads: .allWork
         case .more: .more
         }
     }
 
-    /// Under a chat or a thread, whose own way back is at the top. The selection clears as Back starts, so the row comes
-    /// back with the transition.
+    /// Under a page opened from the chat, and under a thread, whose own way back is at the top.
     private var tabRowGivesWay: Bool {
         switch app.tab {
-        case .bots: accounts.selection != nil
+        case .bots: app.chatCovered
         case .threads: app.thread != nil || app.newThread
         case .more: false
         }
@@ -301,26 +299,6 @@ struct RootView: View {
             guard target == nil else { return }
             for computer in accounts.computers { accounts.store(for: computer.id)?.screenRequest = nil }
         })
-    }
-}
-
-/// A conversation, talking to the computer the bot lives on.
-private struct ChatScreen: View {
-    let ref: BotReference
-    @Environment(AccountStore.self) private var accounts
-
-    var body: some View {
-        if let store = accounts.store(for: ref.computerId) {
-            ChatView(botId: ref.botId)
-                .environment(store)
-        } else {
-            VStack(spacing: 0) {
-                ScreenHeader { BackButton { accounts.selection = nil } } title: { EmptyView() } trailing: { EmptyView() }
-                EmptyState(title: "This computer was removed", systemImage: "desktopcomputer.trianglebadge.exclamationmark")
-            }
-            .background(Palette.background)
-            .hidesSystemNavigationBar()
-        }
     }
 }
 

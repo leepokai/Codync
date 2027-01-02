@@ -150,6 +150,11 @@ class LocalStore(private val context: Context, val contextId: String = "local") 
     fun lastComputer(): String? = File(directory, "last-computer").takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
     fun saveLastComputer(id: String) = write(AtomicFile(File(directory, "last-computer")), id.toByteArray())
 
+    /** The bot whose chat the Bots tab had last, which it opens with (iOS `lastBot`). */
+    internal fun lastBot(): ShownChat? = File(directory, "last-bot").takeIf { it.exists() }?.readText()?.split('/')
+        ?.takeIf { it.size == 2 }?.let { (computer, bot) -> ShownChat(computer, bot) }
+    internal fun saveLastBot(chat: ShownChat) = write(AtomicFile(File(directory, "last-bot")), "${chat.computerId}/${chat.botId}".toByteArray())
+
     /** The computer whose lead "Talk to Codync" calls; none is Automatic. */
     fun shortcutLead(): String? = File(directory, "shortcut-lead").takeIf { it.exists() }?.readText()?.takeIf { it.isNotBlank() }
     fun saveShortcutLead(id: String?) {

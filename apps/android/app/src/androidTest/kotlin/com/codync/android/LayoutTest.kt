@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.geometry.Offset
@@ -332,7 +333,8 @@ class LayoutTest {
         val spoken = compose.onNodeWithContentDescription("New thread with Bot 1")
         intro.assertIsDisplayed()
         spoken.assertIsNotDisplayed()
-        // All but the box and the choices over it, as on a small phone.
+        // All but the box as it is written in and the choices over it, as on a small phone.
+        compose.onNodeWithContentDescription("What should it work on?").performSemanticsAction(SemanticsActions.RequestFocus)
         keyboard(compose.activity.window.decorView.height * 7 / 10)
         intro.assertIsNotDisplayed()
         spoken.assertIsDisplayed()

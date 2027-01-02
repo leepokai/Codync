@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Dp
@@ -146,6 +147,8 @@ class SmallPhoneBoxTest {
         }
         // A thread's box goes by the words its store has, and this one keeps none: they are typed.
         if (thread != null) compose.onNode(hasSetTextAction()).performTextInput(draft)
+        // Over a keyboard the box is written in: at rest it is one row. An artifact's opens by its button.
+        else if (artifact == null) compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.RequestFocus)
     }
 
     /** These [rows] of the list over the box show, what stands under their names too. */

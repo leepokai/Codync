@@ -80,6 +80,16 @@ fn dispatch(hub: &Arc<Hub>, method: &str, b: Value) -> Result<ControlFlow<Value,
             page
         }
         "workflow" => hub.workflows.workflow(hub, str_arg(&b, "id")?, b["reveal"].as_bool().unwrap_or(false))?,
+        "createWorkflow" if b["blankDraft"] == true => {
+            anyhow::ensure!(b.get("script").is_none() && b.get("triggers").is_none(), "expected a blank workflow");
+            let graph = graph_of(&b)?.context("expected an empty graph")?;
+            anyhow::ensure!(
+                graph.nodes.is_empty() && graph.edges.is_empty() && graph.strokes.is_empty(),
+                "expected an empty graph"
+            );
+            hub.workflows.blank(hub)?
+        }
+        "discardWorkflowDraft" => hub.workflows.leave_blank(hub, str_arg(&b, "id")?, str_arg(&b, "draftTicket")?)?,
         "createWorkflow" => hub.workflows.create(
             hub,
             b["title"].as_str().unwrap_or(""),
@@ -207,9 +217,28 @@ fn summarize(steps: &mut [Value]) {
 }
 
 #[cfg(test)]
-mod phase_tests {
+mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn workflow_draft_requires_an_explicit_empty_create_and_returns_the_ticket_only_once() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut request = json!({"title":"Workflow","graph":{"nodes":[],"edges":[],"strokes":[]}});
+        let ordinary = dispatch(&hub, "createWorkflow", request.clone()).unwrap().break_value().unwrap();
+        assert!(ordinary.get("draftTicket").is_none());
+        request["blankDraft"] = json!(true);
+        request["script"] = json!("existing script");
+        assert!(dispatch(&hub, "createWorkflow", request.clone()).is_err());
+        request.as_object_mut().unwrap().remove("script");
+        let made = dispatch(&hub, "createWorkflow", request).unwrap().break_value().unwrap();
+        let ticket = made["draftTicket"].as_str().unwrap();
+        let list = dispatch(&hub, "workflows", json!({})).unwrap().break_value().unwrap();
+        assert!(!list.to_string().contains(ticket));
+        let leave = json!({"id":made["workflow"]["id"], "draftTicket":ticket});
+        let result = dispatch(&hub, "discardWorkflowDraft", leave).unwrap().break_value().unwrap();
+        assert_eq!(result["discarded"], true);
+    }
+
     #[test]
     fn a_long_phase_keeps_actions_and_the_next_phase_visible() {
         let mut steps: Vec<_> = (0..56).map(|n| json!({"id":n.to_string(),"phase":"Check","status":"done"})).collect();

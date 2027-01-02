@@ -34,6 +34,10 @@ in the run snapshot and never replaces an earlier binding. Neither method is ava
 
 The app list includes distinct `triggerKinds` in display order (schedule, webhook, manual). A missing or empty list means manual. The list reads the trigger index without opening scripts or returning webhook secrets.
 
+An editor can send `createWorkflow` with `blankDraft: true`, an empty graph and the fallback title Workflow. The Host picks the first free name (Workflow, Workflow 2, …) and returns `draftTicket` alongside the detail. Use that detail directly. Only on leaving an untouched canvas, send `discardWorkflowDraft` with the id and ticket. An older Host omits the ticket and keeps the file.
+
+The Host forgets tickets on restart, a separate detail read or an update. Cleanup checks the original file digest, location, version and execution history, bindings and empty graph in one transaction. A missing or edited file stays in place. Existing workflows never receive a ticket.
+
 ## Claude Code native runs
 
 Claude Code keeps control of its own Workflow tool. For native Claude sessions the host records observed

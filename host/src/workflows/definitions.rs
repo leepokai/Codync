@@ -13,6 +13,7 @@ use std::io::{Read as _, Write as _};
 use std::path::Path;
 
 pub(crate) const TABLES: &str = "
+CREATE TEMP TABLE IF NOT EXISTS workflow_drafts(id TEXT PRIMARY KEY, ticket TEXT NOT NULL, digest TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workflow_references(
     workflow_id TEXT PRIMARY KEY,root TEXT NOT NULL,file TEXT NOT NULL,layout TEXT NOT NULL,UNIQUE(root,file));
 CREATE TABLE IF NOT EXISTS workflow_upgrades(workflow_id TEXT PRIMARY KEY,problem TEXT);
